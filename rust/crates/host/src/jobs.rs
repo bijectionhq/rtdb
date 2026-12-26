@@ -15,6 +15,9 @@ use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod jobs_step;
+
 /// The writers that a worker builds for: the live nodes of its own pool.
 #[derive(Clone)]
 pub(crate) struct PoolWriters {
@@ -26,17 +29,21 @@ pub(crate) struct PoolWriters {
 
 impl PoolWriters {
     async fn require(&self, peer: &Certified) -> Result<()> {
-        let unseen = |message: &str| Anomaly::from_code(WRITER_UNSEEN, message);
-        match Membership::admits_data_peer(&self.records, &self.cell, &self.pool, self.wall.as_ref(), peer).await {
-            Ok(true) => Ok(()),
-            Ok(false) => {
-                tracing::warn!(node = %peer.node, code = %WRITER_UNSEEN, "The pool holds no live entry of a writer, so its job was refused");
-                Err(unseen("The pool's membership holds no live entry of the writer that sent this job"))
-            }
-            Err(error) => {
-                tracing::warn!(node = %peer.node, code = %error.code, "The entry of a writer could not be read, so its job was refused");
-                Err(unseen("The entry of the writer that sent this job cannot be read"))
-            }
+        let read = Membership::admits_data_peer(&self.records, &self.cell, &self.pool, self.wall.as_ref(), peer).await;
+        jobs_step::admitted(read).map_err(|why| unseen(peer, why))
+    }
+}
+
+/// Logs why the job of a writer was refused, and names the refusal.
+fn unseen(peer: &Certified, why: jobs_step::Refused<Anomaly>) -> Anomaly {
+    match why {
+        jobs_step::Refused::Unheld => {
+            tracing::warn!(node = %peer.node, code = %WRITER_UNSEEN, "The pool holds no live entry of a writer, so its job was refused");
+            Anomaly::from_code(WRITER_UNSEEN, "The pool's membership holds no live entry of the writer that sent this job")
+        }
+        jobs_step::Refused::Unread(error) => {
+            tracing::warn!(node = %peer.node, code = %error.code, "The entry of a writer could not be read, so its job was refused");
+            Anomaly::from_code(WRITER_UNSEEN, "The entry of the writer that sent this job cannot be read")
         }
     }
 }

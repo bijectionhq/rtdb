@@ -1,6 +1,10 @@
 //! Admission of Arrow answers for clients that keep their pages columnar.
 //! Consumers still check the query's scope, origin and permitted projection.
 
+#[path = "arrow_answer_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arrow_answer_step;
+
 use arrow_array::{Array, BinaryArray, Float64Array, RecordBatch, TimestampMicrosecondArray};
 use arrow_schema::{DataType, Field, Schema};
 
@@ -16,7 +20,11 @@ pub const SCORE: &str = "_score";
 pub enum Layout { Rows, Ranked }
 
 pub fn system_column(name: &str) -> bool {
-    matches!(name, ID | PLACE | UNITS | VALID_FROM | VALID_TO | EXPIRES | ARROW_ORIGIN | ARROW_ORIGIN_DATABASE)
+    arrow_answer_step::reserved(
+        matches!(name, ID | PLACE | UNITS),
+        matches!(name, VALID_FROM | VALID_TO | EXPIRES),
+        matches!(name, ARROW_ORIGIN | ARROW_ORIGIN_DATABASE),
+    )
 }
 
 /// Validate the declaration even if there are no record batches.
@@ -26,13 +34,15 @@ pub fn columns<'a>(
     let native = arrow_read_schema(def);
     let score = (layout == Layout::Ranked).then(|| Field::new(SCORE, DataType::Float64, true));
     let expected = native.fields().iter().map(|field| field.as_ref()).chain(score.iter());
-    if !schema.fields().iter().map(|field| field.as_ref()).eq(expected) {
+    if !arrow_answer_step::layout_width(schema.fields().len(), native.fields().len(), score.is_some())
+        || !schema.fields().iter().map(|field| field.as_ref()).eq(expected)
+    {
         return Err("Arrow answer disagrees with the declared fields");
     }
     let mut fields = native.fields().iter().enumerate().filter(|(_, field)| !system_column(field.name()));
     def.columns.iter().map(|column| {
         let (index, field) = fields.next().ok_or("missing declared Arrow field")?;
-        if field.name() != &column.name || column.name == SCORE {
+        if !arrow_answer_step::declared_name(field.name() == &column.name, column.name == SCORE) {
             return Err("an Arrow field shadows a system column");
         }
         Ok((index, column))
@@ -51,6 +61,12 @@ pub fn validate_column(ty: &ColumnType, array: &dyn Array) -> Result<(), &'stati
     validate_column_array(ty, array)
 }
 
+fn validate_address(column: &BinaryArray, row: usize) -> Result<(), &'static str> {
+    let length = column.is_valid(row).then(|| column.value(row).len());
+    if !arrow_answer_step::address(length, MAX_KEY_BYTES) { return Err("invalid Arrow row address"); }
+    Ok(())
+}
+
 /// Both answer layouts carry an address and temporal columns at every row.
 pub fn validate_rows(def: &TableDef, batch: &RecordBatch) -> Result<(), String> {
     let address = |name: &str| batch.column_by_name(name)
@@ -65,12 +81,9 @@ pub fn validate_rows(def: &TableDef, batch: &RecordBatch) -> Result<(), String> 
     let stops = time(VALID_TO)?;
     let expires = time(EXPIRES)?;
     for row in 0..batch.num_rows() {
-        for column in [ids, places] {
-            if column.is_null(row) || !(1..=MAX_KEY_BYTES).contains(&column.value(row).len()) {
-                return Err("invalid Arrow row address".into());
-            }
-        }
-        let from = if starts.is_null(row) { i64::MIN } else { starts.value(row) };
+        validate_address(ids, row)?;
+        validate_address(places, row)?;
+        let from = arrow_answer_step::valid_from(starts.is_valid(row).then(|| starts.value(row)));
         let to = stops.is_valid(row).then(|| stops.value(row));
         let valid = ValidTime::new(from, to).ok_or("empty Arrow valid-time interval")?;
         def.check_row_times(valid, expires.is_valid(row).then(|| expires.value(row)))?;
@@ -81,7 +94,9 @@ pub fn validate_rows(def: &TableDef, batch: &RecordBatch) -> Result<(), String> 
 pub fn scores(batch: &RecordBatch) -> Result<&[f64], &'static str> {
     let scores = batch.column_by_name(SCORE).and_then(|column| column.as_any().downcast_ref::<Float64Array>())
         .ok_or("missing ranked Arrow scores")?;
-    if scores.null_count() != 0 || !scores.values().iter().all(|score| score.is_finite() && *score >= 0.0) {
+    if !arrow_answer_step::complete_scores(scores.null_count(), scores.len())
+        || !scores.values().iter().all(|score| arrow_answer_step::valid_score(score.is_finite(), *score >= 0.0))
+    {
         return Err("invalid ranked Arrow score");
     }
     Ok(scores.values().as_ref())

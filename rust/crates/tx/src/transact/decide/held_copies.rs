@@ -2,7 +2,11 @@
 //! (`spec/erasure.allium` `HeldCopiesGoAhead`, `UnfinishedCopiesAreRemoved`): the writer's own decisions. The head's register
 //! says which one may come next, so a record that does not follow the ones before it folds nowhere.
 
-use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
+#[path = "held_copies_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_copies_step;
+
+use rtdb_fold_persisted::history::held_copies_step::{HeldCopies as Preparation, HeldCopiesStep};
 use rtdb_typed::{erase::ErasedUnits as _, model::{Row, legal_hold_definition}, submit::Write};
 use rtdb_value::{retry_identity::same_slot, unit_digest::{UnitDigest, is_held_unit}};
 
@@ -13,6 +17,7 @@ use super::{*, author::Engine};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order;
 use order::{may_remove, may_write};
+use held_copies_step as admission;
 
 /// The canonical request of such a record is this tag, then its `rtdb.tx.HeldCopiesAdmission` message. 0xff names wire type
 /// 7, which no protobuf key takes, so no client's canonical request begins with it.
@@ -30,55 +35,76 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         Effect::HeldCopies { unit, step } => Some((*unit, *step)),
         _ => None,
     });
-    let (Some((unit, step)), None) = (steps.next(), steps.next()) else { return Err(invalid_record()); };
+    let (unit, step) = admission::single_step(steps.next(), steps.next().is_some()).ok_or_else(invalid_record)?;
     let member = tx.receipt.basis.database_id();
     let recorded = request.payload()?.strip_prefix(ADMISSION_DOMAIN).ok_or_else(invalid_record)?;
     let recorded = <crate::family::proto::HeldCopiesAdmission as prost::Message>::decode(recorded).map_err(|_| invalid_record())?;
     let part = recorded.part.ok_or_else(invalid_record)?;
-    let held = legal_hold_definition().table.table_ref();
-    let stored = held_tables();
-    let removes = match step {
-        HeldCopiesStep::Written { copies } => {
-            let mut put = 0u64;
-            for effect in &tx.effects {
-                match effect {
-                    Effect::Put { table, cells, .. } if *table == held => {
-                        let units = crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
-                        if !units.iter().any(|carried| UnitDigest::of(carried).0 == unit) { return Err(invalid_record()); }
-                        put += 1;
-                    }
-                    Effect::Put { table, .. } if stored.contains(table) => {}
-                    Effect::HeldCopies { .. } => {}
-                    effect if effect.is_tally() => {}
-                    _ => return Err(invalid_record()),
-                }
-            }
-            if put != copies { return Err(invalid_record()); }
-            false
-        }
-        HeldCopiesStep::Removed { part: removal, .. } => {
-            let only_held = tx.effects.iter().all(|effect| match effect.written_table() {
-                Some(table) => stored.contains(table) && !matches!(effect, Effect::Put { table, .. } if *table == held),
-                None => effect.is_tally() || matches!(effect, Effect::HeldCopies { .. }),
-            });
-            if removal != part || !only_held { return Err(invalid_record()); }
-            true
-        }
-        HeldCopiesStep::Finished { .. } => return Err(invalid_record()),
-    };
+    let removes = check_step(&tx.effects, unit, step, part)?;
     let (key, fingerprint) = retry_held_copies(member, unit, part, removes);
-    if request != &canonical(member, unit, part, removes, request.custody_edep()?)
-        || !same_slot(key.key.as_bytes(), key.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace)
-        || tx.fingerprint != fingerprint
-        || !matches!(tx.receipt.outcome, Outcome::Then)
-        || tx.receipt.erasure.is_some() != tx.effects.iter().any(Effect::records_erasure)
-        || tx.adapter_frame.is_some()
-        || tx.admitted_at > tx.receipt.system_time
-        || tx.metadata.has_non_staging_edits() || tx.metadata.generation_floors().is_some() || tx.staging_settlement().is_some()
-    {
+    let canonical = canonical(member, unit, part, removes, request.custody_edep()?);
+    let slot = same_slot(key.key.as_bytes(), key.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace);
+    if !admission::same_order(request == &canonical, slot, tx.fingerprint == fingerprint) {
+        return Err(invalid_record());
+    }
+    check_receipt(tx)
+}
+
+fn check_receipt(tx: &ResolvedTransact) -> Result<()> {
+    let matches = admission::receipt_matches(
+        matches!(tx.receipt.outcome, Outcome::Then), tx.receipt.erasure.is_some(),
+        tx.effects.iter().any(Effect::records_erasure), tx.adapter_frame.is_some(),
+    );
+    if !matches || !admission::in_time(tx.admitted_at.0, tx.receipt.system_time.0) {
+        return Err(invalid_record());
+    }
+    if !admission::clean_metadata(
+        tx.metadata.has_non_staging_edits(), tx.metadata.generation_floors().is_some(), tx.staging_settlement().is_some(),
+    ) {
         return Err(invalid_record());
     }
     Ok(())
+}
+
+fn check_step(effects: &[Effect], unit: [u8; 32], step: HeldCopiesStep, part: u64) -> Result<bool> {
+    match step {
+        HeldCopiesStep::Written { copies } => {
+            if !admission::copies_match(count_puts(effects, unit)?, copies) { return Err(invalid_record()); }
+            Ok(false)
+        }
+        HeldCopiesStep::Removed { part: removal, .. } => {
+            if !admission::removal_matches(removal, part, only_held(effects)) { return Err(invalid_record()); }
+            Ok(true)
+        }
+        HeldCopiesStep::Finished { .. } => Err(invalid_record()),
+    }
+}
+
+fn count_puts(effects: &[Effect], unit: [u8; 32]) -> Result<u64> {
+    let held = legal_hold_definition().table.table_ref();
+    let stored = held_tables();
+    let mut put = 0;
+    for effect in effects {
+        if let Effect::Put { table, cells, .. } = effect {
+            if *table == held {
+                let units = crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
+                let marked = units.iter().any(|carried| UnitDigest::of(carried).0 == unit);
+                put = admission::count_copy(put, marked).ok_or_else(invalid_record)?;
+            } else if !stored.contains(table) { return Err(invalid_record()); }
+        } else if !admission::bookkeeping(effect.is_tally(), matches!(effect, Effect::HeldCopies { .. })) {
+            return Err(invalid_record());
+        }
+    }
+    Ok(put)
+}
+
+fn only_held(effects: &[Effect]) -> bool {
+    let held = legal_hold_definition().table.table_ref();
+    let stored = held_tables();
+    effects.iter().all(|effect| match effect.written_table() {
+        Some(table) => admission::removal_write(stored.contains(table), matches!(effect, Effect::Put { table, .. } if *table == held)),
+        None => admission::bookkeeping(effect.is_tally(), matches!(effect, Effect::HeldCopies { .. })),
+    })
 }
 
 pub(crate) fn decide_held_copies<'v>(
@@ -94,31 +120,8 @@ pub(crate) fn decide_held_copies<'v>(
     crate::time_window::erase_stamp(time.time(), frame.witnessed_upper)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time.time() };
-    let open = view.meta().open_held_copies();
-    let (state, is_of_unit) = (open.map(|open| open.state), open.is_some_and(|open| open.unit == record.unit));
     let mut candidate = Candidate::new(view, cut, None)?;
-    let (step, dependency) = match &record.work {
-        HeldCopiesWork::Write { copies, custody_edep } => {
-            if !may_write(state, is_of_unit, record.part, 0)
-                || copies.iter().any(|copy| !copy.units.iter().any(|unit| UnitDigest::of(unit).0 == record.unit))
-            {
-                return Err(invalid_record());
-            }
-            let writes = kept(&candidate, copies)?;
-            let written = writes.len() as u64;
-            if !may_write(state, is_of_unit, record.part, written) { return Err(invalid_record()); }
-            let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
-            let ops = lower(&writes, &Default::default(), position, cut.system_time, &placed)?;
-            candidate.execute_adapter(ops, Engine::writes())?;
-            (HeldCopiesStep::Written { copies: written }, *custody_edep)
-        }
-        HeldCopiesWork::Remove { budget } => {
-            if !may_remove(state, is_of_unit, record.part) { return Err(invalid_record()); }
-            let (ops, more) = removal_ops(view, &record.unit, cut, *budget)?;
-            candidate.execute_adapter(ops, Engine::writes())?;
-            (HeldCopiesStep::Removed { part: record.part, more }, None)
-        }
-    };
+    let (step, dependency) = apply_work(view, record, cut, &mut candidate)?;
     let Decided { mut metadata, mut effects, author } = candidate.into_decided();
     effects.push(Effect::HeldCopies { unit: record.unit, step });
     metadata.set_custody_edep(dependency, &effects);
@@ -135,6 +138,42 @@ pub(crate) fn decide_held_copies<'v>(
         adapter_frame: None, write_admission: None, reaction_retirements: None, opened: Default::default(), appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author, time, vacant })
+}
+
+fn apply_work(
+    view: &View<'_>, record: &HeldCopies, cut: Cut, candidate: &mut Candidate<'_>,
+) -> Result<(HeldCopiesStep, Option<u64>)> {
+    let open = view.meta().open_held_copies();
+    let (state, is_of_unit) = (open.map(|open| open.state), open.is_some_and(|open| open.unit == record.unit));
+    Ok(match &record.work {
+        HeldCopiesWork::Write { copies, custody_edep } => {
+            let writes = checked_writes(candidate, record, copies, state, is_of_unit)?;
+            let written = writes.len() as u64;
+            let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
+            let ops = lower(&writes, &Default::default(), cut.basis.position(), cut.system_time, &placed)?;
+            candidate.execute_adapter(ops, Engine::writes())?;
+            (HeldCopiesStep::Written { copies: written }, *custody_edep)
+        }
+        HeldCopiesWork::Remove { budget } => {
+            if !may_remove(state, is_of_unit, record.part) { return Err(invalid_record()); }
+            let (ops, more) = removal_ops(view, &record.unit, cut, *budget)?;
+            candidate.execute_adapter(ops, Engine::writes())?;
+            (HeldCopiesStep::Removed { part: record.part, more }, None)
+        }
+    })
+}
+
+fn checked_writes(
+    candidate: &Candidate<'_>, record: &HeldCopies, copies: &[Row], state: Option<Preparation>, is_of_unit: bool,
+) -> Result<Vec<Write>> {
+    if !may_write(state, is_of_unit, record.part, 0)
+        || copies.iter().any(|copy| !copy.units.iter().any(|unit| UnitDigest::of(unit).0 == record.unit))
+    {
+        return Err(invalid_record());
+    }
+    let writes = kept(candidate, copies)?;
+    if !may_write(state, is_of_unit, record.part, writes.len() as u64) { return Err(invalid_record()); }
+    Ok(writes)
 }
 
 /// The puts of the `copies` that an erase before this record did not take from every hold. The closing record judges each

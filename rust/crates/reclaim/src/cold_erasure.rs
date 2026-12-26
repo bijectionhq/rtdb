@@ -42,14 +42,8 @@ impl ColdManifestInventory {
         manifest_key: ObjectKey,
         referenced_objects: BTreeSet<ObjectKey>,
     ) {
-        self.root_manifests
-            .entry(root)
-            .or_default()
-            .insert(manifest_key.clone());
-        self.manifest_objects
-            .entry(manifest_key)
-            .or_default()
-            .extend(referenced_objects);
+        self.root_manifests.entry(root).or_default().insert(manifest_key.clone());
+        self.register_objects(manifest_key, referenced_objects);
     }
 
     /// Registers an inherited cold manifest and every cold object it references under a fork `birth` root.
@@ -59,14 +53,8 @@ impl ColdManifestInventory {
         manifest_key: ObjectKey,
         referenced_objects: BTreeSet<ObjectKey>,
     ) {
-        self.birth_manifests
-            .entry(birth)
-            .or_default()
-            .insert(manifest_key.clone());
-        self.manifest_objects
-            .entry(manifest_key)
-            .or_default()
-            .extend(referenced_objects);
+        self.birth_manifests.entry(birth).or_default().insert(manifest_key.clone());
+        self.register_objects(manifest_key, referenced_objects);
     }
 
     /// Projects all cold manifest objects and their referenced cold runs into `evidence`.
@@ -74,25 +62,42 @@ impl ColdManifestInventory {
     /// Fails closed with [`MissingColdEvidence::ColdManifestObjects`] whenever a root or birth
     /// references a manifest whose object list is absent, so GC never deletes an uninspected cold run.
     pub fn project_into(&self, evidence: &mut ReachEvidence) -> Result<(), MissingColdEvidence> {
+        self.project_roots(evidence)?;
+        self.project_births(evidence)
+    }
+
+    fn register_objects(&mut self, manifest_key: ObjectKey, referenced_objects: BTreeSet<ObjectKey>) {
+        self.manifest_objects.entry(manifest_key).or_default().extend(referenced_objects);
+    }
+
+    fn project_roots(&self, evidence: &mut ReachEvidence) -> Result<(), MissingColdEvidence> {
         for (root, manifests) in &self.root_manifests {
             for manifest_key in manifests {
-                let objects = self
-                    .manifest_objects
-                    .get(manifest_key)
-                    .ok_or_else(|| MissingColdEvidence::ColdManifestObjects(manifest_key.clone()))?;
-                evidence.add_cold_manifest_for_root(*root, manifest_key.clone(), objects.iter().cloned());
-            }
-        }
-        for (birth, manifests) in &self.birth_manifests {
-            for manifest_key in manifests {
-                let objects = self
-                    .manifest_objects
-                    .get(manifest_key)
-                    .ok_or_else(|| MissingColdEvidence::ColdManifestObjects(manifest_key.clone()))?;
-                evidence.add_cold_manifest_for_birth(*birth, manifest_key.clone(), objects.iter().cloned());
+                evidence.add_cold_manifest_for_root(*root, manifest_key.clone(), self.objects_of(manifest_key)?.iter().cloned());
             }
         }
         Ok(())
+    }
+
+    fn project_births(&self, evidence: &mut ReachEvidence) -> Result<(), MissingColdEvidence> {
+        for (birth, manifests) in &self.birth_manifests {
+            for manifest_key in manifests {
+                evidence.add_cold_manifest_for_birth(*birth, manifest_key.clone(), self.objects_of(manifest_key)?.iter().cloned());
+            }
+        }
+        Ok(())
+    }
+
+    /// The objects of a manifest that was loaded.
+    fn objects_of(&self, manifest_key: &ObjectKey) -> Result<&BTreeSet<ObjectKey>, MissingColdEvidence> {
+        self.manifest_objects.get(manifest_key).ok_or_else(|| MissingColdEvidence::ColdManifestObjects(manifest_key.clone()))
+    }
+
+    /// `evidence` with every cold manifest projected into it.
+    fn projected(&self, evidence: &ReachEvidence) -> Result<ReachEvidence, MissingColdEvidence> {
+        let mut projected = evidence.clone();
+        self.project_into(&mut projected)?;
+        Ok(projected)
     }
 }
 
@@ -105,8 +110,7 @@ pub fn reach_with_cold(
     readers: ReachReaders,
 ) -> Result<Option<Uuid>, MissingColdEvidence> {
     let _recheck = rtdb_effects::buggify!("reclaim.cold_erasure.recheck_reach", 150_000);
-    let mut projected = evidence.clone();
-    cold.project_into(&mut projected)?;
+    let projected = cold.projected(evidence)?;
     reach(&projected, start, key, readers).map_err(MissingColdEvidence::Base)
 }
 
@@ -125,8 +129,7 @@ pub fn decide_cold_object_removal(
     ended: bool,
     readers: ReachReaders,
 ) -> Result<RemovalDecision, MissingColdEvidence> {
-    let mut projected = reach_evidence.clone();
-    cold.project_into(&mut projected)?;
+    let projected = cold.projected(reach_evidence)?;
     decide_object_removal(
         database,
         key,

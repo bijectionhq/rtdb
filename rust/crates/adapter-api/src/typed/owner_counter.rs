@@ -9,12 +9,19 @@ use super::{invalid_request_status, proto};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod identity;
 
+#[path = "owner_counter_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owner_counter_step;
+use owner_counter_step as step;
+
 pub fn add_to_wire(add: &Add) -> proto::OwnerCounterAdd {
+    let (window_end_micros, close_at_micros, amount) =
+        step::add_fields(add.key.window_end_micros, add.close_at_micros, add.amount);
     proto::OwnerCounterAdd {
-        window_end_micros: add.key.window_end_micros,
+        window_end_micros,
         scope: Bytes::copy_from_slice(&add.key.scope),
-        close_at_micros: add.close_at_micros,
-        amount: add.amount,
+        close_at_micros,
+        amount,
     }
 }
 
@@ -27,10 +34,7 @@ pub fn add_from_wire(wire: &proto::OwnerCounterAdd) -> Result<Add, Status> {
         close_at_micros: wire.close_at_micros,
         amount: wire.amount,
     };
-    if !add.valid() {
-        return Err(invalid_request_status("Invalid owner counter add"));
-    }
-    Ok(add)
+    step::checked_addition(add.valid(), add).map_err(|()| invalid_request_status("Invalid owner counter add"))
 }
 
 pub fn address_to_wire(address: &Address) -> proto::OwnerCounterAddress {
@@ -71,40 +75,27 @@ pub fn settlement_to_wire(settlement: &Settlement) -> proto::OwnerCounterSettlem
     use proto::owner_counter_settlement::{Outcome as Wire, Retry};
     let outcome = match &settlement.outcome {
         Outcome::Retire => Wire::Retire(proto::Empty {}),
-        Outcome::Retry {
-            delay_micros,
-            attempt,
-        } => Wire::Retry(Retry {
-            delay_micros: *delay_micros,
-            attempt: *attempt,
-        }),
+        Outcome::Retry { delay_micros, attempt } => {
+            let (delay_micros, attempt) = step::retry_fields(*delay_micros, *attempt);
+            Wire::Retry(Retry { delay_micros, attempt })
+        }
         Outcome::Park { cause } => Wire::Park(cause.clone()),
     };
-    proto::OwnerCounterSettlement {
-        address: Some(address_to_wire(&settlement.address)),
-        revision: settlement.revision.0,
-        serving_owner: Some(settlement.serving_owner),
-        outcome: Some(outcome),
-    }
+    let (revision, serving_owner) = step::header(settlement.revision.0, settlement.serving_owner);
+    let (address, outcome) = step::envelope(address_to_wire(&settlement.address), outcome);
+    proto::OwnerCounterSettlement { address, revision, serving_owner, outcome }
 }
 
 pub fn settlement_from_wire(wire: &proto::OwnerCounterSettlement) -> Result<Settlement, Status> {
     use proto::owner_counter_settlement::Outcome as Wire;
-    let address = address_from_wire(
-        wire.address
-            .as_ref()
-            .ok_or_else(|| invalid_request_status("Missing counter address"))?,
-    )?;
-    let outcome = match &wire.outcome {
-        Some(Wire::Retire(_)) => Outcome::Retire,
-        Some(Wire::Retry(retry)) => Outcome::Retry {
-            delay_micros: retry.delay_micros,
-            attempt: retry.attempt,
-        },
-        Some(Wire::Park(cause)) => Outcome::Park {
-            cause: cause.clone(),
-        },
-        None => return Err(invalid_request_status("Missing counter settlement outcome")),
+    let address = step::required(wire.address.as_ref()).map_err(|()| invalid_request_status("Missing counter address"))?;
+    let address = address_from_wire(address)?;
+    let outcome = step::required(wire.outcome.as_ref())
+        .map_err(|()| invalid_request_status("Missing counter settlement outcome"))?;
+    let outcome = match outcome {
+        Wire::Retire(_) => Outcome::Retire,
+        Wire::Retry(retry) => Outcome::Retry { delay_micros: retry.delay_micros, attempt: retry.attempt },
+        Wire::Park(cause) => Outcome::Park { cause: cause.clone() },
     };
     let settlement = Settlement {
         address,
@@ -112,11 +103,9 @@ pub fn settlement_from_wire(wire: &proto::OwnerCounterSettlement) -> Result<Sett
         serving_owner: present("owner_counter.serving_owner", wire.serving_owner).map_err(field_refused)?,
         outcome,
     };
-    if !settlement.valid() {
-        return Err(invalid_request_status("Invalid counter settlement"));
-    }
-    if !settlement.waits_within_bound() {
-        return Err(invalid_request_status("An owner counter is tried again within one hour"));
-    }
+    step::settle(settlement.valid(), settlement.waits_within_bound()).map_err(|problem| match problem {
+        step::Problem::Invalid => invalid_request_status("Invalid counter settlement"),
+        step::Problem::TooLate => invalid_request_status("An owner counter is tried again within one hour"),
+    })?;
     Ok(settlement)
 }

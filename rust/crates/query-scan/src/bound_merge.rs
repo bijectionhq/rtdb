@@ -15,6 +15,10 @@
 //! 3. **IID-at-most-once across partitions:** discharged by partition-share disjointness
 //!    (`PartitionShare`).
 
+#[path = "bound_merge_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound_merge_step;
+
 use std::{cmp::Ordering, collections::VecDeque, sync::Arc};
 
 use async_trait::async_trait;
@@ -23,9 +27,13 @@ use rtdb_columnar::ColumnBatch;
 use rtdb_value::{
     error::Result,
     order::{Direction, OrderBound},
+    truth::Order,
 };
 
-use crate::{PartitionScan, ScanEvaluator, bound_tie::{Head, Turn, tie, turn}, invalid};
+use crate::{PartitionScan, ScanEvaluator, bound_tie::{Head, Turn, turn}, invalid};
+use bound_merge_step::{
+    bounds_order, has_ordered_head, head_of, is_before, is_drained, leading_head, reads_exact, stated_bound,
+};
 
 /// Maximum number of heads (ordered heads and exact reads alike) prefetched concurrently (K-15m, K-15d).
 pub const MAX_IN_FLIGHT: usize = 8;
@@ -65,7 +73,7 @@ impl<W: ScanEvaluator> BoundMerge<W> {
         direction: Direction,
         memory: Arc<MemoryBudget>,
     ) -> Result<Self> {
-        if ordered.is_empty() {
+        if !has_ordered_head(ordered.len()) {
             return Err(invalid(crate::errors::BOUND_MERGE_EMPTY,
                 "BoundMerge requires at least one ordered head; use ScanParts::Union when all partitions decline",
             ));
@@ -88,16 +96,14 @@ impl<W: ScanEvaluator> BoundMerge<W> {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.exact.is_empty() && self.ordered.iter().all(|head| head.is_exhausted())
+        is_drained(self.exact.len(), self.ordered.iter().any(|head| !head.is_exhausted()))
     }
 
     /// Every ordered head and what is read next.
     fn turn(&self) -> (Turn, Vec<Head<OrderBound>>) {
-        let heads: Vec<_> = self.ordered.iter().map(|head| {
-            if head.is_exhausted() { Head::Spent } else { head.remaining().map_or(Head::Unread, Head::Bounded) }
-        }).collect();
-        let precedes = |left: &OrderBound, right: &OrderBound| compare_bounds(self.direction, left, right) == Ordering::Less;
-        (turn(!self.exact.is_empty(), &heads, precedes), heads)
+        let heads: Vec<_> = self.ordered.iter().map(|head| head_of(head.is_exhausted(), head.remaining())).collect();
+        let precedes = |left: &OrderBound, right: &OrderBound| is_before(bound_order(self.direction, left, right));
+        (turn(reads_exact(self.exact.len()), &heads, precedes), heads)
     }
 
     /// The bound dominating every row not yet emitted by this merge:
@@ -105,11 +111,8 @@ impl<W: ScanEvaluator> BoundMerge<W> {
     /// - `None` if any unexhausted ordered head has not yet established a bound,
     /// - `Some(best)` where `best` precedes (or equals) every unexhausted ordered head's bound in `direction`.
     pub fn remaining(&self) -> Option<OrderBound> {
-        let (Turn::First(first), heads) = self.turn() else { return None };
-        match heads.into_iter().nth(first) {
-            Some(Head::Bounded(bound)) => Some(bound),
-            _ => None,
-        }
+        let (turn, heads) = self.turn();
+        stated_bound(heads.into_iter().nth(leading_head(turn)?))
     }
 
     #[allow(clippy::indexing_slicing, reason = "`turn` numbers the heads of this same list.")]
@@ -142,12 +145,12 @@ impl<W: ScanEvaluator> BoundMerge<W> {
 /// When keys tie, an unspecified IID (`None`, meaning any IID at that key) is treated as more
 /// competitive than any concrete `Some(iid)`, so the bound of a merge is never too tight.
 pub fn compare_bounds(direction: Direction, left: &OrderBound, right: &OrderBound) -> Ordering {
-    direction
-        .compare_key(&left.key, &right.key)
-        .then_with(|| {
-            let [left, right] = [left, right].map(|bound| bound.iid.map(|iid| u128::from_be_bytes(iid.0)));
-            tie(direction.descending, left, right).into()
-        })
+    bound_order(direction, left, right).into()
+}
+
+fn bound_order(direction: Direction, left: &OrderBound, right: &OrderBound) -> Order {
+    let [left_iid, right_iid] = [left, right].map(|bound| bound.iid.map(|iid| u128::from_be_bytes(iid.0)));
+    bounds_order(direction.compare_key(&left.key, &right.key).into(), direction.descending, left_iid, right_iid)
 }
 
 #[cfg(test)]

@@ -6,16 +6,22 @@
 //! joins it and is woken by its answer. A read is polled by the subscribers waiting on it, never by a task of its own,
 //! and dropping the last of them drops the read, which cancels a held read at its keeper.
 
+#[path = "advance_reads_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod advance_reads_step;
+
 use std::{collections::HashMap, hash::Hash, sync::{Arc, Weak}, time::Duration};
 
 use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
 use logkeeper_contract::{
-    AdvanceRouting, AdvanceStream, DbRef, FeedKeyRange, HeldAdvance, Lsn, MAX_ADVANCE_HOLD_MS, OwnerCursor, PoolFeed,
+    AdvanceRouting, AdvanceStream, DbRef, FeedKeyRange, HeldAdvance, KeeperId, Lsn, MAX_ADVANCE_HOLD_MS, OwnerCursor, PoolFeed,
     ReadResult, Refusal, SegmentId,
 };
 use parking_lot::Mutex;
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_pool_feed::{AdvanceWait, ReadRangeError};
+
+use advance_reads_step::{AfterHold, Routed, after_hold, lands, next_flight, routed};
 
 /// What one shared held tail read answers every subscriber waiting at its cursor.
 pub(super) type HeldWait = Result<AdvanceWait, ReadRangeError>;
@@ -82,23 +88,41 @@ impl OwnerTails for logkeeper::Log {
 pub(super) async fn held_wait<T: OwnerTails + ?Sized>(tails: Arc<T>, range: FeedKeyRange, cursor: OwnerCursor) -> HeldWait {
     let mut refused_on = None;
     loop {
-        let routing = tails.routes(&range, &cursor.stream).await.map_err(ReadRangeError::KeeperRefused)?;
-        let Some(route) = routing.routes.into_iter().find(|route| route.stream == cursor.stream) else {
-            return Ok(AdvanceWait::Advanced);
+        let route = current_route(tails.as_ref(), &range, &cursor.stream).await?;
+        let owned = route.as_ref().is_some_and(|(_, owners)| owners.contains(&cursor.owner));
+        let again = route == refused_on;
+        let held_on = match routed(route, owned, again) {
+            Routed::Left => return Ok(AdvanceWait::Advanced),
+            Routed::Refused => return Err(ReadRangeError::KeeperRefused(Refusal::Busy)),
+            Routed::Hold(route) => route,
         };
-        if !route.owners.contains(&cursor.owner) {
-            return Ok(AdvanceWait::Advanced);
+        if let Some(wait) = told(tails.hold(held_on.0, &cursor, HOLD).await) {
+            return wait;
         }
-        let routed = (routing.view, route.owners);
-        if refused_on.as_ref() == Some(&routed) {
-            return Err(ReadRangeError::KeeperRefused(Refusal::Busy));
-        }
-        match tails.hold(routed.0, &cursor, HOLD).await {
-            Ok(HeldAdvance::Advanced { .. }) => return Ok(AdvanceWait::Advanced),
-            Ok(HeldAdvance::Elapsed) => return Ok(AdvanceWait::Elapsed),
-            Err(Refusal::Busy) => refused_on = Some(routed),
-            Err(refusal) => return Err(ReadRangeError::KeeperRefused(refusal)),
-        }
+        refused_on = Some(held_on);
+    }
+}
+
+/// The current view and the owners that hold `stream` in it, or nothing where the stream left the view.
+async fn current_route<T: OwnerTails + ?Sized>(
+    tails: &T, range: &FeedKeyRange, stream: &AdvanceStream,
+) -> Result<Option<(u64, Vec<KeeperId>)>, ReadRangeError> {
+    let AdvanceRouting { view, routes } = tails.routes(range, stream).await.map_err(ReadRangeError::KeeperRefused)?;
+    Ok(routes.into_iter().find(|route| route.stream == *stream).map(|route| (view, route.owners)))
+}
+
+/// What the answer of the owner tells the subscribers, or nothing where the owner was busy.
+fn told(answer: ReadResult<HeldAdvance>) -> Option<HeldWait> {
+    let busy = matches!(answer, Err(Refusal::Busy));
+    let advanced = answer.map(|held| match held {
+        HeldAdvance::Advanced { .. } => true,
+        HeldAdvance::Elapsed => false,
+    });
+    match after_hold(advanced, busy) {
+        AfterHold::Advanced => Some(Ok(AdvanceWait::Advanced)),
+        AfterHold::Elapsed => Some(Ok(AdvanceWait::Elapsed)),
+        AfterHold::RouteAgain => None,
+        AfterHold::Refused(refusal) => Some(Err(ReadRangeError::KeeperRefused(refusal))),
     }
 }
 
@@ -132,7 +156,7 @@ where
         if let Some(read) = open.flights.get(&key).and_then(|flight| flight.read.upgrade()) {
             return read;
         }
-        open.started += 1;
+        open.started = next_flight(open.started);
         let id = open.started;
         let landing = Landing { open: Arc::downgrade(&self.open), key: Some(key.clone()), id };
         let read = start();
@@ -164,7 +188,7 @@ impl<K: Hash + Eq, V> Drop for Landing<K, V> {
     fn drop(&mut self) {
         let (Some(open), Some(key)) = (self.open.upgrade(), self.key.take()) else { return };
         let mut open = open.lock();
-        if open.flights.get(&key).is_some_and(|flight| flight.id == self.id) {
+        if lands(open.flights.get(&key).map(|flight| flight.id), self.id) {
             open.flights.remove(&key);
         }
     }

@@ -1,10 +1,14 @@
+#[path = "section_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod section_step;
+
 use bincode::Options;
 use rtdb_index::section::SectionKey;
 use rtdb_index::read_token::{SectionCursorToken, TokenPayload};
 use rtdb_value::{coord::Cut, error::Result};
 use serde::{Deserialize, Serialize};
 
-use super::{Query, binding::{before_request, goes_on, joined}};
+use super::{Query, binding::goes_on};
 use crate::Sha256Writer;
 
 /// The first unexamined aggregate prefix, or the end of one examined row candidate.
@@ -35,6 +39,17 @@ pub struct SectionCursor {
     pub position: SectionPosition,
 }
 
+fn context_writer(
+    index: Option<([u8; 32], [u8; 8])>, incarnation: u64, scope: [u8; 32], erasures: [u8; 32],
+) -> Sha256Writer {
+    let domain = section_step::domain(
+        index.is_some(), b"rtdb.read/strict-scan-position/v1\0", b"rtdb.read/section-position/v1\0",
+    );
+    let mut writer = Sha256Writer::with_prefix(domain);
+    writer.update(&section_step::header(index, incarnation.to_be_bytes(), scope, erasures));
+    writer
+}
+
 impl SectionCursor {
     pub fn encode(&self) -> Result<Vec<u8>> {
         encoding().serialize(self).map_err(|_| SectionCursorToken::invalid())
@@ -48,8 +63,7 @@ impl SectionCursor {
     pub fn goes_on(&self, cut: Cut, context: [u8; 32]) -> bool { goes_on((self.cut, self.context), (cut, context)) }
 
     pub fn scan_context(query: &Query, scope: [u8; 32], erasures: [u8; 32], incarnation: u64) -> [u8; 32] {
-        let mut writer = Sha256Writer::with_prefix(b"rtdb.read/strict-scan-position/v1\0");
-        writer.update(&before_request(&[], incarnation.to_be_bytes(), scope, erasures));
+        let mut writer = context_writer(None, incarnation, scope, erasures);
         // A strict scan reads a committed cut (`Query::check`), and `section_after` holds this digest.
         let Query { predicate, shape, staged: _, section_after: _ } = query;
         writer.value(&(predicate, shape));
@@ -59,11 +73,10 @@ impl SectionCursor {
     pub fn context(
         query: &Query, section: &SectionKey, scope: [u8; 32], erasures: [u8; 32], incarnation: u64,
     ) -> [u8; 32] {
-        let mut writer = Sha256Writer::with_prefix(b"rtdb.read/section-position/v1\0");
         // The identity is of the projection, and the predicate names the table.
         let SectionKey { table: _, identity, generation } = section;
-        let index = joined(identity, &generation.to_be_bytes());
-        writer.update(&before_request(&index, incarnation.to_be_bytes(), scope, erasures));
+        let index = (*identity, generation.to_be_bytes());
+        let mut writer = context_writer(Some(index), incarnation, scope, erasures);
         let Query { predicate, shape, staged, section_after: _ } = query;
         writer.value(&(predicate, shape, staged));
         writer.finalize()
@@ -71,7 +84,7 @@ impl SectionCursor {
 }
 
 fn encoding() -> impl Options {
-    bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes().with_limit(SectionCursorToken::MAX_BYTES as u64)
+    bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes().with_limit(section_step::codec_limit(SectionCursorToken::MAX_BYTES))
 }
 
 #[cfg(test)]

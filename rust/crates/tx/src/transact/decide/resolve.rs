@@ -11,6 +11,10 @@ use crate::request::{FamilyResolution, resolution_namespace};
 
 use super::{*, super::adapter_resolve::erasure::{Named, resolution_ops}, author::Engine};
 
+#[path = "resolve_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod resolve_step;
+
 /// A resolution's canonical request is this tag, then its `rtdb.tx.ResolutionAdmission` message. 0xff names wire type
 /// 7, which no protobuf key takes, so no client's canonical request begins with it.
 const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.family-erase.v1\0";
@@ -44,7 +48,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 }
 
 fn canonical_resolution(resolution: &FamilyResolution, dependency: Option<u64>) -> RecordedRequest {
-    let payload = [ADMISSION_DOMAIN, &resolution.admission()].concat();
+    let payload = resolve_step::request_payload(ADMISSION_DOMAIN, &resolution.admission());
     RecordedRequest::order(payload, dependency)
 }
 
@@ -115,23 +119,23 @@ impl ResolvedTransact {
     /// alone (the resolution namespace, which no client's namespace digests to, and its `ResolutionAdmission` canonical
     /// request), never from timing.
     pub fn is_family_erase_resolution(&self) -> bool {
-        self.receipt_namespace == Some(resolution_namespace()) && validate_admission(self).is_ok()
+        resolve_step::in_namespace(self.receipt_namespace, resolution_namespace())
+            && resolve_step::admitted(validate_admission(self))
     }
 }
 
 /// The receipt of the member's resolution of the same erase, where it committed one: a resolution decides once. A fork keeps
 /// the receipts of the database it was forked from, and the key names the member, so it never finds that one's here.
 pub(in crate::transact) fn retry_receipt<'v>(view: &View<'v>, resolution: &FamilyResolution) -> Result<Slot<'v, Receipt>> {
-    if resolution.member != view.cut.basis.database_id() { return Err(invalid_record()); }
+    if !resolve_step::names_member(&resolution.member, &view.cut.basis.database_id()) { return Err(invalid_record()); }
     let (key, fingerprint) = resolution.retry();
     let stored = match view.receipt(key.namespace, &key.key)? {
         Slot::Taken(stored) => stored.body()?,
         Slot::Vacant(vacant) => return Ok(Slot::Vacant(vacant)),
     };
-    if !stored.compare(fingerprint) {
-        return Err(crate::transact::receipts::conflicting_key());
-    }
-    Ok(Slot::Taken(stored.receipt.into_replay()))
+    let receipt = resolve_step::replay_receipt(stored.compare(fingerprint), stored.receipt)
+        .ok_or_else(crate::transact::receipts::conflicting_key)?;
+    Ok(Slot::Taken(receipt.into_replay()))
 }
 
 #[cfg(test)]
@@ -160,6 +164,10 @@ mod tests {
             opened: Default::default(), appended: None,
         };
         validate_admission(&tx)?;
+        assert!(tx.is_family_erase_resolution());
+        let namespace = tx.receipt_namespace.take();
+        assert!(!tx.is_family_erase_resolution());
+        tx.receipt_namespace = namespace;
         tx.check_owner_sections()?;
         let payload = TransactionRecord::Tx(tx.clone()).carried_payload()?;
         let TransactionRecord::Tx(reopened) = TransactionRecord::from_carried(

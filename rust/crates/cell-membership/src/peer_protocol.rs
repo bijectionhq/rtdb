@@ -4,6 +4,10 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+#[path = "frame_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod frame_step;
+
 /// Maximum framed peer message size (64 KiB).
 pub const MAX_PEER_FRAME_BYTES: usize = 64 << 10;
 
@@ -27,18 +31,14 @@ impl<'a> PreparedFrame<'a> {
     pub fn encode<T: Serialize>(protocol: &'a str, message: &T) -> Result<Self> {
         let body = serde_json::to_vec(message)
             .map_err(|e| Anomaly::from_code(rtdb_cell_records::errors::PEER_CODEC, e.to_string()))?;
-        let total = 2 + protocol.len() + body.len();
-        if total > MAX_PEER_FRAME_BYTES {
-            return Err(frame_size());
-        }
-        let length = u32::try_from(total).map_err(|_| frame_size())?;
+        let length = frame_step::framed_bytes(protocol.len(), body.len(), MAX_PEER_FRAME_BYTES).ok_or_else(frame_size)?;
         Ok(Self { protocol, body, length })
     }
 
     pub async fn write(self, stream: &mut (impl AsyncWrite + Unpin)) -> Result<()> {
-        let proto_len = u16::try_from(self.protocol.len()).map_err(|_| frame_size())?;
+        let (high, low) = frame_step::protocol_header(self.protocol.len()).ok_or_else(frame_size)?;
         stream.write_all(&self.length.to_be_bytes()).await.map_err(io_error)?;
-        stream.write_all(&proto_len.to_be_bytes()).await.map_err(io_error)?;
+        stream.write_all(&[high, low]).await.map_err(io_error)?;
         stream.write_all(self.protocol.as_bytes()).await.map_err(io_error)?;
         stream.write_all(&self.body).await.map_err(io_error)?;
         stream.flush().await.map_err(io_error)?;
@@ -55,22 +55,22 @@ pub async fn read_frame<T: DeserializeOwned>(
     let mut len_buf = [0u8; 4];
     stream.read_exact(&mut len_buf).await.map_err(io_error)?;
     let total = u32::from_be_bytes(len_buf);
-    if total < 2 || total as usize > MAX_PEER_FRAME_BYTES {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, "Invalid peer frame length"));
+    if !frame_step::length_admitted(total, MAX_PEER_FRAME_BYTES) {
+        return Err(malformed("Invalid peer frame length"));
     }
     let buf = rtdb_net::read_stated(stream, total, MAX_PEER_FRAME_BYTES).await.map_err(io_error)?;
-    let Some((protocol, body)) = buf.split_first_chunk::<2>()
-        .and_then(|(proto_len, rest)| rest.split_at_checked(usize::from(u16::from_be_bytes(*proto_len))))
-    else {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, "Truncated protocol header"));
-    };
-    let protocol = std::str::from_utf8(protocol)
-        .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, "Non-UTF8 protocol header"))?;
-    if protocol != expected_protocol {
+    let end = frame_step::protocol_end(&buf).ok_or_else(|| malformed("Truncated protocol header"))?;
+    let (header, body) = buf.split_at(end);
+    let protocol = std::str::from_utf8(header.split_at(2).1).map_err(|_| malformed("Non-UTF8 protocol header"))?;
+    if !frame_step::same_protocol(protocol.as_bytes(), expected_protocol.as_bytes()) {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::PROTOCOL_MISMATCH, format!("Expected peer protocol {expected_protocol}, received {protocol}")));
     }
     serde_json::from_slice(body)
-        .map_err(|e| Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, e.to_string()))
+        .map_err(|e| malformed(&e.to_string()))
+}
+
+fn malformed(message: &str) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, message)
 }
 
 fn frame_size() -> Anomaly {

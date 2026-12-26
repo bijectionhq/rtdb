@@ -10,6 +10,8 @@ use syn::{Attribute, Data, DataEnum, DataStruct, DeriveInput, Fields, Ident, Lit
 
 mod codec_step;
 use codec_step::{EnumForm, RecordForm};
+mod derive_step;
+use derive_step::{VariantTag, variant_tag};
 
 /// Implements `rtdb_value::codec::CanonicalCodec`: the writer and the reader of one record, in declaration order.
 ///
@@ -109,16 +111,17 @@ fn variant_tags(data: &DataEnum) -> syn::Result<Vec<u8>> {
     let mut declares = None;
     for (at, variant) in data.variants.iter().enumerate() {
         let declared = declared_tag(&variant.attrs)?;
-        if !codec_step::declares_alike(declares, declared.is_some()) {
-            return Err(syn::Error::new_spanned(variant, "Either every variant declares its tag or none does"));
-        }
-        declares = Some(declared.is_some());
-        let tag = codec_step::tag_of(declared, at)
-            .ok_or_else(|| syn::Error::new_spanned(variant, "An enum has at most 256 variants"))?;
-        if !codec_step::is_free(&tags, tag) {
-            return Err(syn::Error::new_spanned(variant, "Two variants cannot have one tag"));
-        }
-        tags.push(tag);
+        let refused = match variant_tag(&tags, declares, declared, at) {
+            VariantTag::Takes(tag) => {
+                declares = Some(declared.is_some());
+                tags.push(tag);
+                continue;
+            }
+            VariantTag::Mixed => "Either every variant declares its tag or none does",
+            VariantTag::Full => "An enum has at most 256 variants",
+            VariantTag::Shared => "Two variants cannot have one tag",
+        };
+        return Err(syn::Error::new_spanned(variant, refused));
     }
     Ok(tags)
 }

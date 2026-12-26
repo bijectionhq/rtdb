@@ -5,11 +5,14 @@
 
 #![allow(unexpected_cfgs)]
 
-use std::{cmp::Ordering, collections::BTreeSet};
+#[path = "selector_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selector_step;
+
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::lex_native::compare;
 #[cfg(verus_keep_ghost)]
 use crate::byte_order_keys::byte_strings_are_ordered;
 #[cfg(verus_keep_ghost)]
@@ -115,14 +118,7 @@ impl Selector {
 /// The family a place belongs to: its bytes up to the member separator, a zero byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures in_family(place@, out@)))]
 pub fn family_of(place: &[u8]) -> &[u8] {
-    let mut end = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant end <= place@.len(), forall|i: int| 0 <= i < end ==> #[trigger] place@[i] != 0,
-        decreases place@.len() - end,
-    ))]
-    while end < place.len() && place[end] != 0 {
-        end += 1;
-    }
+    let end = selector_step::family_end(place);
     let family = &place[..end];
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -207,7 +203,7 @@ fn has_a_member(places: &BTreeSet<Vec<u8>>, family: &[u8]) -> bool {
     ))]
     for place in entries {
         let own = family_of(place.as_slice());
-        let member = matches!(compare(own, family), Ordering::Equal);
+        let member = selector_step::same_family(own, family);
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(*all[iter.index@ as int] == *place);
@@ -242,7 +238,7 @@ impl Selector {
         match self {
             Self::Places(places) => {
                 let count = places.len();
-                if count == 0 || count > MAX_SELECTOR_PLACES {
+                if selector_step::invalid_count(count, count > MAX_SELECTOR_PLACES) {
                     return Err("A selector names between one and 64 places");
                 }
                 let entries = places.iter();
@@ -262,7 +258,7 @@ impl Selector {
                         forall|k: int| 0 <= k < iter.index@ ==> (#[trigger] all[k])@.len() <= 65535,
                 ))]
                 for place in entries {
-                    if place.len() > MAX_PLACE_BYTES {
+                    if !selector_step::fits(place.len(), MAX_PLACE_BYTES) {
                         #[cfg(verus_keep_ghost)]
                         proof! {
                             assert(*all[iter.index@ as int] == *place);
@@ -282,22 +278,7 @@ impl Selector {
                 }
                 Ok(())
             }
-            Self::Family(family) => {
-                if family.len() > MAX_PLACE_BYTES {
-                    return Err("A selected family is too long");
-                }
-                let own = family_of(family.as_slice());
-                if own.len() < family.len() {
-                    #[cfg(verus_keep_ghost)]
-                    proof! { assert(family@[own@.len() as int] == 0u8); }
-                    return Err("A family holds no member separator");
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert forall|i: int| 0 <= i < family@.len() implies family@[i] != 0u8 by { assert(own@[i] != 0); }
-                }
-                Ok(())
-            }
+            Self::Family(family) => selector_step::check_family(family.as_slice(), MAX_PLACE_BYTES),
         }
     }
 
@@ -348,7 +329,7 @@ impl Selector {
                     out
                 }
                 Self::Family(named) => {
-                    let out = matches!(compare(family.as_slice(), named.as_slice()), Ordering::Equal);
+                    let out = selector_step::same_family(family.as_slice(), named.as_slice());
                     #[cfg(verus_keep_ghost)]
                     proof! {
                         if out && self.lawful() {
@@ -367,5 +348,22 @@ impl Selector {
                 }
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Selector, family_of};
+
+    #[test]
+    fn family_matches_only_the_complete_prefix_before_the_first_separator() {
+        let place = vec![1, 2, 0, 3, 0];
+        assert_eq!(family_of(&place), &[1, 2]);
+        let places = Selector::Places([place].into());
+        assert!(places.overlaps(&Selector::Family(vec![1, 2])));
+        assert!(!places.overlaps(&Selector::Family(vec![1])));
+        assert!(!places.overlaps(&Selector::Family(vec![1, 3])));
+        assert!(Selector::Family(vec![1, 2, 0]).check().is_err());
+        assert!(Selector::Family(Vec::new()).check().is_ok());
     }
 }

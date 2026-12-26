@@ -1,0 +1,615 @@
+{
+  "summary": "Pure decisions for step meters, dated readings, single-log owner archives, shared advance reads, bound-ordered merges and weighted caches.",
+  "caller_sources": [
+    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/blob/src/object/reading.rs",
+    "rust/crates/cell/src/head_access/owner_archive.rs",
+    "rust/crates/host/src/logkeeper_logs/advance_reads.rs",
+    "rust/crates/query-scan/src/bound_merge.rs",
+    "rust/crates/budget/src/lru.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::counter_step::opened": "rust/crates/host/src/metrics/counter_step.rs",
+    "proof::counter_step::settled": "rust/crates/host/src/metrics/counter_step.rs",
+    "proof::counter_step::rolled": "rust/crates/host/src/metrics/counter_step.rs",
+    "proof::counter_step::values_rolled": "rust/crates/host/src/metrics/counter_step.rs",
+    "proof::counter_step::pairs_rolled": "rust/crates/host/src/metrics/counter_step.rs",
+    "proof::counter_step::reader_rolls": "rust/crates/host/src/metrics/counter_step.rs",
+    "proof::counter_step::no_values": "rust/crates/host/src/metrics/counter_step.rs",
+    "proof::counter_step::tallied": "rust/crates/host/src/metrics/counter_step.rs",
+    "proof::reading_step::spanned": "rust/crates/blob/src/object/reading_step.rs",
+    "proof::reading_step::began": "rust/crates/blob/src/object/reading_step.rs",
+    "proof::reading_step::ended": "rust/crates/blob/src/object/reading_step.rs",
+    "proof::reading_step::narrowed": "rust/crates/blob/src/object/reading_step.rs",
+    "proof::owner_archive_step::is_home": "rust/crates/cell/src/head_access/owner_archive_step.rs",
+    "proof::owner_archive_step::refusal": "rust/crates/cell/src/head_access/owner_archive_step.rs",
+    "proof::owner_archive_step::head_refusal": "rust/crates/cell/src/head_access/owner_archive_step.rs",
+    "proof::owner_archive_step::counter_refusal": "rust/crates/cell/src/head_access/owner_archive_step.rs",
+    "proof::owner_archive_step::named_database": "rust/crates/cell/src/head_access/owner_archive_step.rs",
+    "proof::owner_archive_step::installed_version": "rust/crates/cell/src/head_access/owner_archive_step.rs",
+    "proof::advance_reads_step::is_handed_off": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+    "proof::advance_reads_step::routed": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+    "proof::advance_reads_step::after_hold": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+    "proof::advance_reads_step::next_flight": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+    "proof::advance_reads_step::lands": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+    "proof::bound_merge_step::has_ordered_head": "rust/crates/query-scan/src/bound_merge_step.rs",
+    "proof::bound_merge_step::reads_exact": "rust/crates/query-scan/src/bound_merge_step.rs",
+    "proof::bound_merge_step::is_drained": "rust/crates/query-scan/src/bound_merge_step.rs",
+    "proof::bound_merge_step::head_of": "rust/crates/query-scan/src/bound_merge_step.rs",
+    "proof::bound_merge_step::leading_head": "rust/crates/query-scan/src/bound_merge_step.rs",
+    "proof::bound_merge_step::stated_bound": "rust/crates/query-scan/src/bound_merge_step.rs",
+    "proof::bound_merge_step::bounds_order": "rust/crates/query-scan/src/bound_merge_step.rs",
+    "proof::bound_merge_step::is_before": "rust/crates/query-scan/src/bound_merge_step.rs",
+    "proof::lru_step::charged": "rust/crates/budget/src/lru_step.rs",
+    "proof::lru_step::is_admissible": "rust/crates/budget/src/lru_step.rs",
+    "proof::lru_step::admitted": "rust/crates/budget/src/lru_step.rs",
+    "proof::lru_step::is_crowded": "rust/crates/budget/src/lru_step.rs",
+    "proof::lru_step::used_with": "rust/crates/budget/src/lru_step.rs",
+    "proof::lru_step::used_without": "rust/crates/budget/src/lru_step.rs",
+    "proof::lru_step::next_age": "rust/crates/budget/src/lru_step.rs",
+    "proof::laws::a_closed_meter_stands_for_good": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::a_poll_repeated_in_one_step_changes_nothing": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::a_poll_never_goes_back": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::a_kept_count_is_shown_or_goes_on": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::a_counter_owner_has_the_head": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::both_refusals_name_one_cut": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::only_a_first_head_leads": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::only_a_bounded_head_states_a_bound": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::one_of_two_bounds_covers_the_other": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::a_cache_with_room_counts_exactly": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::every_entry_takes_room": "verification/verus/w24_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c04_counter_opened": {
+      "defect": "Opens a meter in the first step whatever the time.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "find": "position: step_index(now) }",
+          "replace": "position: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_counter_settled": {
+      "defect": "Keeps the old state where a step ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "find": "        Some(new) => new,\n",
+          "replace": "        Some(_) => held,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_counter_rolled": {
+      "defect": "Forgets the last whole step where no step ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "find": "Turn { previous, current, position })",
+          "replace": "Turn { previous: empty, current, position })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "function": "rolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_counter_values_rolled": {
+      "defect": "Keeps the count of a step that no poll closed in time.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "find": "rolled(position, now, closing, false, previous",
+          "replace": "rolled(position, now, closing, true, previous"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "function": "values_rolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_counter_pairs_rolled": {
+      "defect": "Drops the count of a step that no poll closed in time.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "find": "rolled(position, now, closing, true, previous",
+          "replace": "rolled(position, now, closing, false, previous"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "function": "pairs_rolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_counter_reader_rolls": {
+      "defect": "Rolls a closed meter.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "find": "    step && !is_closed(position)\n",
+          "replace": "    step\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "function": "reader_rolls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_counter_no_values": {
+      "defect": "Counts one value that never came.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "find": "    (0, zero)\n",
+          "replace": "    (1, zero)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "function": "no_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_counter_tallied": {
+      "defect": "Leaves the count of values as it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "find": "    (counted(count), sum)\n",
+          "replace": "    (count, sum)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "function": "tallied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_reading_spanned": {
+      "defect": "Lets a reading end before it began.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/reading_step.rs",
+          "find": "    Span { since, answered }\n",
+          "replace": "    Span { since, answered: Observed(0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/reading_step.rs",
+          "function": "spanned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_reading_began": {
+      "defect": "States another beginning.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/reading_step.rs",
+          "find": "    span.since\n",
+          "replace": "    ReadSince(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/reading_step.rs",
+          "function": "began",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_reading_ended": {
+      "defect": "States another end.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/reading_step.rs",
+          "find": "    span.answered\n",
+          "replace": "    Observed(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/reading_step.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_reading_narrowed": {
+      "defect": "Takes the place of the other reading even if it is later.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/reading_step.rs",
+          "find": "since: span.since.earliest(other)",
+          "replace": "since: other"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/reading_step.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_advance_reads_is_handed_off": {
+      "defect": "Holds at an owner that left the stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "    !(routed && owned)\n",
+          "replace": "    !routed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "function": "is_handed_off",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_advance_reads_routed": {
+      "defect": "Holds again on the routes on which the owner refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "if again { Routed::Refused } else { Routed::Hold(held) }",
+          "replace": "Routed::Hold(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "function": "routed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_advance_reads_after_hold": {
+      "defect": "Tells an elapsed hold as an advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "if advanced { AfterHold::Advanced } else { AfterHold::Elapsed }",
+          "replace": "AfterHold::Advanced"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "function": "after_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_advance_reads_next_flight": {
+      "defect": "Gives two reads one number.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "{ 0 } else { started + 1 }",
+          "replace": "{ 0 } else { started }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "function": "next_flight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_advance_reads_lands": {
+      "defect": "Takes a later read out of the map.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "        Some(id) => id == own,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
+          "function": "lands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_bound_merge_has_ordered_head": {
+      "defect": "Makes a merge without an ordered head.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "find": "    heads > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "function": "has_ordered_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_bound_merge_reads_exact": {
+      "defect": "Passes over the last exact read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "find": "    exact > 0\n",
+          "replace": "    exact > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "function": "reads_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_bound_merge_is_drained": {
+      "defect": "Ends a merge whose heads have rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "find": "    !reads_exact(exact) && !live\n",
+          "replace": "    !reads_exact(exact)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "function": "is_drained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_bound_merge_head_of": {
+      "defect": "Ends a head that is not read yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "find": "        None => Head::Unread,\n",
+          "replace": "        None => Head::Spent,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "function": "head_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_bound_merge_leading_head": {
+      "defect": "Lets a head without a bound lead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "find": "Turn::First(at) => Some(at),\n        Turn::Exact | Turn::Unread(_) | Turn::Done => None,",
+          "replace": "Turn::First(at) | Turn::Unread(at) => Some(at),\n        Turn::Exact | Turn::Done => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "function": "leading_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_bound_merge_stated_bound": {
+      "defect": "Loses the bound of a head.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "find": "            Head::Bounded(bound) => Some(bound),\n",
+          "replace": "            Head::Bounded(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "function": "stated_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_bound_merge_bounds_order": {
+      "defect": "Breaks a tie the wrong way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "find": "tie(descending, left, right),",
+          "replace": "tie(descending, right, left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "function": "bounds_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_bound_merge_is_before": {
+      "defect": "Lets an equal bound precede.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "find": "        Order::Less => true,\n        Order::Equal | Order::Greater => false,",
+          "replace": "        Order::Less | Order::Equal => true,\n        Order::Greater => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "function": "is_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_lru_charged": {
+      "defect": "Makes an entry of no weight free.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "    if weight == 0 { 1 } else { weight }\n}\n\n#[",
+          "replace": "    weight\n}\n\n#["
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "charged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_lru_is_admissible": {
+      "defect": "Keeps out an entry that takes the whole budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "    weight <= capacity\n",
+          "replace": "    weight < capacity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "is_admissible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_lru_admitted": {
+      "defect": "Admits an entry above the whole budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "if is_admissible(taken, capacity) { Some(taken) } else { None }",
+          "replace": "Some(taken)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_lru_is_crowded": {
+      "defect": "Evicts for an entry that fits exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "used > capacity - weight\n",
+          "replace": "used >= capacity - weight\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "is_crowded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_lru_used_with": {
+      "defect": "Does not count a new entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "{ used + weight } else { usize::MAX }",
+          "replace": "{ used } else { usize::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "used_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_lru_used_without": {
+      "defect": "Still counts an entry that went.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "{ used - weight } else { 0 }",
+          "replace": "{ used } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "used_without",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c04_lru_next_age": {
+      "defect": "Gives two entries one age.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "{ age + 1 } else { age }",
+          "replace": "{ age } else { age }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "next_age",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

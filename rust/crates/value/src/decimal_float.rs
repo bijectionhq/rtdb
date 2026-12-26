@@ -1,6 +1,10 @@
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 
+#[path = "decimal_float_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decimal_float_step;
+
 /// Rounds a big-endian two's-complement coefficient times ten to the negated scale to binary64.
 /// Underflow preserves the sign and overflow produces the matching infinity.
 pub fn decimal_bytes_to_f64(coefficient: &[u8], scale: i32) -> f64 {
@@ -10,13 +14,13 @@ pub fn decimal_bytes_to_f64(coefficient: &[u8], scale: i32) -> f64 {
 /// Rounds the same decimal once to binary32, which a step through binary64 would round twice.
 #[allow(clippy::expect_used, reason = "The text is an integer and an exponent, which every float parser reads.")]
 pub fn decimal_bytes_to_f32(coefficient: &[u8], scale: i32) -> f32 {
-    let text = format!("{}e{}", BigInt::from_signed_bytes_be(coefficient), -i64::from(scale));
+    let text = format!("{}e{}", BigInt::from_signed_bytes_be(coefficient), decimal_float_step::exponent(scale));
     text.parse().expect("an integer with an exponent is a number")
 }
 
 /// Rounds a signed 128-bit decimal coefficient times ten to the negated scale to binary64.
 pub fn decimal_i128_to_f64(unscaled: i128, scale: u8) -> f64 {
-    decimal_parts_to_f64(BigInt::from(unscaled), i32::from(scale))
+    decimal_parts_to_f64(BigInt::from(unscaled), decimal_float_step::decimal_scale(scale))
 }
 
 #[allow(clippy::expect_used, reason = "The denominator is a power of ten, so the ratio always has a nearest binary64.")]
@@ -24,21 +28,24 @@ pub fn decimal_parts_to_f64(coefficient: BigInt, scale: i32) -> f64 {
     if coefficient.is_zero() {
         return 0.0;
     }
-    let sign = if coefficient.is_negative() { -1.0 } else { 1.0 };
-    if scale < -308 {
-        return sign * f64::INFINITY;
+    let negative = coefficient.is_negative();
+    if decimal_float_step::overflows(scale) {
+        return f64::from_bits(decimal_float_step::infinity_bits(negative));
     }
-    if scale <= 0 {
-        return float_integer(&(coefficient * BigInt::from(10).pow(scale.unsigned_abs())));
+    let power = decimal_float_step::power(scale);
+    if decimal_float_step::integer_scale(scale) {
+        return float_integer(&(coefficient * BigInt::from(10).pow(power)));
     }
-    if u64::from(scale.unsigned_abs()) * 3 > coefficient.bits().saturating_add(1075) {
-        return sign * 0.0;
+    if decimal_float_step::underflows(power, coefficient.bits()) {
+        return f64::from_bits(decimal_float_step::sign_bit(negative));
     }
-    let ratio = num_rational::BigRational::new_raw(coefficient, BigInt::from(10).pow(scale.unsigned_abs()));
+    let ratio = num_rational::BigRational::new_raw(coefficient, BigInt::from(10).pow(power));
     ratio.to_f64().expect("a finite nonzero denominator defines a numeric quotient")
 }
 
-pub fn float_integer(value: &BigInt) -> f64 { value.to_f64().unwrap_or_else(||if value.is_negative() { f64::NEG_INFINITY } else { f64::INFINITY }) }
+pub fn float_integer(value: &BigInt) -> f64 {
+    value.to_f64().unwrap_or_else(|| f64::from_bits(decimal_float_step::infinity_bits(value.is_negative())))
+}
 
 #[test]
 fn decimal_rounding_matches_binary64_parsing_at_extreme_scales() {

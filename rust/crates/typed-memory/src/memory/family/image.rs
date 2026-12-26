@@ -1,6 +1,11 @@
 //! An offline image of a quiescent directory. Authenticate every live member
 //! before parsing the directory. All mutable histories and erase ledgers are
 //! constructed off to the side and returned together only after validation.
+
+#[path = "image_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod image_step;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
@@ -8,7 +13,7 @@ use std::{
 
 use rtdb_crypto::row_iid::RowIidKey;
 use rtdb_index::read_token::{TokenPayload, TokenSealer};
-use rtdb_value::{coord::DatabaseId, error::Anomaly};
+use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
 use sha2::{Digest as _, Sha256};
 
 use super::{Families, Id, MemoryDatabase};
@@ -24,6 +29,7 @@ impl TokenPayload for FamilyDigest {
     fn invalid() -> Anomaly { invalid() }
 }
 
+type Parents = BTreeMap<Id, Option<(DatabaseId, Version)>>;
 type Members = BTreeMap<Id, MemoryDatabase>;
 
 /// Mutable leases never cross an image boundary. Only live direct parents
@@ -31,11 +37,11 @@ type Members = BTreeMap<Id, MemoryDatabase>;
 pub(super) fn link_births(ledger: &Family, live: &mut Members) -> Result<(), Anomaly> {
     for (id, parent, active) in ledger.snapshot_parents() {
         let Some((parent, cut)) = parent else { continue };
-        if !active || !live.contains_key(&parent.0) { continue; }
+        if !image_step::needs_lease(active, live.contains_key(&parent.0)) { continue; }
         let mut child = live.remove(&id.0).ok_or_else(invalid)?;
         let source = live.get(&parent.0).ok_or_else(invalid)?;
-        if cut.0 < source.retained_floor().0 || cut.0 > source.head || child.birth != cut.0
-            || child.inherited_restore != source.inherited_through(cut.0)
+        if !image_step::cut_retained(source.retained_floor().0, source.head, cut.0)
+            || !image_step::birth_matches(cut.0, child.birth, child.inherited_restore == source.inherited_through(cut.0))
         { return Err(invalid()); }
         source.retention.link_birth(cut.0, &mut child.retention);
         live.insert(id.0, child);
@@ -54,11 +60,21 @@ impl Families {
         for db in members {
             if live.insert(db.id, db).is_some() { return Err(invalid()); }
         }
-        if live.is_empty() || !self.members.keys().eq(live.keys()) { return Err(invalid()); }
+        if !image_step::full_roster(live.len(), self.members.keys().eq(live.keys())) { return Err(invalid()); }
         let mut bytes = MAGIC.to_vec();
         bytes.extend_from_slice(&FORMAT.to_le_bytes());
         let out = &mut bytes;
         snapshot_write!(out, self.snapshot()?);
+        self.write_families(&live, out)?;
+        let digest = Sha256::digest(&bytes);
+        for (&id, db) in &live {
+            let tag = TokenSealer::new(id).seal::<FamilyDigest>(FORMAT.into(), &db.key, &digest)?;
+            bytes.extend_from_slice(&tag.into_bytes());
+        }
+        Ok(bytes)
+    }
+
+    fn write_families(&self, live: &BTreeMap<Id, &MemoryDatabase>, out: &mut Vec<u8>) -> Result<(), Anomaly> {
         for (&root, roster) in &self.roots {
             let first = *roster.values().next().ok_or_else(invalid)?;
             let anchor = live.get(&first).ok_or_else(invalid)?;
@@ -69,7 +85,7 @@ impl Families {
             ledger.encode_full_snapshot(DatabaseId(first), out)?;
             for id in roster.values() {
                 let db = live.get(id).ok_or_else(invalid)?;
-                if !Arc::ptr_eq(&db.erasures, &anchor.erasures) || !db.row_iids.same_key(&anchor.row_iids) {
+                if !image_step::same_lineage(Arc::ptr_eq(&db.erasures, &anchor.erasures), db.row_iids.same_key(&anchor.row_iids)) {
                     return Err(invalid());
                 }
                 let mut record = Vec::new();
@@ -77,12 +93,7 @@ impl Families {
                 snapshot_write!(out, (id, record));
             }
         }
-        let digest = Sha256::digest(&bytes);
-        for (&id, db) in &live {
-            let tag = TokenSealer::new(id).seal::<FamilyDigest>(FORMAT.into(), &db.key, &digest)?;
-            bytes.extend_from_slice(&tag.into_bytes());
-        }
-        Ok(bytes)
+        Ok(())
     }
 
     /// Reopen the exact live roster, each member with its own token key and
@@ -91,39 +102,27 @@ impl Families {
     pub fn from_full_snapshot_bytes(
         keys: &BTreeMap<Id, [u8; 32]>, bytes: &[u8],
     ) -> Result<(Self, BTreeMap<Id, MemoryDatabase>), Anomaly> {
-        if keys.is_empty() { return Err(invalid()); }
-        let tags_len = FamilyDigest::MAX_SEALED_BYTES.checked_mul(keys.len()).ok_or_else(invalid)?;
-        let (body, tags) = bytes.split_at(bytes.len().checked_sub(tags_len).ok_or_else(invalid)?);
-        let body_after_magic = body.strip_prefix(MAGIC.as_slice()).ok_or_else(invalid)?;
-        let (version, mut rest) = body_after_magic.split_first_chunk::<2>().ok_or_else(invalid)?;
-        let version = u16::from_le_bytes(*version);
-        if version != FORMAT {
-            return Err(other_format(format_args!("family format {version}"), format_args!("family format {FORMAT}")));
-        }
-        let digest = Sha256::digest(body);
-        for ((&id, key), tag) in keys.iter().zip(tags.chunks_exact(FamilyDigest::MAX_SEALED_BYTES)) {
-            let expected = TokenSealer::new(id).open::<FamilyDigest>(FORMAT.into(), key, tag)?;
-            if expected.as_slice() != &digest[..] { return Err(invalid()); }
-        }
+        let mut rest = authenticate(keys, bytes)?;
         let input = &mut rest;
         let directory: Vec<u8> = snapshot_read!(input);
         let index = Self::reopen(&directory)?;
         if !index.members.keys().eq(keys.keys()) { return Err(invalid()); }
         let mut live = Members::new();
-        for (&root, roster) in &index.roots {
+        index.read_families(keys, input, &mut live)?;
+        if !input.is_empty() { return Err(invalid()); }
+        Ok((index, live))
+    }
+
+    fn read_families(
+        &self, keys: &BTreeMap<Id, [u8; 32]>, input: &mut &[u8], live: &mut Members,
+    ) -> Result<(), Anomaly> {
+        for (&root, roster) in &self.roots {
             let first = *roster.values().next().ok_or_else(invalid)?;
-            let (given, wrapped): (Id, Vec<u8>) = snapshot_read!(input);
-            if given != root { return Err(invalid()); }
-            let anchor = keys.get(&first).ok_or_else(invalid)?;
-            let lineage = Arc::new(RowIidKey::open_snapshot(anchor, &root, &wrapped).map_err(|_| invalid())?);
-            if let Some(key) = keys.get(&root) {
-                let derived = RowIidKey::derive(key).map_err(|_| invalid())?;
-                if !derived.same_key(&lineage) { return Err(invalid()); }
-            }
+            let lineage = read_lineage(keys, input, root, first)?;
             let mut heads = BTreeMap::new();
             let mut histories = BTreeMap::new();
             for &id in roster.values() {
-                heads.insert(DatabaseId(id), index.head_at(id, index.epoch).ok_or_else(invalid)?);
+                heads.insert(DatabaseId(id), self.head_at(id, self.epoch).ok_or_else(invalid)?);
                 histories.insert(DatabaseId(id), Arc::new(MemberHistory::default()));
             }
             let ledger = Arc::new(Mutex::new(Family::decode_cohort(&heads, &histories, input)?));
@@ -138,11 +137,10 @@ impl Families {
                 if live.insert(id, db).is_some() { return Err(invalid()); }
             }
             let ledger = ledger.lock().expect("new memory erase ledger");
-            index.validate_family(root, &ledger, |id| live.get(&id))?;
-            link_births(&ledger, &mut live)?;
+            self.validate_family(root, &ledger, |id| live.get(&id))?;
+            link_births(&ledger, live)?;
         }
-        if !input.is_empty() { return Err(invalid()); }
-        Ok((index, live))
+        Ok(())
     }
 
     fn validate_family<'a>(
@@ -155,35 +153,83 @@ impl Families {
             } else if self.retired.get(&id.0) != Some(&root) {
                 return Err(invalid());
             }
-            if parent.is_none() != (id.0 == root) { return Err(invalid()); }
+            if !image_step::parent_shape(parent.is_some(), id.0 == root) { return Err(invalid()); }
             parents.insert(id.0, parent);
         }
-        for (&id, parent) in &parents {
-            let mut ancestors = BTreeSet::new();
-            let mut next = *parent;
-            while let Some((ancestor, _)) = next {
-                if !ancestors.insert(ancestor.0) { return Err(invalid()); }
-                next = *parents.get(&ancestor.0).ok_or_else(invalid)?;
-            }
+        self.validate_members(&parents, live)?;
+        self.check_roster(root, &parents)
+    }
+
+    fn check_roster(&self, root: Id, parents: &Parents) -> Result<(), Anomaly> {
+        let roster = self.roots.get(&root).ok_or_else(invalid)?;
+        let missing_live = roster.values().any(|id| !parents.contains_key(id));
+        let missing_retired = self.retired.iter().any(|(id, origin)| *origin == root && !parents.contains_key(id));
+        if !image_step::roster_complete(missing_live, missing_retired) { return Err(invalid()); }
+        Ok(())
+    }
+
+    fn validate_members<'a>(
+        &self, parents: &Parents,
+        live: impl Fn(Id) -> Option<&'a MemoryDatabase>,
+    ) -> Result<(), Anomaly> {
+        for (&id, parent) in parents {
+            let ancestors = ancestor_set(parents, parent)?;
             let Some(entry) = self.members.get(&id) else { continue };
             let db = live(id).ok_or_else(invalid)?;
             if entry.ancestors != ancestors || db.member.is_none()
-                || parent.map_or(0, |(_, cap)| cap.0) != db.birth
-                || self.head_at(id, self.epoch) != Some(db.head)
-                || entry.heads.front().is_none_or(|(_, pos)| *pos < db.retained_floor().0)
+                || image_step::birth_position(parent.map(|(_, cap)| cap.0)) != db.birth
+                || !image_step::head_matches(
+                    self.head_at(id, self.epoch), db.head, entry.heads.front().map(|(_, pos)| *pos), db.retained_floor().0,
+                )
             {
                 return Err(invalid());
             }
-        }
-        if self.roots.get(&root).ok_or_else(invalid)?.values().any(|id| !parents.contains_key(id))
-            || self.retired.iter().any(|(id, origin)| *origin == root && !parents.contains_key(id))
-        {
-            return Err(invalid());
         }
         Ok(())
     }
 }
 
+fn ancestor_set(parents: &Parents, parent: &Option<(DatabaseId, Version)>) -> Result<BTreeSet<Id>, Anomaly> {
+    let mut ancestors = BTreeSet::new();
+    let mut next = *parent;
+    while let Some((ancestor, _)) = next {
+        if !ancestors.insert(ancestor.0) { return Err(invalid()); }
+        next = *parents.get(&ancestor.0).ok_or_else(invalid)?;
+    }
+    Ok(ancestors)
+}
+
+fn read_lineage(
+    keys: &BTreeMap<Id, [u8; 32]>, input: &mut &[u8], root: Id, first: Id,
+) -> Result<Arc<RowIidKey>, Anomaly> {
+    let (given, wrapped): (Id, Vec<u8>) = snapshot_read!(input);
+    if given != root { return Err(invalid()); }
+    let anchor = keys.get(&first).ok_or_else(invalid)?;
+    let lineage = Arc::new(RowIidKey::open_snapshot(anchor, &root, &wrapped).map_err(|_| invalid())?);
+    if let Some(key) = keys.get(&root) {
+        let derived = RowIidKey::derive(key).map_err(|_| invalid())?;
+        if !derived.same_key(&lineage) { return Err(invalid()); }
+    }
+    Ok(lineage)
+}
+
+fn authenticate<'a>(keys: &BTreeMap<Id, [u8; 32]>, bytes: &'a [u8]) -> Result<&'a [u8], Anomaly> {
+    if keys.is_empty() { return Err(invalid()); }
+    let tags_len = FamilyDigest::MAX_SEALED_BYTES.checked_mul(keys.len()).ok_or_else(invalid)?;
+    let (body, tags) = bytes.split_at(image_step::body_length(bytes.len(), tags_len).ok_or_else(invalid)?);
+    let body_after_magic = body.strip_prefix(MAGIC.as_slice()).ok_or_else(invalid)?;
+    let (version, rest) = body_after_magic.split_first_chunk::<2>().ok_or_else(invalid)?;
+    let version = u16::from_le_bytes(*version);
+    if !image_step::format_matches(version, FORMAT) {
+        return Err(other_format(format_args!("family format {version}"), format_args!("family format {FORMAT}")));
+    }
+    let digest = Sha256::digest(body);
+    for ((&id, key), tag) in keys.iter().zip(tags.chunks_exact(FamilyDigest::MAX_SEALED_BYTES)) {
+        let expected = TokenSealer::new(id).open::<FamilyDigest>(FORMAT.into(), key, tag)?;
+        if expected.as_slice() != &digest[..] { return Err(invalid()); }
+    }
+    Ok(rest)
+}
 
 impl MemoryDatabase {
     /// The durable directory seals this map and the complete roster in a single envelope.

@@ -10,6 +10,11 @@ use crate::memory::sole_charge;
 use crate::row_runs::RowRuns;
 use crate::{BatchWork, invalid, size_error};
 
+#[path = "spans_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spans_step;
+use spans_step as step;
+
 #[derive(Clone)]
 pub enum ColumnSpan<'a> {
     Null(usize),
@@ -29,21 +34,22 @@ impl NullableSpans {
 
     pub(super) fn position(&self, row: usize) -> (usize, usize) {
         let (run, place) = self.runs.place(row);
-        (run, self.runs.item(run).map_or(0, |start| start + place))
+        (run, step::source_row(*self.runs.item(run), place))
     }
 
     pub(super) fn contains(&self, run: usize, end: usize) -> bool {
-        self.runs.reaches(run, end) && self.runs.item(run).is_some()
+        if run >= self.runs.count() { return false; }
+        step::covered(self.runs.reaches(run, end), *self.runs.item(run))
     }
 
     pub(super) fn iter(&self, rows: Range<usize>) -> impl Iterator<Item = (usize, usize)> + '_ {
         let Range { start: from, end: to } = rows;
         (self.runs.at(from)..self.runs.count())
-            .take_while(move |&run| self.runs.start(run) < to)
+            .take_while(move |&run| step::visits_run(self.runs.start(run), to))
             .flat_map(move |run| {
                 let source = *self.runs.item(run);
                 let (start, end) = self.runs.part(run, from, to);
-                (start..end).map(move |place| (run, source.map_or(0, |first| first + place)))
+                (start..end).map(move |place| (run, step::source_row(source, place)))
             })
     }
 }
@@ -58,14 +64,14 @@ fn span_source(
     let column = batch.columns.get(position)?;
     let owner = batch.column_reservation(position);
     let (array, field, logical, owner, rows) = match column {
-        Column::Arrow { array, field, logical } if rows.end <= array.len() => (array, field, logical, owner, rows),
+        Column::Arrow { array, field, logical } if step::arrow_fits(rows.end, array.len()) => (array, field, logical, owner, rows),
         Column::Selected(selection) => {
             let ((array, field, logical, custody), rows) = selection.contiguous_source(rows)?;
-            (array, field, logical, custody.as_ref().unwrap_or(owner), rows)
+            (array, field, logical, step::source_owner(custody.as_ref(), owner), rows)
         }
         _ => return None,
     };
-    (array.data_type() != &DataType::Null).then_some(((array, field, logical, owner), rows))
+    step::lendable(array.data_type() == &DataType::Null, ((array, field, logical, owner), rows))
 }
 
 pub fn lend_column_span(batch: &ColumnBatch, position: usize, rows: Range<usize>, memory: &Arc<MemoryBudget>)
@@ -80,34 +86,65 @@ pub fn lend_column_span(batch: &ColumnBatch, position: usize, rows: Range<usize>
     Ok(Some((Column::Selected(SelectedColumn { sources, cells: SelectedRows::Span(rows) }), reservation)))
 }
 
-pub fn lend_column_spans<'a>(
-    spans: impl Iterator<Item = ColumnSpan<'a>> + Clone, position: usize, rows: usize, context: &dyn BatchWork,
-) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+fn span_layout<'a>(
+    spans: impl Iterator<Item = ColumnSpan<'a>>, position: usize,
+) -> Option<(usize, usize, Option<&'a LogicalType>)> {
     let mut vectors = 0usize;
     let mut null_runs = 0usize;
     let mut in_null_run = false;
     let mut layout = None;
-    for span in spans.clone() {
+    for span in spans {
         let ColumnSpan::Source(batch, rows) = span else {
             null_runs += usize::from(starts_span_run(in_null_run, true));
             in_null_run = true;
             continue;
         };
         let Some(((array, field, logical, _), _)) = span_source(batch, position, rows) else {
-            return Ok(None);
+            return None;
         };
-        if array.data_type() != field.data_type() || *layout.get_or_insert((field, logical)) != (field, logical) {
-            return Ok(None);
+        let same = *layout.get_or_insert((field, logical)) == (field, logical);
+        if !step::compatible_layout(array.data_type() == field.data_type(), same) {
+            return None;
         }
         vectors += 1;
         in_null_run = false;
     }
+    Some((step::run_count(vectors, null_runs), vectors, layout.and_then(|(_, logical)| logical.as_ref())))
+}
+
+fn span_parts(span: ColumnSpan<'_>, position: usize) -> Result<(usize, Option<usize>, Option<StoredVector>)> {
+    Ok(match span {
+        ColumnSpan::Null(len) => (len, None, None),
+        ColumnSpan::Source(batch, rows) => {
+            let ((array, field, logical, owner), rows) = span_source(batch, position, rows)
+                .ok_or_else(|| invalid(crate::errors::FRAGMENT_LAYOUT, "A source span changed while its column was lent"))?;
+            let source = (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)));
+            (rows.len(), Some(rows.start), Some(source))
+        }
+    })
+}
+
+fn append_span(
+    runs: &mut RowRuns<Option<usize>>, sources: &mut Vec<Option<StoredVector>>, span: ColumnSpan<'_>, position: usize,
+) -> Result<()> {
+    let (len, start, source) = span_parts(span, position)?;
+    let after_null = step::last_run(runs.count()).is_some_and(|last| runs.item(last).is_none());
+    let new_run = starts_span_run(after_null, start.is_none());
+    let counted = if new_run { runs.push(len, start) } else { runs.lengthen(len) };
+    if !counted { return Err(size_error()); }
+    if new_run { sources.push(source); }
+    Ok(())
+}
+
+pub fn lend_column_spans<'a>(
+    spans: impl Iterator<Item = ColumnSpan<'a>> + Clone, position: usize, rows: usize, context: &dyn BatchWork,
+) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+    let Some((count, vectors, logical)) = span_layout(spans.clone(), position) else { return Ok(None); };
     for row in 0..rows {
         context.check_cancelled_at(row)?;
     }
 
-    let count = vectors + null_runs;
-    let logical_bytes = layout.and_then(|(_, logical)| logical.as_ref()).map_or(Ok(0), LogicalType::retained_bytes)?;
+    let logical_bytes = logical.map_or(Ok(0), LogicalType::retained_bytes)?;
     let (run_bytes, total) = crate::charge_step::span_charges(
         count, vectors, RowRuns::<Option<usize>>::RUN_BYTES, size_of::<Option<StoredVector>>(), logical_bytes,
     ).ok_or_else(size_error)?;
@@ -116,20 +153,7 @@ pub fn lend_column_spans<'a>(
     let mut runs: RowRuns<Option<usize>> = RowRuns::with_capacity(count);
     let mut sources = Vec::with_capacity(count);
     for span in spans {
-        let (len, start, source) = match span {
-            ColumnSpan::Null(len) => (len, None, None),
-            ColumnSpan::Source(batch, rows) => {
-                let ((array, field, logical, owner), rows) = span_source(batch, position, rows)
-                    .ok_or_else(|| invalid(crate::errors::FRAGMENT_LAYOUT, "A source span changed while its column was lent"))?;
-                let source = (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)));
-                (rows.len(), Some(rows.start), Some(source))
-            }
-        };
-        let after_null = runs.count().checked_sub(1).is_some_and(|last| runs.item(last).is_none());
-        let new_run = starts_span_run(after_null, start.is_none());
-        let counted = if new_run { runs.push(len, start) } else { runs.lengthen(len) };
-        if !counted { return Err(size_error()); }
-        if new_run { sources.push(source); }
+        append_span(&mut runs, &mut sources, span, position)?;
     }
     let end = runs.rows();
     let expansion = RowExpansion::NullableSpans(Arc::new(NullableSpans { runs, reservation }));

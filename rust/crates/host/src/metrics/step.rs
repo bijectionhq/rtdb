@@ -7,22 +7,29 @@ mod carry_step;
 #[path = "turn_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turn_step;
+#[path = "counter_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod counter_step;
 
 use carry_step::reading;
-use rollover_step::{counted, step_index, wrapping_sum};
-use turn_step::{Observation, Turn, observation, turned};
+use counter_step::{no_values, opened, pairs_rolled, reader_rolls, tallied, values_rolled};
+use rollover_step::wrapping_sum;
+use turn_step::{Observation, Turn, observation};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Counter { total: f64, current: f64, previous: f64, position: i64 }
 impl Counter {
-    pub(crate) fn new(now: i64) -> Self { Self { total: 0.0, current: 0.0, previous: 0.0, position: step_index(now) } }
+    pub(crate) fn new(now: i64) -> Self {
+        let Turn { previous, current, position } = opened(now, 0.0);
+        Self { total: 0.0, current, previous, position }
+    }
     pub(crate) fn add(&mut self, amount: u64) { self.total += amount as f64; self.current += amount as f64; }
     pub(crate) fn poll(&mut self, now: i64, closing: bool) {
-        let Some(Turn { previous, current, position }) = turned(self.position, now, closing, false, self.current, 0.0) else { return };
+        let Turn { previous, current, position } = values_rolled(self.position, now, closing, self.previous, self.current, 0.0);
         (self.previous, self.current, self.position) = (previous, current, position);
     }
     pub(crate) fn value(&mut self, now: i64, step: bool) -> f64 {
-        if step { self.poll(now, false); }
+        if reader_rolls(step, self.position) { self.poll(now, false); }
         reading(step, self.previous, self.total)
     }
 }
@@ -46,11 +53,14 @@ impl Number for i64 { fn add(self, other: Self) -> Self { wrapping_sum(self, oth
 impl Number for f64 { fn add(self, other: Self) -> Self { self + other } }
 pub(crate) struct Pair<T> { current: (i64, T), previous: (i64, T), position: i64 }
 impl<T: Number> Pair<T> {
-    pub(crate) fn new(now: i64) -> Self { Self { current: (0, T::default()), previous: (0, T::default()), position: step_index(now) } }
-    pub(crate) fn add(&mut self, value: T) { self.current.0 = counted(self.current.0); self.current.1 = self.current.1.add(value); }
+    pub(crate) fn new(now: i64) -> Self {
+        let Turn { previous, current, position } = opened(now, no_values(T::default()));
+        Self { current, previous, position }
+    }
+    pub(crate) fn add(&mut self, value: T) { self.current = tallied(self.current.0, self.current.1.add(value)); }
     pub(crate) fn poll(&mut self, now: i64, closing: bool) {
-        // What the pair has counted in a skipped step stays for the next whole step.
-        let Some(Turn { previous, current, position }) = turned(self.position, now, closing, true, self.current, (0, T::default())) else { return };
+        let empty = no_values(T::default());
+        let Turn { previous, current, position } = pairs_rolled(self.position, now, closing, self.previous, self.current, empty);
         (self.previous, self.current, self.position) = (previous, current, position);
     }
     pub(crate) fn value(&mut self, now: i64) -> (i64, T) { self.poll(now, false); self.previous }

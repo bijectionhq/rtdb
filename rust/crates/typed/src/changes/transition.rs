@@ -10,6 +10,12 @@ use rtdb_value::coord::Cut;
 use super::{ChangeAction, RowChange, changes_step};
 use crate::{Sha256Writer, filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, ValidTime, Value}};
 
+#[path = "transition_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transition_step;
+use transition_step as step;
+use step::Edit;
+
 /// Zero certifies no matching predecessor, one binds the delivered predecessor.
 /// Absence of the entire value leaves history unknown.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,10 +64,10 @@ pub fn transition_binding(
 // Never bind a representation that the selected stream would change on decode.
 fn stable_cell(value: &Value) -> bool {
     match value {
-        Value::Float64(value) => !value.0.is_nan(),
-        Value::Vector(items) => items.iter().all(|value| !value.0.is_nan()),
-        Value::Point { lon, lat } => !lon.0.is_nan() && !lat.0.is_nan(),
-        Value::Struct(fields) => fields.values().all(|cell| !cell.is_null() && stable_cell(cell)),
+        Value::Float64(value) => step::stable_number(value.0.is_nan()),
+        Value::Vector(items) => items.iter().all(|value| step::stable_number(value.0.is_nan())),
+        Value::Point { lon, lat } => step::stable_point(lon.0.is_nan(), lat.0.is_nan()),
+        Value::Struct(fields) => fields.values().all(|cell| step::stable_member(cell.is_null(), stable_cell(cell))),
         Value::List(items) => items.iter().all(stable_cell),
         _ => true,
     }
@@ -70,7 +76,8 @@ fn stable_cell(value: &Value) -> bool {
 impl<Image: Borrow<Row>> RowChange<Image> {
     fn clear_image(&self, row: &Row) -> bool {
         changes_step::image_is_clear(
-            row.place == self.place && row.id == self.id, row.units.len(), row.expires.is_some(), row.valid == ValidTime::ALWAYS,
+            step::same_address(row.place == self.place, row.id == self.id),
+            row.units.len(), row.expires.is_some(), row.valid == ValidTime::ALWAYS,
         )
     }
 
@@ -82,33 +89,41 @@ impl<Image: Borrow<Row>> RowChange<Image> {
             self.clear_image(row)
                 && (*projection != ChangeProjection::Full || row.conforms(def).is_ok())
         };
-        def.table == self.table && changes_step::transition_source(def.valid_time(), def.reads_written(), self.before.len())
-            && self.before.iter().all(clear) && match &self.action {
-                ChangeAction::Put(after) => clear(after),
-                ChangeAction::Delete => true,
-                _ => false,
-            }
+        let source = changes_step::transition_source(def.valid_time(), def.reads_written(), self.before.len());
+        if !step::source_allowed(def.table == self.table, source) || !self.before.iter().all(clear) {
+            return false;
+        }
+        step::clear_action(match &self.action {
+            ChangeAction::Put(after) => Edit::Put(clear(after)),
+            ChangeAction::Delete => Edit::Delete,
+            ChangeAction::InstantSeries(_) | ChangeAction::Touched | ChangeAction::Erased
+            | ChangeAction::ErasedAddress | ChangeAction::Schema => Edit::Other,
+        })
+    }
+
+    fn image_digest(&self, image: &Image, projection: &ChangeProjection) -> Option<[u8; 32]> {
+        let row = image.borrow();
+        let shape = match projection {
+            ChangeProjection::Full => row.columns.values().all(|cell| !cell.is_null()),
+            ChangeProjection::Columns(names) => row.columns.keys().eq(names),
+            ChangeProjection::Ids => false,
+        };
+        let clear = self.clear_image(row);
+        if !step::bindable(shape, clear) { return None; }
+        row.columns.values().all(stable_cell).then(|| transition_image(row))
     }
 
     /// Bind the selected payload after matching. A bare delete carries no positive evidence.
     pub fn transition(
         &self, selection: &Selection, valid: ValidSelect, commit: Cut, interest: u64, event_key: &[u8],
     ) -> Option<ChangeTransition> {
-        if selection.table != self.table || !selection.admits_place(&self.place)
-            || !changes_step::transition_selection(selection.projection == ChangeProjection::Ids, valid == ValidSelect::All, self.before.len())
-        {
+        let projection = changes_step::transition_selection(
+            selection.projection == ChangeProjection::Ids, valid == ValidSelect::All, self.before.len(),
+        );
+        if !step::selection_allowed(selection.table == self.table, selection.admits_place(&self.place), projection) {
             return None;
         }
-        let digest = |image: &Image| {
-            let row = image.borrow();
-            let shape = match &selection.projection {
-                ChangeProjection::Full => row.columns.values().all(|cell| !cell.is_null()),
-                ChangeProjection::Columns(names) => row.columns.keys().eq(names),
-                ChangeProjection::Ids => false,
-            };
-            (shape && self.clear_image(row)
-                && row.columns.values().all(stable_cell)).then(|| transition_image(row))
-        };
+        let digest = |image| self.image_digest(image, &selection.projection);
         let prior = match self.before.first() {
             Some(row) => Some(digest(row)?),
             None => None,

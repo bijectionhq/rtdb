@@ -1,5 +1,10 @@
 use rtdb_value::{logical::LogicalType, ordered::StructFields, value::Value};
 
+#[path = "relation_types_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod relation_types_step;
+use relation_types_step as step;
+
 /// What a column that a later definition added to a typed table shows in the versions written before that definition.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Backfill {
@@ -15,8 +20,8 @@ impl Backfill {
     /// Whether a version of the definition's table, written at `written`, shows the backfill for its stored `cell`. A
     /// version that names no position predates every definition.
     pub fn stands_for(&self, cell: Option<&Value>, written: Option<u64>) -> bool {
-        if self.required { return cell.is_none_or(|cell| matches!(cell, Value::Null | Value::Undefined)); }
-        written.is_none_or(|written| written < self.added)
+        let empty = step::is_empty(cell.map(|cell| matches!(cell, Value::Null | Value::Undefined)));
+        step::is_filled(self.required, empty, written, self.added)
     }
 }
 
@@ -39,7 +44,7 @@ pub fn merge_column_types(left: &StructFields<LogicalType>, right: &StructFields
     let left_absent = absent_type(left);
     let right_absent = absent_type(right);
     left.keys().chain(right.keys()).map(|name| {
-        (name.clone(), left.get(name).unwrap_or(&left_absent).join(right.get(name).unwrap_or(&right_absent)))
+        (name.clone(), step::given(left.get(name), &left_absent).join(step::given(right.get(name), &right_absent)))
     }).collect()
 }
 
@@ -48,7 +53,7 @@ pub fn declare_column_types(rows: &StructFields<LogicalType>, declared: &StructF
     let absent = absent_type(rows);
     let mut types = rows.clone();
     for (name, ty) in declared {
-        let joined = types.get(name).unwrap_or(&absent).join(ty);
+        let joined = step::given(types.get(name), &absent).join(ty);
         types.insert(name.clone(), joined);
     }
     types

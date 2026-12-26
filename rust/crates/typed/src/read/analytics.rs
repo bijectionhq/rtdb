@@ -11,6 +11,11 @@ use crate::filter::Column;
 use crate::workspace::{checked_add_bytes, checked_mul_bytes, with_scratch};
 use rtdb_value::error::Result;
 
+#[path = "analytics_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod analytics_step;
+use analytics_step as step;
+
 pub(super) const ROWS: usize = 128;
 pub(super) const BYTES: usize = 256 * 1024;
 
@@ -25,11 +30,7 @@ impl Candidate<'_> {
     /// value charges, so the decoded fields charge at most the entry length.
     /// `fields` is the per-field overhead across the summary width.
     pub fn ceiling(entry: usize, remaining: &KeyRange, fields: usize) -> usize {
-        256usize.saturating_add(remaining.0.len().max(entry))
-            .saturating_add(remaining.1.len().max(entry.saturating_add(1)))
-            .saturating_add(entry)
-            .saturating_add(fields)
-            .saturating_add(entry.saturating_mul(3))
+        step::ceiling(entry, remaining.0.len(), remaining.1.len(), fields)
     }
 
     pub fn scratch(&self) -> usize {
@@ -37,7 +38,7 @@ impl Candidate<'_> {
         // buffers, selection and weights. Reserve once at peak occupancy.
         let mut bytes = 256 + self.range.0.capacity() + self.range.1.capacity() + self.prefix.key.len();
         for (name, value) in &self.prefix.fields {
-            bytes = bytes.saturating_add(256 + name.len() + 3 * value.charged_bytes());
+            bytes = step::plus(bytes, step::field_charge(name.len(), value.charged_bytes()));
         }
         bytes
     }
@@ -50,24 +51,13 @@ pub(super) struct Selection<'a> {
 
 impl<'a> Selection<'a> {
     pub fn new(def: &'a TableDef, filter: Option<&'a Filter>) -> Self {
-        let mut columns = Vec::new();
-        if let Some(term) = filter
-            && filter_supports_vectorized(term, def)
-            && term.references_only(&|column| matches!(column, Column::Field(_)))
-        {
-            for field in &def.columns {
-                if term.references_only(&|column| !matches!(column, Column::Field(name) if name == &field.name)) {
-                    continue;
-                }
-                if !matches!(field.ty, ColumnType::Int64 | ColumnType::Bool | ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id)
-                    || columns.len() == 16
-                {
-                    columns.clear();
-                    break;
-                }
-                columns.push((field.name.as_str(), &field.ty));
-            }
-        }
+        let columns = match filter {
+            Some(term) if step::projectable(
+                filter_supports_vectorized(term, def),
+                term.references_only(&|column| matches!(column, Column::Field(_))),
+            ) => projected_columns(def, term),
+            Some(_) | None => Vec::new(),
+        };
         Self { filter, columns }
     }
 
@@ -75,38 +65,20 @@ impl<'a> Selection<'a> {
     /// allocated by [`Self::mask`] for `rows`.
     fn arrow_scratch_bytes(&self, rows: &[Candidate<'_>]) -> Result<usize> {
         let count = u64::try_from(rows.len()).map_err(|_| invalid_predicate("Arrow batch row count overflow"))?;
-        let bitmap = count.div_ceil(8);
+        let bitmap = step::bitmap_bytes(count);
         let mut total = checked_add_bytes(bitmap, 64)?; // output BooleanBuffer + alignment
         for &(name, ty) in &self.columns {
             // Validity bitmap + array header alignment per column.
             total = checked_add_bytes(total, checked_add_bytes(bitmap, 128)?)?;
-            let data_bytes = match ty {
-                ColumnType::Int64 => checked_mul_bytes(count, 8)?,
-                ColumnType::Bool => bitmap,
-                ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id => {
-                    let offsets = checked_mul_bytes(checked_add_bytes(count, 1)?, 4)?;
-                    let mut payload = 0u64;
-                    for row in rows {
-                        let len = match row.prefix.fields.get(name) {
-                            Some(Value::Utf8(s)) => s.len(),
-                            Some(Value::Binary(b) | Value::Id(b)) => b.len(),
-                            _ => 0,
-                        };
-                        let len = u64::try_from(len).map_err(|_| invalid_predicate("Arrow column payload overflow"))?;
-                        payload = checked_add_bytes(payload, len)?;
-                    }
-                    checked_add_bytes(offsets, payload)?
-                },
-                _ => return Err(invalid_predicate("A column projection holds only supported fields")),
-            };
-            total = checked_add_bytes(total, data_bytes)?;
+            let data = column_bytes(rows, name, ty, count, bitmap)?;
+            total = checked_add_bytes(total, data)?;
         }
         usize::try_from(total).map_err(|_| invalid_predicate("Arrow scratch exceeds addressable memory"))
     }
 
     pub fn mask(&self, def: &TableDef, rows: &[Candidate<'_>], budget: &mut impl Admission) -> Result<BooleanBuffer> {
         let Some(filter) = self.filter else { return Ok(BooleanBuffer::new_set(rows.len())); };
-        if rows.len() == 1 || self.columns.is_empty() {
+        if step::scalar(rows.len(), self.columns.len()) {
             return Ok(rows.iter().map(|row| row.prefix.matches(filter)).collect());
         }
         let scratch = self.arrow_scratch_bytes(rows)?;
@@ -114,25 +86,7 @@ impl<'a> Selection<'a> {
             let mut arrays = Vec::with_capacity(self.columns.len());
             for &(name, ty) in &self.columns {
                 let values = rows.iter().map(|row| row.prefix.fields.get(name).unwrap_or(&Value::Null));
-                macro_rules! project {
-                    ($array:ty, $pattern:pat => $value:expr) => {{
-                        let array: $array = values.map(|cell| match cell {
-                            Value::Null => Ok(None),
-                            $pattern => Ok(Some($value)),
-                            _ => Err(invalid_predicate("Unexpected ordered field type")),
-                        }).collect::<Result<_>>()?;
-                        Arc::new(array) as ArrayRef
-                    }};
-                }
-                let array = match ty {
-                    ColumnType::Int64 => project!(Int64Array, Value::Int64(v) => *v),
-                    ColumnType::Bool => project!(BooleanArray, Value::Bool(v) => *v),
-                    ColumnType::Utf8 => project!(StringArray, Value::Utf8(v) => v.as_str()),
-                    ColumnType::Binary => project!(BinaryArray, Value::Binary(v) => v.as_slice()),
-                    ColumnType::Id => project!(BinaryArray, Value::Id(v) => v.as_slice()),
-                    _ => return Err(invalid_predicate("A column projection holds only supported fields")),
-                };
-                arrays.push((name, array));
+                arrays.push((name, project_column(ty, values)?));
             }
             let batch = RecordBatch::try_from_iter(arrays)
                 .map_err(|error| invalid_predicate(error.to_string()))?;
@@ -140,6 +94,73 @@ impl<'a> Selection<'a> {
                 .ok_or_else(|| invalid_predicate("A column projection holds only supported filters"))
         })?
     }
+}
+
+fn projected_columns<'a>(def: &'a TableDef, term: &Filter) -> Vec<(&'a str, &'a ColumnType)> {
+    let mut columns = Vec::new();
+    for field in &def.columns {
+        if term.references_only(&|column| !matches!(column, Column::Field(name) if name == &field.name)) {
+            continue;
+        }
+        let supported = matches!(field.ty, ColumnType::Int64 | ColumnType::Bool | ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id);
+        if !step::append_column(supported, columns.len()) { return Vec::new(); }
+        columns.push((field.name.as_str(), &field.ty));
+    }
+    columns
+}
+
+fn column_bytes(rows: &[Candidate<'_>], name: &str, ty: &ColumnType, count: u64, bitmap: u64) -> Result<u64> {
+    match ty {
+        ColumnType::Int64 => checked_mul_bytes(count, 8),
+        ColumnType::Bool => Ok(bitmap),
+        ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id => {
+            let offsets = checked_mul_bytes(checked_add_bytes(count, 1)?, 4)?;
+            checked_add_bytes(offsets, payload_bytes(rows, name)?)
+        }
+        _ => Err(invalid_predicate("A column projection holds only supported fields")),
+    }
+}
+
+fn payload_bytes(rows: &[Candidate<'_>], name: &str) -> Result<u64> {
+    let mut payload = 0u64;
+    for row in rows {
+        let len = match row.prefix.fields.get(name) {
+            Some(Value::Utf8(s)) => s.len(),
+            Some(Value::Binary(b) | Value::Id(b)) => b.len(),
+            _ => 0,
+        };
+        let len = u64::try_from(len).map_err(|_| invalid_predicate("Arrow column payload overflow"))?;
+        payload = checked_add_bytes(payload, len)?;
+    }
+    Ok(payload)
+}
+
+fn project_column<'a>(ty: &ColumnType, values: impl Iterator<Item = &'a Value>) -> Result<ArrayRef> {
+    macro_rules! project {
+        ($array:ty, $pattern:pat => $value:expr) => {{
+            let array: $array = values.map(|cell| match cell {
+                Value::Null => Ok(None),
+                $pattern => Ok(Some($value)),
+                _ => Err(invalid_predicate("Unexpected ordered field type")),
+            }).collect::<Result<_>>()?;
+            Arc::new(array) as ArrayRef
+        }};
+    }
+    Ok(match ty {
+        ColumnType::Int64 => project!(Int64Array, Value::Int64(v) => *v),
+        ColumnType::Bool => project!(BooleanArray, Value::Bool(v) => *v),
+        ColumnType::Utf8 => project!(StringArray, Value::Utf8(v) => v.as_str()),
+        ColumnType::Binary => project!(BinaryArray, Value::Binary(v) => v.as_slice()),
+        ColumnType::Id => project!(BinaryArray, Value::Id(v) => v.as_slice()),
+        _ => return Err(invalid_predicate("A column projection holds only supported fields")),
+    })
+}
+
+#[test]
+fn range_ceiling_and_bitmap_round_outwards() {
+    assert_eq!(step::ceiling(5, 7, 3, 17), 256 + 7 + 6 + 20 + 17);
+    assert_eq!(step::ceiling(usize::MAX, 0, 0, 0), usize::MAX);
+    assert_eq!([0, 1, 8, 9, u64::MAX].map(step::bitmap_bytes), [0, 1, 1, 2, 1 << 61]);
 }
 
 #[test]

@@ -9,6 +9,11 @@ use rtdb_cell_records::records::{ControlRecords, MemberRecord, MemberTag};
 
 use super::Membership;
 
+#[path = "control_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_step;
+use control_step as step;
+
 #[derive(Clone, Copy)]
 pub enum ControlRank<'a> {
     Lifecycle(&'a str),
@@ -39,13 +44,40 @@ impl ControlMember {
 
     pub fn expires_at(&self) -> Millis { self.member.value.expires_at_millis }
 
-    pub fn live_at(&self, now: Millis) -> bool { now < self.member.value.expires_at_millis }
+    pub fn live_at(&self, now: Millis) -> bool { step::is_live(now, self.member.value.expires_at_millis) }
 
     pub fn same_registration(&self, current: &Self) -> bool {
-        self.node() == current.node()
-            && (self.roster_revision == current.roster_revision
-                || (self.member.tag == current.member.tag && self.instance() == current.instance()
-                    && self.addr() == current.addr()))
+        let same_seat = step::is_same_seat(
+            self.member.tag == current.member.tag, self.instance() == current.instance(), self.addr() == current.addr(),
+        );
+        step::is_same_registration(self.node() == current.node(), self.roster_revision == current.roster_revision, same_seat)
+    }
+}
+
+impl<'a> ControlRank<'a> {
+    /// The domain of the draw and the key that it is over.
+    fn draw(self) -> (&'static [u8], &'a str) {
+        match self {
+            Self::Lifecycle(key) => (b"rtdb.cell.lifecycle-control.v1\0", key),
+            Self::RouteAppender(pool) => (b"rtdb.cell.route-appender.v1\0", pool),
+            Self::RegisterDisposal(subject) => (b"rtdb.cell.register-disposal.v1\0", subject),
+            Self::ClassBalance(class) => (b"rtdb.cell.class-balancer.v1\0", class),
+            Self::Reclamation(cell) => (b"rtdb.cell.reclamation.v1\0", cell),
+        }
+    }
+
+    fn order(self, live: &[ControlMember]) -> Vec<ControlMember> {
+        let (domain, key) = self.draw();
+        rtdb_domain::rendezvous::rank(domain, key, live, |member| member.member.value.rank_id()).into_iter().cloned().collect()
+    }
+}
+
+impl ControlQuery<'_> {
+    fn select(self, live: Vec<ControlMember>) -> Vec<ControlMember> {
+        match self {
+            Self::Exact(node) => live.into_iter().filter(|member| member.node() == node).collect(),
+            Self::Ranked(rank) => rank.order(&live),
+        }
     }
 }
 
@@ -65,21 +97,7 @@ impl Membership {
         let live: Vec<_> = roster.value.live(now)
             .map(|member| ControlMember { member, roster_revision: roster.tag.clone() })
             .collect();
-        let ordered = match query {
-            ControlQuery::Exact(node) => live.into_iter().filter(|member| member.node() == node).collect(),
-            ControlQuery::Ranked(rank) => {
-                let (domain, key): (&[u8], &str) = match rank {
-                    ControlRank::Lifecycle(key) => (b"rtdb.cell.lifecycle-control.v1\0", key),
-                    ControlRank::RouteAppender(pool) => (b"rtdb.cell.route-appender.v1\0", pool),
-                    ControlRank::RegisterDisposal(subject) => (b"rtdb.cell.register-disposal.v1\0", subject),
-                    ControlRank::ClassBalance(class) => (b"rtdb.cell.class-balancer.v1\0", class),
-                    ControlRank::Reclamation(cell) => (b"rtdb.cell.reclamation.v1\0", cell),
-                };
-                rtdb_domain::rendezvous::rank(domain, key, &live, |member| member.member.value.rank_id())
-                    .into_iter().cloned().collect()
-            }
-        };
-        Ok(ordered)
+        Ok(query.select(live))
     }
 }
 

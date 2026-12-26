@@ -4,6 +4,10 @@ use std::{sync::Arc, time::Duration};
 
 use bijection_effects::{Monotonic, Tick};
 
+#[path = "dispatch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod dispatch_step;
+
 /// Carry the timeline with the cutoff so probes, retries and their caller spend the same budget.
 #[derive(Clone)]
 pub struct DispatchBudget {
@@ -33,7 +37,7 @@ impl DispatchBudget {
         rtdb_cell_records::timing::ReadBefore::new(self.clock.as_ref(), self.deadline)
     }
 
-    pub fn expired(&self) -> bool { self.clock.now() >= self.deadline }
+    pub fn expired(&self) -> bool { dispatch_step::is_spent(self.clock.now().cmp(&self.deadline)) }
 
     pub async fn elapsed(&self) { self.clock.sleep_until(self.deadline).await }
 

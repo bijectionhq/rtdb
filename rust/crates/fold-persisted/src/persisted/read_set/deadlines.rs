@@ -1,5 +1,10 @@
 use super::*;
 
+#[path = "deadlines_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deadlines_step;
+use deadlines_step as step;
+
 /// The durable armings a read set's deadline seeks name that it has not yet settled ([`ReadSet::unsettled_armings`]),
 /// by row and then by role and arming event.
 #[derive(Clone, Debug, Default)]
@@ -21,7 +26,7 @@ pub fn stored_row_key<'e>(events: impl IntoIterator<Item = &'e StoredEvent>) -> 
 
 impl ReadSet {
     /// Whether the set still lacks the reaction keys its decision checks: [`ReadSet::settle_reaction_keys`] reads them.
-    pub fn needs_reaction_keys(&self) -> bool { self.reaction_keys.is_none() }
+    pub fn needs_reaction_keys(&self) -> bool { step::needs_keys(self.reaction_keys.is_some()) }
 
     /// Reads the single owner's protected columns from its committed deadline root, `roots`, which the caller read from
     /// the database log's head.
@@ -29,16 +34,16 @@ impl ReadSet {
     pub async fn settle_reaction_keys(
         &mut self, deadlines: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, admission: &mut Admission,
     ) -> Result<()> {
-        if self.reaction_keys.is_some() { return Ok(()); }
+        if !self.needs_reaction_keys() { return Ok(()); }
         let enrollments = deadlines.reaction_enrollments(roots).await?;
         let keys = DeclaredReactionKeys::from_interests(enrollments.iter().map(|entry| &entry.interest));
         let layouts: BTreeMap<_, _> = enrollments.iter().filter_map(|entry| {
-            entry.layout().map(|layout| (entry.interest.id, (entry.principal, layout)))
+            step::layout_entry(entry.interest.id, entry.principal, entry.layout())
         }).collect();
         let layout_bytes = (2 * layouts.len() * std::mem::size_of::<
             (uuid::Uuid, (rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout))
         >()) as u64;
-        admission.charge(keys.retained_bytes().saturating_add(layout_bytes))?;
+        admission.charge(step::retained(keys.retained_bytes(), layout_bytes))?;
         self.reaction_keys = Some(keys);
         self.reaction_layouts = layouts;
         Ok(())
@@ -56,28 +61,34 @@ impl ReadSet {
     /// Speculative armings still take their identity from the write that staged them.
     pub fn unsettled_armings(&self, durable: Cut) -> Result<UnsettledArmings> {
         let folded = row_deadlines_table();
-        let mut armings = BTreeMap::new();
+        let mut armings = UnsettledArmings::default();
         for ((table, ..), entries) in &self.seeks {
             if table != &folded { continue; }
             for (_, events) in entries {
-                let Some(event) = events.first() else { continue; };
-                let settled = event.position.and_then(|position| u64::try_from(position.transaction.0).ok())
-                    .map_or(event.system_from <= durable.system_time, |position| position <= durable.basis.position());
-                if !settled { continue; }
-                let StoredOperation::Put(cells) = &event.operation else { continue; };
-                let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue; };
-                if let FoldedRowDeadline::Armed { row, role, armed } = decode_folded_row_deadline(bytes)?
-                    && !self.settled_deadlines.contains_key(&armed.event_id)
-                {
-                    let at = (row.table.clone(), row.iid);
-                    let mut read = self.points.get(&at).into_iter().chain(self.believed.get(&at).map(|held| &held.events));
-                    let Some(row_key) = read.find_map(stored_row_key) else { continue; };
-                    armings.entry(RowAddress { table: row.table, row_key }).or_insert_with(BTreeMap::new)
-                        .insert((role, armed.event_id), armed);
+                if let Some(event) = events.first() {
+                    self.collect_arming(event, &durable, &mut armings)?;
                 }
             }
         }
-        Ok(UnsettledArmings(armings))
+        Ok(armings)
+    }
+
+    fn collect_arming(&self, event: &StoredEvent, durable: &Cut, armings: &mut UnsettledArmings) -> Result<()> {
+        let at = event.position.and_then(|position| step::transaction(position.transaction.0));
+        if !step::durable(at, event.system_from.0, durable.basis.position(), durable.system_time.0) { return Ok(()); }
+        let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+        let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { return Ok(()) };
+        let FoldedRowDeadline::Armed { row, role, armed } = decode_folded_row_deadline(bytes)? else { return Ok(()) };
+        let known = self.settled_deadlines.contains_key(&armed.event_id);
+        let Some(armed) = step::pending(armed, known) else { return Ok(()) };
+        let Some(row_key) = self.arming_key(&row.table, row.iid) else { return Ok(()) };
+        armings.0.entry(RowAddress { table: row.table, row_key }).or_default().insert((role, armed.event_id), armed);
+        Ok(())
+    }
+
+    fn arming_key(&self, table: &TableRef, iid: Iid) -> Option<Vec<u8>> {
+        let at = (table.clone(), iid);
+        self.points.get(&at).into_iter().chain(self.believed.get(&at).map(|held| &held.events)).find_map(stored_row_key)
     }
 
     /// Settles each of `armings` against the head's slots under `roots`, which the caller read from the database log's
@@ -89,7 +100,7 @@ impl ReadSet {
             let slots = deadlines.slots(roots, &row).await?;
             for ((role, id), armed) in roles {
                 let effective = slots.rekeyed_event(&role, armed).or_else(|| {
-                    slots.get(&role).map(|slot| slot.schedule()).filter(|effective| *effective == armed)
+                    step::unchanged(armed, slots.get(&role).map(|slot| slot.schedule() == armed))
                 });
                 admission.charge((std::mem::size_of::<(uuid::Uuid, Option<Armed>)>() * 2) as u64)?;
                 self.settled_deadlines.insert(id, effective);
@@ -99,6 +110,6 @@ impl ReadSet {
     }
 
     pub fn deadline_identity(&self, armed: Armed) -> Option<Armed> {
-        self.settled_deadlines.get(&armed.event_id).copied().unwrap_or(Some(armed))
+        step::identity(armed, self.settled_deadlines.get(&armed.event_id).copied())
     }
 }

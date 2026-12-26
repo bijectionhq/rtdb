@@ -11,6 +11,9 @@ use rtdb_store::register::Db;
 
 use super::dispute::{Batch, Dispute, HistoryEnd, excludes};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod incident_step;
+
 /// The certified end at which `head`'s history left `disputed`, if its direct predecessor is that segment.
 fn left_at(head: &Head, disputed: &SegmentGenesis, verifier: &dyn EvidenceVerifier) -> Option<HistoryEnd> {
     match head {
@@ -20,11 +23,10 @@ fn left_at(head: &Head, disputed: &SegmentGenesis, verifier: &dyn EvidenceVerifi
             .map(|end| HistoryEnd { last: end.last.0, chain: end.chain }),
         Head::Cold(image) => match &image.basis {
             RootBasis::Checkpoint(checkpoint)
-                if checkpoint.genesis() == &disputed.header()
-                    && checkpoint.db.same_database(&disputed.db)
-                    && checkpoint.through == image.cut.through
-                    && checkpoint.chain == image.cut.chain
-                    && checkpoint.verify_evidence(verifier).is_ok() =>
+                if incident_step::parks_segment(
+                    checkpoint.genesis() == &disputed.header(), checkpoint.db.same_database(&disputed.db),
+                    checkpoint.through.0, image.cut.through.0, checkpoint.chain == image.cut.chain,
+                ) && checkpoint.verify_evidence(verifier).is_ok() =>
             {
                 Some(HistoryEnd { last: image.cut.through.0, chain: image.cut.chain })
             }
@@ -46,14 +48,9 @@ fn batch(seal: &BatchSeal) -> Batch {
 pub(super) fn excludes_dispute(head: &Head, incident: &QuarantineEvidenceRecord, verifier: &dyn EvidenceVerifier) -> bool {
     let Some(disputed) = SegmentGenesis::decode(&incident.genesis) else { return false };
     let Some(sent) = BatchSeal::decode(&incident.sent) else { return false };
-    let held = match &incident.held {
-        None => None,
-        Some(held) => match BatchSeal::decode(held) {
-            Some(held) => Some(batch(&held)),
-            None => return false,
-        },
-    };
-    left_at(head, &disputed, verifier).is_some_and(|left| excludes(&left, &Dispute { held, sent: batch(&sent) }))
+    let read = incident.held.as_ref().and_then(|held| BatchSeal::decode(held)).map(|held| batch(&held));
+    let Some(held) = incident_step::recorded(incident.held.is_some(), read) else { return false };
+    incident_step::proves(left_at(head, &disputed, verifier).map(|left| excludes(&left, &Dispute { held, sent: batch(&sent) })))
 }
 
 /// Whether `head`'s history continues `disputed` exactly at `held`, by the certificate the head carries.

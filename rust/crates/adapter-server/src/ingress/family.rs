@@ -14,13 +14,66 @@ use tonic::{Request, Response};
 use super::*;
 use proto::{family_scan_command::Command, family_scan_step::Step};
 
+#[path = "family_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_step;
+use family_step::{Failure, MemberExchange, ReadExchange};
+
+const FAMILY_HITS_FEATURE: &[u8] = b"typed.family-subject-hits";
+
+type Replies = BoxStream<'static, Result<proto::ReadReply, Status>>;
+
+/// What a forwarded family read takes from its ingress session.
+struct FamilyCall {
+    client: Arc<IngressClient>,
+    hint: Arc<str>,
+    remote: Option<SocketAddr>,
+    home: PoolName,
+    fence: Arc<StreamEgress>,
+    report_deadline: bool,
+}
+
 pub(super) fn requires_family_hits(headers: &http::HeaderMap) -> bool {
     headers
         .get_all("x-rtdb-require")
         .iter()
         .filter_map(|value| value.to_str().ok())
-        .flat_map(|names| names.split(',').map(str::trim))
-        .any(|feature| feature == "typed.family-subject-hits")
+        .any(|names| lists_feature(names.as_bytes(), FAMILY_HITS_FEATURE))
+}
+
+/// Whether one of the names between the commas of a header value is `feature`.
+fn lists_feature(names: &[u8], feature: &[u8]) -> bool {
+    let mut from = 0;
+    loop {
+        let end = family_step::name_end(names, from);
+        let start = family_step::name_start(names, from, end);
+        if family_step::names_feature(names, start, family_step::name_stop(names, start, end), feature) {
+            return true;
+        }
+        let Some(next) = family_step::next_name(names.len(), end) else { return false };
+        from = next;
+    }
+}
+
+fn reads_family_subjects(read: &proto::ReadRequest) -> bool {
+    read.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_))))
+}
+
+/// The commands of a family scan that opens with `body`, and the request that carries them.
+async fn open_family_scan(
+    metadata: MetadataMap, body: proto::ReadRequest,
+) -> Result<(mpsc::Sender<proto::FamilyScanCommand>, Request<BoxStream<'static, proto::FamilyScanCommand>>), Status> {
+    let (commands, opening) = mpsc::channel(1);
+    commands
+        .send(proto::FamilyScanCommand {
+            command: Some(Command::Open(body)),
+        })
+        .await
+        .map_err(|_| unavailable())?;
+    let opening: BoxStream<'static, _> = Box::pin(stream::unfold(opening, |mut opening| async {
+        opening.recv().await.map(|frame| (frame, opening))
+    }));
+    Ok((commands, Request::from_parts(metadata, Default::default(), opening)))
 }
 
 fn unavailable() -> Status {
@@ -37,13 +90,15 @@ fn relay_absent(status: &Status, probe: bool) -> bool {
 }
 
 fn negotiated(status: Status) -> Status {
-    if relay_absent(&status, false) {
-        return unsupported_status(
-            FAMILY_RELAY_FEATURE,
-            "The pool does not serve the family member relay",
-        );
+    told_failure(status, false, "The pool does not serve the family member relay")
+}
+
+/// The status that the caller gets for a failed exchange, or for a failed probe of the relay.
+fn told_failure(status: Status, probe: bool, unsupported: &'static str) -> Status {
+    match family_step::failure(relay_absent(&status, probe)) {
+        Failure::Unsupported => unsupported_status(FAMILY_RELAY_FEATURE, unsupported),
+        Failure::Told => status,
     }
-    status
 }
 
 impl RoutedIngress {
@@ -63,80 +118,88 @@ impl RoutedIngress {
         fence: Arc<StreamEgress>,
         report_deadline: bool,
     ) -> BoxFuture<'static, http::Response<Body>> {
-        type Replies = BoxStream<'static, Result<proto::ReadReply, Status>>;
+        let call = FamilyCall { client, hint, remote, home, fence, report_deadline };
         Box::pin(serve_forwarded_read(request, move |request: Request<proto::ReadRequest>| -> BoxFuture<'static, Result<Response<Replies>, Status>> {
             Box::pin(async move {
-                let channel = Arc::clone(&self).channel(home.clone(), Arc::clone(&hint), false).await?;
-                let mut root = self.data_client(channel.channel);
-                if !request
-                    .get_ref()
-                    .queries
-                    .iter()
-                    .any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_))))
-                {
-                    let anchor = RelayAnchor::sample(self.effects.monotonic());
-                    let mut reply = root
-                        .read(request)
-                        .await?
-                        .map(|stream| Box::pin(stream) as Replies);
-                    let witness = relay_witness(reply.metadata()).ok_or_else(unavailable)?;
-                    let witness = self.fence_family_answer(&channel.peer, &fence, witness, &anchor)?;
-                    set_witness(reply.metadata_mut(), &witness, report_deadline)?;
-                    return Ok(reply);
-                }
-
-                let (metadata, _, body) = request.into_parts();
-                let (commands, opening) = mpsc::channel(1);
-                commands
-                    .send(proto::FamilyScanCommand {
-                        command: Some(Command::Open(body.clone())),
-                    })
-                    .await
-                    .map_err(|_| unavailable())?;
-                let opening = stream::unfold(opening, |mut opening| async {
-                    opening.recv().await.map(|frame| (frame, opening))
-                });
-                let exchange = Request::from_parts(metadata.clone(), Default::default(), opening);
-                let anchor = RelayAnchor::sample(self.effects.monotonic());
-                let mut steps = root
-                    .family_scan(exchange)
-                    .await
-                    .map_err(negotiated)?
-                    .into_inner();
-                loop {
-                    match steps
-                        .message()
-                        .await
-                        .map_err(negotiated)?
-                        .and_then(|frame| frame.step)
-                    {
-                        Some(Step::Member(member)) => {
-                            let result = self
-                                .clone().forward_family_member(
-                                    &client, Arc::clone(&hint), remote, &home, &metadata, &body, member, &fence,
-                                )
-                                .await?;
-                            commands
-                                .send(proto::FamilyScanCommand {
-                                    command: Some(Command::Member(result)),
-                                })
-                                .await
-                                .map_err(|_| unavailable())?;
-                        }
-                        Some(Step::Finished(finished)) => {
-                            let (reply, witness) = ingress_step::finished_scan(finished.reply, finished.relay_witness)
-                                .ok_or_else(unavailable)?;
-                            let witness = self.fence_family_answer(&channel.peer, &fence, from_wire_witness(&witness)?, &anchor)?;
-                            let mut response =
-                                Response::new(Box::pin(stream::iter([Ok(reply)])) as Replies);
-                            set_witness(response.metadata_mut(), &witness, report_deadline)?;
-                            return Ok(response);
-                        }
-                        None => return Err(unavailable()),
-                    }
+                let channel = Arc::clone(&self).channel(call.home.clone(), Arc::clone(&call.hint), false).await?;
+                match family_step::read_exchange(reads_family_subjects(request.get_ref())) {
+                    ReadExchange::Stream => self.relay_family_read(channel, request, call.fence, call.report_deadline).await,
+                    ReadExchange::Scan => self.relay_family_scan(channel, request, call).await,
                 }
             })
         }))
+    }
+
+    /// Passes the read on and its answer back, once the witness of the answer is judged here.
+    async fn relay_family_read(
+        &self, channel: PoolChannel, request: Request<proto::ReadRequest>, fence: Arc<StreamEgress>, report_deadline: bool,
+    ) -> Result<Response<Replies>, Status> {
+        let mut root = self.data_client(channel.channel);
+        let anchor = RelayAnchor::sample(self.effects.monotonic());
+        let mut reply = root
+            .read(request)
+            .await?
+            .map(|stream| Box::pin(stream) as Replies);
+        let witness = relay_witness(reply.metadata()).ok_or_else(unavailable)?;
+        let witness = self.fence_family_answer(&channel.peer, &fence, witness, &anchor)?;
+        set_witness(reply.metadata_mut(), &witness, report_deadline)?;
+        Ok(reply)
+    }
+
+    /// Reads each member that the home pool hands out, until that pool has the whole answer.
+    async fn relay_family_scan(
+        self: Arc<Self>, channel: PoolChannel, request: Request<proto::ReadRequest>, call: FamilyCall,
+    ) -> Result<Response<Replies>, Status> {
+        let (fence, report_deadline) = (Arc::clone(&call.fence), call.report_deadline);
+        let (metadata, _, body) = request.into_parts();
+        let (commands, exchange) = open_family_scan(metadata.clone(), body.clone()).await?;
+        let mut root = self.data_client(channel.channel);
+        let anchor = RelayAnchor::sample(self.effects.monotonic());
+        let mut steps = root
+            .family_scan(exchange)
+            .await
+            .map_err(negotiated)?
+            .into_inner();
+        loop {
+            match steps
+                .message()
+                .await
+                .map_err(negotiated)?
+                .and_then(|frame| frame.step)
+            {
+                Some(Step::Member(member)) => {
+                    Arc::clone(&self).answer_family_member(&commands, member, &metadata, &body, &call).await?;
+                }
+                Some(Step::Finished(finished)) => {
+                    let (reply, witness) = ingress_step::finished_scan(finished.reply, finished.relay_witness)
+                        .ok_or_else(unavailable)?;
+                    let witness = self.fence_family_answer(&channel.peer, &fence, from_wire_witness(&witness)?, &anchor)?;
+                    let mut response =
+                        Response::new(Box::pin(stream::iter([Ok(reply)])) as Replies);
+                    set_witness(response.metadata_mut(), &witness, report_deadline)?;
+                    return Ok(response);
+                }
+                None => return Err(unavailable()),
+            }
+        }
+    }
+
+    /// Reads one member at its own pool and hands the result to the scan.
+    async fn answer_family_member(
+        self: Arc<Self>, commands: &mpsc::Sender<proto::FamilyScanCommand>, member: proto::FamilyScanMember,
+        metadata: &MetadataMap, body: &proto::ReadRequest, call: &FamilyCall,
+    ) -> Result<(), Status> {
+        let result = self
+            .forward_family_member(
+                &call.client, Arc::clone(&call.hint), call.remote, &call.home, metadata, body, member, &call.fence,
+            )
+            .await?;
+        commands
+            .send(proto::FamilyScanCommand {
+                command: Some(Command::Member(result)),
+            })
+            .await
+            .map_err(|_| unavailable())
     }
 
     pub(super) fn forward_member_exchange(
@@ -148,8 +211,9 @@ impl RoutedIngress {
         report_deadline: bool,
     ) -> BoxFuture<'static, http::Response<Body>> {
         Box::pin(async move {
-            match request.uri().path() {
-                data_paths::FAMILY_MEMBER_PAGE => {
+            let path = request.uri().path();
+            match family_step::member_exchange(path == data_paths::FAMILY_MEMBER_PAGE, path == data_paths::DESCENDANT_BINDING_PROBE) {
+                MemberExchange::Page => {
                     serve_forwarded_member(
                         request,
                         move |call: Request<proto::FamilyMemberPageRequest>| -> BoxFuture<'static, Result<Response<proto::FamilyMemberPageReply>, Status>> {
@@ -169,7 +233,7 @@ impl RoutedIngress {
                     )
                     .await
                 }
-                data_paths::DESCENDANT_BINDING_PROBE => {
+                MemberExchange::BindingProbe => {
                     serve_forwarded_member(
                         request,
                         move |call: Request<proto::DescendantBindingProbeRequest>| -> BoxFuture<'static, Result<Response<proto::DescendantBindingProbeReply>, Status>> {
@@ -192,7 +256,7 @@ impl RoutedIngress {
                     )
                     .await
                 }
-                _ => unsupported_status(FAMILY_RELAY_FEATURE, "Only a family member exchange is relayed here").into_http(),
+                MemberExchange::Refused => unsupported_status(FAMILY_RELAY_FEATURE, "Only a family member exchange is relayed here").into_http(),
             }
         })
     }
@@ -291,12 +355,8 @@ async fn require_family_relay(
     peer: &mut DataClient<Channel>,
     metadata: &MetadataMap,
 ) -> Result<(), Status> {
-    let absent = || {
-        unsupported_status(
-            FAMILY_RELAY_FEATURE,
-            "The target pool does not advertise the family member relay",
-        )
-    };
+    const NOT_ADVERTISED: &str = "The target pool does not advertise the family member relay";
+    let absent = || unsupported_status(FAMILY_RELAY_FEATURE, NOT_ADVERTISED);
     let mut metadata = metadata.clone();
     metadata.remove(rtdb_auth::CAPABILITY_CHAIN_HEADER);
     metadata.remove("authorization");
@@ -305,7 +365,7 @@ async fn require_family_relay(
     let capabilities = peer
         .family_relay_capabilities(probe)
         .await
-        .map_err(|status| if relay_absent(&status, true) { absent() } else { status })?
+        .map_err(|status| told_failure(status, true, NOT_ADVERTISED))?
         .into_inner();
     if !capabilities
         .features

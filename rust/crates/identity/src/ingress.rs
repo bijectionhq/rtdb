@@ -13,6 +13,11 @@ use x509_parser::certificate::X509Certificate;
 
 use crate::{certificate::{chain_end, client_uris, parse_certificate, text}, names_step::{self, Unread}, peer_step, subject::invalid};
 
+#[path = "ingress_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ingress_step;
+use ingress_step as step;
+
 /// A client certificate issuer trusted by one cell's ingress.
 pub struct ClientPoolTrust {
     cell: CellName,
@@ -22,13 +27,14 @@ pub struct ClientPoolTrust {
 impl ClientPoolTrust {
     pub fn from_pem(cell: CellName, pem: &[u8]) -> Result<Self> {
         let roots = CertificateDer::pem_slice_iter(pem)
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|_| invalid("Invalid ingress client trust anchor PEM"))?;
+            .try_fold(Vec::new(), step::collect_root)
+            .map_err(|fault| invalid(step::anchor_message(fault)))?;
         Self::new(cell, &roots)
     }
 
     pub fn new(cell: CellName, roots: &[CertificateDer<'_>]) -> Result<Self> {
-        let verifier = PeerChainVerifier::new(roots).map_err(|_| invalid("Invalid ingress client trust anchors"))?;
+        let issuer = step::anchor_set(roots).and_then(|anchors| step::issuer(PeerChainVerifier::new(anchors)));
+        let (cell, verifier) = step::bind_cell(cell, issuer).map_err(|fault| invalid(step::anchor_message(fault)))?;
         Ok(Self { cell, verifier: Arc::new(verifier) })
     }
 

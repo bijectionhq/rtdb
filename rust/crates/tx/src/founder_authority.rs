@@ -22,11 +22,10 @@ pub struct FounderAuthority {
     entry_revision: NonZeroU64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StaleWorkBound {
-    Undeclared,
-    Declared(u64),
-}
+#[path = "founder_authority_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod founder_authority_step;
+pub use founder_authority_step::StaleWorkBound;
 
 /// The edit is applied to the entire current signed body on each attempt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -74,13 +73,12 @@ impl FounderAuthority {
     pub fn stale_work_bound(&self) -> StaleWorkBound { self.stale_work_bound }
 
     pub fn canonical_body(&self) -> Vec<u8> {
+        let (stale_work_bound_micros, entry_revision) =
+            founder_authority_step::entry_fields(self.stale_work_bound, self.entry_revision.get());
         proto::FounderAuthority {
-            cell: self.cell.as_str().to_owned(), founder_database_id: self.founder.to_vec(),
-            stale_work_bound_micros: match self.stale_work_bound {
-                StaleWorkBound::Undeclared => None,
-                StaleWorkBound::Declared(micros) => Some(micros),
-            },
-            entry_revision: self.entry_revision.get(),
+            cell: self.cell.as_str().to_owned(),
+            founder_database_id: founder_authority_step::founder_bytes(&self.founder),
+            stale_work_bound_micros, entry_revision,
         }.encode_to_vec()
     }
 
@@ -89,12 +87,9 @@ impl FounderAuthority {
         let cell = CellName::try_from(wire.cell)?;
         let founder = array(wire.founder_database_id, "founder database")?;
         let entry_revision = positive(wire.entry_revision, "entry revision")?;
-        let stale_work_bound = match wire.stale_work_bound_micros {
-            None => StaleWorkBound::Undeclared,
-            Some(micros) => StaleWorkBound::Declared(micros),
-        };
+        let stale_work_bound = founder_authority_step::read_bound(wire.stale_work_bound_micros);
         let value = Self { cell, founder, stale_work_bound, entry_revision };
-        if founder == [0; 16] || value.canonical_body() != body {
+        if !founder_authority_step::names_database(u128::from_be_bytes(founder)) || value.canonical_body() != body {
             return Err(invalid("The founder authority body is not canonical"));
         }
         Ok(value)
@@ -102,7 +97,7 @@ impl FounderAuthority {
 }
 
 pub fn signing_bytes(canonical_body: &[u8], trust_revision: NonZeroU64) -> Vec<u8> {
-    [SIGNATURE_DOMAIN, &trust_revision.get().to_be_bytes(), canonical_body].concat()
+    founder_authority_step::signed_body(SIGNATURE_DOMAIN, trust_revision.get(), canonical_body)
 }
 
 fn positive(value: u64, field: &'static str) -> Result<NonZeroU64> {
@@ -112,6 +107,13 @@ fn positive(value: u64, field: &'static str) -> Result<NonZeroU64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signatures_bind_the_domain_revision_and_exact_body() {
+        let revision = NonZeroU64::new(0x0123_4567_89ab_cdef).unwrap();
+        let body = b"\0entry";
+        assert_eq!(signing_bytes(body, revision), [SIGNATURE_DOMAIN, &revision.get().to_be_bytes(), body].concat());
+    }
 
     #[test]
     fn founder_birth_and_stale_work_raise_keep_the_signed_identity() {

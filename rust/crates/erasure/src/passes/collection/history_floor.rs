@@ -1,10 +1,14 @@
 use logkeeper_contract::{Head, Versioned};
-use rtdb_fold_persisted::{durable_roots::{ColdRoot, ParentRoots, RootRef}, history::DbHead};
+use rtdb_fold_persisted::{durable_roots::{ColdRoot, ParentRoots, RootRef}, history::{DbHead, RaisedFloor}};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_reclaim_ledger::collection::segment_collection_frontier;
 use rtdb_value::coord::Version;
 
 use super::*;
+
+#[path = "history_floor_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_floor_step;
 
 fn certified_collection_version(
     candidate: Version, already_collected: Version, settled: logkeeper_contract::Lsn, bound: logkeeper_contract::Lsn,
@@ -42,17 +46,35 @@ impl ByReachability {
             Covered::Damaged(damaged, _) => return Ok(HistoryWriter::ReplaceRoot(damaged)),
         };
         let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
-        if history.in_force.position == history.collected_before { return Ok(HistoryWriter::NotNeeded); }
+        if history_floor_step::caught_up(history.in_force.position, history.collected_before) { return Ok(HistoryWriter::NotNeeded); }
         let Some(ColdRoot::Root(root)) = covered else { return Ok(HistoryWriter::NotNeeded) };
         let reader = Reclamation::over(storage, KeeperTime::new(log));
-        let catalog = reader.collection_catalog(db, &root).await?;
-        let Some(meta) = storage.open_head(&catalog)? else { return Ok(HistoryWriter::NotNeeded) };
+        reader.writer_for_root(log, head, destroyed, &root, history).await
+    }
+}
+
+impl Reclamation<'_> {
+    async fn writer_for_root(
+        &self, log: &DatabaseLog, head: &Versioned<Head>, destroyed: &dyn rtdb_log::unread::DestroyedStores,
+        root: &RootRef, history: RetainedHistory,
+    ) -> Result<HistoryWriter> {
+        let catalog = self.collection_catalog(log.database(), root).await?;
+        let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(HistoryWriter::NotNeeded) };
         let Some(raised) = meta.raised_floor() else { return Ok(HistoryWriter::NotNeeded) };
-        let at = raised.position.min(history.in_force.position);
-        if at <= history.collected_before { return Ok(HistoryWriter::NotNeeded); }
-        if !root_serves_pruned_floor(&root, &catalog, at, raised.time).await? || meta.fork_edge().is_some() {
+        let at = history_floor_step::required_position(raised.position, history.in_force.position);
+        if !history_floor_step::needs_collection(at, history.collected_before) { return Ok(HistoryWriter::NotNeeded); }
+        let serves = root_serves_pruned_floor(root, &catalog, at, raised.time).await?;
+        if history_floor_step::writer_must_prune(serves, meta.fork_edge().is_some()) {
             return Ok(HistoryWriter::Prune);
         }
+        self.parked_writer(log, head, destroyed).await
+    }
+
+    async fn parked_writer(
+        &self, log: &DatabaseLog, head: &Versioned<Head>, destroyed: &dyn rtdb_log::unread::DestroyedStores,
+    ) -> Result<HistoryWriter> {
+        let storage = self.storage;
+        let store = storage.store().as_ref();
         let barrier = if let Some(checkpoint) = head.value.checkpoint() {
             // A park can stop before its root object is stored, and then only the head holds the root.
             let roots = ParentRoots::cached();
@@ -77,23 +99,27 @@ impl ByReachability {
         } else {
             None
         };
-        let records = CollectionRecords::new(store);
-        let retirements = records.segment_retirements(db).await?;
-        if let Some(checkpoint) = barrier {
-            // A header commits to its predecessor by digest only. Even
-            // a readable genesis can end at another parked checkpoint.
-            let header = checkpoint.genesis();
-            if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                &retirements, Uuid::from_u128(header.id().0), header.base.0, checkpoint.through.0,
-            ) {
-                return Ok(HistoryWriter::Prune);
-            }
-        }
-        let owed = retirements.iter().any(|(_, row)| !matches!(row.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_)))
-            || !records.retired_key_leases(db).await?.pending_segments.is_empty()
-            || records.key_sweep_cursor(db).await?.is_some();
-        Ok(if owed { HistoryWriter::Prune } else { HistoryWriter::NotNeeded })
+        journal_writer(store, log.database(), barrier).await
     }
+}
+
+async fn journal_writer(store: &UnitStore, db: Uuid, barrier: Option<&logkeeper_contract::Checkpoint>) -> Result<HistoryWriter> {
+    let records = CollectionRecords::new(store);
+    let retirements = records.segment_retirements(db).await?;
+    if let Some(checkpoint) = barrier {
+        // A header commits to its predecessor by digest only. Even
+        // a readable genesis can end at another parked checkpoint.
+        let header = checkpoint.genesis();
+        if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+            &retirements, Uuid::from_u128(header.id().0), header.base.0, checkpoint.through.0,
+        ) {
+            return Ok(HistoryWriter::Prune);
+        }
+    }
+    let owed = retirements.iter().any(|(_, row)| !matches!(row.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_)))
+        || !records.retired_key_leases(db).await?.pending_segments.is_empty()
+        || records.key_sweep_cursor(db).await?.is_some();
+    Ok(if owed { HistoryWriter::Prune } else { HistoryWriter::NotNeeded })
 }
 
 impl ByReachability {
@@ -114,6 +140,22 @@ impl ByReachability {
     }
 }
 
+struct RaisedRoot<'a> {
+    newest: &'a RootRef,
+    catalog: BoundedCatalog,
+    meta: DbHead,
+    raised: RaisedFloor,
+    required: u64,
+}
+
+struct HistoryPass<'a> {
+    log: &'a DatabaseLog,
+    head: &'a Versioned<Head>,
+    history: RetainedHistory,
+    register: RootRegister,
+    retirements_pending: usize,
+}
+
 impl Reclamation<'_> {
     /// Publishes a clean pass's evidence on the observed head.
     /// Returns whether collection still owes work on the explicit raise in that head's catalog.
@@ -121,25 +163,48 @@ impl Reclamation<'_> {
         &'b self, log: &'b DatabaseLog, head: &'b Versioned<Head>, retirements_pending: usize,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'b>> {
         Box::pin(async move {
-        if matches!(head.value, Head::End { .. }) { return Ok(false); }
-        let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
-        if history.in_force.position == history.collected_before { return Ok(false); }
-        let db = log.database();
-        let store = self.storage.store().as_ref();
-        let records = CollectionRecords::new(store);
-        let Some(register) = records.read_root_register(db).await? else { return Ok(true) };
-        let inventory = RootInventory::read(store, db, &register).await?;
-        if !inventory.missing.is_empty() || !inventory.damaged.is_empty() { return Ok(true); }
+            if matches!(head.value, Head::End { .. }) { return Ok(false); }
+            let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
+            if history_floor_step::caught_up(history.in_force.position, history.collected_before) { return Ok(false); }
+            let db = log.database();
+            let store = self.storage.store().as_ref();
+            let records = CollectionRecords::new(store);
+            let Some(register) = records.read_root_register(db).await? else { return Ok(true) };
+            let inventory = RootInventory::read(store, db, &register).await?;
+            if history_floor_step::inventory_incomplete(inventory.missing.len(), inventory.damaged.len()) { return Ok(true); }
+            let pass = HistoryPass { log, head, history, register, retirements_pending };
+            self.certify_inventory(pass, &inventory).await
+        })
+    }
+
+    async fn certify_inventory(&self, pass: HistoryPass<'_>, inventory: &RootInventory) -> Result<bool> {
+        let db = pass.log.database();
+        let history = &pass.history;
         let Some((_, newest)) = inventory.selected() else { return Ok(true) };
         let catalog = self.collection_catalog(db, newest).await?;
         let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
         let required = raised.position.min(history.in_force.position);
-        if required <= history.collected_before { return Ok(false); }
+        if !history_floor_step::needs_collection(required, history.collected_before) { return Ok(false); }
+        let log = pass.log;
+        let head = pass.head;
+        let store = self.storage.store().as_ref();
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, log.verifier.now().replication());
         // An archived run keeps the versions that ended before the floor: no pruning rewrite replaces it.
         if archives_below(&meta, raised.time) { return Ok(true); }
         let Some(archive_bound) = archive_floor_bound(&archive, Some(head), self.storage.frame_facts()).await? else { return Ok(true); };
+        let root = RaisedRoot { newest, catalog, meta, raised, required };
+        self.certify_raised(pass, inventory, root, archive, archive_bound).await
+    }
+
+    async fn certify_raised(
+        &self, pass: HistoryPass<'_>, inventory: &RootInventory, root: RaisedRoot<'_>,
+        archive: rtdb_reclaim_ledger::seal_archive::Archive<'_>, archive_bound: Lsn,
+    ) -> Result<bool> {
+        let RaisedRoot { newest, catalog, meta, raised, required } = root;
+        let HistoryPass { log, head, retirements_pending, .. } = pass;
+        let db = log.database();
+        let records = CollectionRecords::new(self.storage.store().as_ref());
         let owed = records.segments_owed_a_drop(log, &head.value).await?;
         if retirements_pending != 0
             || meta.fork_edge().is_some()
@@ -149,29 +214,48 @@ impl Reclamation<'_> {
         {
             return Ok(true);
         }
+        if self.other_roots_block(db, inventory, newest, required, raised).await? { return Ok(true); }
+        self.record_history(pass, required, archive_bound).await
+    }
+
+    async fn other_roots_block(
+        &self, db: Uuid, inventory: &RootInventory, newest: &RootRef, required: u64, raised: RaisedFloor,
+    ) -> Result<bool> {
         for (_, root) in &inventory.objects {
             match root {
                 ColdRoot::Root(root) if root == newest => {}
                 ColdRoot::Root(root) => {
-                    if root.root_publish.writer_history_floor < required {
-                        return Ok(true);
-                    }
-                    let copy = match self.collection_catalog(db, root).await {
-                        Ok(copy) => copy,
-                        Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound => return Ok(true),
-                        Err(error) => return Err(error),
-                    };
-                    if !root_serves_pruned_floor(root, &copy, required, raised.time).await?
-                        || self.storage.open_head(&copy)?.is_some_and(|meta| archives_below(&meta, raised.time))
-                    {
-                        return Ok(true);
-                    }
+                    if self.copy_blocks(db, root, required, raised).await? { return Ok(true); }
                 }
                 ColdRoot::Empty { .. } => {}
                 // A birth root that names a catalog holds history below any floor a root of its own could serve.
                 ColdRoot::Fork(_) | ColdRoot::Imported(_) => return Ok(true),
             }
         }
+        Ok(false)
+    }
+
+    async fn copy_blocks(&self, db: Uuid, root: &RootRef, required: u64, raised: RaisedFloor) -> Result<bool> {
+        if history_floor_step::older_copy_blocks(root.root_publish.writer_history_floor, required) {
+            return Ok(true);
+        }
+        let copy = match self.collection_catalog(db, root).await {
+            Ok(copy) => copy,
+            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound => return Ok(true),
+            Err(error) => return Err(error),
+        };
+        if !root_serves_pruned_floor(root, &copy, required, raised.time).await?
+                        || self.storage.open_head(&copy)?.is_some_and(|meta| archives_below(&meta, raised.time))
+        {
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    async fn record_history(&self, pass: HistoryPass<'_>, required: u64, archive_bound: Lsn) -> Result<bool> {
+        let HistoryPass { log, head, history, register, .. } = pass;
+        let db = log.database();
+        let records = CollectionRecords::new(self.storage.store().as_ref());
         let now = self.time.witness_scope().await?;
         if records.retired_key_leases(db).await?.holds_unbounded(now) {
             return Ok(true);
@@ -183,8 +267,7 @@ impl Reclamation<'_> {
         ) else { return Ok(true); };
         if records.read_root_register(db).await?.as_ref() != Some(&register) { return Ok(true); }
         let settled = log.record_collection(head, candidate.0).await.map_err(rtdb_log::write_error)?;
-        Ok(settled.collected_before < required)
-        })
+        Ok(history_floor_step::still_owed(settled.collected_before, required))
     }
 
 
@@ -217,7 +300,7 @@ pub(super) fn root_identity(root: &RootRef) -> RegisteredRoot {
 
 /// Whether the image of a root names a cold run, of any table, that can hold a version that ended before `floor`.
 fn archives_below(meta: &DbHead, floor: Timestamp) -> bool {
-    meta.archived_manifests().any(|summary| !summary.holds_none_below(floor))
+    meta.archived_manifests().any(|summary| history_floor_step::archive_blocks(summary.holds_none_below(floor)))
 }
 
 /// Whether `root` serves the raised floor from pruned live files. It says nothing of the archived runs its image names.

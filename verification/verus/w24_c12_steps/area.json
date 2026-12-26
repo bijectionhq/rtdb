@@ -1,0 +1,897 @@
+{
+  "summary": "Pure decisions for pool bindings, recent frames, key homes, deadline reads, transaction scans and grant edits.",
+  "caller_sources": [
+    "rust/crates/identity/src/issuer_records/pool_domain.rs",
+    "rust/crates/writer/src/pipeline/recent_frames.rs",
+    "rust/crates/deploy/src/providers/key_home.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/deadlines.rs",
+    "rust/crates/resolve/src/resolver/transaction_reads.rs",
+    "rust/crates/adapter-server/src/admin/grant_roots.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pool_domain_step::media_family": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::media_suffix": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::media_format": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::pool_family": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::pool_suffix": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::pool_format": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::memory_objects": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::memory_keys": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::recent_frames_step::offset": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+    "proof::recent_frames_step::inclusive_count": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+    "proof::recent_frames_step::slice_end": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+    "proof::recent_frames_step::contains": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+    "proof::recent_frames_step::remaining": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+    "proof::recent_frames_step::evict": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+    "proof::recent_frames_step::released": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+    "proof::recent_frames_step::rebuild": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+    "proof::key_home_step::primary_directory": "rust/crates/deploy/src/providers/key_home_step.rs",
+    "proof::key_home_step::replica_directory": "rust/crates/deploy/src/providers/key_home_step.rs",
+    "proof::key_home_step::kms_file": "rust/crates/deploy/src/providers/key_home_step.rs",
+    "proof::key_home_step::pair_media": "rust/crates/deploy/src/providers/key_home_step.rs",
+    "proof::key_home_step::history_route": "rust/crates/deploy/src/providers/key_home_step.rs",
+    "proof::key_home_step::distinct": "rust/crates/deploy/src/providers/key_home_step.rs",
+    "proof::key_home_step::unversioned": "rust/crates/deploy/src/providers/key_home_step.rs",
+    "proof::key_home_step::bucket_conflict": "rust/crates/deploy/src/providers/key_home_step.rs",
+    "proof::deadlines_step::needs_keys": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+    "proof::deadlines_step::layout_entry": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+    "proof::deadlines_step::retained": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+    "proof::deadlines_step::transaction": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+    "proof::deadlines_step::durable": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+    "proof::deadlines_step::pending": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+    "proof::deadlines_step::unchanged": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+    "proof::deadlines_step::identity": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+    "proof::transaction_reads_step::side_indexes": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+    "proof::transaction_reads_step::interval_read": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+    "proof::transaction_reads_step::ordered_table": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+    "proof::transaction_reads_step::projection": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+    "proof::transaction_reads_step::valid_bounds": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+    "proof::transaction_reads_step::point_access": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+    "proof::transaction_reads_step::interval_flags": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+    "proof::transaction_reads_step::scan_result": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+    "proof::grant_roots_step::register": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::remove": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::widen": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::checked_id": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::checked_rule": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::checked_ceiling": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::encoded": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::acknowledged": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::laws::the_two_registers_have_different_envelopes": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::recovery_uses_the_replica_region": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::checking_both_buckets_cannot_make_one_name_sufficient": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::eviction_is_exactly_the_excess": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::a_group_covers_every_position_of_a_contained_batch": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::a_position_overrides_the_timestamp": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::a_negative_position_uses_time": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::a_missing_slot_is_final": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::a_point_scan_reports_its_cursor": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::the_acknowledgement_names_the_requested_version": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::an_edit_failure_is_never_an_acknowledgement": "verification/verus/w24_c12_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c12_pool_domain_media_family": {
+      "defect": "Routes the media register into the other namespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    \"domain-media\"\n",
+          "replace": "    \"pool-domain\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "media_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_pool_domain_media_suffix": {
+      "defect": "Reads the other record's suffix for media.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    \"names\"\n",
+          "replace": "    \"domain\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "media_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_pool_domain_media_format": {
+      "defect": "Uses the other envelope version for media.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    1\n",
+          "replace": "    3\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "media_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_pool_domain_pool_family": {
+      "defect": "Routes the pool register into the other namespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    \"pool-domain\"\n",
+          "replace": "    \"domain-media\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "pool_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_pool_domain_pool_suffix": {
+      "defect": "Reads the other record's suffix for pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    \"domain\"\n",
+          "replace": "    \"names\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "pool_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_pool_domain_pool_format": {
+      "defect": "Uses the other envelope version for pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    3\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "pool_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_pool_domain_memory_objects": {
+      "defect": "Opens objects under a key name.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    \"memory:objects\"\n",
+          "replace": "    \"memory:primary\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "memory_objects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_pool_domain_memory_keys": {
+      "defect": "Reverses primary and replica names.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    if replica { \"memory:secondary\" } else { \"memory:primary\" }\n",
+          "replace": "    if !replica { \"memory:secondary\" } else { \"memory:primary\" }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "memory_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_recent_frames_offset": {
+      "defect": "Loses the first row of the group.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "find": "    if at < base || at - base > usize::MAX as u64 { None } else { Some((at - base) as usize) }\n}\n",
+          "replace": "    if at <= base || at - base > usize::MAX as u64 { None } else { Some((at - base) as usize) }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "function": "offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_recent_frames_inclusive_count": {
+      "defect": "Omits the final record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "find": "    if last < first || last - first >= usize::MAX as u64 {\n        None\n    } else {\n        Some((last - first) as usize + 1)\n    }\n}\n",
+          "replace": "    if last < first || last - first >= usize::MAX as u64 {\n        None\n    } else {\n        Some((last - first) as usize)\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "function": "inclusive_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_recent_frames_slice_end": {
+      "defect": "Misses a batch ending at the last available row.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "find": "    if start > len || count > len - start { None } else { Some(start + count) }\n}\n",
+          "replace": "    if start > len || count >= len - start { None } else { Some(start + count) }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "function": "slice_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_recent_frames_contains": {
+      "defect": "Reports the position after the group as present.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "find": "    at >= base && at - base < len as u64\n}\n",
+          "replace": "    at >= base && at - base <= len as u64\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_recent_frames_remaining": {
+      "defect": "Drops a group exactly the size of the cache.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "find": "    if incoming > limit { None } else { Some(limit - incoming) }\n}\n",
+          "replace": "    if incoming >= limit { None } else { Some(limit - incoming) }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_recent_frames_evict": {
+      "defect": "Evicts on an exact fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "find": "    held > available\n}\n",
+          "replace": "    held >= available\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "function": "evict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_recent_frames_released": {
+      "defect": "Counts a removed group as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "find": "    held - oldest\n}\n",
+          "replace": "    held\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "function": "released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_recent_frames_rebuild": {
+      "defect": "Tries to reuse a missing proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "find": "    match matches_seal {\n        Some(same) => !same,\n        None => true,\n    }\n}\n",
+          "replace": "    match matches_seal {\n        Some(same) => !same,\n        None => false,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
+          "function": "rebuild",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_key_home_primary_directory": {
+      "defect": "Uses the wrong local path for primary.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    \"primary\"\n}\n",
+          "replace": "    \"secondary\"\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "function": "primary_directory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_key_home_replica_directory": {
+      "defect": "Uses the wrong local path for secondary.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    \"secondary\"\n}\n",
+          "replace": "    \"primary\"\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "function": "replica_directory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_key_home_kms_file": {
+      "defect": "Uses the wrong local path for kms.key.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    \"kms.key\"\n}\n",
+          "replace": "    \"primary\"\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "function": "kms_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_key_home_pair_media": {
+      "defect": "Pairs each bucket with the other region's key.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    ((primary, key), (replica, backup))\n}\n",
+          "replace": "    ((primary, backup), (replica, key))\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "function": "pair_media",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_key_home_history_route": {
+      "defect": "Sends history to the primary key's region.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    let (_, (_, key)) = media;\n    (history, key)\n}\n",
+          "replace": "    let ((_, key), _) = media;\n    (history, key)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "function": "history_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_key_home_distinct": {
+      "defect": "Allows only duplicate bucket names.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    !(primary == replica)\n}\n",
+          "replace": "    primary == replica\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "function": "distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_key_home_unversioned": {
+      "defect": "Accepts unknown bucket versioning.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    match versioned {\n        Some(enabled) => !enabled,\n        None => false,\n    }\n}\n",
+          "replace": "    match versioned {\n        Some(enabled) => !enabled,\n        None => true,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "function": "unversioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_key_home_bucket_conflict": {
+      "defect": "Refuses a distinct key pair and accepts a duplicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    if distinct(primary, replica) { None } else { Some(\"the key home needs two distinct buckets\") }\n}\n",
+          "replace": "    if !distinct(primary, replica) { None } else { Some(\"the key home needs two distinct buckets\") }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "function": "bucket_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_deadlines_needs_keys": {
+      "defect": "Reloads only a populated reaction registry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "find": "    !loaded\n}\n",
+          "replace": "    loaded\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "function": "needs_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_deadlines_layout_entry": {
+      "defect": "Drops the enrolled principal's layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "find": "    match layout {\n        Some(value) => Some((id, (principal, value))),\n        None => None,\n    }\n}\n",
+          "replace": "    match layout {\n        Some(_) => None,\n        None => None,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "function": "layout_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_deadlines_retained": {
+      "defect": "Undercharges a saturated registry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "find": "    if layouts > u64::MAX - keys { u64::MAX } else { keys + layouts }\n}\n",
+          "replace": "    if layouts > u64::MAX - keys { keys } else { keys + layouts }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "function": "retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_deadlines_transaction": {
+      "defect": "Mistakes transaction zero for a missing position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "find": "    if tx >= 0 { Some(tx as u64) } else { None }\n}\n",
+          "replace": "    if tx > 0 { Some(tx as u64) } else { None }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "function": "transaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_deadlines_durable": {
+      "defect": "Skips the last durable transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "find": "    match at {\n        Some(p) => basis >= p,\n        None => through >= time,\n    }\n}\n",
+          "replace": "    match at {\n        Some(p) => basis > p,\n        None => through >= time,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "function": "durable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_deadlines_pending": {
+      "defect": "Only settles already recorded events.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "find": "    if known { None } else { Some(armed) }\n}\n",
+          "replace": "    if !known { None } else { Some(armed) }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_deadlines_unchanged": {
+      "defect": "Keeps an arming only when its schedule changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "find": "    match same {\n        Some(true) => Some(armed),\n        Some(false) | None => None,\n    }\n}\n",
+          "replace": "    match same {\n        Some(false) => Some(armed),\n        Some(false) | None => None,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "function": "unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_deadlines_identity": {
+      "defect": "Loses speculative armings before settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "find": "    match recorded {\n        None => Some(original),\n        Some(value) => value,\n    }\n}\n",
+          "replace": "    match recorded {\n        None => None,\n        Some(value) => value,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
+          "function": "identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_transaction_reads_side_indexes": {
+      "defect": "Uses shared side indexes for ordered interval reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "find": "    match kind {\n        QueryKind::Statement => Some(shared),\n        QueryKind::Intervals => None,\n    }\n}\n",
+          "replace": "    match kind {\n        QueryKind::Statement => Some(shared),\n        QueryKind::Intervals => Some(shared),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "function": "side_indexes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_transaction_reads_interval_read": {
+      "defect": "Records absence instead of opening a present table.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "find": "    if present { IntervalRead::Scan(claims) } else { IntervalRead::Absent(claims) }\n}\n",
+          "replace": "    if !present { IntervalRead::Scan(claims) } else { IntervalRead::Absent(claims) }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "function": "interval_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_transaction_reads_ordered_table": {
+      "defect": "Refuses a table that survived into the ordered snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "find": "    match binding {\n        Some(table) => Ok(table),\n        None => Err(()),\n    }\n}\n",
+          "replace": "    match binding {\n        Some(_) => Err(()),\n        None => Err(()),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "function": "ordered_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_transaction_reads_projection": {
+      "defect": "Makes a requested column qualified-only.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "find": "    (index as u32, false, false)\n}\n",
+          "replace": "    (index as u32, true, false)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "function": "projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_transaction_reads_valid_bounds": {
+      "defect": "Reverses the valid-time window.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "find": "    (lower, upper)\n}\n",
+          "replace": "    (upper, lower)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "function": "valid_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_transaction_reads_point_access": {
+      "defect": "Expands a point read to a full scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "find": "    Some(iids)\n}\n",
+          "replace": "    None\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "function": "point_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_transaction_reads_interval_flags": {
+      "defect": "Includes expired rows in insert conflict checks.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "find": "    (false, false)\n}\n",
+          "replace": "    (false, true)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "function": "interval_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_transaction_reads_scan_result": {
+      "defect": "Reports absence after a successful scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "find": "    match result {\n        Err(error) => Err(error),\n        Ok(cursor) => Ok(Some(cursor)),\n    }\n}\n",
+          "replace": "    match result {\n        Err(error) => Err(error),\n        Ok(_) => Ok(None),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
+          "function": "scan_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_grant_roots_register": {
+      "defect": "Exchanges the rule and ceiling on registration.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "    (version, id, Change::Register { rule, ceiling })\n}\n",
+          "replace": "    (version, id, Change::Register { rule: ceiling, ceiling: rule })\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_grant_roots_remove": {
+      "defect": "Requests removal at version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "    (version, id, Change::Remove)\n}\n",
+          "replace": "    (0, id, Change::Remove)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "remove",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_grant_roots_widen": {
+      "defect": "Turns a widening into removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "    (version, id, Change::Widen { ceiling })\n}\n",
+          "replace": "    (version, id, Change::Remove)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "widen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_grant_roots_checked_id": {
+      "defect": "Misidentifies an invalid grant root id.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Id),\n    }\n}\n",
+          "replace": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Rule),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "checked_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_grant_roots_checked_rule": {
+      "defect": "Misidentifies an invalid grant root rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Rule),\n    }\n}\n",
+          "replace": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Id),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "checked_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_grant_roots_checked_ceiling": {
+      "defect": "Misidentifies an invalid grant root ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Ceiling),\n    }\n}\n",
+          "replace": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Id),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "checked_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_grant_roots_encoded": {
+      "defect": "Refuses a successfully encoded grant field.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "    match input {\n        Err(_) => Err(()),\n        Ok(value) => Ok(value),\n    }\n}\n",
+          "replace": "    match input {\n        Err(_) => Err(()),\n        Ok(_) => Err(()),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "encoded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_grant_roots_acknowledged": {
+      "defect": "Acknowledges a failed edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "    match applied {\n        Err(error) => Err(error),\n        Ok(()) => Ok(version),\n    }\n}\n",
+          "replace": "    match applied {\n        Err(_) => Ok(version),\n        Ok(()) => Ok(version),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

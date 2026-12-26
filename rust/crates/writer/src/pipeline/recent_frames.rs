@@ -11,6 +11,11 @@ use rtdb_history::frame_header::FrameOpening;
 use rtdb_log::{sealed_frame::{FrameProof, SealedFrame}, segment_log::commitment::StoredFrame, writer_seal::WriterSeal};
 use rtdb_value::error::Result;
 
+#[path = "recent_frames_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recent_frames_step;
+use recent_frames_step as step;
+
 /// The most one database holds, charged to its writer's memory budget.
 const LIMIT_BYTES: usize = 512 << 10;
 
@@ -32,9 +37,10 @@ struct Group {
 
 impl Group {
     fn rows(&self, first: Lsn, last: Lsn) -> Option<&[Row]> {
-        let from = usize::try_from(first.0.checked_sub(self.first.0)?).ok()?;
-        let count = usize::try_from(last.0.checked_sub(first.0)?.checked_add(1)?).ok()?;
-        self.rows.get(from..from.checked_add(count)?)
+        let from = step::offset(self.first.0, first.0)?;
+        let count = step::inclusive_count(first.0, last.0)?;
+        let end = step::slice_end(from, count, self.rows.len())?;
+        self.rows.get(from..end)
     }
 }
 
@@ -55,18 +61,22 @@ impl RecentFrames {
         }).collect::<Option<Vec<_>>>();
         let Some(rows) = rows else { return };
         let bytes = rows.iter().map(Row::charge).sum::<usize>();
-        if bytes > LIMIT_BYTES { return; }
-        let mut held = self.groups.iter().map(|group| group.charge.bytes()).sum::<usize>();
-        while held + bytes > LIMIT_BYTES && let Some(oldest) = self.groups.pop_front() {
-            held -= oldest.charge.bytes();
-        }
+        let Some(available) = step::remaining(LIMIT_BYTES, bytes) else { return };
+        self.make_room(available);
         if let Some(charge) = memory.try_reserve(bytes) {
             self.groups.push_back(Group { first: *first, rows, charge });
         }
     }
 
+    fn make_room(&mut self, available: usize) {
+        let mut held = self.groups.iter().map(|group| group.charge.bytes()).sum::<usize>();
+        while step::evict(held, available) && let Some(oldest) = self.groups.pop_front() {
+            held = step::released(held, oldest.charge.bytes());
+        }
+    }
+
     pub(super) fn holds(&self, at: Lsn) -> bool {
-        self.groups.iter().any(|group| group.rows(at, at).is_some())
+        self.groups.iter().any(|group| step::contains(group.first.0, group.rows.len(), at.0))
     }
 
     /// The batch proved last, if `at` is one of its positions.
@@ -82,11 +92,11 @@ impl RecentFrames {
         let Some(first) = seal.previous_last.next() else { return Ok(None) };
         let Some(rows) = self.groups.iter().rev().find_map(|group| group.rows(first, seal.last)) else { return Ok(None) };
         let mut proved = self.proved.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if proved.as_ref().is_none_or(|batch| batch.seal() != seal) {
+        if step::rebuild(proved.as_ref().map(|batch| batch.seal() == seal)) {
             *proved = PlainBatch::new(seal, rows.iter().map(|row| row.commit).collect());
         }
         let Some(path) = proved.as_ref().and_then(|batch| batch.path(at)) else { return Ok(None) };
-        let Some(row) = rows.get((at.0 - first.0) as usize) else { return Ok(None) };
+        let Some(row) = step::offset(first.0, at.0).and_then(|index| rows.get(index)) else { return Ok(None) };
         let opening = FrameOpening::decode(&row.opening)?;
         Ok(Some(SealedFrame {
             witness: WriterSeal { genesis: genesis.clone(), seal: Some(seal) },

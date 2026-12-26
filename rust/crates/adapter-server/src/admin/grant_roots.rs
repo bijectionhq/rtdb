@@ -8,6 +8,11 @@ use rtdb_adapter_api::operator::v1 as proto;
 use super::cell_operator::told;
 use crate::protocol::status::{RefusalEffect, WriteStatus, internal_status};
 
+#[path = "grant_roots_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod grant_roots_step;
+use grant_roots_step as step;
+
 /// The published grant root set of the cell. `ReadGrantRoots` gets this port alone, which edits nothing.
 #[async_trait::async_trait]
 pub trait GrantRootReads: Send + Sync + 'static {
@@ -36,8 +41,8 @@ fn published(roots: &RootSet) -> Result<proto::GrantRootSet, Status> {
         published.push(proto::GrantRoot {
             root_id: id.as_str().to_owned(),
             version: root.version(),
-            rule: serde_json::to_vec(root.rule()).map_err(encode)?,
-            maximum_scope: serde_json::to_vec(root.ceiling()).map_err(encode)?,
+            rule: step::encoded(serde_json::to_vec(root.rule())).map_err(encode)?,
+            maximum_scope: step::encoded(serde_json::to_vec(root.ceiling())).map_err(encode)?,
         });
     }
     Ok(proto::GrantRootSet { version: roots.version(), roots: published })
@@ -51,31 +56,38 @@ pub(super) enum Edit {
 
 pub(super) async fn edit(backend: &dyn GrantRootAdmin, action: Edit) -> Result<proto::GrantRootsEdited, WriteStatus> {
     let (version, transition) = told(|| transition(action))?;
-    backend.edit(version, transition).await.map_err(WriteStatus::edited)?;
+    let version = step::acknowledged(version, backend.edit(version, transition).await).map_err(WriteStatus::edited)?;
     Ok(proto::GrantRootsEdited { version })
 }
 
 /// The change that `action` asks for, over the set at its version.
 fn transition(action: Edit) -> Result<(u64, RootTransition), Status> {
-    Ok(match action {
-        Edit::Register(request) => {
-            let id = RootId::try_from(request.root_id).map_err(|_| status::incorrect("Invalid grant root id"))?;
-            let rule: RootRule = serde_json::from_slice(&request.rule)
-                .map_err(|_| status::incorrect("Invalid grant root rule"))?;
-            let ceiling: RootCeiling = serde_json::from_slice(&request.maximum_scope)
-                .map_err(|_| status::incorrect("Invalid grant root ceiling"))?;
-            (request.version, RootTransition::Register { id, ceiling, rule })
+    let (version, name, change) = match action {
+        Edit::Register(r) => step::register(r.version, r.root_id, r.rule, r.maximum_scope),
+        Edit::Remove(r) => step::remove(r.version, r.root_id),
+        Edit::Widen(r) => step::widen(r.version, r.root_id, r.maximum_scope),
+    };
+    let id = step::checked_id(RootId::try_from(name)).map_err(invalid)?;
+    let transition = match change {
+        step::Change::Register { rule, ceiling } => {
+            let rule = step::checked_rule(serde_json::from_slice::<RootRule>(&rule)).map_err(invalid)?;
+            RootTransition::Register { id, rule, ceiling: decoded_ceiling(&ceiling)? }
         }
-        Edit::Remove(request) => {
-            let id = RootId::try_from(request.root_id).map_err(|_| status::incorrect("Invalid grant root id"))?;
-            (request.version, RootTransition::Remove { id })
-        }
-        Edit::Widen(request) => {
-            let id = RootId::try_from(request.root_id).map_err(|_| status::incorrect("Invalid grant root id"))?;
-            let ceiling: RootCeiling = serde_json::from_slice(&request.maximum_scope)
-                .map_err(|_| status::incorrect("Invalid grant root ceiling"))?;
-            (request.version, RootTransition::Widen { id, ceiling })
-        }
+        step::Change::Remove => RootTransition::Remove { id },
+        step::Change::Widen { ceiling } => RootTransition::Widen { id, ceiling: decoded_ceiling(&ceiling)? },
+    };
+    Ok((version, transition))
+}
+
+fn decoded_ceiling(bytes: &[u8]) -> Result<RootCeiling, Status> {
+    step::checked_ceiling(serde_json::from_slice(bytes)).map_err(invalid)
+}
+
+fn invalid(field: step::Invalid) -> Status {
+    status::incorrect(match field {
+        step::Invalid::Id => "Invalid grant root id",
+        step::Invalid::Rule => "Invalid grant root rule",
+        step::Invalid::Ceiling => "Invalid grant root ceiling",
     })
 }
 

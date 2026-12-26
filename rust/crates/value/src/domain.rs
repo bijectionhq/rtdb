@@ -11,6 +11,9 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared;
+#[path = "domain_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod domain_step;
 #[cfg(verus_keep_ghost)]
 pub(crate) use declared::names_are_ordered;
 pub use declared::{DOMAIN_BUCKETS, DomainBucket, DomainDecl, DomainName, DomainShape, MAX_DOMAIN_NAME, MAX_PARTITION_COLUMNS, PartitionValue};
@@ -29,7 +32,7 @@ fn invalid(message: impl crate::error::Wording) -> Anomaly { Anomaly::from_code(
 
 impl DomainName {
     pub fn new(name: impl crate::error::Wording) -> Result<Self> {
-        Self::admitted(name.worded()).map_err(|fault| invalid(fault.text()))
+        domain_step::admit_name(name.worded()).map_err(|fault| invalid(fault.text()))
     }
 }
 
@@ -40,17 +43,17 @@ impl TryFrom<String> for DomainName {
 }
 
 impl From<DomainName> for String {
-    fn from(name: DomainName) -> Self { name.into_text() }
+    fn from(name: DomainName) -> Self { domain_step::owned_name(name) }
 }
 
 impl std::fmt::Display for DomainName {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str(self.as_str()) }
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str(domain_step::display_name(self)) }
 }
 
 impl DomainDecl {
     /// Refuses [`DOMAIN_INVALID`] for more than [`MAX_PARTITION_COLUMNS`] partition columns or a column named twice.
     pub fn validate(&self) -> Result<()> {
-        self.well_partitioned().map_err(|fault| invalid(fault.text()))
+        domain_step::validate_columns(self).map_err(|fault| invalid(fault.text()))
     }
 }
 
@@ -58,7 +61,7 @@ impl DomainDecl {
 impl DomainBucket {
     /// [`DomainBucket::of_partition`] of a stored cell. `None` for a value no partition column takes (null, or a type
     /// other than UTF-8, binary or a 64-bit integer).
-    pub fn of_value(column: &str, value: &Value) -> Option<Self> { Self::of_partition(column, PartitionValue::of(value)?) }
+    pub fn of_value(column: &str, value: &Value) -> Option<Self> { domain_step::cell_bucket(column, PartitionValue::of(value)) }
 }
 
 #[cfg(feature = "arrow")]
@@ -66,9 +69,9 @@ impl<'a> PartitionValue<'a> {
     /// The partition value of a stored cell; `None` for null or another type.
     pub fn of(value: &'a Value) -> Option<Self> {
         match value {
-            Value::Utf8(text) => Some(Self::Utf8(text)),
-            Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => Some(Self::Binary(bytes)),
-            Value::I64(value) => Some(Self::Int64(*value)),
+            Value::Utf8(text) => domain_step::text_cell(text),
+            Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => domain_step::binary_cell(bytes),
+            Value::I64(value) => domain_step::integer_cell(*value),
             _ => None,
         }
     }
@@ -93,6 +96,10 @@ mod tests {
         assert_eq!(DomainBucket::of_row(b"alice"), DomainBucket::of_row(b"alice"));
         assert_eq!(DomainBucket::of_value("holder", &Value::Utf8("alice".into())),
             DomainBucket::of_value("holder", &Value::Utf8("alice".into())));
+        assert_eq!(DomainBucket::of_value("holder", &Value::FixedSizeBinary(vec![1, 2])),
+            DomainBucket::of_value("holder", &Value::Binary(vec![1, 2])));
+        assert_eq!(DomainBucket::of_value("holder", &Value::I64(i64::MIN)),
+            DomainBucket::of_partition("holder", PartitionValue::Int64(i64::MIN)));
         assert_eq!(DomainBucket::of_value("holder", &Value::Null), None);
         assert_eq!(DomainBucket::of_value("holder", &Value::Bool(true)), None);
         assert_eq!(DomainBucket::new(63).map(DomainBucket::index), Some(63));

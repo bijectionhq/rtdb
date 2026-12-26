@@ -14,19 +14,33 @@ use rtdb_wire::v1 as proto;
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
-/// A native request whose fields are checked, and what its refusal says of the retry key.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod request_codec_step;
+use request_codec_step::{Fault, RequestKind};
+
+/// A native request whose fields are checked. Its kind says what its refusal tells of the retry key.
 pub(super) trait CheckedRequest: Name + Default + Send + 'static {
-    fn refusal(error: Anomaly) -> Anomaly { error }
+    const KIND: RequestKind;
 }
 
-impl CheckedRequest for proto::CapabilitiesRequest {}
-impl CheckedRequest for proto::QueryRequest {}
-impl CheckedRequest for proto::ChangesRequest {}
+impl CheckedRequest for proto::CapabilitiesRequest {
+    const KIND: RequestKind = RequestKind::Capabilities;
+}
+impl CheckedRequest for proto::QueryRequest {
+    const KIND: RequestKind = RequestKind::Query;
+}
+impl CheckedRequest for proto::ChangesRequest {
+    const KIND: RequestKind = RequestKind::Changes;
+}
 impl CheckedRequest for proto::TxStatusRequest {
-    fn refusal(error: Anomaly) -> Anomaly { unasked(error) }
+    const KIND: RequestKind = RequestKind::TxStatus;
 }
 impl CheckedRequest for proto::TransactRequest {
-    fn refusal(error: Anomaly) -> Anomaly { unasked(error) }
+    const KIND: RequestKind = RequestKind::Transact;
+}
+
+fn refusal<R: CheckedRequest>(error: Anomaly) -> Anomaly {
+    if request_codec_step::names_key(R::KIND) { unasked(error) } else { error }
 }
 
 /// Another build may have applied the same bytes under the same key, so the refusal leaves the key unsettled.
@@ -62,13 +76,14 @@ impl<R: CheckedRequest> Decoder for RequestDecoder<R> {
 }
 
 fn checked<R: CheckedRequest>(frame: Bytes, memory: &DecodeMemory) -> Result<R, Status> {
-    let walked = check_request_fields::<R>(&frame).map_err(|status| refused::<R>(status.message()))?;
-    let _charged = memory.charge(walked.memory).map_err(|error| rtdb_wire::grpc::anomaly(R::refusal(error)))?;
-    R::decode(frame).map_err(|error| refused::<R>(&format!("Malformed request: {error}")))
+    let walked = check_request_fields::<R>(&frame).map_err(|status| refused::<R>(Fault::Field, status.message()))?;
+    let _charged = memory.charge(walked.memory).map_err(|error| rtdb_wire::grpc::anomaly(refusal::<R>(error)))?;
+    R::decode(frame).map_err(|error| refused::<R>(Fault::Body, &error.to_string()))
 }
 
-fn refused<R: CheckedRequest>(message: &str) -> Status {
-    rtdb_wire::grpc::anomaly(R::refusal(Anomaly::from_code(crate::errors::RTDB_INVALID_REQUEST, message)))
+fn refused<R: CheckedRequest>(fault: Fault, told: &str) -> Status {
+    let message = if request_codec_step::needs_words(fault) { format!("Malformed request: {told}") } else { told.to_owned() };
+    rtdb_wire::grpc::anomaly(refusal::<R>(Anomaly::from_code(crate::errors::RTDB_INVALID_REQUEST, message)))
 }
 
 #[cfg(test)]

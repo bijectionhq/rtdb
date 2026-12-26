@@ -1,0 +1,588 @@
+{
+  "summary": "Pure decisions for rank boxes, family relays, held route reads, health listeners, held judgements and interest shapes.",
+  "caller_sources": [
+    "rust/crates/text/src/score/stability.rs",
+    "rust/crates/adapter-server/src/ingress/family.rs",
+    "rust/crates/cell/src/head_access/route_view.rs",
+    "rust/crates/host/src/health.rs",
+    "rust/crates/query/src/context/held_judgement.rs",
+    "rust/crates/adapter-server/src/protocol/interests/place.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::stability_box_step::mean": "rust/crates/text/src/score/stability_box_step.rs",
+    "proof::stability_box_step::idf_counts": "rust/crates/text/src/score/stability_box_step.rs",
+    "proof::stability_box_step::centering": "rust/crates/text/src/score/stability_box_step.rs",
+    "proof::stability_box_step::every_count": "rust/crates/text/src/score/stability_box_step.rs",
+    "proof::stability_box_step::average_corners": "rust/crates/text/src/score/stability_box_step.rs",
+    "proof::stability_box_step::lowest_counts": "rust/crates/text/src/score/stability_box_step.rs",
+    "proof::stability_box_step::highest_counts": "rust/crates/text/src/score/stability_box_step.rs",
+    "proof::stability_box_step::climb": "rust/crates/text/src/score/stability_box_step.rs",
+    "proof::family_step::is_blank": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::name_end": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::name_start": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::name_stop": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::names_feature": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::next_name": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::read_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::member_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::failure": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::route_view_step::joined": "rust/crates/cell/src/head_access/route_view_step.rs",
+    "proof::route_view_step::left": "rust/crates/cell/src/head_access/route_view_step.rs",
+    "proof::route_view_step::is_idle": "rust/crates/cell/src/head_access/route_view_step.rs",
+    "proof::route_view_step::has_reads": "rust/crates/cell/src/head_access/route_view_step.rs",
+    "proof::route_view_step::page_offset": "rust/crates/cell/src/head_access/route_view_step.rs",
+    "proof::route_view_step::page_part": "rust/crates/cell/src/head_access/route_view_step.rs",
+    "proof::route_view_step::is_expired": "rust/crates/cell/src/head_access/route_view_step.rs",
+    "proof::route_view_step::is_same_read": "rust/crates/cell/src/head_access/route_view_step.rs",
+    "proof::health_step::budget_bytes": "rust/crates/host/src/health_step.rs",
+    "proof::health_step::default_address": "rust/crates/host/src/health_step.rs",
+    "proof::health_step::default_limits": "rust/crates/host/src/health_step.rs",
+    "proof::health_step::admits_config": "rust/crates/host/src/health_step.rs",
+    "proof::health_step::read_buffer_bytes": "rust/crates/host/src/health_step.rs",
+    "proof::health_step::header_count": "rust/crates/host/src/health_step.rs",
+    "proof::health_step::method_refusal": "rust/crates/host/src/health_step.rs",
+    "proof::health_step::sent_status": "rust/crates/host/src/health_step.rs",
+    "proof::held_judgement_step::takes_over": "rust/crates/query/src/context/held_judgement_step.rs",
+    "proof::held_judgement_step::is_past": "rust/crates/query/src/context/held_judgement_step.rs",
+    "proof::held_judgement_step::earlier": "rust/crates/query/src/context/held_judgement_step.rs",
+    "proof::held_judgement_step::served": "rust/crates/query/src/context/held_judgement_step.rs",
+    "proof::held_judgement_step::postponed": "rust/crates/query/src/context/held_judgement_step.rs",
+    "proof::held_judgement_step::is_erased": "rust/crates/query/src/context/held_judgement_step.rs",
+    "proof::place_step::listed": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::id_limit": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::range_end": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::range_ends": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::field_term": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::pinned": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::filed": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::laws::a_weight_is_bounded_from_opposite_corners": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::laws::an_average_is_bounded_from_opposite_corners": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::laws::a_box_of_one_corpus_has_one_average": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::laws::a_name_spells_one_feature": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::laws::an_answer_keeps_both_limits": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::laws::two_answers_join_to_one": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::laws::a_replaced_status_is_carried": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::laws::a_late_judgement_is_dropped": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::laws::the_sooner_instant_ignores_the_order_of_arguments": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::laws::the_ids_of_an_interest_take_four_postings": "verification/verus/w24_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c06_family_is_blank": {
+      "defect": "Takes a tab for a part of a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "find": "    byte == 32 || byte == 9\n}\n",
+          "replace": "    byte == 32\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "function": "is_blank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_family_name_end": {
+      "defect": "Ends a name without looking for its comma.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "find": "    let mut at = from;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            from <= at,\n            at <= names@.len() || at == from,\n            forall|i: int| from <= i < at && i < names@.len() ==> #[trigger] names@[i] != 44,\n        decreases names@.len() - at,\n    ))]\n    while at < names.len() && names[at] != 44 {\n        at += 1;\n    }\n    at\n",
+          "replace": "    from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "function": "name_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_family_name_start": {
+      "defect": "Starts a name at its blanks.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "find": "    while at < end && at < names.len() && is_blank(names[at]) {\n        at += 1;\n    }\n    at\n",
+          "replace": "    while at < end && at < names.len() && is_blank(names[at]) {\n        at += 1;\n    }\n    from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "function": "name_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_family_name_stop": {
+      "defect": "Keeps the blanks behind a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "find": "        at -= 1;\n    }\n    at\n",
+          "replace": "        at -= 1;\n    }\n    end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "function": "name_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_family_names_feature": {
+      "defect": "Takes a name of the same length for the feature.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "find": "        if names[start + at] != feature[at] {\n            return false;\n        }\n",
+          "replace": "        if names[start + at] != feature[at] {\n            return true;\n        }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "function": "names_feature",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_family_next_name": {
+      "defect": "Starts the next name at the comma.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "find": "{ Some(end + 1) }",
+          "replace": "{ Some(end) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "function": "next_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_family_read_exchange": {
+      "defect": "Streams a query that needs the members of another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "find": "    if family_subjects { ReadExchange::Scan } else { ReadExchange::Stream }\n",
+          "replace": "    ReadExchange::Stream\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "function": "read_exchange",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_family_member_exchange": {
+      "defect": "Reads a page for every other path.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "find": "        MemberExchange::Refused\n",
+          "replace": "        MemberExchange::Page\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "function": "member_exchange",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_family_failure": {
+      "defect": "Tells the bare status where the pool has no relay.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "find": "    if relay_absent { Failure::Unsupported } else { Failure::Told }\n",
+          "replace": "    Failure::Told\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
+          "function": "failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_health_budget_bytes": {
+      "defect": "Leaves no budget where the product is too large.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "find": "        None => usize::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "function": "budget_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_health_default_address": {
+      "defect": "Listens on every address by default.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "find": "    ([127, 0, 0, 1], 0)\n",
+          "replace": "    ([0, 0, 0, 0], 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "function": "default_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_health_default_limits": {
+      "defect": "Gives a header no time.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "find": "    (64, 30, 5)\n",
+          "replace": "    (64, 0, 5)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "function": "default_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_health_admits_config": {
+      "defect": "Admits a listener without time for a header.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "find": "    connections > 0 && !no_header_time\n",
+          "replace": "    connections > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "function": "admits_config",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_health_read_buffer_bytes": {
+      "defect": "Gives the whole reservation to the read buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "find": "    reserved / 4\n",
+          "replace": "    reserved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "function": "read_buffer_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_health_header_count": {
+      "defect": "Takes a header for every byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "find": "    buffer / 256\n",
+          "replace": "    buffer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "function": "header_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_health_method_refusal": {
+      "defect": "Answers a probe that is no read.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "find": "    if reads { None } else { Some(405) }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "function": "method_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_health_sent_status": {
+      "defect": "Sends a status that HTTP cannot carry.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "find": "{ status } else { 500 }\n",
+          "replace": "{ status } else { status }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health_step.rs",
+          "function": "sent_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_held_takes_over": {
+      "defect": "Lets an earlier judgement take the place of a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "find": "        Ordering::Less => false,\n        Ordering::Equal | Ordering::Greater => true,\n",
+          "replace": "        Ordering::Less | Ordering::Equal | Ordering::Greater => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "function": "takes_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_held_is_past": {
+      "defect": "Calls an instant past itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "find": "        Ordering::Greater => true,\n        Ordering::Less | Ordering::Equal => false,\n",
+          "replace": "        Ordering::Greater | Ordering::Equal => true,\n        Ordering::Less => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "function": "is_past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_held_earlier": {
+      "defect": "Takes the later of two instants.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "find": "    if is_past(order) { other } else { one }\n",
+          "replace": "    if is_past(order) { one } else { other }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_held_served": {
+      "defect": "Keeps the old record behind a judgement that served.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "find": "    if takes_over(order) { judged } else { held }\n",
+          "replace": "    held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "function": "served",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_held_postponed": {
+      "defect": "Asks again only when the window has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "find": "    (last, earlier(end, retry, order))\n",
+          "replace": "    (last, end)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "function": "postponed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_held_is_erased": {
+      "defect": "Goes on with a read whose basis an erase retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "find": "    since_basis || retired\n}\n",
+          "replace": "    since_basis\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/held_judgement_step.rs",
+          "function": "is_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_place_listed": {
+      "defect": "Lists an interest without a destination nowhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "find": "    if destinations == 0 { 1 } else { destinations }\n",
+          "replace": "    destinations\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_place_id_limit": {
+      "defect": "Gives each destination all four postings.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "find": "    4 / listed(destinations)\n",
+          "replace": "    4\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "function": "id_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_place_range_end": {
+      "defect": "Opens a range at an end that no key can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "find": "        Some(key) => Some(Some(key)),\n        None => None,\n",
+          "replace": "        Some(key) => Some(Some(key)),\n        None => Some(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "function": "range_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_place_range_ends": {
+      "defect": "Files no range that has both ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "find": "        (Some(after), Some(through)) => Some((after, through)),\n",
+          "replace": "        (Some(_), Some(_)) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "function": "range_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_place_field_term": {
+      "defect": "Drops the terms on a field.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "find": "        Some(name) => Some((name, value)),\n",
+          "replace": "        Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "function": "field_term",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_place_pinned": {
+      "defect": "Pins the ids of postings that list more than ids.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "find": "    if only_ids { Some(ids) } else { None }\n",
+          "replace": "    Some(ids)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "function": "pinned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_place_filed": {
+      "defect": "Files every filter with the residual ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "find": "        Some(shape) => shape,\n",
+          "replace": "        Some(_) => residual,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "function": "filed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

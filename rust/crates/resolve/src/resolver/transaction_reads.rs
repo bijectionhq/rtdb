@@ -9,6 +9,11 @@ use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::Decision
 
 use super::{ResolveContext, TransactionWrites, open_read_query, time_value};
 
+#[path = "transaction_reads_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_reads_step;
+use transaction_reads_step as step;
+
 pub(super) struct TransactionReads<'a> {
     /// The read the transaction resolves against.
     pub(super) base: Read,
@@ -45,8 +50,18 @@ impl<'a> TransactionReads<'a> {
         Ok(self.read(writes)?.contains_table(table))
     }
 
+    async fn statement_context(
+        &self, writes: &TransactionWrites<'_>, time: Timestamp, kind: step::QueryKind,
+    ) -> Result<Arc<QueryContext>> {
+        let indexes = match step::side_indexes(kind, &self.context.side_indexes) {
+            Some(shared) => Arc::clone(shared),
+            None => Arc::new(rtdb_query::SideIndexes::empty()),
+        };
+        self.context_with(Some(writes), time, &self.options.default_tz, self.asker_in_public(), indexes).await
+    }
+
     pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.context_with(Some(writes), time, &self.options.default_tz, self.asker_in_public(), Arc::clone(&self.context.side_indexes)).await?;
+        let context = self.statement_context(writes, time, step::QueryKind::Statement).await?;
         if rtdb_effects::buggify!("resolve::delay_claim_read") {
             rtdb_effects::yield_now().await;
         }
@@ -54,32 +69,50 @@ impl<'a> TransactionReads<'a> {
     }
 
     pub(super) async fn scan_insert_intervals(&self, writes: &TransactionWrites<'_>, table: &TableRef, iids: BTreeSet<Iid>, valid: Interval, names: &[&str]) -> Result<Option<QueryCursor>> {
-        use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
-
-        if !self.contains_table(writes, table)? {
-            if let Some(reads) = &self.claim_reads { reads.record_iids(table, &iids); }
-            return Ok(None);
-        }
-        let context = self.context_with(Some(writes), writes.tx_key().system_time, &self.options.default_tz, self.asker_in_public(), Arc::new(rtdb_query::SideIndexes::empty())).await?;
-        let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::INSERT_TABLE, "Insert table disappeared from its ordered snapshot"))?;
-        let columns = names.iter().copied().enumerate().map(|(index, name)| Field {
-            id: ColumnId(index as u32), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
-            data_type: table.scan_column_type(name),
-        }).collect();
-        let scan = Relation::scan(Scan {
-            table, columns,
-            valid_time: TemporalFilter::FromTo { from: Expr::Literal(time_value(valid.lower())), to: Expr::Literal(time_value(valid.upper())) },
-            system_time: TemporalFilter::Default, clamp_valid_time: false,
-            access: rtdb_plan::ScanAccess::from_points(Some(iids)), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
-        })?;
-        let query = PreparedQuery::new_in(Arc::new(scan), &context.memory)?;
-        if let Some(reads) = &self.claim_reads {
+        let claims = match step::interval_read(self.contains_table(writes, table)?, self.claim_reads.as_deref()) {
+            step::IntervalRead::Absent(reads) => {
+                if let Some(reads) = reads { reads.record_iids(table, &iids); }
+                return Ok(None);
+            }
+            step::IntervalRead::Scan(reads) => reads,
+        };
+        let context = self.statement_context(writes, writes.tx_key().system_time, step::QueryKind::Intervals).await?;
+        let query = self.interval_query(&context, table, iids, valid, names)?;
+        if let Some(reads) = claims {
             reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&[])));
         }
         if rtdb_effects::buggify!("resolve::delay_interval_scan") {
             rtdb_effects::yield_now().await;
         }
-        query.execute_columns(context, Vec::new()).await.map(Some)
+        step::scan_result(query.execute_columns(context, Vec::new()).await)
+    }
+
+    fn interval_query(
+        &self, context: &QueryContext, table: &TableRef, iids: BTreeSet<Iid>, valid: Interval, names: &[&str],
+    ) -> Result<PreparedQuery> {
+        use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
+
+        let qualified = QualifiedTable { database: self.context.database.clone(), table: table.clone() };
+        let table = step::ordered_table(context.catalog.table(&qualified)?)
+            .map_err(|()| Anomaly::from_code(crate::errors::INSERT_TABLE, "Insert table disappeared from its ordered snapshot"))?;
+        let columns = names.iter().copied().enumerate().map(|(index, name)| {
+            let (id, qualified_only, unnamed) = step::projection(index);
+            Field {
+                id: ColumnId(id), name: name.into(), qualifier: None, qualified_only, unnamed,
+                data_type: table.scan_column_type(name),
+            }
+        }).collect();
+        let (from, to) = step::valid_bounds(valid.lower().0, valid.upper().0);
+        let (clamp_valid_time, includes_expired) = step::interval_flags();
+        let scan = Relation::scan(Scan {
+            table, columns,
+            valid_time: TemporalFilter::FromTo {
+                from: Expr::Literal(time_value(Timestamp(from))), to: Expr::Literal(time_value(Timestamp(to))),
+            },
+            system_time: TemporalFilter::Default, clamp_valid_time,
+            access: rtdb_plan::ScanAccess::from_points(step::point_access(iids)),
+            predicates: Vec::new(), nullness: Default::default(), includes_expired,
+        })?;
+        PreparedQuery::new_in(Arc::new(scan), &context.memory)
     }
 }

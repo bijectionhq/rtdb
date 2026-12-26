@@ -3,6 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_blob::key::ObjectKey;
 use rtdb_keys::names::UnitSeal;
 
+#[path = "retirement_seals_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retirement_seals_step;
+use retirement_seals_step as step;
+use step::{Mark, Reason};
+
 /// Visit sealed successors first so a retry can recover them from the original seals, and each replacement in `links`
 /// before the original that names it.
 pub(super) fn settlement_order(
@@ -36,33 +42,37 @@ pub(super) fn settlement_order(
 /// took the names behind it along.
 pub(super) struct Originals<'a> {
     of: BTreeMap<&'a ObjectKey, Vec<&'a ObjectKey>>,
-    held: BTreeSet<&'a ObjectKey>,
-    unfollowed: BTreeSet<&'a ObjectKey>,
+    marks: BTreeMap<&'a ObjectKey, Mark>,
 }
 
 impl<'a> Originals<'a> {
     pub(super) fn of(links: &'a [(ObjectKey, ObjectKey)], unfollowed: &'a [ObjectKey]) -> Self {
         let mut of: BTreeMap<&ObjectKey, Vec<&ObjectKey>> = BTreeMap::new();
         for (original, replacement) in links { of.entry(replacement).or_default().push(original); }
-        let mut originals = Self { of, held: BTreeSet::new(), unfollowed: BTreeSet::new() };
-        for object in unfollowed { originals.replacement_waits(object); }
-        originals.unfollowed = std::mem::take(&mut originals.held);
-        originals.unfollowed.extend(unfollowed);
+        let mut originals = Self { of, marks: BTreeMap::new() };
+        for object in unfollowed { originals.propagate(vec![object], Reason::Loss); }
         originals
     }
 
     /// Holds every original that leads to `replacement`, over any number of links.
     pub(super) fn replacement_waits(&mut self, replacement: &ObjectKey) {
-        let mut above: Vec<&'a ObjectKey> = self.of.get(replacement).cloned().unwrap_or_default();
+        let above = self.of.get(replacement).cloned().unwrap_or_default();
+        self.propagate(above, Reason::Wait);
+    }
+
+    fn propagate(&mut self, mut above: Vec<&'a ObjectKey>, reason: Reason) {
         while let Some(original) = above.pop() {
-            if self.held.insert(original) { above.extend(self.of.get(original).into_iter().flatten()); }
+            if let Some(mark) = step::advance(self.marks.get(original).copied(), reason) {
+                self.marks.insert(original, mark);
+                above.extend(self.of.get(original).into_iter().flatten());
+            }
         }
     }
 
-    pub(super) fn holds(&self, original: &ObjectKey) -> bool { self.held.contains(original) }
+    pub(super) fn holds(&self, original: &ObjectKey) -> bool { step::holds(self.marks.get(original).copied()) }
 
     /// Whether `object` is gone with the names behind it, or leads to such an object.
-    pub(super) fn leads_to_unfollowed(&self, object: &ObjectKey) -> bool { self.unfollowed.contains(object) }
+    pub(super) fn leads_to_unfollowed(&self, object: &ObjectKey) -> bool { step::lost(self.marks.get(object).copied()) }
 }
 
 #[cfg(test)]
@@ -103,8 +113,13 @@ mod tests {
         assert!(!originals.holds(&key("other")));
 
         let gone = [key("replacement")];
-        let originals = Originals::of(&links[..2], &gone);
+        let mut originals = Originals::of(&links[..2], &gone);
         for held in ["original", "patch", "replacement"] { assert!(originals.leads_to_unfollowed(&key(held))); }
         assert!(!originals.leads_to_unfollowed(&key("other")) && !originals.holds(&key("original")));
+        originals.replacement_waits(&key("replacement"));
+        assert!(!originals.holds(&key("replacement")));
+        for held in ["original", "patch"] {
+            assert!(originals.holds(&key(held)) && originals.leads_to_unfollowed(&key(held)));
+        }
     }
 }

@@ -26,6 +26,11 @@ use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 use crate::series_axis::{Listed, NoGrid};
 pub use crate::series_axis::{Basis, MAX_RESAMPLE_INSTANTS, Method};
 
+#[path = "series_resample_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_resample_step;
+use series_resample_step as step;
+
 fn incorrect(detail: &str) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), detail)
 }
@@ -65,7 +70,7 @@ impl Instants {
 
     /// The bytes this instant grid occupies in memory.
     pub fn held_bytes(&self) -> u64 {
-        (std::mem::size_of::<Self>() + self.0.len().saturating_mul(std::mem::size_of::<i64>())) as u64
+        step::held_bytes(std::mem::size_of::<Self>(), step::grid_payload(self.0.len()))
     }
 }
 
@@ -84,7 +89,7 @@ pub struct Reading {
 impl Reading {
     /// The bytes this reading occupies in memory.
     pub fn held_bytes(&self) -> u64 {
-        (std::mem::size_of::<Self>() + self.value.heap_bytes()) as u64
+        step::held_bytes(std::mem::size_of::<Self>(), self.value.heap_bytes())
     }
 }
 
@@ -107,7 +112,7 @@ pub struct Resampler<'a> {
 
 impl<'a> Resampler<'a> {
     pub fn new(instants: &'a Instants, method: Method, max_gap: i64) -> Result<Self> {
-        if max_gap <= 0 {
+        if !step::valid_gap(max_gap) {
             return Err(incorrect("A resampling's gap is positive"));
         }
         let pending = instants.as_slice();
@@ -126,7 +131,7 @@ impl<'a> Resampler<'a> {
     pub fn push<E: From<Anomaly>>(
         &mut self, at: i64, value: Option<&Value>, mut emit: impl FnMut(Reading) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
-        if at == i64::MAX || !crate::series_buckets::follows(self.latest.map(|latest| latest.at), at) {
+        if !step::accepts(at, crate::series_buckets::follows(self.latest.map(|latest| latest.at), at)) {
             return Err(incorrect("A resampling takes each instant once, ascending, below the end of the axis").into());
         }
         let sample = Sample { at, number: Number::of(value)? };
@@ -153,7 +158,7 @@ impl<'a> Resampler<'a> {
     fn reading(&self, at: i64, next: Option<Sample>) -> Reading {
         let held = |basis, sample: Sample| Reading {
             at, value: sample.number.map_or(Value::Null, Number::value), basis,
-            before: (sample.at <= at).then_some(sample.at), after: (sample.at >= at).then_some(sample.at),
+            before: step::before(at, sample.at), after: step::after(at, sample.at),
         };
         // `push` leaves no instant at or before the latest sample pending.
         let basis = series_axis::basis(self.method, self.max_gap, at, self.latest.map(|sample| sample.at), next.map(|sample| sample.at));
@@ -172,10 +177,11 @@ impl<'a> Resampler<'a> {
 /// The double on the line between two samples, never outside their values. Null unless both hold a finite number.
 fn line(at: i64, previous: Sample, next: Sample) -> Option<f64> {
     let (x, y) = (previous.number?.as_f64(), next.number?.as_f64());
-    if !x.is_finite() || !y.is_finite() {
+    if !step::can_interpolate(x.is_finite(), y.is_finite()) {
         return None;
     }
-    let part = (i128::from(at) - i128::from(previous.at)) as f64 / (i128::from(next.at) - i128::from(previous.at)) as f64;
+    let (elapsed, span) = step::fraction(at, previous.at, next.at);
+    let part = elapsed as f64 / span as f64;
     let rise = y - x;
     // Two finite ends of opposite sign can be further apart than the largest double.
     let value = if rise.is_finite() { x + rise * part } else { x * (1.0 - part) + y * part };

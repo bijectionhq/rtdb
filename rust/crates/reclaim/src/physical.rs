@@ -7,6 +7,11 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::evidence::Witness;
 
+#[path = "physical_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod physical_step;
+use physical_step as step;
+
 /// Non-empty puncture plan decided by [`crate::PunctureScope::decide`]; never `Keep` and never empty (Pass D §5.12, N24).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PuncturePlan {
@@ -27,15 +32,11 @@ pub enum DeadlineVerdict {
 /// A landing is on time only when the keeper witness's upper bound is at or before `erase_by`;
 /// missing witness is `Unjudged`, and a lower bound past `erase_by` is `Late`.
 pub fn judge_deadline(erase_by: Timestamp, witness: Option<Witness>) -> DeadlineVerdict {
-    let Some(witness) = witness else {
-        return DeadlineVerdict::Unjudged;
-    };
-    if witness.lower > erase_by {
-        DeadlineVerdict::Late { erase_by, witnessed: witness.lower }
-    } else if witness.upper <= erase_by {
-        DeadlineVerdict::OnTime
-    } else {
-        DeadlineVerdict::Unjudged
+    let bounds = witness.map(|sample| (sample.lower.0, sample.upper.0));
+    match step::landing(erase_by.0, bounds) {
+        step::Finding::OnTime => DeadlineVerdict::OnTime,
+        step::Finding::Unjudged => DeadlineVerdict::Unjudged,
+        step::Finding::Late(by, lower) => DeadlineVerdict::Late { erase_by: Timestamp(by), witnessed: Timestamp(lower) },
     }
 }
 
@@ -100,11 +101,12 @@ incidents! {
 }
 
 pub fn classify_deadline_incident(verdict: DeadlineVerdict) -> Option<IncidentKind> {
-    match verdict {
-        DeadlineVerdict::OnTime => None,
-        DeadlineVerdict::Unjudged => Some(IncidentKind::PunctureUnjudged),
-        DeadlineVerdict::Late { .. } => Some(IncidentKind::PunctureLate),
-    }
+    let finding = match verdict {
+        DeadlineVerdict::OnTime => step::Finding::OnTime,
+        DeadlineVerdict::Unjudged => step::Finding::Unjudged,
+        DeadlineVerdict::Late { erase_by, witnessed } => step::Finding::Late(erase_by.0, witnessed.0),
+    };
+    step::incident(finding, IncidentKind::PunctureLate, IncidentKind::PunctureUnjudged)
 }
 
 /// Whether a newer erase ledger entry exists above a database's current masking mark.

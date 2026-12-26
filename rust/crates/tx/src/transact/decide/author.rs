@@ -3,31 +3,26 @@
 //! A decision reaches staging with its [`Author`]. A client's comes from [`rtdb_typed::client_write`], which cleared every
 //! table it names and every unit of a typed one. The database's own comes from the two writers in this directory, `resolve` and `router`.
 
+#![allow(unexpected_cfgs)]
+
+#[path = "author_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod author_step;
+
 use rtdb_typed::{client_write::{Admitted, Cleared, clear_untyped}, model::UNITS};
 use rtdb_value::{error::{Anomaly, Result}, id::EntityId, unit_digest::untyped_row_keeps_units};
 
 use crate::{errors::invalid_record, record_effect::Effect};
 use super::super::{Cell, Effects, Row, RowEffect};
 
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) enum Author {
-    Client(Cleared),
-    Engine(Engine),
-    /// A recorded refusal, which writes its receipt and no other row.
-    #[default]
-    Nobody,
-}
+pub(crate) type Author = author_step::Writer<Cleared, Engine>;
 
 impl Author {
-    pub(in crate::transact) fn typed(admitted: &Admitted<'_>) -> Self { Self::Client(admitted.cleared()) }
+    pub(in crate::transact) fn typed(admitted: &Admitted<'_>) -> Self { author_step::client(admitted.cleared()) }
 
     /// Admits `effects` to staging.
     pub(in crate::transact) fn stages(self, effects: &[Effect]) -> Result<()> {
-        match self {
-            Self::Client(_) | Self::Engine(_) => Ok(()),
-            Self::Nobody if effects.is_empty() => Ok(()),
-            Self::Nobody => Err(invalid_record()),
-        }
+        author_step::stage(&self, effects).map_err(|()| invalid_record())
     }
 }
 
@@ -69,5 +64,5 @@ impl<'a> ClearedArm<'a> {
 
     pub(in crate::transact) fn effects(&self) -> &'a Effects { self.effects }
 
-    pub(in crate::transact) fn author(&self) -> Author { Author::Client(self.cleared) }
+    pub(in crate::transact) fn author(&self) -> Author { author_step::client(self.cleared) }
 }

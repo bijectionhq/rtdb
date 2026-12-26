@@ -1,0 +1,893 @@
+{
+  "summary": "Compaction cohorts, clock offsets, companion writes, scoped cuts, database attachments and owner counters.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/compact/step.rs",
+    "rust/crates/value/src/zone/offsets.rs",
+    "rust/crates/deploy/src/providers/key_home/companion.rs",
+    "rust/crates/fold-persisted/src/persisted/read_demand.rs",
+    "rust/crates/session/src/node_runtime/database.rs",
+    "rust/crates/adapter-api/src/typed/owner_counter.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::resolution_step::fresh": "rust/crates/maintenance/src/compact/resolution_step.rs",
+    "proof::resolution_step::cohort_time": "rust/crates/maintenance/src/compact/resolution_step.rs",
+    "proof::resolution_step::advance": "rust/crates/maintenance/src/compact/resolution_step.rs",
+    "proof::resolution_step::inspect_exceptions": "rust/crates/maintenance/src/compact/resolution_step.rs",
+    "proof::resolution_step::reset_calculator": "rust/crates/maintenance/src/compact/resolution_step.rs",
+    "proof::resolution_step::after_event": "rust/crates/maintenance/src/compact/resolution_step.rs",
+    "proof::resolution_step::fragment_count": "rust/crates/maintenance/src/compact/resolution_step.rs",
+    "proof::resolution_step::same_time": "rust/crates/maintenance/src/compact/resolution_step.rs",
+    "proof::offsets_step::middle_index": "rust/crates/value/src/zone/offsets_step.rs",
+    "proof::offsets_step::in_effect": "rust/crates/value/src/zone/offsets_step.rs",
+    "proof::offsets_step::requested": "rust/crates/value/src/zone/offsets_step.rs",
+    "proof::offsets_step::candidate": "rust/crates/value/src/zone/offsets_step.rs",
+    "proof::offsets_step::window": "rust/crates/value/src/zone/offsets_step.rs",
+    "proof::offsets_step::middle_second": "rust/crates/value/src/zone/offsets_step.rs",
+    "proof::offsets_step::representable": "rust/crates/value/src/zone/offsets_step.rs",
+    "proof::offsets_step::endpoints": "rust/crates/value/src/zone/offsets_step.rs",
+    "proof::companion_step::region_present": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+    "proof::companion_step::never_versioned": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+    "proof::companion_step::object_lock": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+    "proof::companion_step::absent_setting": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+    "proof::companion_step::created": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+    "proof::companion_step::existing": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+    "proof::companion_step::replacement": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+    "proof::companion_step::contents": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+    "proof::read_demand_step::same_scope": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+    "proof::read_demand_step::retained": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+    "proof::read_demand_step::ahead": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+    "proof::read_demand_step::probe": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+    "proof::read_demand_step::at_most": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+    "proof::read_demand_step::narrow": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+    "proof::read_demand_step::undone": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+    "proof::read_demand_step::readable": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+    "proof::database_step::writer": "rust/crates/session/src/node_runtime/database_step.rs",
+    "proof::database_step::write_access": "rust/crates/session/src/node_runtime/database_step.rs",
+    "proof::database_step::codec": "rust/crates/session/src/node_runtime/database_step.rs",
+    "proof::database_step::tracker": "rust/crates/session/src/node_runtime/database_step.rs",
+    "proof::database_step::retained_bytes": "rust/crates/session/src/node_runtime/database_step.rs",
+    "proof::database_step::initial_counters": "rust/crates/session/src/node_runtime/database_step.rs",
+    "proof::database_step::origins": "rust/crates/session/src/node_runtime/database_step.rs",
+    "proof::database_step::opening": "rust/crates/session/src/node_runtime/database_step.rs",
+    "proof::owner_counter_step::add_fields": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::owner_counter_step::checked_addition": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::owner_counter_step::retry_fields": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::owner_counter_step::header": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::owner_counter_step::envelope": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::owner_counter_step::required": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::owner_counter_step::wait": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::owner_counter_step::settle": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::laws::erase_suppresses_every_later_fragment": "verification/verus/w24_c13_steps/laws.rs",
+    "proof::laws::the_search_contains_every_candidate": "verification/verus/w24_c13_steps/laws.rs",
+    "proof::laws::an_identical_retry_never_writes": "verification/verus/w24_c13_steps/laws.rs",
+    "proof::laws::a_projected_probe_preserves_the_last_eligible_position": "verification/verus/w24_c13_steps/laws.rs",
+    "proof::laws::an_attachment_opens_without_charges_even_when_read_only": "verification/verus/w24_c13_steps/laws.rs",
+    "proof::laws::a_settlement_carries_both_required_fields": "verification/verus/w24_c13_steps/laws.rs",
+    "proof::laws::malformed_settlements_take_precedence_over_the_retry_bound": "verification/verus/w24_c13_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c13_resolution_fresh": {
+      "defect": "Starts a new entity behind an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "find": "    Cohort { time: None, erased: false }\n",
+          "replace": "    Cohort { time: None, erased: true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_resolution_cohort_time": {
+      "defect": "Keeps the previous time across a reset.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "find": "    if reset { Some(at) } else { previous }\n",
+          "replace": "    if !reset { Some(at) } else { previous }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "function": "cohort_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_resolution_advance": {
+      "defect": "Inverts the request to clear the calculator.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "find": "    (Cohort { time, erased }, reset)\n",
+          "replace": "    (Cohort { time, erased }, !reset)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_resolution_inspect_exceptions": {
+      "defect": "Skips the exceptional singleton.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "find": "    ordered && length != 0\n",
+          "replace": "    ordered && length > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "function": "inspect_exceptions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_resolution_reset_calculator": {
+      "defect": "Resets the calculator inside a cohort.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "find": "    !erased && changed\n",
+          "replace": "    !erased || changed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "function": "reset_calculator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_resolution_after_event": {
+      "defect": "Fails to latch the first erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "find": "    erased || erase\n",
+          "replace": "    erased && erase\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "function": "after_event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_resolution_fragment_count": {
+      "defect": "Loses the number of surviving fragments.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "find": "    if whole { 0 } else { staying }\n",
+          "replace": "    if whole { staying } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "function": "fragment_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_resolution_same_time": {
+      "defect": "Reports a whole output behind an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "find": "    if behind { (true, false, 0) } else { (false, whole, fragment_count(whole, parts)) }\n",
+          "replace": "    if behind { (true, true, 0) } else { (false, whole, fragment_count(whole, parts)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/resolution_step.rs",
+          "function": "same_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_offsets_middle_index": {
+      "defect": "Probes the excluded upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "find": "    low + (high - low) / 2\n",
+          "replace": "    high\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "function": "middle_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_offsets_in_effect": {
+      "defect": "Excludes the second of the transition.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "find": "    transition <= second\n",
+          "replace": "    transition < second\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "function": "in_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_offsets_requested": {
+      "defect": "Honors a preference for a different offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "find": "    match preferred { Some(offset) => offset == after, None => false }\n",
+          "replace": "    match preferred { Some(offset) => offset != after, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "function": "requested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_offsets_candidate": {
+      "defect": "Adds the zone offset when finding UTC.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "find": "    local as i128 - offset as i128\n",
+          "replace": "    local as i128 + offset as i128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "function": "candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_offsets_window": {
+      "defect": "Drops the upper seventeen hours of the search.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "find": "    (candidate(local, 64_800), candidate(local, -64_800))\n",
+          "replace": "    (candidate(local, 64_800), candidate(local, -3_600))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_offsets_middle_second": {
+      "defect": "Leaves the lower probe unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "find": "    held + (ended - held) / 2\n",
+          "replace": "    held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "function": "middle_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_offsets_representable": {
+      "defect": "Rejects the final representable second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "find": "    i64::MIN as i128 <= second && second <= i64::MAX as i128\n",
+          "replace": "    i64::MIN as i128 <= second && second < i64::MAX as i128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "function": "representable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_offsets_endpoints": {
+      "defect": "Exchanges offsets on either side of a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "find": "    match at(high) { Ok(after) => Ok((before, after)), Err(e) => Err(e) }\n",
+          "replace": "    match at(high) { Ok(after) => Ok((after, before)), Err(e) => Err(e) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "function": "endpoints",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_companion_region_present": {
+      "defect": "Discards a one-byte region header.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "    length != 0\n",
+          "replace": "    length > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "function": "region_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_companion_never_versioned": {
+      "defect": "Treats unknown versioning as safe.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "    match versioned { Some(enabled) => !enabled, None => false }\n",
+          "replace": "    match versioned { Some(enabled) => !enabled, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "function": "never_versioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_companion_object_lock": {
+      "defect": "Reports a lock without a configuration.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "    match enabled { Some(present) => present, None => false }\n",
+          "replace": "    match enabled { Some(present) => present, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "function": "object_lock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_companion_absent_setting": {
+      "defect": "Reports a missing configuration as present.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "    if missing { Ok(false) } else { Err(error) }\n",
+          "replace": "    if missing { Ok(true) } else { Err(error) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "function": "absent_setting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_companion_created": {
+      "defect": "Reports winning a lost conditional write.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "        Err(error) => if lost { Ok(false) } else { Err(error) },\n",
+          "replace": "        Err(error) => if lost { Ok(true) } else { Err(error) },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "function": "created",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_companion_existing": {
+      "defect": "Skips the replacement of different bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "    if equal { Write::Skip } else { Write::Replace(tag) }\n",
+          "replace": "    if !equal { Write::Skip } else { Write::Replace(tag) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "function": "existing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_companion_replacement": {
+      "defect": "Skips creation when the object is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "        None => Write::Create,\n        Some((equal, tag)) => existing(equal, tag),\n",
+          "replace": "        None => Write::Skip,\n        Some((equal, tag)) => existing(equal, tag),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_companion_contents": {
+      "defect": "Loses the payload of a successful read.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "    match read { Some((bytes, _tag)) => Some(bytes), None => None }\n",
+          "replace": "    match read { Some((bytes, _tag)) => None, None => None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "function": "contents",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_read_demand_same_scope": {
+      "defect": "Admits the basis of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "find": "    requested == current\n",
+          "replace": "    requested != current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "function": "same_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_read_demand_retained": {
+      "defect": "Synthesizes a timestamp for an unretained historical cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "find": "        None => if position == head { Some(i64::MIN) } else { None },\n",
+          "replace": "        None => if position != head { Some(i64::MIN) } else { None },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "function": "retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_read_demand_ahead": {
+      "defect": "Refuses the latest projected number.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "find": "    requested > latest\n",
+          "replace": "    requested >= latest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "function": "ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_read_demand_probe": {
+      "defect": "Probes the known lower endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "find": "    high - (high - low) / 2\n",
+          "replace": "    low\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "function": "probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_read_demand_at_most": {
+      "defect": "Excludes exact hits from the upper-bound search.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "find": "    number <= requested\n",
+          "replace": "    number < requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "function": "at_most",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_read_demand_narrow": {
+      "defect": "Keeps the opposite half of the history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "find": "    if accepted { (middle, high) } else { (low, middle - 1) }\n",
+          "replace": "    if !accepted { (middle, high) } else { (low, middle - 1) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "function": "narrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_read_demand_undone": {
+      "defect": "Classifies a surviving number as undone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "find": "    number != requested\n",
+          "replace": "    number == requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "function": "undone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_read_demand_readable": {
+      "defect": "Makes an absent label readable.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "find": "    match label { Some(allowed) => allowed, None => false }\n",
+          "replace": "    match label { Some(allowed) => allowed, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand_step.rs",
+          "function": "readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_database_writer": {
+      "defect": "Grants writer access to an analytical reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "find": "    if analytical { Err(Refusal::ReadOnly) } else { Ok(()) }\n",
+          "replace": "    if !analytical { Err(Refusal::ReadOnly) } else { Ok(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "function": "writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_database_write_access": {
+      "defect": "Loses the closed refusal when no placement was consulted.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "find": "        None => Err(Refusal::Closed),\n        Some(reader) => writer(reader),\n",
+          "replace": "        None => Err(Refusal::ReadOnly),\n        Some(reader) => writer(reader),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "function": "write_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_database_codec": {
+      "defect": "Refuses a registered codec.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "find": "    match registered { Some(registered_codec) => Ok(registered_codec), None => Err(()) }\n",
+          "replace": "    match registered { Some(registered_codec) => Err(()), None => Err(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "function": "codec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_database_tracker": {
+      "defect": "Exposes an unobserved CPU counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "find": "    if observed { Some(counter) } else { None }\n",
+          "replace": "    if !observed { Some(counter) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "function": "tracker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_database_retained_bytes": {
+      "defect": "Drops the storage pool charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "find": "    bytes as u64\n",
+          "replace": "    0u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "function": "retained_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_database_initial_counters": {
+      "defect": "Charges the attachment sequence number as submitted bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "find": "    (ticket, 0)\n",
+          "replace": "    (ticket, ticket)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "function": "initial_counters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_database_origins": {
+      "defect": "Swaps the stable fragment database and the fresh equality epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "find": "    (placed, random)\n",
+          "replace": "    (random, placed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "function": "origins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_database_opening": {
+      "defect": "Reuses the database identity for a new equality epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "find": "    Opening { attachment, submitted, fragment, equality }\n",
+          "replace": "    Opening { attachment, submitted, fragment, equality: fragment }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/database_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_owner_counter_add_fields": {
+      "defect": "Exchanges the window end and close time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "find": "    (end, close, amount)\n",
+          "replace": "    (close, end, amount)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "function": "add_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_owner_counter_checked_addition": {
+      "defect": "Admits an invalid counter addition.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "find": "    if valid { Ok(addition) } else { Err(()) }\n",
+          "replace": "    if !valid { Ok(addition) } else { Err(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "function": "checked_addition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_owner_counter_retry_fields": {
+      "defect": "Drops the retry attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "find": "    (delay, attempt)\n",
+          "replace": "    (delay, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "function": "retry_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_owner_counter_header": {
+      "defect": "Omits the explicit serving owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "find": "    (revision, Some(owner))\n",
+          "replace": "    (revision, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "function": "header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_owner_counter_envelope": {
+      "defect": "Omits the settlement outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "find": "    (Some(address), Some(outcome))\n",
+          "replace": "    (Some(address), None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "function": "envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_owner_counter_required": {
+      "defect": "Treats a present wire field as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "find": "    match wire { Some(value) => Ok(value), None => Err(()) }\n",
+          "replace": "    match wire { Some(value) => Err(()), None => Err(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_owner_counter_wait": {
+      "defect": "Allows an excessive retry delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "find": "    if bounded { Ok(()) } else { Err(Problem::TooLate) }\n",
+          "replace": "    if !bounded { Ok(()) } else { Err(Problem::TooLate) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "function": "wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c13_owner_counter_settle": {
+      "defect": "Ignores the delay bound on a valid settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "find": "    if valid { wait(bounded) } else { Err(Problem::Invalid) }\n",
+          "replace": "    if valid { Ok(()) } else { Err(Problem::Invalid) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

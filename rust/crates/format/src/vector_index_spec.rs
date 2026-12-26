@@ -7,6 +7,9 @@ use rtdb_value::{
 
 use crate::derived::KindId;
 
+#[path = "vector_index_spec_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vector_index_spec_step;
 mod stored;
 pub use stored::Method;
 
@@ -22,10 +25,8 @@ impl Method {
     pub fn name(self) -> &'static str { match self { Self::Ivf => "ivf" } }
 
     pub fn parse(name: &str) -> Result<Self> {
-        match name.to_ascii_lowercase().as_str() {
-            "ivf" => Ok(Self::Ivf),
-            _ => Err(Anomaly::from_code(METHOD, format!("Unknown approximate method {name}; the supported method is ivf"))),
-        }
+        if vector_index_spec_step::names_ivf(name.as_bytes()) { return Ok(Self::Ivf); }
+        Err(Anomaly::from_code(METHOD, format!("Unknown approximate method {name}; the supported method is ivf")))
     }
 }
 
@@ -38,7 +39,7 @@ pub struct VectorSpec {
 
 impl VectorSpec {
     pub fn validate_partition_columns(columns: &[String]) -> Result<()> {
-        if !columns.is_empty() {
+        if !vector_index_spec_step::is_unpartitioned(columns.len()) {
             return Err(Anomaly::from_code(crate::errors::INVALID_VECTOR_PARTITION, "A vector index does not support partition columns"));
         }
         Ok(())
@@ -64,10 +65,12 @@ impl VectorSpec {
 /// Scale before narrowing so a finite, nonzero operand remains finite and nonzero.
 pub fn cosine_components(value: &Value) -> Option<(Vec<f64>, Vec<f32>)> {
     let view = value.list_view()?;
-    if !(1..=4096).contains(&view.len()) { return None; }
+    if !vector_index_spec_step::is_operand_length(view.len()) { return None; }
     let components = (0..view.len()).map(|index| view.cosine_component(index)).collect::<Option<Vec<_>>>()?;
-    let scale = components.iter().fold(0.0f64, |scale, component| scale.max(component.abs()));
-    if scale == 0.0 { return None; }
+    // Every component is finite.
+    let scale = components.iter().fold(0, |held, component| vector_index_spec_step::raised(held, component.to_bits()));
+    if !vector_index_spec_step::has_direction(scale) { return None; }
+    let scale = f64::from_bits(scale);
     let routing = components.iter().map(|component| (component / scale) as f32).collect();
     Some((components, routing))
 }

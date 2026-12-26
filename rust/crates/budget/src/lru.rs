@@ -1,8 +1,14 @@
 #![allow(clippy::disallowed_types, reason = "entries are looked up by key; eviction follows the ordered index, and `retain` judges each entry alone")]
 
+#[path = "lru_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lru_step;
+
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
+
+use lru_step::{admitted, is_crowded, next_age, used_with, used_without};
 
 /// A least-recently-used cache with a caller-defined weight budget.
 #[derive(Debug)]
@@ -24,7 +30,7 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
         let (value, age, _) = self.entries.get_mut(key)?;
         // An entry always has its recency key. Without one, a miss is still a right answer.
         let key = self.order.remove(age)?;
-        self.next += 1;
+        self.next = next_age(self.next);
         *age = self.next;
         self.order.insert(*age, key);
         Some(value)
@@ -32,24 +38,23 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
 
     pub fn insert(&mut self, key: K, value: V, weight: usize) {
         self.remove(&key);
-        let weight = weight.max(1);
-        if weight > self.capacity { return; }
-        while self.used > self.capacity - weight {
+        let Some(weight) = admitted(weight, self.capacity) else { return; };
+        while is_crowded(self.used, weight, self.capacity) {
             // Used capacity always belongs to an entry. Without one to evict, the value stays out of the cache.
             let Some((_, oldest)) = self.order.pop_first() else { return; };
-            if let Some((_, _, weight)) = self.entries.remove(&oldest) { self.used -= weight; }
+            if let Some((_, _, weight)) = self.entries.remove(&oldest) { self.used = used_without(self.used, weight); }
         }
-        self.next += 1;
+        self.next = next_age(self.next);
         self.order.insert(self.next, key.clone());
         self.entries.insert(key, (value, self.next, weight));
-        self.used += weight;
+        self.used = used_with(self.used, weight);
     }
 
     pub fn remove<Q: ?Sized + Eq + Hash>(&mut self, key: &Q)
     where K: Borrow<Q> {
         if let Some((_, age, weight)) = self.entries.remove(key) {
             self.order.remove(&age);
-            self.used -= weight;
+            self.used = used_without(self.used, weight);
         }
     }
 
@@ -57,7 +62,7 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
         self.entries.retain(|key, (value, age, weight)| {
             if keep(key, value) { return true; }
             self.order.remove(age);
-            self.used -= *weight;
+            self.used = used_without(self.used, *weight);
             false
         });
     }

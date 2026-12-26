@@ -6,6 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "node_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_step;
+
 use super::{key::{OrderKey, text_of}, matching::Kinds, settled::{bytes, settled}};
 use crate::{tree::Node, truth::{self, NullEquality, Order, Relation}};
 #[cfg(verus_keep_ghost)]
@@ -359,7 +363,7 @@ impl Node for KeyNode<'_, '_> {
             Self::Key(OrderKey::Map(entries)) => Self::Entry(&entries[at]),
             Self::Key(OrderKey::Struct(fields)) => Self::Field(&fields[at]),
             Self::Entry(entry) => Self::Key(if at == 0 { &entry.0 } else { &entry.1 }),
-            Self::Field(field) => if at == 0 { Self::Name(text_of(&field.0)) } else { Self::Key(&field.1) },
+            Self::Field(field) => if node_step::field_name(at) { Self::Name(text_of(&field.0)) } else { Self::Key(&field.1) },
             Self::Key(_) | Self::Name(_) => unreachable!(),
         }
     }
@@ -386,12 +390,10 @@ where
 {
     Ok(match (left, right) {
         (KeyNode::Key(a), KeyNode::Key(b)) => {
-            match first(a, b) {
-                Ok(None) => {}
-                said => return said,
-            }
+            let early = first(a, b);
+            if node_step::overrides(&early) { return early; }
             let order = settled(a, b);
-            if order.is_some() { return Ok(order); }
+            if node_step::decided(&order) { return Ok(order); }
             match a {
                 OrderKey::List(_) | OrderKey::Set(_) | OrderKey::Map(_) | OrderKey::Struct(_) => None,
                 _ => Some(rest(a, b)),
@@ -419,21 +421,28 @@ where P: Fn(&OrderKey<'a>, &OrderKey<'a>) -> Order {
     match (left, right) {
         (KeyNode::Key(a), KeyNode::Key(b)) => {
             let decided = truth::absent_equality(nulls, a.is_null(), b.is_null());
-            if decided.is_some() { return decided; }
-            if let (Some(one), Some(other)) = (a.byte_buffer(), b.byte_buffer()) { return Some(Some(same_bytes(one, other))); }
+            if node_step::decided(&decided) { return decided; }
+            if let (Some(one), Some(other)) = (a.byte_buffer(), b.byte_buffer()) { return node_step::byte_equality(same_bytes(one, other)); }
             match (a, b) {
                 (OrderKey::List(_), OrderKey::List(_)) | (OrderKey::Struct(_), OrderKey::Struct(_)) => None,
                 _ => Some(truth::compared(Relation::Eq, Some(place(a, b)))),
             }
         }
-        (KeyNode::Name(a), KeyNode::Name(b)) => Some(Some(same_bytes(a.as_bytes(), b.as_bytes()))),
-        (KeyNode::Entry(_) | KeyNode::Field(_), KeyNode::Entry(_) | KeyNode::Field(_)) => None,
-        _ => Some(Some(false)),
+        (KeyNode::Name(a), KeyNode::Name(b)) => node_step::byte_equality(same_bytes(a.as_bytes(), b.as_bytes())),
+        _ => node_step::pair_equality(node_step::pair_heads(
+            matches!(left, KeyNode::Entry(_) | KeyNode::Field(_)),
+            matches!(right, KeyNode::Entry(_) | KeyNode::Field(_)),
+        )),
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left@ == right@)))]
 fn same_bytes(left: &[u8], right: &[u8]) -> bool {
+    if let Some(equal) = node_step::by_length(left.len(), right.len()) {
+        #[cfg(verus_keep_ghost)]
+        proof! { if equal { assert(left@ =~= right@); } }
+        return equal;
+    }
     #[cfg(verus_keep_ghost)]
     proof! { three_byte_strings(left@, right@, right@); }
     matches!(bytes(left, right), Order::Equal)

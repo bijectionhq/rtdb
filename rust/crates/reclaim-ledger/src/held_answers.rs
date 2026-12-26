@@ -16,12 +16,16 @@ use rtdb_unit_store::{ephemeral::{ANSWER_SEAL_BYTES, AnswerHome, WitnessAdmissio
 use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
+use rtdb_store::StoredObject;
 use rtdb_value::{error::Result, lapse::{Lease, Verdict, WitnessedTime}};
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended;
 use ended::{Fate, Redemption};
+#[path = "held_answers_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_answers_step;
 use crate::collection::CollectionRecords;
 use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement, scoped_path::ScopedObjectPath};
 
@@ -48,6 +52,12 @@ fn witness_usable(position: u64, floor: u64, found: bool) -> bool {
         .expire(WitnessedTime::at_least(lower), WitnessEnd::Lapsed);
     let lease = if found { lease } else { lease.observe(Verdict::Decided(WitnessEnd::Lost)) };
     lease.usable(WitnessedTime::at_most(at))
+}
+
+/// The cut that a listed name writes before its first slash.
+fn listed_cut(name: &str) -> Option<u64> {
+    let end = held_answers_step::cut_end(name.as_bytes())?;
+    rtdb_value::ordered_hex::parse_u64_hex16(name.get(..end)?)
 }
 
 /// A database's read witnesses, in ephemeral custody. It holds no durable write: the floor it is judged at is raised by
@@ -112,12 +122,7 @@ impl HeldAnswers {
         let ended = |floor: u64| AnswerReadToken::invalid().with_answer_floor(floor);
         if let Some(floor) = ended::ended_at(handle.position, before.floor) { return Err(ended(floor)); }
         let key = self.key(handle)?;
-        let size = match self.custody.head_fresh(&key).await {
-            Ok(head) => ended::read_size(head.size, MAX_STORED_ANSWER_BYTES)
-                .ok_or_else(AnswerReadToken::invalid)?,
-            Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),
-            Err(error) => return Err(error.into()),
-        };
+        let size = stored_size(self.custody.head_fresh(&key).await)?;
         let body = match self.custody.read_exact(&key, size).await {
             Ok(stored) => self.home.open(&key, &stored).and_then(|body| {
                 ended::addressed(AnswerHandle::from_body(handle.position, &body) == handle, body)
@@ -141,7 +146,7 @@ impl HeldAnswers {
     pub async fn collect_retired(&self, retirement: &ObjectRetirement) -> Result<usize> {
         if !retirement.covers_custody(&self.custody) { return Err(AnswerReadToken::invalid()); }
         let floor = self.floor().await?;
-        if floor == 0 { return Ok(0); }
+        if !held_answers_step::ends_any(floor) { return Ok(0); }
         self.retire(retirement, floor, None::<fn(AnswerHandle, &[u8]) -> Result<bool>>).await
     }
 
@@ -190,8 +195,7 @@ impl HeldAnswers {
             for object in page.entries {
                 let key = object.key;
                 let suffix = key.strip_prefix(&directory).ok_or_else(AnswerReadToken::invalid)?;
-                let position = suffix.as_str().split_once('/')
-                    .and_then(|(cut, _)| rtdb_value::ordered_hex::parse_u64_hex16(cut));
+                let position = listed_cut(suffix.as_str());
                 match ended::fate(position, floor, matches.as_ref()) {
                     Fate::Retire => {}
                     Fate::Ask(cut, judge) => if !self.remove(&key, cut, object.size, judge).await? { continue; },
@@ -215,6 +219,16 @@ impl HeldAnswers {
         }
         Ok(deleted)
     }
+}
+
+/// The size to read of a held answer. One that is not there any more is refused like one that has ended.
+fn stored_size(head: std::result::Result<StoredObject, Error>) -> Result<usize> {
+    let head = match head {
+        Ok(head) => head,
+        Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),
+        Err(error) => return Err(error.into()),
+    };
+    ended::read_size(head.size, MAX_STORED_ANSWER_BYTES).ok_or_else(AnswerReadToken::invalid)
 }
 
 #[cfg(test)]

@@ -15,6 +15,9 @@ use super::{IdleBeacon, head_access_step::{self, IdleReply}};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
 use crate::{peer::{Dialer, idle_owner::MAX_MESSAGE_BYTES, mark_codec::MarkCodec}, pool_reads::HomeRoute};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod call_step;
+
 const HOME_ATTEMPTS: usize = 5;
 const HOME_UNREACHABLE: Code = Code::new("rtdb.shard/home-unreachable", Kind::Unavailable(UnavailableKind::PeerIo));
 const FORBIDDEN: Code = Code::new("rtdb.shard-api/forbidden", Kind::Forbidden(ForbiddenKind::PermissionDenied));
@@ -95,11 +98,10 @@ fn mark_of(reply: &MarkReply) -> Result<Option<IdleMark>> {
 }
 
 fn call_error(status: Status) -> Anomaly {
-    match status.code() {
-        tonic::Code::PermissionDenied => Anomaly::from_code(FORBIDDEN, status.message().to_owned()),
-        // The two builds do not agree on the fields of the call, and asking again changes nothing.
-        tonic::Code::Unimplemented | tonic::Code::InvalidArgument => Anomaly::from_code(UNKNOWN_CALL, status.message().to_owned()),
-        _ => Anomaly::from_code(HOME_UNREACHABLE, format!("A shard peer call was lost: {status}")),
+    match call_step::call_fault(status.code() as i32) {
+        call_step::CallFault::Forbidden => Anomaly::from_code(FORBIDDEN, status.message().to_owned()),
+        call_step::CallFault::Unknown => Anomaly::from_code(UNKNOWN_CALL, status.message().to_owned()),
+        call_step::CallFault::Lost => Anomaly::from_code(HOME_UNREACHABLE, format!("A shard peer call was lost: {status}")),
     }
 }
 
@@ -137,5 +139,16 @@ mod tests {
         assert_eq!((mark.at, mark.time), (Version(7), Timestamp(0)));
         assert_eq!(mark_of(&reply(7, None)).err().unwrap().code, UNKNOWN_CALL);
         assert_eq!(mark_of(&reply(0, Some(3))).err().unwrap().code, UNKNOWN_CALL);
+    }
+
+    #[test]
+    fn a_status_is_told_by_what_asking_again_can_change() {
+        let told = |code| call_error(Status::new(code, "refused")).code;
+        assert_eq!(told(tonic::Code::PermissionDenied), FORBIDDEN);
+        assert_eq!(told(tonic::Code::Unimplemented), UNKNOWN_CALL);
+        assert_eq!(told(tonic::Code::InvalidArgument), UNKNOWN_CALL);
+        for lost in [tonic::Code::Unavailable, tonic::Code::DeadlineExceeded, tonic::Code::Internal, tonic::Code::Unknown] {
+            assert_eq!(told(lost), HOME_UNREACHABLE);
+        }
     }
 }

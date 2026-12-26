@@ -1,0 +1,14 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/cell-membership/src/dispatch_step.rs"]
+mod dispatch_step;
+#[path = "../../../rust/crates/adapter-api/src/typed/submit_refusal_step.rs"]
+mod submit_refusal_step;
+#[path = "../../../rust/crates/cell/src/store_admission_step.rs"]
+mod store_admission_step;
+#[path = "../../../rust/crates/format/src/relation_types_step.rs"]
+mod relation_types_step;
+
+mod laws;
+
+fn main() {}

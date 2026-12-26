@@ -5,6 +5,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use super::overflow;
+
+#[path = "offsets_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod offsets_step;
+use offsets_step as step;
 #[cfg(verus_keep_ghost)]
 use crate::calendar::{day_number, in_calendar, months_after, months_lead, one_date_a_day, real};
 use crate::{calendar::CivilDate, error::Result};
@@ -234,8 +239,8 @@ pub(super) fn in_force(transitions: &[(i64, i32)], second: i64) -> Option<i32> {
         decreases high - low,
     ))]
     while low < high {
-        let middle = low + (high - low) / 2;
-        if transitions[middle].0 <= second { low = middle + 1; } else { high = middle; }
+        let middle = step::middle_index(low, high);
+        if step::in_effect(transitions[middle].0, second) { low = middle + 1; } else { high = middle; }
     }
     if low == 0 { return None; }
     #[cfg(verus_keep_ghost)]
@@ -254,10 +259,7 @@ pub(super) fn in_force(transitions: &[(i64, i32)], second: i64) -> Option<i32> {
     before_shows && after_shows ==> out == (if preferred == Some(after) { after } else { before }),
 ))]
 pub(super) fn chosen(before: i32, after: i32, before_shows: bool, after_shows: bool, preferred: Option<i32>) -> i32 {
-    let asked = match preferred {
-        Some(offset) => offset == after,
-        None => false,
-    };
+    let asked = step::requested(preferred, after);
     if after_shows && (!before_shows || asked) { after } else { before }
 }
 
@@ -277,8 +279,8 @@ pub(super) fn taken_by<F: Fn(i128) -> Result<i32>>(at: F, local: i64, asked: Opt
     let before = match at(local as i128 - 64_800) { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
     let after = match at(local as i128 + 64_800) { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
     if before == after { return Ok(before); }
-    let shown = match at(local as i128 - before as i128) { Ok(offset) => offset == before, Err(refusal) => return Err(refusal) };
-    let shown_after = match at(local as i128 - after as i128) { Ok(offset) => offset == after, Err(refusal) => return Err(refusal) };
+    let shown = match at(step::candidate(local, before)) { Ok(offset) => offset == before, Err(refusal) => return Err(refusal) };
+    let shown_after = match at(step::candidate(local, after)) { Ok(offset) => offset == after, Err(refusal) => return Err(refusal) };
     Ok(chosen(before, after, shown, shown_after, asked))
 }
 
@@ -354,7 +356,7 @@ fn end_of<F: Fn(i128) -> Result<i32>>(at: F, low: i128, high: i128, before: i32)
         decreases ended - held,
     ))]
     while ended - held > 1 {
-        let middle = held + (ended - held) / 2;
+        let middle = step::middle_second(held, ended);
         let offset = match at(middle) { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
         if offset == before { held = middle; } else { ended = middle; }
     }
@@ -380,11 +382,13 @@ pub(super) fn located<F: Fn(i128) -> Result<i32> + Copy>(at: F, local: i64) -> R
     proof_with! { Ghost(zone) }
     let taken = taken_by(at, local, None);
     let offset = match taken { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
-    let shown = match at(local as i128 - offset as i128) { Ok(there) => there == offset, Err(refusal) => return Err(refusal) };
+    let shown = match at(step::candidate(local, offset)) { Ok(there) => there == offset, Err(refusal) => return Err(refusal) };
     if shown { return Ok((offset, None)); }
-    let (low, high) = (local as i128 - 64_800, local as i128 + 64_800);
-    let before = match at(low) { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
-    let after = match at(high) { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
+    let (low, high) = step::window(local);
+    let (before, after) = match step::endpoints(at, low, high) {
+        Ok(pair) => pair,
+        Err(refusal) => return Err(refusal),
+    };
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost mut change: int = 0; }
     #[cfg(verus_keep_ghost)]
@@ -410,7 +414,7 @@ pub(super) fn located<F: Fn(i128) -> Result<i32> + Copy>(at: F, local: i64) -> R
     proof_with! { Ghost(zone) }
     let ended = end_of(at, low, high, before);
     let second = match ended { Ok(second) => second, Err(refusal) => return Err(refusal) };
-    if second < i64::MIN as i128 || (i64::MAX as i128) < second { return Err(overflow()); }
+    if !step::representable(second) { return Err(overflow()); }
     #[cfg(verus_keep_ghost)]
     proof! {
         if steady(zone) {

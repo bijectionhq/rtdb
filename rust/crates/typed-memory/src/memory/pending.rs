@@ -1,11 +1,11 @@
 //! Passive enumeration of pending deadline slots at one captured database head.
 //! The caller owns clock witnessing and journaling any firing before the read.
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, ops::Bound};
 
 use bincode::Options;
 use rtdb_history::row_deadline::{
     DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredPending, FiredRow, MAX_FIRED_PAGE_SIZE, MAX_ROW_DEADLINE_KEY_BYTES,
-    RowAddress, RowRange,
+    RowAddress, RowRange, Slots,
 };
 use rtdb_index::read_token::{TokenPayload, TokenSealer};
 use rtdb_typed::{model::{MAX_NAME_BYTES, TableName}, pending::PendingScope, request_limit::admitted_limit};
@@ -16,7 +16,12 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use rtdb_history::basis::RestoreLink;
-use super::{MemoryDatabase, Result, erasure_fingerprint};
+use super::{MemoryDatabase, Result, Table, erasure_fingerprint};
+
+#[path = "pending_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pending_step;
+use pending_step as step;
 
 /// A live watermark advances only past disclosed keys. A later firing behind
 /// the frontier is seen on the next pass from the beginning.
@@ -83,7 +88,7 @@ pub struct PendingRead<'a> {
 }
 
 impl PendingRead<'_> {
-    pub fn may_fire(&self) -> bool { self.terminal.is_none() && self.undone.is_none() }
+    pub fn may_fire(&self) -> bool { step::may_fire(self.terminal.is_some(), self.undone.is_some()) }
 
     pub fn page(self, db: &MemoryDatabase) -> Result<PendingOutcome> {
         self.read(db, None)
@@ -95,37 +100,57 @@ impl PendingRead<'_> {
         self.read(db, Some(lower))
     }
 
+    /// Whether the head, the end of the database and the erase mask are those that the read was prepared under.
+    fn stands(&self, db: &MemoryDatabase, end: Option<TimedCut>, erased: &BTreeSet<UnitDigest>) -> Result<bool> {
+        Ok(step::head_stands(self.head, db.head, self.terminal == end) && self.context == binding(db.id, self.scope, erased)?)
+    }
+
     fn read(self, db: &MemoryDatabase, suspended: Option<Timestamp>) -> Result<PendingOutcome> {
         db.require_live()?;
         let family = db.erasures.lock().expect("memory erase ledger");
         let erased = family.closed_units(DatabaseId(db.id));
-        if self.head != db.head || self.terminal != family.terminal(DatabaseId(db.id))
-            || self.context != binding(db.id, self.scope, &erased)?
-        {
-            return Err(Watermark::invalid());
-        }
+        if !self.stands(db, family.terminal(DatabaseId(db.id)), &erased)? { return Err(Watermark::invalid()); }
         let raw = *self.scope.reader == ReaderScope::Unrestricted;
         if let Some(link) = self.undone {
-            return Ok(PendingOutcome::Restored(raw.then_some(link)));
+            return Ok(PendingOutcome::Restored(step::disclosed(raw, Some(link))));
         }
         let after = self.after.as_ref().map(|mark| FiredKey::new(&mark.row, mark.fired, mark.event));
         let start = self.after.as_ref().map(|mark| &mark.row);
-        let mut dues = db.pending_rows(self.scope, start, after.as_ref(), self.limit + 1, &erased, suspended.filter(|_| self.terminal.is_none()));
+        let suspended = step::disclosed(self.terminal.is_none(), suspended);
+        let mut dues = db.pending_rows(self.scope, start, after.as_ref(), step::probe_rows(self.limit), &erased, suspended);
         let through = self.terminal.unwrap_or_else(|| db.cut());
-        let next = if dues.len() > self.limit {
-            dues.pop();
-            let last = dues.last().ok_or_else(Watermark::invalid)?;
-            let bytes = bincode::serialize(&(
-                self.context, through.basis.position(), &last.row, last.slot.fired_at_micros, last.slot.armed.event_id,
-            )).map_err(|_| Watermark::invalid())?;
-            Some(TokenSealer::new(db.id).seal::<Watermark>(0, &db.key, &bytes)?.into_bytes())
-        } else { None };
+        let next = next_watermark(db, self.context, self.limit, through, &mut dues)?;
         Ok(PendingOutcome::Page(PendingPage {
-            through: raw.then_some(through), terminal: raw && self.terminal.is_some(),
-            last_restore: db.restore_history().next_back().filter(|_| raw),
-            inherited_restore: db.inherited_restore().filter(|_| raw), dues, next,
+            through: step::disclosed(raw, Some(through)), terminal: raw && self.terminal.is_some(),
+            last_restore: step::disclosed(raw, db.restore_history().next_back()),
+            inherited_restore: step::disclosed(raw, db.inherited_restore()), dues, next,
         }))
     }
+}
+
+/// Takes the due past the page away, and seals where the next page goes on. `None` where the page is the last one.
+fn next_watermark(
+    db: &MemoryDatabase, context: [u8; 32], limit: usize, through: TimedCut, dues: &mut Vec<FiredRow>,
+) -> Result<Option<Vec<u8>>> {
+    if !step::has_more(dues.len(), limit) { return Ok(None); }
+    dues.pop();
+    let last = dues.last().ok_or_else(Watermark::invalid)?;
+    let bytes = bincode::serialize(&(
+        context, through.basis.position(), &last.row, last.slot.fired_at_micros, last.slot.armed.event_id,
+    )).map_err(|_| Watermark::invalid())?;
+    Ok(Some(TokenSealer::new(db.id).seal::<Watermark>(0, &db.key, &bytes)?.into_bytes()))
+}
+
+fn check_range(rows: &RowRange<'_>) -> Result<()> {
+    let ends_early = rows.end.is_some_and(|end| end <= rows.start);
+    let misnamed = rows.table.is_some_and(|name| TableName::new(&name.schema, &name.table).is_none());
+    if step::range_admitted(ends_early, misnamed) { Ok(()) } else { Err(invalid("Invalid pending deadline range")) }
+}
+
+/// The first row that a walk looks at: where the page before ended, or where the range of its table starts.
+fn first_row(rows: &RowRange<'_>, start: Option<&RowAddress>) -> Bound<RowAddress> {
+    start.cloned().or_else(|| rows.table.map(|table| RowAddress { table: table.clone(), row_key: rows.start.to_vec() }))
+        .map_or(Bound::Unbounded, Bound::Included)
 }
 
 impl MemoryDatabase {
@@ -137,28 +162,26 @@ impl MemoryDatabase {
     ) -> Result<PendingRead<'a>> {
         self.require_live()?;
         let limit = page_size(limit)?;
-        let rows = scope.rows;
-        if rows.end.is_some_and(|end| end <= rows.start)
-            || rows.table.is_some_and(|name| TableName::new(&name.schema, &name.table).is_none())
-        {
-            return Err(invalid("Invalid pending deadline range"));
-        }
+        check_range(&scope.rows)?;
         let family = self.erasures.lock().expect("memory erase ledger");
         let context = binding(self.id, scope, &family.closed_units(DatabaseId(self.id)))?;
-        let after = if let Some(bytes) = after {
-            let opened = TokenSealer::new(self.id).open::<Watermark>(0, &self.key, bytes)?;
-            let (given, cut, row, fired, event) = bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
-                .with_limit(opened.len() as u64).deserialize(opened.as_slice()).map_err(|_| Watermark::invalid())?;
-            let mark = Watermark { context: given, cut, row, fired, event };
-            if mark.context != context || mark.cut > self.head || !rows.contains(&mark.row) {
-                return Err(Watermark::invalid());
-            }
-            Some(mark)
-        } else { None };
+        let after = after.map(|bytes| self.resumed(context, &scope.rows, bytes)).transpose()?;
         let undone = after.as_ref().and_then(|mark| self.undone_by(mark.cut));
         Ok(PendingRead {
             scope, context, after, limit, head: self.head, terminal: family.terminal(DatabaseId(self.id)), undone,
         })
+    }
+
+    /// The watermark that `bytes` seal, if it goes on in the selection of `context`.
+    fn resumed(&self, context: [u8; 32], rows: &RowRange<'_>, bytes: &[u8]) -> Result<Watermark> {
+        let opened = TokenSealer::new(self.id).open::<Watermark>(0, &self.key, bytes)?;
+        let (given, cut, row, fired, event) = bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
+            .with_limit(opened.len() as u64).deserialize(opened.as_slice()).map_err(|_| Watermark::invalid())?;
+        let mark = Watermark { context: given, cut, row, fired, event };
+        if !step::resume_stands(mark.context == context, mark.cut, self.head, rows.contains(&mark.row)) {
+            return Err(Watermark::invalid());
+        }
+        Ok(mark)
     }
 
     /// Read the currently fired slots without advancing time or consuming a due.
@@ -199,50 +222,63 @@ impl MemoryDatabase {
         &self, scope: PendingScope<'_>, start: Option<&RowAddress>, after: Option<&FiredKey>, limit: usize,
         erased: &BTreeSet<UnitDigest>, suspended: Option<Timestamp>,
     ) -> Vec<FiredRow> {
-        if !scope.admits_home() { return Vec::new(); }
-        let rows = scope.rows;
-        let lower = start.cloned().or_else(|| rows.table.map(|table| RowAddress {
-            table: table.clone(), row_key: rows.start.to_vec(),
-        }));
-        let range = (lower.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Included), std::ops::Bound::Unbounded);
         let mut found = Vec::new();
-        for (row, slots) in self.state.deadlines.range::<_, RowAddress>(range) {
-            if !rows.contains(row) {
-                if rows.table.is_some() { break; }
-                continue;
+        if !scope.admits_home() { return found; }
+        let rows = scope.rows;
+        let held = self.state.deadlines.range::<_, RowAddress>((first_row(&rows, start), Bound::Unbounded));
+        for (row, slots) in held {
+            match step::row_step(rows.contains(row), rows.table.is_some()) {
+                step::RowStep::Visit => {}
+                step::RowStep::Skip => continue,
+                step::RowStep::End => break,
             }
-            let deferred = slots.armed().filter_map(|(role, armed)| {
-                let lower = suspended?;
-                (armed.at_micros <= lower.0).then_some((role, FiredPending { armed, fired_at_micros: armed.at_micros }))
-            });
-            let mut pending = slots.pending().chain(deferred).filter(|(role, _)| self.due_visible(scope, row, role, erased))
-                .map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot })
-                .filter(|fired| after.is_none_or(|after| fired.key() > *after))
-                .collect::<Vec<_>>();
-            pending.sort_by_cached_key(FiredRow::key);
-            found.extend(pending.into_iter().take(limit - found.len()));
-            if found.len() == limit { break; }
+            let room = step::room(limit, found.len());
+            found.extend(self.row_dues(scope, row, slots, after, erased, suspended).into_iter().take(room));
+            if step::is_full(found.len(), limit) { break; }
         }
         found
+    }
+
+    /// The visible dues of one row behind `after`, in the order of their keys.
+    fn row_dues(
+        &self, scope: PendingScope<'_>, row: &RowAddress, slots: &Slots, after: Option<&FiredKey>,
+        erased: &BTreeSet<UnitDigest>, suspended: Option<Timestamp>,
+    ) -> Vec<FiredRow> {
+        let lower = suspended.map(|lower| lower.0);
+        let deferred = slots.armed().filter(|(_, armed)| step::deferred_due(armed.at_micros, lower))
+            .map(|(role, armed)| (role, FiredPending { armed, fired_at_micros: armed.at_micros }));
+        let mut pending = slots.pending().chain(deferred).filter(|(role, _)| self.due_visible(scope, row, role, erased))
+            .map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot })
+            .filter(|fired| step::follows(after.map(|after| fired.key() > *after)))
+            .collect::<Vec<_>>();
+        pending.sort_by_cached_key(FiredRow::key);
+        pending
     }
 
     fn due_visible(
         &self, scope: PendingScope<'_>, row: &RowAddress, role: &str, erased: &BTreeSet<UnitDigest>,
     ) -> bool {
-        if let Some(admits) = scope.reaction(row, role) {
-            return admits && scope.admits_coordinate(0);
+        match scope.reaction(row, role) {
+            Some(admits) => admits && scope.admits_coordinate(0),
+            None => self.row_visible(scope, row, erased),
         }
+    }
+
+    /// Whether the scope covers the coordinate of the row, and its reader sees the image that stands now.
+    fn row_visible(&self, scope: PendingScope<'_>, row: &RowAddress, erased: &BTreeSet<UnitDigest>) -> bool {
         let Some(table) = TableName::new(&row.table.schema, &row.table.table).and_then(|name| self.state.tables.get(&name))
             else { return false };
-        let coordinate = if table.def.def.place_by.is_some() { self.row_iids.row_coordinate(&row.table, &row.row_key) } else { 0 };
-        if !scope.admits_coordinate(coordinate) { return false; }
+        let placed = table.def.def.place_by.is_some().then(|| self.row_iids.row_coordinate(&row.table, &row.row_key));
+        scope.admits_coordinate(step::coordinate(placed)) && self.image_visible(scope.reader, table, row, erased)
+    }
+
+    fn image_visible(&self, reader: &ReaderScope, table: &Table, row: &RowAddress, erased: &BTreeSet<UnitDigest>) -> bool {
         let now = self.cut().system_time;
         let Some(event) = table.rows.get(&row.row_key).and_then(|events| events.at(now.0)) else { return false };
         if event.erased(erased) || self.state.deadline_row_ended(row, erased, self.retention.witnessed_time()) { return false; }
         let Some(image) = event.read_row(&table.def) else { return false };
         let visibility = table.visibility.as_ref();
-        if visibility.is_none() && matches!(scope.reader, ReaderScope::Scoped { .. }) { return false; }
-        image.live_at(now.0) && scope.reader.for_table(visibility.is_some())
-            .admits(visibility.and_then(|label| image.visibility_label(&label.column)))
+        step::label_admitted(visibility.is_some(), matches!(reader, ReaderScope::Scoped { .. })) && image.live_at(now.0)
+            && reader.for_table(visibility.is_some()).admits(visibility.and_then(|label| image.visibility_label(&label.column)))
     }
 }

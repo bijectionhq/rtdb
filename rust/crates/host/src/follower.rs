@@ -39,6 +39,9 @@ use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
 use crate::{HostedOptions, ServerDriver};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod follower_step;
+
 /// How long a follower's drain may take: inside its task's 30-second stop timeout (`rtdb-pool`), with time to stop after.
 pub(crate) const FOLLOWER_DRAIN_WITHIN: Duration = Duration::from_secs(20);
 
@@ -105,7 +108,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
         let (current, _) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
-        if current != database {
+        if !follower_step::still_names(current.uuid().as_u128(), database.uuid().as_u128()) {
             return Err(Anomaly::gone("The certified database no longer serves under this name"));
         }
         Ok(())
@@ -224,7 +227,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     // A follower's one cut-view opener, for its family member reads; its bound is the databases it may follow at once.
     let views = rtdb_cell::cut_views::CutViews::new(
         pool.clone(), own_log, opener.clone(), Arc::clone(&opener.settings().memory),
-        usize::try_from(opener.settings().cache_bytes).unwrap_or(usize::MAX), max_followed,
+        follower_step::view_bytes(opener.settings().cache_bytes), max_followed,
     );
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
         cell: cell.clone(), registers: registers.clone(), views, max_followed,
@@ -233,10 +236,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let listener = network.bind(peer.into()).await?;
     let peer_address = listener.local_addr();
     let addr = rtdb_cell::peer::advertised(&peer_address, advertise_host.as_deref())?;
-    let cache = match (server.disk_cache(), cache_root) {
-        (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root, effects.entropy().as_ref())?.as_uuid().hyphenated().to_string()),
-        _ => None,
-    };
+    let cache = follower_step::told_cache(server.disk_cache().is_some(), cache_root)
+        .map(|root| zone_peers::cache_lifetime(&root, effects.entropy().as_ref())).transpose()?
+        .map(|lifetime| lifetime.as_uuid().hyphenated().to_string());
     let Supervision { mut driver, commands, lifecycle } = supervision;
     driver.register_probe(&server)?;
     let cancellation = driver.cancellation();
@@ -309,7 +311,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         driver.ready_with(Box::pin(async move {
             loop {
                 let record = registers.control_records().read_member(&pool, &node).await?.map(|tagged| tagged.value);
-                if record.is_some_and(|record| record.addr() == addr && !record.draining()) {
+                if record.is_some_and(|record| follower_step::member_serves(record.addr() == addr, record.draining())) {
                     return Ok(Addresses { peer: Some(peer_address), node: Some(node_id), ..Addresses::default() });
                 }
                 monotonic.sleep(MEMBERSHIP_POLL).await;

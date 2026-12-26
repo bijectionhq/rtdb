@@ -8,6 +8,11 @@ use rtdb_typed::submit::{Condition, Guard, Mutation};
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 use vstd::prelude::*;
 
+#[path = "contribution_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod contribution_step;
+use contribution_step as step;
+
 pub(super) type Edit<'a> = &'a Mutation;
 
 pub(super) type Indexed<T> = (usize, T);
@@ -120,7 +125,7 @@ fn append(destination: &mut Vec<u32>, items: &[Indexed<Edit<'_>>]) -> Result<(),
         #[trigger] out.slot(i) == Slot::Shared(i, &guards@[i]),
 ))]
 pub(super) fn shared_guards(guards: &[Guard]) -> Contribution<'_> {
-    #[cfg(all(verus_keep_ghost, feature = "verus"))]
+    // The proof takes from this call that every ordinal is a `usize`.
     let _ = guards.len();
     Contribution::Guards { first: 0, items: guards }
 }
@@ -132,7 +137,7 @@ impl<'a> Contribution<'a> {
             Self::Guards { items, .. } => items.len(),
             Self::Primary(edits) | Self::Fallback(edits) => edits.len(),
             Self::ConditionGuards(guards) => guards.len(),
-            Self::NamedCondition(condition) => if condition.is_some() { 1 } else { 0 },
+            Self::NamedCondition(condition) => step::occupancy(condition.is_some()),
         }
     }
 
@@ -154,23 +159,22 @@ impl<'a> Contribution<'a> {
         if width < 2 {
             return None;
         }
-        let mid = width / 2;
         Some(match self {
             Self::Guards { first, items } => {
-                let (left, right) = items.split_at(mid);
-                (Self::Guards { first: *first, items: left }, Self::Guards { first: *first + mid, items: right })
+                let (left, right) = step::halves(*items);
+                (Self::Guards { first: *first, items: left }, Self::Guards { first: step::behind(*first, left.len()), items: right })
             },
             Self::Primary(items) => {
-                let (left, right) = items.split_at(mid);
+                let (left, right) = step::halves(*items);
                 (Self::Primary(left), Self::Primary(right))
             },
             Self::NamedCondition(_) => return None,
             Self::ConditionGuards(items) => {
-                let (left, right) = items.split_at(mid);
+                let (left, right) = step::halves(*items);
                 (Self::ConditionGuards(left), Self::ConditionGuards(right))
             },
             Self::Fallback(items) => {
-                let (left, right) = items.split_at(mid);
+                let (left, right) = step::halves(*items);
                 (Self::Fallback(left), Self::Fallback(right))
             },
         })
@@ -197,8 +201,8 @@ impl<'a> Contribution<'a> {
             // Conversion still takes place only after this part fits.
             // Contiguity makes the last index the only one to check.
             Self::Guards { first, items } => {
-                if !items.is_empty() {
-                    u32::try_from(*first + (items.len() - 1))?;
+                if let Some(last) = step::last_ordinal(*first, items.len()) {
+                    u32::try_from(last)?;
                 }
                 Ok(())
             },

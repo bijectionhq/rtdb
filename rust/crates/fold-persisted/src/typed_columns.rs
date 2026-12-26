@@ -5,11 +5,13 @@
 //! another one, and a commit that defines no table keeps it.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod visibility;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
-use rtdb_format::{SystemColumn, event::{StoredOperation, written_basis}, relation_types::Backfill};
+use rtdb_format::{SystemColumn, event::{StoredEvent, StoredOperation, written_basis}, relation_types::Backfill};
 use rtdb_typed::{client_write::{gate::Owner, owner}, model::{ColumnType, Defined, EXPIRES, PLACE, TableName, UNITS}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
@@ -152,7 +154,7 @@ fn columns(defined: &Defined, generation: u64) -> Result<DefinedColumns> {
 /// The columns of `earlier` whose stored cells have another type than `types` gives.
 fn retyped(types: &StructFields<LogicalType>, earlier: &Defined) -> BTreeSet<String> {
     earlier.def.columns.iter()
-        .filter(|column| types.get(&column.name).is_some_and(|ty| ty.clone().maybe() != stored_type(&column.ty).maybe()))
+        .filter(|column| history_step::retypes(types.get(&column.name).map(|ty| ty.clone().maybe() == stored_type(&column.ty).maybe())))
         .map(|column| column.name.clone()).collect()
 }
 
@@ -160,35 +162,44 @@ async fn definition_history(head: &HeadState, storage: &Arc<BufferPool>, at: Tim
     let lines = head.meta.definitions();
     let newest = Version(visibility::bounded(at.basis.version().0, lines.newest_change().map(|change| change.0)));
     if let Some(held) = lines.typed.reaching(newest) { return Ok(held); }
+    let read = Arc::new(DefinitionHistory { through: at.basis.version(), tables: defined_tables(head, storage, at).await? });
+    lines.typed.keep(&read);
+    Ok(read)
+}
+
+/// The definitions of each typed table that a read at `at` finds in the registry.
+async fn defined_tables(head: &HeadState, storage: &Arc<BufferPool>, at: TimedCut) -> Result<BTreeMap<TableRef, Vec<DefinedVersion>>> {
     let registry = definitions();
     let mut tables = BTreeMap::new();
     if head.snapshot().contains_table(&registry) {
         let keys = BTreeSet::from([ReadKey::Range { table: registry.clone(), lo: Vec::new(), hi: Vec::new() }]);
         let rows = read_with_limit(head, storage, &keys, at, DEFINITION_BYTES).await?;
         let masks = head.snapshot().lineage_erasures();
-        let drops = lines.drops(at.basis);
+        let drops = head.meta.definitions().drops(at.basis);
         for (_, events) in rows.range(&registry, &[], &[])? {
-            let mut versions: Vec<_> = events.iter().filter_map(|event| {
-                let event = masked_stored_event(masks, &registry, event.clone())?;
-                Some(DefinedVersion {
-                    version: written_basis(&event).map_or_else(|| event.header().version().transaction_version(), |basis| basis.version()),
-                    system_from: event.system_from,
-                    definition: match event.operation { StoredOperation::Put(cells) => Some(cells), _ => None },
-                    generation: 0, columns: OnceLock::new(),
-                })
-            }).collect();
+            let mut versions: Vec<_> = events.iter()
+                .filter_map(|event| masked_stored_event(masks, &registry, event.clone())).map(defined_version).collect();
             let Some(named) = versions.iter().find_map(|version| version.definition.as_ref()) else { continue };
             let table = decode_definition(named)?.def.table.table_ref();
             for version in &mut versions {
-                version.generation = drops.get(&table).into_iter().flatten()
-                    .rfind(|line| line.reached_by(version.version.0)).map_or(0, |line| line.generation);
+                let line = drops.get(&table).into_iter().flatten().rfind(|line| line.reached_by(version.version.0));
+                version.generation = history_step::generation_after(line.map(|line| line.generation));
             }
             tables.insert(table, versions);
         }
     }
-    let read = Arc::new(DefinitionHistory { through: at.basis.version(), tables });
-    lines.typed.keep(&read);
-    Ok(read)
+    Ok(tables)
+}
+
+/// One version of a row of the registry. Its table's drops give it a generation later.
+fn defined_version(event: StoredEvent) -> DefinedVersion {
+    let stamped = written_basis(&event).map(|basis| basis.version().0);
+    DefinedVersion {
+        version: Version(history_step::written_at(stamped, event.header().version().transaction_version().0)),
+        system_from: event.system_from,
+        definition: match event.operation { StoredOperation::Put(cells) => Some(cells), _ => None },
+        generation: 0, columns: OnceLock::new(),
+    }
 }
 
 impl AdmittedCut {
@@ -201,8 +212,8 @@ impl AdmittedCut {
 impl Read {
     /// The typed definitions at this read's cut, or at the top of the suffix that it reads over.
     pub async fn typed_definitions(&self, storage: &Arc<BufferPool>) -> Result<ReadDefinitions> {
-        let at = if self.snapshot().reads_past_root() { Some(self.head().cut()) } else { self.cut().timed() };
-        let at = at.unwrap_or_else(|| TimedCut { basis: self.cut().basis, system_time: Timestamp::MIN });
+        let untimed = TimedCut { basis: self.cut().basis, system_time: Timestamp::MIN };
+        let at = history_step::read_cut(self.snapshot().reads_past_root(), self.head().cut(), self.cut().timed(), untimed);
         let history = definition_history(self.head(), storage, at).await?;
         Ok(ReadDefinitions::over(self.head(), history, at.basis.version()))
     }

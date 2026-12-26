@@ -1,9 +1,14 @@
 //! Transaction-local accumulation of bounded read footprints.
 
+#[path = "claim_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod claim_step;
+
+use claim_step::{Batch, Merge};
 use std::collections::BTreeSet;
 
 use parking_lot::Mutex;
-use rtdb_value::{claim::{ClaimFootprint, ClaimRegion, coarsen_table}, id::{Iid, TableRef}};
+use rtdb_value::{claim::{ClaimFootprint, ClaimRegion, MAX_REGIONS_PER_TABLE}, id::{Iid, TableRef}};
 
 /// The bounded union of reads from one transaction's base and its staged overlays.
 pub struct ClaimReads(Mutex<ClaimFootprint>);
@@ -19,19 +24,24 @@ impl ClaimReads {
 
     pub fn record(&self, read: ClaimFootprint) {
         let mut footprint = self.0.lock();
-        let Some(previous) = footprint.regions() else { return };
-        *footprint = match read.regions() {
-            Some(regions) => ClaimFootprint::from_regions(previous.union(regions).cloned()),
-            None => ClaimFootprint::default(),
+        let held = footprint.regions().map(|set| (set, set.len()));
+        let incoming = read.regions().map(|set| (set, set.len()));
+        *footprint = match claim_step::merge(held, incoming) {
+            Merge::Keep => return,
+            Merge::Database => ClaimFootprint::default(),
+            Merge::Take(regions) => ClaimFootprint::from_regions(regions.iter().cloned()),
+            Merge::Union(old, new) => ClaimFootprint::from_regions(old.union(new).cloned()),
         };
     }
 
     /// Records rows of which the transaction reads what stands.
     pub fn record_iids(&self, table: &TableRef, iids: &BTreeSet<Iid>) {
-        if coarsen_table(iids.len()) {
-            self.record_table(table);
-        } else {
-            self.record(ClaimFootprint::from_regions(iids.iter().map(|&iid| ClaimRegion::Row { table: table.clone(), iid, standing: true })));
+        match claim_step::iid_read(iids, iids.len(), MAX_REGIONS_PER_TABLE) {
+            None => {}
+            Some(Batch::Table) => self.record_table(table),
+            Some(Batch::Rows(rows)) => self.record(ClaimFootprint::from_regions(rows.iter().map(|&iid| {
+                ClaimRegion::Row { table: table.clone(), iid, standing: true }
+            }))),
         }
     }
 
@@ -76,5 +86,16 @@ mod tests {
         reads.record(ClaimFootprint::default());
         reads.record_table(&TableRef::new("public", "notes"));
         assert_eq!(reads.footprint(), ClaimFootprint::default());
+    }
+
+    #[test]
+    fn empty_batches_and_empty_footprints_preserve_prior_reads() {
+        let table = TableRef::new("public", "docs");
+        let reads = ClaimReads::default();
+        reads.record_table(&table);
+        let held = reads.footprint();
+        reads.record_iids(&table, &BTreeSet::new());
+        reads.record(ClaimFootprint::from_regions([]));
+        assert_eq!(reads.footprint(), held);
     }
 }

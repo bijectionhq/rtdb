@@ -9,6 +9,11 @@ use rtdb_keys::bucket::{BucketPosture, KeyBucket};
 use rtdb_s3::acts;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
+#[path = "companion_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod companion_step;
+use companion_step::{self as step, Write};
+
 pub(super) struct CompanionBucket {
     objects: S3Objects,
     client: aws_sdk_s3::Client,
@@ -17,6 +22,27 @@ pub(super) struct CompanionBucket {
 impl CompanionBucket {
     pub(super) fn new(client: aws_sdk_s3::Client, bucket: &str) -> Self {
         Self { objects: S3Objects::new(client.clone(), bucket), client }
+    }
+
+    async fn replication(&self) -> Result<bool> {
+        match acts::get_bucket_replication(&self.client).bucket(self.objects.name()).send().await {
+            Ok(_) => Ok(true),
+            Err(error) => {
+                let missing = error.code() == Some("ReplicationConfigurationNotFoundError");
+                step::absent_setting(error, missing).map_err(posture_error)
+            }
+        }
+    }
+
+    async fn object_lock(&self) -> Result<bool> {
+        match acts::get_object_lock_configuration(&self.client).bucket(self.objects.name()).send().await {
+            Ok(output) => Ok(step::object_lock(output.object_lock_configuration()
+                .map(|config| config.object_lock_enabled().is_some()))),
+            Err(error) => {
+                let missing = error.code() == Some("ObjectLockConfigurationNotFoundError");
+                step::absent_setting(error, missing).map_err(posture_error)
+            }
+        }
     }
 }
 
@@ -53,7 +79,7 @@ impl KeyBucket for CompanionBucket {
             .map_err(posture_error)?;
         let region = head
             .bucket_region()
-            .filter(|region| !region.is_empty())
+            .filter(|region| step::region_present(region.len()))
             .map(str::to_owned)
             .ok_or_else(|| {
                 Anomaly::from_code(
@@ -62,29 +88,15 @@ impl KeyBucket for CompanionBucket {
                 )
             })?;
         let versioning = self.objects.versioning().await.map_err(object_error)?;
-        let replication = match acts::get_bucket_replication(&self.client)
-            .bucket(self.objects.name())
-            .send()
-            .await
-        {
-            Ok(_) => true,
-            Err(error) if error.code() == Some("ReplicationConfigurationNotFoundError") => false,
-            Err(error) => return Err(posture_error(error)),
+        let versioned = match versioning {
+            Versioning::Unversioned => Some(false),
+            Versioning::Versioned => Some(true),
+            Versioning::Unknown => None,
         };
-        let object_lock = match acts::get_object_lock_configuration(&self.client)
-            .bucket(self.objects.name())
-            .send()
-            .await
-        {
-            Ok(output) => output
-                .object_lock_configuration()
-                .and_then(|configuration| configuration.object_lock_enabled())
-                .is_some(),
-            Err(error) if error.code() == Some("ObjectLockConfigurationNotFoundError") => false,
-            Err(error) => return Err(posture_error(error)),
-        };
+        let replication = self.replication().await?;
+        let object_lock = self.object_lock().await?;
         Ok(BucketPosture {
-            versioning_never_enabled: matches!(versioning, Versioning::Unversioned),
+            versioning_never_enabled: step::never_versioned(versioned),
             region,
             replication,
             object_lock,
@@ -93,22 +105,22 @@ impl KeyBucket for CompanionBucket {
     }
 
     async fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
-        Ok(self.objects.get(name).await.map_err(object_error)?.map(|(bytes, _)| bytes.to_vec()))
+        let read = self.objects.get(name).await.map_err(object_error)?;
+        Ok(step::contents(read).map(|bytes| bytes.to_vec()))
     }
 
     async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool> {
-        match self.objects.put_if(name, Bytes::copy_from_slice(bytes), Condition::Absent).await {
-            Ok(_) => Ok(true),
-            Err(RegisterError::Lost) => Ok(false),
-            Err(error) => Err(object_error(error)),
-        }
+        let result = self.objects.put_if(name, Bytes::copy_from_slice(bytes), Condition::Absent).await.map(drop);
+        let lost = matches!(&result, Err(RegisterError::Lost));
+        step::created(result, lost).map_err(object_error)
     }
 
     async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        let condition = match self.objects.get(name).await.map_err(object_error)? {
-            Some((stored, _)) if stored.as_ref() == bytes => return Ok(()),
-            Some((_, tag)) => Condition::Matches(tag),
-            None => Condition::Absent,
+        let read = self.objects.get(name).await.map_err(object_error)?;
+        let condition = match step::replacement(read.map(|(stored, tag)| (stored.as_ref() == bytes, tag))) {
+            Write::Skip => return Ok(()),
+            Write::Replace(tag) => Condition::Matches(tag),
+            Write::Create => Condition::Absent,
         };
         self.objects.put_if(name, Bytes::copy_from_slice(bytes), condition).await.map(drop).map_err(object_error)
     }

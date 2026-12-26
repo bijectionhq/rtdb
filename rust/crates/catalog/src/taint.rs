@@ -13,6 +13,8 @@ use super::CatalogEvent;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed;
 pub use owed::{Erase, OwedErase};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod taint_step;
 
 /// One table's step of `last_erase` to `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,7 +70,7 @@ impl ErasedRows {
     /// The notice of this erase, whose receipt stated the legal deadline `erase_by`, asked for at `requested_at`.
     pub fn due(self, erase_by: Timestamp, requested_at: Option<Timestamp>) -> OwedNotice {
         OwedNotice {
-            rows: self, erase_by, requested_at, rows_owed: false, part_of: None,
+            rows: self, erase_by, requested_at, rows_owed: taint_step::leaves_rows_at_first(), part_of: None,
             kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None,
             erase_ordinals: BTreeSet::new(), held_losses: BTreeMap::new(), places: BTreeSet::new(),
         }
@@ -78,8 +80,8 @@ impl ErasedRows {
     /// each family erase of `resolved` too, by issuer and position, with the units each closed: a member whose own
     /// history held no version carrying them still owes the entry, which records that it resolved the erase.
     pub fn with_resolution(owed: Option<Self>, at: Version, t_e: Timestamp, resolved: Vec<(([u8; 16], u64), Vec<[u8; 32]>)>) -> Option<Self> {
-        if resolved.is_empty() { return owed; }
-        let mut owed = owed.unwrap_or(Self::empty(at, t_e));
+        if taint_step::adds_nothing(resolved.len()) { return owed; }
+        let mut owed = taint_step::entry_over(owed, Self::empty(at, t_e));
         for (erase, units) in resolved {
             owed.resolves.push(erase);
             owed.units.extend(units);
@@ -94,8 +96,8 @@ impl ErasedRows {
     /// `owed`, what an erase at `at` admitted at `t_e` removed, owing an entry for the `units` an erase by unit closed
     /// too: an erase that reached no version owes one for its units alone. Taints no table: a closure rewrites no file.
     pub fn with_units(owed: Option<Self>, at: Version, t_e: Timestamp, units: Vec<[u8; 32]>) -> Option<Self> {
-        if units.is_empty() { return owed; }
-        let mut owed = owed.unwrap_or(Self::empty(at, t_e));
+        if taint_step::adds_nothing(units.len()) { return owed; }
+        let mut owed = taint_step::entry_over(owed, Self::empty(at, t_e));
         owed.units = units;
         Some(owed)
     }
@@ -105,13 +107,12 @@ impl ErasedRows {
     pub fn with_versions(
         owed: Option<Self>, at: Version, t_e: Timestamp, versions: Vec<(TableRef, Iid, EraseMark)>,
     ) -> (Vec<CatalogEvent>, Option<Self>) {
-        if versions.is_empty() { return (Vec::new(), owed); }
+        if taint_step::adds_nothing(versions.len()) { return (Vec::new(), owed); }
         let tainted: BTreeSet<&TableRef> = owed.iter().flat_map(|owed| owed.erased.iter().map(|(table, _, _)| table)).collect();
-        let tables: BTreeSet<TableRef> = versions.iter().map(|(table, _, _)| table).filter(|table| !tainted.contains(table)).cloned().collect();
-        let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
-        let mut owed = owed.unwrap_or(Self::empty(at, t_e));
+        let tables: BTreeSet<TableRef> = versions.iter().map(|(table, _, _)| table).filter(|table| taint_step::taints_anew(tainted.contains(table))).cloned().collect();
+        let mut owed = taint_step::entry_over(owed, Self::empty(at, t_e));
         owed.versions = versions;
-        (taints, Some(owed))
+        (Taint::of_each(tables, at), Some(owed))
     }
 }
 
@@ -204,10 +205,14 @@ impl Taint {
     /// The taints of an erase at `at` of `erased`, each subject with its erase's ordinal, one per table it removed a
     /// subject from, with what the ledger owes an entry for.
     pub fn erased(at: Version, t_e: Timestamp, erased: Vec<(TableRef, Iid, u64)>) -> (Vec<CatalogEvent>, Option<ErasedRows>) {
-        if erased.is_empty() { return (Vec::new(), None); }
         let tables: BTreeSet<TableRef> = erased.iter().map(|(table, _, _)| table.clone()).collect();
-        let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
-        (taints, Some(ErasedRows { erased, ..ErasedRows::empty(at, t_e) }))
+        let owed = taint_step::owed_where(erased.len(), ErasedRows { erased, ..ErasedRows::empty(at, t_e) });
+        (Self::of_each(tables, at), owed)
+    }
+
+    /// One taint at `at` for each of `tables`.
+    fn of_each(tables: BTreeSet<TableRef>, at: Version) -> Vec<CatalogEvent> {
+        tables.into_iter().map(|table| CatalogEvent::Erase(Self { table, at })).collect()
     }
 }
 

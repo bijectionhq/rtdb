@@ -12,6 +12,9 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod capture_step;
+
 /// Committed per-database captures with the default database present by construction.
 ///
 /// Snapshot tokens are issued only from `&CommittedCapture`, making tokens over overlaid reads unrepresentable.
@@ -46,11 +49,7 @@ impl CommittedCapture {
     }
 
     pub fn database(&self, name: &str) -> Result<&DatabaseCapture> {
-        if name == self.default_database {
-            return Ok(&self.default);
-        }
-        self.others
-            .get(name)
+        capture_step::chosen(name == self.default_database, &self.default, self.others.get(name))
             .ok_or_else(|| Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {name}")))
     }
 

@@ -4,11 +4,16 @@
 //! and only in one that was read after the candidate's admission was observed. [`Listing`] is made by a reader that saw
 //! the last page, and [`ReadSince::follows`] compares two places instead of trusting the order of the calls.
 
+#[path = "reading_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reading_step;
+
 use std::{future::Future, ops::Deref, sync::atomic::{AtomicU64, Ordering}};
 
 pub use super::gathering::{Observed, ReadSince};
-use super::{ListContinuation, ListPage, ListingWalk, gathering::{Page, Progress, after_page, is_whole}};
+use super::{ListContinuation, ListPage, ListingWalk, gathering::{self, Page, Progress, after_page, is_whole}};
 use crate::{error::{Error, Result}, key::ObjectKey};
+use reading_step::{Span, began, ended, narrowed, spanned};
 
 /// One order for the readings and probes of a process. It is no clock, so two draws never tie, and no value outlives the
 /// process: a retry observes and reads again.
@@ -22,32 +27,32 @@ impl Observed {
 
 /// A value read after its place was drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Dated<T> { since: ReadSince, answered: Observed, value: T }
+pub struct Dated<T> { span: Span, value: T }
 
 impl<T> Dated<T> {
     /// Awaits `read`. A future sends nothing before it is polled, so every request that it makes follows the place.
     pub async fn read<E>(read: impl Future<Output = std::result::Result<T, E>>) -> std::result::Result<Self, E> {
         let since = ReadSince(draw());
         let value = read.await?;
-        Ok(Self { since, answered: Observed::now(), value })
+        Ok(Self { span: spanned(since, Observed::now()), value })
     }
 
-    pub fn since(&self) -> ReadSince { self.since }
+    pub fn since(&self) -> ReadSince { began(self.span) }
 
     /// The place at which the reading had ended. A list to which this value's protections can move is read after it.
-    pub fn answered(&self) -> Observed { self.answered }
+    pub fn answered(&self) -> Observed { ended(self.span) }
 
     pub fn into_value(self) -> T { self.value }
 
     /// What follows from this value and from requests made since. It keeps the place.
     pub fn map<U>(self, derive: impl FnOnce(T) -> U) -> Dated<U> {
-        Dated { since: self.since, answered: self.answered, value: derive(self.value) }
+        Dated { span: self.span, value: derive(self.value) }
     }
 
     /// The value, holding only from the earlier of its own place and `other`.
     #[must_use]
     pub fn joined(self, other: ReadSince) -> Self {
-        Self { since: self.since.earliest(other), answered: self.answered, value: self.value }
+        Self { span: narrowed(self.span, other), value: self.value }
     }
 }
 
@@ -67,7 +72,7 @@ impl<T> Listing<T> {
     pub fn map<U>(self, derive: impl FnOnce(T) -> U) -> Listing<U> { Listing(self.0.map(derive)) }
 
     /// [`Self::map`] from a list that the caller keeps.
-    pub fn with<U>(&self, value: U) -> Listing<U> { Listing(Dated { since: self.0.since, answered: self.0.answered, value }) }
+    pub fn with<U>(&self, value: U) -> Listing<U> { Listing(Dated { span: self.0.span, value }) }
 
     #[must_use]
     pub fn joined(self, other: ReadSince) -> Self { Self(self.0.joined(other)) }
@@ -110,7 +115,7 @@ impl<T> Gathering<T> {
         if !is_whole(self.progress) {
             return Err(Error::InvalidInventory { key: prefix.map_or_else(|| "/".into(), ToString::to_string) });
         }
-        Ok(Listing(Dated { since: self.since, answered: Observed::now(), value: self.held }))
+        Ok(Listing(Dated { span: spanned(self.since, Observed::now()), value: self.held }))
     }
 }
 

@@ -1,0 +1,74 @@
+//! Composition laws for the register, typed values, clocks and resolution records.
+
+use crate::{declared, domain_step, effects_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
+use vstd::prelude::*;
+
+verus! {
+
+proof fn bounds_round_trip(bound: founder_authority_step::StaleWorkBound)
+    ensures founder_authority_step::opened(founder_authority_step::encoded(bound)) == bound,
+{
+}
+
+proof fn no_declaration_is_distinct_from_declared_zero()
+    ensures founder_authority_step::opened(None) != founder_authority_step::opened(Some(0u64)),
+{
+}
+
+proof fn a_domain_name_fits_the_column_length(name: Seq<u8>)
+    requires declared::well_formed(name),
+    ensures domain_step::bucketable(name, true), !domain_step::bucketable(name, false),
+{
+}
+
+proof fn a_repeated_column_is_never_admissible(columns: Vec<String>, first: int, second: int)
+    requires 0 <= first < second < columns@.len(), columns@[first]@ == columns@[second]@,
+    ensures !domain_step::permitted(Some(columns)),
+{
+}
+
+proof fn wall_labels_recover_the_reading(micros: i64)
+    ensures
+        effects_step::wall_parts(micros).0 * 1_000_000_000 + effects_step::wall_parts(micros).1 == micros * 1_000,
+        0 <= effects_step::wall_parts(micros).1 < 1_000_000_000,
+{
+}
+
+proof fn a_new_counter_is_first_due_after_the_add(amount: u128, at: i64, end: i64, closes: i64)
+    requires owner_counters_step::can_add(true, at, end), end < closes,
+    ensures
+        owner_counters_step::index_of(Some(owner_counters_step::fresh(amount, closes))) == (Some(closes), true),
+        at < closes,
+        !owner_counters_step::can_add(true, closes, end),
+{
+}
+
+proof fn revisions_never_return(first: u64, next: u64)
+    requires owner_counters_step::advances(Some(first), next),
+    ensures !owner_counters_step::advances(Some(next), first),
+{
+}
+
+proof fn a_missing_namespace_cannot_authorize_replay(expected: [u8; 32], receipt: u64)
+    ensures resolve_step::replay(resolve_step::recognized(None, expected), receipt) is None,
+{
+}
+
+proof fn framing_preserves_the_signed_body(domain: Seq<u8>, revision: u64, body: Seq<u8>)
+    ensures
+        resolve_step::tagged(founder_authority_step::prefix(domain, revision), body).len()
+            == domain.len() + 8 + body.len(),
+{
+}
+
+proof fn a_place_list_never_starts_like_a_family(count: usize)
+    ensures place_step::header(Some(count))[0] != place_step::header(None)[0],
+{
+}
+
+proof fn a_family_digest_includes_the_length_and_every_byte(family: Seq<u8>)
+    ensures (place_step::header(None) + place_step::framed(family)).len() == 9 + family.len(),
+{
+}
+
+}

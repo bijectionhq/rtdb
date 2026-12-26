@@ -22,6 +22,10 @@ use rtdb_cell_records::records::{ControlRecords, MembershipDelta, MembershipSumm
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exchange_step;
 use exchange_step as step;
+#[path = "gossip_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod gossip_step;
+use gossip_step::{Answer, answer, stated_bodies};
 
 const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v4";
 const EXCHANGE_WITHIN: Duration = Duration::from_secs(2);
@@ -151,12 +155,18 @@ async fn answer_follower(
     membership: &Membership, pool: &Pool, stream: &mut (impl AsyncRead + AsyncWrite + Unpin), wall: &dyn WallClock,
 ) -> Result<()> {
     let held: Option<Held> = read_frame(stream, GOSSIP_PROTOCOL_ID).await?;
-    let Some(view) = membership.pool(pool).filter(|view| view.is_fresh(step::exchange_time(wall.now().as_millis()))) else {
-        return write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await;
-    };
-    if step::holds_summary(held.as_ref().map(|held| held.summary), view.version) {
-        return write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await;
+    let view = membership.pool(pool);
+    let fresh = view.as_ref().is_some_and(|view| view.is_fresh(step::exchange_time(wall.now().as_millis())));
+    let holds = view.as_ref().is_some_and(|view| step::holds_summary(held.as_ref().map(|held| held.summary), view.version));
+    match answer(view, fresh, holds) {
+        Answer::Unavailable => write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await,
+        Answer::Unchanged => write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await,
+        Answer::Bodies(view) => send_bodies(stream, &view, held).await,
     }
+}
+
+/// The summary of `view`, and the log entries after the version that the follower holds if `view` retains them.
+async fn send_bodies(stream: &mut (impl AsyncWrite + Unpin), view: &PoolView, held: Option<Held>) -> Result<()> {
     let summary = ControlRecords::encode_summary(&view.summary)?;
     let log = match held.and_then(|held| view.log.since(held.through)) {
         Some(deltas) => Some(ControlRecords::encode_deltas(&deltas)?),
@@ -169,9 +179,10 @@ async fn answer_follower(
 
 /// The reply that states the bodies to follow it.
 fn reply_with(version: String, summary: &Bytes, log: Option<&Bytes>) -> Result<MembershipReply> {
-    let summary = body_size(summary.len())?;
+    let (summary, log) = stated_bodies(summary.len(), log.map(Bytes::len), MAXIMUM_EXCHANGE_BYTES)
+        .ok_or_else(|| unavailable("Membership exchange exceeds the transfer limit"))?;
     Ok(match log {
-        Some(log) => MembershipReply::Advanced { version, summary, log: body_size(log.len())? },
+        Some(log) => MembershipReply::Advanced { version, summary, log },
         None => MembershipReply::Behind { version, summary },
     })
 }
@@ -182,10 +193,6 @@ async fn write_bodies(stream: &mut (impl AsyncWrite + Unpin), summary: &Bytes, l
         stream.write_all(log).await.map_err(unavailable)?;
     }
     stream.flush().await.map_err(unavailable)
-}
-
-fn body_size(bytes: usize) -> Result<u32> {
-    step::stated_length(bytes, MAXIMUM_EXCHANGE_BYTES).ok_or_else(|| unavailable("Membership exchange exceeds the transfer limit"))
 }
 
 fn unavailable(error: impl std::fmt::Display) -> Anomaly {

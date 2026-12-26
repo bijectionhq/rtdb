@@ -5,6 +5,10 @@
 //! No flag records that a point was withdrawn. The tombstone in the recovery history does: a pass that follows a crash
 //! finds no complete point any more, and goes on with the objects.
 
+#[path = "late_erase_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod late_erase_step;
+
 use super::*;
 use super::withdrawal::{Step, falls_under, may_need, step, withdrawable};
 
@@ -32,7 +36,9 @@ pub(super) struct Roots<'a> {
 impl<'a> Roots<'a> {
     /// The roots of `db`, where `live` holds each root that something keeps, also those of its ancestors.
     pub(super) fn of(db: Uuid, inventory: &'a RootInventory, newest: RegisteredRoot, live: &BTreeSet<CatalogRoot>) -> Self {
-        let kept = live.iter().filter(|(owner, ..)| *owner == db).map(|&(_, at, digest)| (at, digest)).collect();
+        let kept = live.iter().filter_map(|&(owner, at, digest)| {
+            late_erase_step::kept_root(owner.as_u128(), db.as_u128(), (at, digest))
+        }).collect();
         Self { inventory, newest, kept }
     }
 
@@ -49,6 +55,10 @@ impl<'a> Roots<'a> {
     }
 }
 
+fn damaged_objects(incomplete: &Anomaly) -> String {
+    incomplete.context.get("objects").map(ToString::to_string).unwrap_or_default()
+}
+
 impl Reclamation<'_> {
     /// Lets the erases go that are inside the margin of their deadline and wait only for superseded objects, after a pass
     /// found the newest point incomplete, where the custodian of the holds released them. `incomplete` is its refusal, which
@@ -58,17 +68,19 @@ impl Reclamation<'_> {
             let db = log.database();
             let store = self.storage.store();
             let Some(register) = CollectionRecords::new(store.as_ref()).read_root_register(db).await? else { return Ok(()) };
-            let Some(newest) = register.root_published().max() else { return Ok(()) };
+            let Some(newest) = register.root_published().reduce(|held, next| {
+                late_erase_step::newest_root(held, next, next.1 >= held.1)
+            }) else { return Ok(()) };
             let inventory = RootInventory::read(store.as_ref(), db, &register).await?;
-            match self.take_for_late_erases(log, head, &inventory, newest).await {
-                // What a damaged page names is unknown, so nothing is taken against it.
-                Err(error) if is_damaged(&error) => tracing::warn!(database = %db, code = %error.code.name,
-                    "An erase near its deadline waits, because a damaged page hides which objects are superseded"),
-                taken => taken?,
+            let taken = self.take_for_late_erases(log, head, &inventory, newest).await;
+            let damaged = taken.as_ref().is_err_and(is_damaged);
+            if let Some(error) = late_erase_step::take_result(taken, damaged)? {
+                tracing::warn!(database = %db, code = %error.code.name,
+                    "An erase near its deadline waits, because a damaged page hides which objects are superseded");
             }
-            if self.recovery_claims(db).await?.complete.is_none() {
+            if late_erase_step::point_lost(self.recovery_claims(db).await?.complete) {
                 super::super::erasure::ErasureIncident::RecoveryPointLost {
-                    database: db, objects: incomplete.context.get("objects").map(ToString::to_string).unwrap_or_default(),
+                    database: db, objects: damaged_objects(incomplete),
                 }.raise(self.storage.incidents());
             }
             Ok(())

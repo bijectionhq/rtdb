@@ -8,6 +8,11 @@ use crate::{
     io_region::ReadContext,
 };
 
+#[path = "read_reservation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_reservation_step;
+use read_reservation_step as step;
+
 /// The retained and temporary buffers of an object read, excluding provider transport metadata.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObjectReadAllocation {
@@ -21,7 +26,7 @@ pub fn reserve_read(
     reserve: impl Fn(usize) -> Result<Arc<MemoryReservation>>,
 ) -> Result<ReadReservation> {
     let retained = reserve(allocation.retained_bytes)?;
-    let scratch = (allocation.scratch_bytes > 0).then(|| reserve(allocation.scratch_bytes)).transpose()?;
+    let scratch = step::scratch_request(allocation.scratch_bytes).map(reserve).transpose()?;
     Ok(ReadReservation::funded(length, retained, scratch))
 }
 
@@ -52,7 +57,7 @@ impl ReadReservation {
     }
 
     pub fn check_range(&self, range: &Range<u64>) -> Result<()> {
-        if range.end.checked_sub(range.start) != Some(self.length as u64) {
+        if !step::range_fits(range.start, range.end, self.length) {
             return Err(Error::Task(
                 "reserved read range does not match its allocation reservation".into(),
             ));
@@ -72,12 +77,10 @@ impl ReadReservation {
 
     /// Transfers the charge to the completed allocation; mismatched byte counts are rejected.
     pub fn finish(self, bytes: Bytes) -> Result<RetainedBytes> {
-        if bytes.len() != self.length {
-            return Err(Error::Task(
-                "reserved read returned a different byte count from its reservation".into(),
-            ));
-        }
-        Ok(RetainedBytes { bytes, _retention: self.retention })
+        let retention = step::passed_on(self.retention, bytes.len(), self.length).ok_or_else(|| Error::Task(
+            "reserved read returned a different byte count from its reservation".into(),
+        ))?;
+        Ok(RetainedBytes { bytes, _retention: retention })
     }
 }
 

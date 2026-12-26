@@ -22,6 +22,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::passes::{Spaced, run_job};
 
+#[path = "store_admission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod store_admission_step;
+use store_admission_step::{self as step, Judgment};
+
 /// How often a node observes the record.
 const OBSERVE_EVERY: Duration = Duration::from_secs(1);
 const OBSERVE_WITHIN: Duration = Duration::from_secs(5);
@@ -79,12 +84,11 @@ impl StoreAdmission {
                 return Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "The store admission could not be observed in time"));
             }
         };
-        let generation = record.as_ref().map_or(0, |record| record.generation);
-        let admitted = record.is_none_or(|record| record.admits(&self.revision));
-        // An observation that excludes this build lends no time to a check that an earlier one passed.
-        let append_ceiling = if admitted { lower.saturating_add(STORE_ADMISSION_TERM_MICROS) } else { i64::MIN };
+        let generation = step::generation_of(record.as_ref().map(|record| record.generation));
+        let admitted = step::is_admitted(record.map(|record| record.admits(&self.revision)));
+        let append_ceiling = step::append_ceiling(admitted, lower, STORE_ADMISSION_TERM_MICROS);
         self.observed.send_replace(Some(Observation { generation, admitted, begun, append_ceiling }));
-        self.admitted.send_if_modified(|current| std::mem::replace(current, admitted) != admitted);
+        self.admitted.send_if_modified(|current| step::turns(std::mem::replace(current, admitted), admitted));
         Ok(())
     }
 
@@ -99,14 +103,19 @@ impl StoreAdmission {
     }
 
     fn judge(&self) -> ReadResult<()> {
-        let observation = (*self.observed.borrow())
-            .filter(|observed| self.monotonic.now().saturating_duration_since(observed.begun) < OBSERVATION_LIVES)
-            .ok_or(Refusal::Unreachable)?;
-        if observation.admitted {
-            return Ok(());
+        let observation = *self.observed.borrow();
+        let aged = observation.map(|observed| {
+            (observed.admitted, self.monotonic.now().saturating_duration_since(observed.begun).as_nanos())
+        });
+        match step::judged(aged, OBSERVATION_LIVES.as_nanos()) {
+            Judgment::Admitted => Ok(()),
+            Judgment::Unobserved => Err(Refusal::Unreachable),
+            Judgment::Fenced => {
+                let generation = step::generation_of(observation.map(|observed| observed.generation));
+                tracing::warn!(revision = %self.revision, generation, "This build may no longer write in its cell");
+                Err(Refusal::Fenced)
+            }
         }
-        tracing::warn!(revision = %self.revision, generation = observation.generation, "This build may no longer write in its cell");
-        Err(Refusal::Fenced)
     }
 }
 
@@ -127,7 +136,7 @@ impl CellWriteFence for StoreAdmission {
 
     /// Before the first observation no instant is allowed.
     fn append_ceiling(&self) -> Option<i64> {
-        Some((*self.observed.borrow()).map_or(i64::MIN, |observed| observed.append_ceiling))
+        Some(step::newest_ceiling((*self.observed.borrow()).map(|observed| observed.append_ceiling)))
     }
 
     fn region(&self) -> Option<rtdb_log::region_answer::RegionAnswer> {

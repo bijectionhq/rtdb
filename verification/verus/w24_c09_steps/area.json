@@ -1,0 +1,282 @@
+{
+  "summary": "Pure decisions for dispatch budgets, submit refusals, store admission, column backfills and the bounds of read pages.",
+  "caller_sources": [
+    "rust/crates/cell-membership/src/dispatch.rs",
+    "rust/crates/adapter-api/src/typed/submit_refusal.rs",
+    "rust/crates/cell/src/store_admission.rs",
+    "rust/crates/format/src/relation_types.rs",
+    "rust/crates/adapter-server/src/data/service/page_release.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::dispatch_step::is_spent": "rust/crates/cell-membership/src/dispatch_step.rs",
+    "proof::submit_refusal_step::ordinal": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+    "proof::submit_refusal_step::named": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+    "proof::store_admission_step::generation_of": "rust/crates/cell/src/store_admission_step.rs",
+    "proof::store_admission_step::is_admitted": "rust/crates/cell/src/store_admission_step.rs",
+    "proof::store_admission_step::append_ceiling": "rust/crates/cell/src/store_admission_step.rs",
+    "proof::store_admission_step::turns": "rust/crates/cell/src/store_admission_step.rs",
+    "proof::store_admission_step::is_live": "rust/crates/cell/src/store_admission_step.rs",
+    "proof::store_admission_step::judged": "rust/crates/cell/src/store_admission_step.rs",
+    "proof::store_admission_step::newest_ceiling": "rust/crates/cell/src/store_admission_step.rs",
+    "proof::relation_types_step::is_empty": "rust/crates/format/src/relation_types_step.rs",
+    "proof::relation_types_step::is_older": "rust/crates/format/src/relation_types_step.rs",
+    "proof::relation_types_step::is_filled": "rust/crates/format/src/relation_types_step.rs",
+    "proof::relation_types_step::given": "rust/crates/format/src/relation_types_step.rs",
+    "proof::page_release_step::bound": "rust/crates/adapter-server/src/data/service/page_release_step.rs",
+    "proof::laws::an_ordinal_names_one_operation": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::an_excluded_build_is_lent_no_time": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::a_later_round_keeps_the_ceiling": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::an_ended_observation_stays_ended": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::a_cell_without_a_record_admits": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::an_old_version_predates_later_definitions": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::a_required_column_asks_no_position": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::an_unrouted_refusal_has_no_bound": "verification/verus/w24_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c09_dispatch_is_spent": {
+      "defect": "Begins an attempt at the cutoff itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/dispatch_step.rs",
+          "find": "        Ordering::Less => false,\n        Ordering::Equal | Ordering::Greater => true,\n",
+          "replace": "        Ordering::Less | Ordering::Equal => false,\n        Ordering::Greater => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/dispatch_step.rs",
+          "function": "is_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_refusal_ordinal": {
+      "defect": "Leaves out the greatest ordinal that fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "find": "if index <= u32::MAX as usize",
+          "replace": "if index < u32::MAX as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_refusal_named": {
+      "defect": "Blames the request where the history was incomplete.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "find": "(None, Unnamed::History) => Named::History",
+          "replace": "(None, Unnamed::History) => Named::Request"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_admission_generation_of": {
+      "defect": "Takes a cell without a record for one at its first generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "function": "generation_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_admission_is_admitted": {
+      "defect": "Fences every build of a cell without a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "function": "is_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_admission_append_ceiling": {
+      "defect": "Lends unbounded time to a build that the record excludes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "    if !admitted {\n        i64::MIN\n",
+          "replace": "    if !admitted {\n        i64::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "function": "append_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_admission_turns": {
+      "defect": "Tells the waiters nothing when a build is admitted again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "    held != admitted\n",
+          "replace": "    held && !admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "function": "turns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_admission_is_live": {
+      "defect": "Serves a check at the very end of an observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "    age < life\n",
+          "replace": "    age <= life\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "function": "is_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_admission_judged": {
+      "defect": "Admits the writes of a fenced build.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "                Judgment::Fenced\n",
+          "replace": "                Judgment::Admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_admission_newest_ceiling": {
+      "defect": "Allows appends before the first observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "        None => i64::MIN,\n",
+          "replace": "        None => i64::MAX,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "function": "newest_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_types_is_empty": {
+      "defect": "Takes a missing cell for a stored value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/relation_types_step.rs",
+          "find": "        Some(null) => null,\n        None => true,\n",
+          "replace": "        Some(null) => null,\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/relation_types_step.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_types_is_older": {
+      "defect": "Takes a version of the definition itself for an older one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/relation_types_step.rs",
+          "find": "Some(written) => written < added",
+          "replace": "Some(written) => written <= added"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/relation_types_step.rs",
+          "function": "is_older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_types_is_filled": {
+      "defect": "Asks the position of a version also where the column is required.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/relation_types_step.rs",
+          "find": "    if required { empty } else { is_older(written, added) }\n",
+          "replace": "    is_older(written, added)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/relation_types_step.rs",
+          "function": "is_filled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_types_given": {
+      "defect": "Drops the type that a side states.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/relation_types_step.rs",
+          "find": "        Some(own) => own,\n",
+          "replace": "        Some(_) => absent,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/relation_types_step.rs",
+          "function": "given",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -2,6 +2,10 @@
 //! (Pass B §3.4): the table definitions it sets, then the scoped hold it takes or releases. The writer builds both from
 //! the staged write that resolved them, so a hold names its publication row by the oid and iid that write keyed it at.
 
+#[path = "edits_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod edits_step;
+
 use prost::Message;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
@@ -37,11 +41,10 @@ impl Schema for TableDefinitions {
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TableDefinitions {
-            floor: Some(self.floor.0),
-            defines: self.defines.iter().map(|(table, definition)| proto::TableDefine {
-                table_schema: Some(table.schema.clone()),
-                table_name: Some(table.table.clone()),
-                definition: Some(encode_branch_table(definition)),
+            floor: edits_step::definition_floor(self.floor.0),
+            defines: self.defines.iter().map(|(table, definition)| {
+                let (table_schema, table_name) = edits_step::table_fields(table.schema.clone(), table.table.clone());
+                proto::TableDefine { table_schema, table_name, definition: Some(encode_branch_table(definition)) }
             }).collect(),
         }.encode_to_vec())
     }
@@ -53,7 +56,7 @@ impl Schema for TableDefinitions {
             let definition = decode_branch_table(&table, SNAPSHOT.required(define.definition, "a table definition")?)?;
             Ok((table, definition))
         }).collect::<Result<Vec<_>>>()?;
-        if defines.is_empty() {
+        if !edits_step::has_definitions(defines.len()) {
             return Err(invalid("A definitions section sets no definition"));
         }
         Ok(Self { floor: Timestamp(SNAPSHOT.required(section.floor, "the definitions' history floor")?), defines })
@@ -81,7 +84,7 @@ impl ScopedHoldEdit {
     pub fn resolve(command: &ScopedHoldCommand, observed_at: Timestamp, floor: HoldFloor, addresses: Option<&Addresses<'_>>) -> Result<Self> {
         let change = match command {
             ScopedHoldCommand::Retain(request) => {
-                let addresses = addresses.ok_or_else(crate::meta::unaddressed)?;
+                let addresses = edits_step::retain_catalog(addresses).map_err(|()| crate::meta::unaddressed())?;
                 let PublicationRow { table, id } = &request.publication;
                 HoldChange::Retain {
                     request: request.clone(),
@@ -116,26 +119,29 @@ impl Schema for ScopedHoldEdit {
 
     fn encode(&self) -> Result<Vec<u8>> {
         let command = match &self.change {
-            HoldChange::Retain { request, address } => proto::scoped_hold_edit::Command::Retain(fields::retain_message(RetainRow {
-                id: request.id.to_vec(),
-                owner: request.owner.to_vec(),
-                basis: basis_entry(request.basis),
-                valid_at: request.valid_at.0,
-                expires_at: request.expires_at.0.0,
-                row: proto::HoldPublicationRow {
-                    table_schema: Some(request.publication.table.schema.clone()),
-                    table_name: Some(request.publication.table.table.clone()),
-                    id: Some(request.publication.id.handle_bytes()),
-                },
-                address: proto::PublicationAddressEntry { table: Some(address.table), iid: Some(address.iid.0.to_vec()) },
-                publication_written: basis_entry(request.publication_written.0),
-            })),
+            HoldChange::Retain { request, address } => {
+                let (valid_at, expires_at) = edits_step::retain_clock(request.valid_at.0, request.expires_at.0.0);
+                let publication = &request.publication;
+                let (table_schema, table_name) = edits_step::table_fields(publication.table.schema.clone(), publication.table.table.clone());
+                let (table, iid) = edits_step::publication_fields(address.table, address.iid.0.to_vec());
+                proto::scoped_hold_edit::Command::Retain(fields::retain_message(RetainRow {
+                    id: request.id.to_vec(),
+                    owner: request.owner.to_vec(),
+                    basis: basis_entry(request.basis),
+                    valid_at,
+                    expires_at,
+                    row: proto::HoldPublicationRow { table_schema, table_name, id: Some(publication.id.handle_bytes()) },
+                    address: proto::PublicationAddressEntry { table, iid },
+                    publication_written: basis_entry(request.publication_written.0),
+                }))
+            }
             HoldChange::Release { id, owner } => proto::scoped_hold_edit::Command::Release(fields::release_message(ReleaseRow {
                 id: id.to_vec(),
                 owner: owner.to_vec(),
             })),
         };
-        Ok(fields::edit_message(EditRow { observed_at: self.observed_at.0, floor: self.floor.0.0, command }).encode_to_vec())
+        let (observed_at, floor) = edits_step::edit_clock(self.observed_at.0, self.floor.0.0);
+        Ok(fields::edit_message(EditRow { observed_at, floor, command }).encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -145,13 +151,18 @@ impl Schema for ScopedHoldEdit {
                 let RetainFields { id, owner, basis: kept, valid_at, expires_at, row, address, publication_written } = fields::retain(retain);
                 let row = SNAPSHOT.required(row, "a scoped hold's publication row")?;
                 let address = SNAPSHOT.required(address, "a scoped hold's publication address")?;
+                let id = SNAPSHOT.fixed::<16>(id, "a scoped hold")?;
+                let owner = SNAPSHOT.fixed::<32>(owner, "a scoped hold's owner")?;
+                let kept = basis(kept)?;
+                let (valid_at, expires_at) = edits_step::read_times(
+                    SNAPSHOT.required(valid_at, "a scoped hold's valid time"),
+                    SNAPSHOT.required(expires_at, "a scoped hold's expiry"),
+                )?;
                 HoldChange::Retain {
                     request: HoldRequest {
-                        id: SNAPSHOT.fixed::<16>(id, "a scoped hold")?,
-                        owner: SNAPSHOT.fixed::<32>(owner, "a scoped hold's owner")?,
-                        basis: basis(kept)?,
-                        valid_at: Timestamp(SNAPSHOT.required(valid_at, "a scoped hold's valid time")?),
-                        expires_at: ExpiresAt(Timestamp(SNAPSHOT.required(expires_at, "a scoped hold's expiry")?)),
+                        id, owner, basis: kept,
+                        valid_at: Timestamp(valid_at),
+                        expires_at: ExpiresAt(Timestamp(expires_at)),
                         publication: PublicationRow {
                             table: TableRef::new(
                                 SNAPSHOT.required(row.table_schema, "a publication row's table schema")?,
@@ -175,11 +186,11 @@ impl Schema for ScopedHoldEdit {
                 }
             }
         };
-        Ok(Self {
-            observed_at: Timestamp(SNAPSHOT.required(observed_at, "a scoped hold's observation time")?),
-            floor: HoldFloor(Timestamp(SNAPSHOT.required(floor, "a scoped hold's history floor")?)),
-            change,
-        })
+        let (observed_at, floor) = edits_step::read_times(
+            SNAPSHOT.required(observed_at, "a scoped hold's observation time"),
+            SNAPSHOT.required(floor, "a scoped hold's history floor"),
+        )?;
+        Ok(Self { observed_at: Timestamp(observed_at), floor: HoldFloor(Timestamp(floor)), change })
     }
 }
 

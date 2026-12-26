@@ -10,6 +10,11 @@ use tonic::{Request, Response, Status, body::Body, metadata::{Ascii, MetadataVal
 use crate::protocol::{decode::data::CheckedRequestCodec, requirement::require_known_features, status::{WriteStatus, forbidden_status, unsupported_status}};
 use super::root_admin::{Connection, channel};
 
+#[path = "maintenance_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod maintenance_step;
+use maintenance_step::Transfer;
+
 const APPLY: &str = "/rtdb.maintenance.v1.Maintenance/Apply";
 
 #[async_trait::async_trait]
@@ -62,23 +67,28 @@ impl Maintenance {
             return Err(forbidden_status("Control registration expired"));
         }
         let (metadata, _, work) = request.into_parts();
-        let flushed = match work.action.ok_or_else(|| invalid_request_status("Missing work"))? {
+        let flush = match work.action.ok_or_else(|| invalid_request_status("Missing work"))? {
             Action::Transfer(transfer) => {
-                let db = DatabaseId(transfer.database_id.try_into().map_err(|_| invalid_request_status("Invalid database"))?);
-                match transfer.successor {
-                    Some(to) => self.agent.mover().move_to(db, &to).await,
-                    None => self.agent.residency().park(db).await,
-                }.map_err(rtdb_wire::grpc::anomaly)?;
-                false
+                self.transfer(transfer).await?;
+                None
             }
             Action::Quiesce(_) => {
                 self.host.request_drain().map_err(rtdb_wire::grpc::anomaly)?;
-                false
+                None
             }
-            Action::Flush(flush) => self.host.flush(&flush.database, flush.client_ip.as_deref(), metadata.into_headers())
-                .await.map_err(rtdb_wire::grpc::anomaly)?,
+            Action::Flush(flush) => Some(self.host.flush(&flush.database, flush.client_ip.as_deref(), metadata.into_headers())
+                .await.map_err(rtdb_wire::grpc::anomaly)?),
         };
-        Ok(Response::new(proto::Result { flushed }))
+        Ok(Response::new(proto::Result { flushed: maintenance_step::reports_flush(flush) }))
+    }
+
+    async fn transfer(&self, transfer: proto::Transfer) -> Result<(), Status> {
+        let db = DatabaseId(maintenance_step::database_bytes(&transfer.database_id)
+            .ok_or_else(|| invalid_request_status("Invalid database"))?);
+        match maintenance_step::transfer(transfer.successor) {
+            Transfer::To(node) => self.agent.mover().move_to(db, &node).await,
+            Transfer::Parked => self.agent.residency().park(db).await,
+        }.map_err(rtdb_wire::grpc::anomaly)
     }
 }
 

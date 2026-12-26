@@ -1,0 +1,757 @@
+{
+  "summary": "Pure decisions for BM25 lengths, key heads, actor reachability, pending writes, staging authority and place families.",
+  "caller_sources": [
+    "rust/crates/text/src/score/weights.rs",
+    "rust/crates/value/src/order/node.rs",
+    "rust/crates/effects/src/actor/tla.rs",
+    "rust/crates/fold-persisted/src/live/transaction/pending.rs",
+    "rust/crates/tx/src/transact/decide/author.rs",
+    "rust/crates/value/src/place/selector.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::weights_step::token_count": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::exact_length": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::midpoint": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::fits": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::narrow": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::floor_index": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::term_index": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::nonzero_weight": "rust/crates/text/src/score/weights_step.rs",
+    "proof::node_step::field_name": "rust/crates/value/src/order/node_step.rs",
+    "proof::node_step::overrides": "rust/crates/value/src/order/node_step.rs",
+    "proof::node_step::decided": "rust/crates/value/src/order/node_step.rs",
+    "proof::node_step::same_width": "rust/crates/value/src/order/node_step.rs",
+    "proof::node_step::by_length": "rust/crates/value/src/order/node_step.rs",
+    "proof::node_step::byte_equality": "rust/crates/value/src/order/node_step.rs",
+    "proof::node_step::pair_equality": "rust/crates/value/src/order/node_step.rs",
+    "proof::node_step::pair_heads": "rust/crates/value/src/order/node_step.rs",
+    "proof::tla_step::ascii_letter": "rust/crates/effects/src/actor/tla_step.rs",
+    "proof::tla_step::ascii_digit": "rust/crates/effects/src/actor/tla_step.rs",
+    "proof::tla_step::label_byte": "rust/crates/effects/src/actor/tla_step.rs",
+    "proof::tla_step::within_limit": "rust/crates/effects/src/actor/tla_step.rs",
+    "proof::tla_step::room_for_state": "rust/crates/effects/src/actor/tla_step.rs",
+    "proof::tla_step::next_number": "rust/crates/effects/src/actor/tla_step.rs",
+    "proof::tla_step::hears": "rust/crates/effects/src/actor/tla_step.rs",
+    "proof::tla_step::takes_answers": "rust/crates/effects/src/actor/tla_step.rs",
+    "proof::pending_step::changed": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+    "proof::pending_step::join_candidate": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+    "proof::pending_step::compatible": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+    "proof::pending_step::reuse_candidate": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+    "proof::pending_step::events_only": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+    "proof::pending_step::fits_total": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+    "proof::pending_step::total": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+    "proof::pending_step::include_fields": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+    "proof::author_step::client": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::author_step::client_token": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::author_step::engine_token": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::author_step::authorized": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::author_step::effect_limit": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::author_step::within_limit": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::author_step::can_stage": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::author_step::stage": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::selector_step::invalid_count": "rust/crates/value/src/place/selector_step.rs",
+    "proof::selector_step::fits": "rust/crates/value/src/place/selector_step.rs",
+    "proof::selector_step::separator": "rust/crates/value/src/place/selector_step.rs",
+    "proof::selector_step::family_end": "rust/crates/value/src/place/selector_step.rs",
+    "proof::selector_step::contains_separator": "rust/crates/value/src/place/selector_step.rs",
+    "proof::selector_step::check_family": "rust/crates/value/src/place/selector_step.rs",
+    "proof::selector_step::same_size": "rust/crates/value/src/place/selector_step.rs",
+    "proof::selector_step::same_family": "rust/crates/value/src/place/selector_step.rs",
+    "proof::laws::rounding_twice_keeps_the_bucket": "verification/verus/w24_c15_steps/laws.rs",
+    "proof::laws::the_length_test_never_decides_equal_for_distinct_names": "verification/verus/w24_c15_steps/laws.rs",
+    "proof::laws::a_new_number_fits_the_reachable_set": "verification/verus/w24_c15_steps/laws.rs",
+    "proof::laws::exactly_one_batch_path_applies": "verification/verus/w24_c15_steps/laws.rs",
+    "proof::laws::a_refusal_cannot_stage_a_batch": "verification/verus/w24_c15_steps/laws.rs",
+    "proof::laws::a_client_can_stage_every_effect_count": "verification/verus/w24_c15_steps/laws.rs",
+    "proof::laws::a_valid_family_ends_at_its_full_length": "verification/verus/w24_c15_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c15_node_field_name": {
+      "defect": "Reads the field name after its value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "find": "    at == 0\n",
+          "replace": "    at == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "function": "field_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_node_overrides": {
+      "defect": "Stops before asking the settled order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "find": "    Ok(None) => false,",
+          "replace": "    Ok(None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "function": "overrides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_node_decided": {
+      "defect": "Continues after a settled order or a null decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "find": "    match answer { Some(_) => true, None => false }\n",
+          "replace": "    match answer { Some(_) => false, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_node_same_width": {
+      "defect": "Lets a shorter buffer pass the length check.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "find": "    left == right\n",
+          "replace": "    left <= right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "function": "same_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_node_by_length": {
+      "defect": "Ties every two buffers of equal length.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "find": "    if !same_width(left, right) { Some(false) } else if left == 0 { Some(true) } else { None }\n",
+          "replace": "    if !same_width(left, right) { Some(false) } else { Some(true) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "function": "by_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_node_byte_equality": {
+      "defect": "Reverses a known equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "find": "    Some(Some(equal))\n",
+          "replace": "    Some(Some(!equal))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "function": "byte_equality",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_node_pair_equality": {
+      "defect": "Rejects pairs before walking their members.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "find": "    if both_pairs { None } else { byte_equality(false) }\n",
+          "replace": "    if both_pairs { byte_equality(false) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "function": "pair_equality",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_node_pair_heads": {
+      "defect": "Treats a lone pair as two pair heads.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "find": "    left && right\n",
+          "replace": "    left || right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node_step.rs",
+          "function": "pair_heads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_tla_ascii_letter": {
+      "defect": "Refuses lowercase letters in state labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "    (65 <= byte && byte <= 90) || (97 <= byte && byte <= 122)\n",
+          "replace": "    65 <= byte && byte <= 90\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "function": "ascii_letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_tla_ascii_digit": {
+      "defect": "Excludes zero from state labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "    48 <= byte && byte <= 57\n",
+          "replace": "    48 < byte && byte <= 57\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "function": "ascii_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_tla_label_byte": {
+      "defect": "Rejects an underscore in an unescaped label.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "    ascii_letter(byte) || ascii_digit(byte) || byte == 95\n",
+          "replace": "    ascii_letter(byte) || ascii_digit(byte)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "function": "label_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_tla_within_limit": {
+      "defect": "Rejects the final allowed reachable state.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "    reached <= limit\n",
+          "replace": "    reached < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "function": "within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_tla_room_for_state": {
+      "defect": "Admits the first state beyond the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "    count < limit\n",
+          "replace": "    count <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "function": "room_for_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_tla_next_number": {
+      "defect": "Reuses the number of the preceding state.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "    count + 1\n",
+          "replace": "    count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "function": "next_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_tla_hears": {
+      "defect": "Takes news from a source the actor ignores.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "    match rank { Some(_) => true, None => false }\n",
+          "replace": "    match rank { Some(_) => false, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_tla_takes_answers": {
+      "defect": "Sends act answers only to idle states.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "    acts != 0\n",
+          "replace": "    acts == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "function": "takes_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_pending_changed": {
+      "defect": "Skips appending a batch-only change.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "find": "    events != old_events || batches != old_batches\n",
+          "replace": "    events != old_events\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_pending_join_candidate": {
+      "defect": "Bypasses concatenation of exactly two runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "find": "    only_batches && count >= 2\n",
+          "replace": "    only_batches && count > 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "function": "join_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_pending_compatible": {
+      "defect": "Concatenates a run with a different schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "find": "    can_concat && same_schema\n",
+          "replace": "    can_concat || same_schema\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "function": "compatible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_pending_reuse_candidate": {
+      "defect": "Drops single events next to the only batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "find": "    only_batches && count == 1\n",
+          "replace": "    count == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "function": "reuse_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_pending_events_only": {
+      "defect": "Drops a single batch from the assembled events.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "find": "    count == 0\n",
+          "replace": "    count <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "function": "events_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_pending_fits_total": {
+      "defect": "Rejects a representable maximum row count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "find": "    more <= usize::MAX - count\n",
+          "replace": "    more < usize::MAX - count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "function": "fits_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_pending_total": {
+      "defect": "Omits the next page from the reserved row count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "find": "    if fits_total(count, more) { Some(count + more) } else { None }\n",
+          "replace": "    if fits_total(count, more) { Some(count) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_pending_include_fields": {
+      "defect": "Drops declared columns when there are no put documents.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "find": "    documents != 0 || declared != 0\n",
+          "replace": "    documents != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "function": "include_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_author_client": {
+      "defect": "Loses a client's clearance.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "    Writer::Client(cleared)\n",
+          "replace": "    Writer::Nobody\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "function": "client",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_author_client_token": {
+      "defect": "Overlooks the client's witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "Writer::Client(c) => Some(c),",
+          "replace": "Writer::Client(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "function": "client_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_author_engine_token": {
+      "defect": "Overlooks the database writer's witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "Writer::Engine(e) => Some(e),",
+          "replace": "Writer::Engine(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "function": "engine_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_author_authorized": {
+      "defect": "Disallows the engine's own writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "    client_token(writer).is_some() || engine_token(writer).is_some()\n",
+          "replace": "    client_token(writer).is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "function": "authorized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_author_effect_limit": {
+      "defect": "Allows one effect on a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "    if authorized(writer) { None } else { Some(0) }\n",
+          "replace": "    if authorized(writer) { None } else { Some(1) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "function": "effect_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_author_within_limit": {
+      "defect": "Refuses a receipt with no effects.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "    match limit { None => true, Some(maximum) => effects <= maximum }\n",
+          "replace": "    match limit { None => true, Some(maximum) => effects < maximum }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "function": "within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_author_can_stage": {
+      "defect": "Requires a writer even for an empty decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "    within_limit(effect_limit(writer), effects)\n",
+          "replace": "    authorized(writer)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "function": "can_stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_author_stage": {
+      "defect": "Reverses the staging judgment.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "    if can_stage(writer, effects.len()) { Ok(()) } else { Err(()) }\n",
+          "replace": "    if can_stage(writer, effects.len()) { Err(()) } else { Ok(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_selector_invalid_count": {
+      "defect": "Accepts an empty place set.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "find": "    count == 0 || oversized\n",
+          "replace": "    oversized\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "function": "invalid_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_selector_fits": {
+      "defect": "Refuses a maximum-length name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "find": "    bytes <= limit\n",
+          "replace": "    bytes < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_selector_separator": {
+      "defect": "Stops at one instead of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "find": "    byte == 0\n",
+          "replace": "    byte == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "function": "separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_selector_family_end": {
+      "defect": "Counts the separator as part of the name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "find": "    end\n}",
+          "replace": "    place.len()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "function": "family_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_selector_contains_separator": {
+      "defect": "Reports a separator at the end of a plain name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "find": "    end < length\n",
+          "replace": "    end <= length\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "function": "contains_separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_selector_check_family": {
+      "defect": "Accepts a family containing a separator.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "find": "    return Err(\"A family holds no member separator\");",
+          "replace": "    return Ok(());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "function": "check_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_selector_same_size": {
+      "defect": "Lets a longer family match a shorter one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "find": "    a == b\n",
+          "replace": "    a >= b\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "function": "same_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c15_selector_same_family": {
+      "defect": "Ignores a mismatched family byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "find": "if a[at] != b[at] { return false; }",
+          "replace": "if a[at] != b[at] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector_step.rs",
+          "function": "same_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

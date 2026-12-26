@@ -5,21 +5,28 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_typed::{
-    filter::{Asked, Column, Filter, Keyset, index_shape},
+    filter::{Asked, Column, Filter, Keyset, OrderKey, index_shape},
     interest::Selection,
+    model::Value,
     query::equijoin::JoinKey,
 };
+
+#[path = "place_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod place_step;
 
 use super::{held_keys::{By, Columns, RowId, Values}, posting_step::{self, Destinations, Postings, only_ids}};
 
 pub(super) type Shape = posting_step::Shape<RowId, Columns, Values, By, JoinKey>;
 pub(super) type TablePostings = posting_step::Table<Vec<u8>, RowId, Columns, Values, By, JoinKey>;
 
-/// A value of a filter has a kind without an order, so that no key can hold it.
-struct Unordered;
+/// The key at one end of a range, or `None` where a value there has a kind without an order, so that no key can hold it.
+fn bound(end: Option<&Keyset>) -> Option<Option<Arc<JoinKey>>> {
+    place_step::range_end(end.is_some(), end.and_then(|end| JoinKey::ordered(end.0.clone())).map(Arc::new))
+}
 
-fn bound(end: Option<&Keyset>) -> Result<Option<Arc<JoinKey>>, Unordered> {
-    end.map(|end| JoinKey::ordered(end.0.clone()).map(Arc::new).ok_or(Unordered)).transpose()
+fn field_name(column: &Column) -> Option<&String> {
+    if let Column::Field(name) = column { Some(name) } else { None }
 }
 
 /// Where a selection is listed.
@@ -35,30 +42,35 @@ pub(super) fn destinations(selection: &Selection) -> Destinations<Vec<u8>> {
 pub(super) fn pinned(
     postings: &Postings<RowId, Columns, Values, By, JoinKey>,
 ) -> Option<impl Iterator<Item = &[u8]>> {
-    only_ids(postings)
-        .then(|| postings.by_id.keys().map(Arc::as_ref))
+    place_step::pinned(only_ids(postings), postings.by_id.keys().map(Arc::as_ref))
 }
 
 impl Shape {
     pub(super) fn of(filter: Option<&Filter>, destinations: usize) -> Self {
-        let Some(filter) = filter else { return Self::Residual };
+        place_step::filed(filter.and_then(|filter| Self::indexed(filter, destinations)), Self::Residual)
+    }
+
+    /// The shape under which the index finds the filter, where it has one.
+    fn indexed(filter: &Filter, destinations: usize) -> Option<Self> {
         // Bound extra postings per registration, including the place fanout. A longer list of ids is filed under the
         // remaining conjuncts or the residual bucket.
-        match index_shape(filter, 4 / destinations.max(1)) {
-            Asked::Ids(ids) => Self::Ids(ids.into_iter().map(|id| Arc::from(id.as_slice())).collect()),
-            Asked::Equal(terms) => {
-                let fields: BTreeMap<_, _> = terms.into_iter()
-                    .filter_map(|(column, value)| if let Column::Field(name) = column { Some((name, value)) } else { None }).collect();
-                let (columns, values): (Vec<_>, Vec<_>) = fields.into_iter().map(|(name, value)| (name.clone(), value.clone())).unzip();
-                JoinKey::ordered(values).map_or(Self::Residual, |values| {
-                    Self::Values { columns: Arc::new(columns), values: Arc::new(values) }
-                })
-            }
-            Asked::Between { order, after, through } => match (bound(after), bound(through)) {
-                (Ok(after), Ok(through)) => Self::Range { order: Arc::new(order.clone()), after, through },
-                _ => Self::Residual,
-            },
-            Asked::Anything => Self::Residual,
+        match index_shape(filter, place_step::id_limit(destinations)) {
+            Asked::Ids(ids) => Some(Self::Ids(ids.into_iter().map(|id| Arc::from(id.as_slice())).collect())),
+            Asked::Equal(terms) => Self::of_terms(terms),
+            Asked::Between { order, after, through } => Self::of_range(order, after, through),
+            Asked::Anything => None,
         }
+    }
+
+    fn of_terms(terms: Vec<(&Column, &Value)>) -> Option<Self> {
+        let fields: BTreeMap<_, _> = terms.into_iter()
+            .filter_map(|(column, value)| place_step::field_term(field_name(column), value)).collect();
+        let (columns, values): (Vec<_>, Vec<_>) = fields.into_iter().map(|(name, value)| (name.clone(), value.clone())).unzip();
+        JoinKey::ordered(values).map(|values| Self::Values { columns: Arc::new(columns), values: Arc::new(values) })
+    }
+
+    fn of_range(order: &[OrderKey], after: Option<&Keyset>, through: Option<&Keyset>) -> Option<Self> {
+        let (after, through) = place_step::range_ends(bound(after), bound(through))?;
+        Some(Self::Range { order: Arc::new(order.to_vec()), after, through })
     }
 }

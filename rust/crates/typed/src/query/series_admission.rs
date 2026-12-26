@@ -1,5 +1,10 @@
 //! Request and answer checks for instant samples. Only the serving engine can
 //! recompute a cursor digest from its cut, incarnation and disclosure scope.
+#[path = "series_admission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_admission_step;
+
+use series_admission_step as series;
 use std::collections::BTreeSet;
 use crate::{
     filter::{Filter, Keyset, Predicate, ValidSelect},
@@ -14,7 +19,7 @@ type Address<'a> = (&'a [u8], &'a [u8], i64);
 pub(crate) fn position(key: &Keyset) -> Option<(&[u8], Address<'_>)> {
     match key.0.as_slice() {
         [Value::Binary(context), Value::Binary(place), Value::Binary(id), Value::Timestamp(at)]
-            if context.len() == 32 => Some((context, (place, id, *at))),
+            if series::context_width(context.len()) => Some((context, (place, id, *at))),
         _ => None,
     }
 }
@@ -25,11 +30,11 @@ pub(super) fn valid_request(
     let filter_ok = predicate.filter.as_ref().is_none_or(|filter| {
         predicate.live_instant().is_some_and(|at| *filter == Filter::live_at(at))
     });
-    let window_ok = !matches!(predicate.valid, ValidSelect::Overlaps(window) if window.to.is_some_and(|to| to <= window.from));
+    let window_ok = !matches!(predicate.valid, ValidSelect::Overlaps(window) if !series::open_at(window.from, window.to));
     query_step::instant_series_shape_valid(
         ids.is_empty(), prefix.is_some(), limit, MAX_ANSWER_ROWS,
-        ids.iter().all(|id| (1..=MAX_KEY_BYTES).contains(&id.len())),
-        prefix.is_none_or(|p| p.len() <= MAX_KEY_BYTES), filter_ok, staged_changes, window_ok,
+        ids.iter().all(|id| series::key_width(id.len(), MAX_KEY_BYTES)),
+        series::prefix_width(prefix.map(<[u8]>::len), MAX_KEY_BYTES), filter_ok, staged_changes, window_ok,
     )
 }
 
@@ -53,54 +58,60 @@ pub struct Sample<'a> {
 
 impl SeriesPage<'_> {
     fn selects(&self, (place, id, at): Address<'_>) -> bool {
-        (1..=MAX_KEY_BYTES).contains(&place.len()) && (1..=MAX_KEY_BYTES).contains(&id.len())
+        series::key_width(place.len(), MAX_KEY_BYTES) && series::key_width(id.len(), MAX_KEY_BYTES)
             && selects_address(self.predicate, self.ids, self.prefix, place, id)
             && match self.predicate.valid {
-                ValidSelect::At(t) => at <= t,
-                ValidSelect::Overlaps(window) => window.from <= at && window.to.is_none_or(|end| at < end),
+                ValidSelect::At(t) => series::at_or_before(at, t),
+                ValidSelect::Overlaps(window) => series::in_window(at, window.from, window.to),
                 ValidSelect::Present(_) | ValidSelect::All => true,
             }
     }
 
     fn advances(&self, previous: Address<'_>, next: Address<'_>) -> bool {
-        if previous >= next { return false; }
-        if (previous.0, previous.1) != (next.0, next.1) { return true; }
-        match self.predicate.valid {
+        let within_key = match self.predicate.valid {
             ValidSelect::At(_) => false,
-            ValidSelect::Present(t) => previous.2 <= t && t < next.2,
+            ValidSelect::Present(t) => series::crosses_present(previous.2, t, next.2),
             ValidSelect::All | ValidSelect::Overlaps(_) => true,
-        }
+        };
+        series::advance(previous < next, (previous.0, previous.1) == (next.0, next.1), within_key)
+    }
+
+    fn request_admitted(&self, count: usize, limit: usize) -> bool {
+        step::instant_series_selector_valid(self.ids.is_empty(), self.prefix.is_some(), count, limit)
+            && valid_request(self.predicate, self.ids, self.prefix, self.limit, false)
+            && self.edits.iter().all(|edit| series::edit_allowed(
+                edit.table == self.predicate.table, self.predicate.admits_place(&edit.place),
+            ))
+    }
+
+    fn sample_admitted(&self, last: Option<Address<'_>>, row: Sample<'_>, live: Option<i64>) -> bool {
+        let key = (row.place, row.id, row.from);
+        self.selects(key) && last.is_none_or(|prior| self.advances(prior, key))
+            && row.to == sample_end(row.from) && series::unexpired(live, row.expires)
+    }
+
+    fn aligned(&self, resume: Option<&Keyset>, lower: Option<&[u8]>, upper: Option<&[u8]>) -> bool {
+        step::instant_series_cursors_aligned(
+            self.after.is_some(), lower.is_some(), resume.is_some(), upper.is_some(),
+            lower.zip(upper).is_none_or(|(a, b)| a == b),
+        )
     }
 
     pub fn admits<'a>(&self, rows: impl ExactSizeIterator<Item = Sample<'a>>, resume: Option<&Keyset>) -> bool {
         let limit = effective_limit(self.limit);
         let count = rows.len();
-        if !step::instant_series_selector_valid(self.ids.is_empty(), self.prefix.is_some(), count, limit)
-            || !valid_request(self.predicate, self.ids, self.prefix, self.limit, false)
-            || !self.edits.iter().all(|e| e.table == self.predicate.table && self.predicate.admits_place(&e.place))
-        {
-            return false;
-        }
+        if !self.request_admitted(count, limit) { return false; }
         let lower = self.after.and_then(position);
         let upper = resume.and_then(position);
-        if !step::instant_series_cursors_aligned(
-            self.after.is_some(), lower.is_some(), resume.is_some(), upper.is_some(),
-            lower.zip(upper).is_none_or(|(a, b)| a.0 == b.0),
-        ) { return false; }
+        if !self.aligned(resume, lower.map(|p| p.0), upper.map(|p| p.0)) { return false; }
         let mut last = lower.map(|(_, key)| key);
         if last.is_some_and(|key| !self.selects(key)) { return false; }
         let live = self.predicate.live_instant();
         for row in rows {
-            let key = (row.place, row.id, row.from);
-            if !self.selects(key) || last.is_some_and(|prior| !self.advances(prior, key))
-                || row.to != sample_end(row.from)
-                || live.zip(row.expires).is_some_and(|(now, deadline)| deadline <= now)
-            {
-                return false;
-            }
-            last = Some(key);
+            if !self.sample_admitted(last, row, live) { return false; }
+            last = Some((row.place, row.id, row.from));
         }
-        upper.is_none_or(|(_, key)| count == limit && last == Some(key))
+        upper.is_none_or(|(_, key)| series::resume_at_last(count, limit, last == Some(key)))
     }
 }
 

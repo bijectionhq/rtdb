@@ -2,7 +2,7 @@
 //! Only a fresh attempt lends a mutable member to the host. A retry supplies
 //! the original request to the same native receipt comparison as submit.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{judge::judge_step::RetryRoute, submit::{HistoryWindow, Refusal, Submit}};
@@ -12,7 +12,10 @@ use rtdb_value::{
 };
 
 use super::{Families, Id, LocalClock, MemoryDatabase, invalid, transition::{FamilyMember, SettlementReport}};
-use super::super::{StampRefusal, SubmitOrder};
+use super::super::{StampRefusal, SubmitOrder, purge};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_step;
 
 pub struct Attempt<'a> {
     pub principal: Digest,
@@ -74,7 +77,32 @@ pub struct Progress {
 impl MemoryDatabase {
     pub fn has_pending_progress(&self) -> bool {
         let ledger = self.erasures.lock().expect("memory erase ledger");
-        ledger.has_pending_members() || !ledger.key_targets().is_empty()
+        transaction_step::owes_progress(ledger.has_pending_members(), ledger.key_targets().len())
+    }
+}
+
+/// The answer to a retained attempt, with the ordinals of its request.
+fn replayed(replay: Replay<'_>, request: &Submit) -> SubmitOrder {
+    let Some(prepared) = request.prepare_local(false, true) else {
+        return SubmitOrder::Refused(Refusal::EvidenceUnavailable);
+    };
+    replay.answer(prepared.request(), None).submitted(prepared.ordinals())
+        .unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))
+}
+
+fn decided(
+    db: &mut MemoryDatabase, order: FamilyOrder, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
+) -> Result<SubmitOrder, StampRefusal> {
+    if let Some(lower) = order.clock().witness(None) { db.witness_time(lower.as_timestamp()); }
+    let time = order.stamp(opens(request.within))?;
+    Ok(db.submit_ordered(request, principal, visibility, time, &Default::default()))
+}
+
+/// The earliest time that the window of a request admits.
+fn opens(within: Option<HistoryWindow>) -> Option<Timestamp> {
+    match within {
+        Some(HistoryWindow::NotBefore(at) | HistoryWindow::Between { not_before: at, .. }) => Some(at),
+        Some(HistoryWindow::Before(_)) | None => None,
     }
 }
 
@@ -83,7 +111,9 @@ impl Families {
         &self, id: Id, members: &'a BTreeMap<K, T>,
     ) -> Result<&'a T, Anomaly> {
         let member = members.get(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?;
-        if member.view().id != id { return Err(invalid("Wrong family participant")); }
+        if !transaction_step::names_member(u128::from_be_bytes(member.view().id), u128::from_be_bytes(id)) {
+            return Err(invalid("Wrong family participant"));
+        }
         self.check_member(member.view())?;
         Ok(member)
     }
@@ -103,7 +133,7 @@ impl Families {
         // A delayed clock reading cannot resurrect an expired attempt.
         // On a fresh admission the owner folds time inside the same journal
         // turn as the decision. Replay has no such mutable callback.
-        if route != RetryRoute::Fresh && let Some(lower) = incoming {
+        if let Some(lower) = transaction_step::carried_time(route == RetryRoute::Fresh, incoming) {
             members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?.witness(lower)?;
         }
         let owner = self.participant(id, members)?;
@@ -132,21 +162,8 @@ impl Families {
         let attempt = Attempt { principal, key: &request.retry_key, clock };
         self.transact(id, members, attempt, |admission| Ok(match admission {
             Admission::Expired => SubmitOrder::Refused(Refusal::KeyExpired),
-            Admission::Retained(_, replay) => {
-                let Some(prepared) = request.prepare_local(false, true) else {
-                    return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
-                };
-                replay.answer(prepared.request(), None).submitted(prepared.ordinals())
-                    .unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))
-            }
-            Admission::Fresh(db, order) => {
-                if let Some(lower) = order.clock().witness(None) { db.witness_time(lower.as_timestamp()); }
-                let opens = match request.within {
-                    Some(HistoryWindow::NotBefore(at) | HistoryWindow::Between { not_before: at, .. }) => Some(at),
-                    Some(HistoryWindow::Before(_)) | None => None,
-                };
-                db.submit_ordered(request, principal, visibility, order.stamp(opens)?, &Default::default())
-            }
+            Admission::Retained(_, replay) => replayed(replay, request),
+            Admission::Fresh(db, order) => decided(db, order, request, principal, visibility)?,
         }))
     }
 
@@ -189,28 +206,36 @@ impl Families {
         let mut report = Progress::default();
         if ledger.lock().expect("memory erase ledger").has_pending_members() {
             report.settlement = self.finish(participant, members)?;
-            report.advanced = !report.settlement.resolved.is_empty();
+            report.advanced = transaction_step::settled_any(report.settlement.resolved.len());
         }
         let targets = ledger.lock().expect("memory erase ledger").key_targets();
         for (database, requested) in targets {
-            let result = (|| {
-                let member = members.get_mut(&K::from(database)).ok_or_else(|| invalid("Missing purge history"))?;
-                let db = member.database();
-                if db.id != database || !Arc::ptr_eq(&ledger, &db.erasures) {
-                    return Err(invalid("Wrong purge history"));
+            match self.collect_history(database, requested, members, &ledger) {
+                Ok((collection, moved)) => {
+                    report.advanced = transaction_step::advanced(report.advanced, moved, collection.keys_retained);
+                    report.collections.push(collection);
                 }
-                self.check_member(db)?;
-                let before = db.retained_floor();
-                let raised = db.reclaim(requested)?;
-                self.trim(database, db.retention.floor)?;
-                let keys_retained = ledger.lock().expect("memory erase ledger")
-                    .names_keys_at(DatabaseId(database), requested);
-                report.advanced |= before != db.retained_floor() || !keys_retained;
-                report.collections.push(Collection { database, requested, raised, keys_retained });
-                Ok(())
-            })();
-            if let Err(error) = result { report.settlement.deferred.push((database, error)); }
+                Err(error) => report.settlement.deferred.push((database, error)),
+            }
         }
         Ok(report)
+    }
+
+    /// Collects one purged history up to the requested floor, and tells whether its floor moved.
+    fn collect_history<K: Ord + From<Id>, T: FamilyMember>(
+        &mut self, database: Id, requested: Version, members: &mut BTreeMap<K, T>, ledger: &Arc<Mutex<purge::Family>>,
+    ) -> Result<(Collection, bool), Anomaly> {
+        let member = members.get_mut(&K::from(database)).ok_or_else(|| invalid("Missing purge history"))?;
+        let db = member.database();
+        let same_ledger = Arc::ptr_eq(ledger, &db.erasures);
+        if !transaction_step::is_purge_history(u128::from_be_bytes(db.id), u128::from_be_bytes(database), same_ledger) {
+            return Err(invalid("Wrong purge history"));
+        }
+        self.check_member(db)?;
+        let before = db.retained_floor();
+        let raised = db.reclaim(requested)?;
+        self.trim(database, db.retention.floor)?;
+        let keys_retained = ledger.lock().expect("memory erase ledger").names_keys_at(DatabaseId(database), requested);
+        Ok((Collection { database, requested, raised, keys_retained }, before != db.retained_floor()))
     }
 }

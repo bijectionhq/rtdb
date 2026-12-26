@@ -32,6 +32,9 @@ use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, RouteRefusal, W
     told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
 
+#[path = "ingress_call_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ingress_call_step;
 mod family;
 
 const MAX_CHANNELS: usize = 1024;
@@ -65,6 +68,24 @@ struct PoolChannel {
     channel: Channel,
     peer: RelaySession,
     closed: tokio_util::sync::CancellationToken,
+}
+
+/// A call whose client may use its pool, with what the ingress decided of its route.
+struct RoutedCall {
+    request: http::Request<Body>,
+    client: Arc<IngressClient>,
+    hint: Arc<str>,
+    remote: Option<SocketAddr>,
+    fence: Arc<StreamEgress>,
+    /// Set before the pool can receive any of the call.
+    sent: Arc<AtomicBool>,
+    pool: PoolName,
+    route: ingress_step::Forward,
+    watch: bool,
+    /// Whether the answer needs the witness of a keeper.
+    bounded: bool,
+    /// Whether the caller sees that witness.
+    report_deadline: bool,
 }
 
 struct CachedChannel {
@@ -157,7 +178,20 @@ impl RoutedIngress {
             if ask_pool {
                 request.headers_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, http::HeaderValue::from_static("forward"));
             }
-            use ingress_step::Forward;
+            self.forward_routed(RoutedCall {
+                request, client, hint, remote, fence, sent, pool, route, watch, bounded, report_deadline,
+            }).await
+        })
+    }
+
+    fn forward_routed(
+        self: Arc<Self>, call: RoutedCall,
+    ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
+        use ingress_step::Forward;
+        Box::pin(async move {
+            let RoutedCall {
+                request, client, hint, remote, fence, sent, pool, route, watch, bounded, report_deadline,
+            } = call;
             let mut channel = match route {
                 Forward::Family => return Ok(self.forward_family(request, client, hint, remote, pool, fence, report_deadline).await),
                 Forward::Member => return Ok(self.forward_member_exchange(request, pool, hint, fence, report_deadline).await),
@@ -212,7 +246,7 @@ impl RoutedIngress {
                     asked.store(true, Ordering::SeqCst);
                 }
             });
-            let pin = move || if asks.load(Ordering::SeqCst) { FeedPin::Asked } else { FeedPin::Unasked };
+            let pin = move || ingress_call_step::feed_claim(asks.load(Ordering::SeqCst), FeedPin::Asked, FeedPin::Unasked);
             let mut client = rtdb_adapter_api::DataClient::new(upstream.channel)
                 .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
             let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
@@ -224,9 +258,7 @@ impl RoutedIngress {
                 while let Some(reply) = replies.message().await? {
                     yield reply;
                 }
-                if let Ok(error) = failed.try_recv() {
-                    Err(error)?;
-                }
+                ingress_call_step::feed_end(failed.try_recv())?;
             };
             let released = relayed_feed(Box::pin(stream), upstream.peer, anchor, monotonic, wall, report_deadline)
                 .map(move |reply| reply.map_err(|error| feed_status(pin(), error)));

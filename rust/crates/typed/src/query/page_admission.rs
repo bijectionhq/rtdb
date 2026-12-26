@@ -9,6 +9,10 @@ use super::{
 };
 use crate::model::{F64, MAX_ANSWER_ROWS, TableName};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_admission_step;
+use page_admission_step as step;
+
 #[derive(Clone, Copy)]
 pub enum Ranking {
     Text,
@@ -21,10 +25,44 @@ pub struct Component<'a> {
     pub ranking: Ranking,
 }
 
+impl Component<'_> {
+    fn answered(&self, report: Option<&VectorServed>) -> bool {
+        match self.ranking {
+            Ranking::Text => step::leg_answered(false, report.map(|_| false)),
+            Ranking::Vector { near, within } => step::leg_answered(true, report.map(|report| report.answers(near, within))),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Hit<'a> {
     pub key: RankedHitKey<'a>,
     pub ranks: &'a [Option<u32>],
+}
+
+/// What the hits of one page have used up: each version, and each rank of each leg.
+#[derive(Default)]
+struct FusedSeen<'a> {
+    identities: BTreeSet<(&'a TableName, &'a [u8], &'a [u8], i64)>,
+    occupied: BTreeSet<(usize, u32)>,
+}
+
+impl<'a> FusedSeen<'a> {
+    fn admits(&mut self, tables: &[&TableName], served: &[Option<VectorServed>], Hit { key, ranks }: Hit<'a>) -> bool {
+        let Some(table) = key.table else { return false };
+        let scored = key.score.0.is_finite() && key.score.0 >= 0.0;
+        let fresh = self.identities.insert((table, key.place, key.id, key.valid_from));
+        step::hit_shape(scored, fresh, step::any_ranked(ranks), ranks.len(), tables.len())
+            && tables.iter().zip(served).zip(ranks).enumerate()
+                .all(|(leg, ((source, report), rank))| self.admits_rank(leg, *source == table, report.as_ref(), *rank))
+    }
+
+    fn admits_rank(&mut self, leg: usize, same_table: bool, report: Option<&VectorServed>, rank: Option<u32>) -> bool {
+        let Some(rank) = rank else { return true };
+        let (examined, beyond) = step::population(report.map(|report| (report.examined, report.beyond)));
+        let in_reach = bounds::fused_rank_in_window(rank, MAX_FUSE_WINDOW, examined, beyond, report.is_some());
+        step::rank_admitted(same_table, self.occupied.insert((leg, rank)), in_reach)
+    }
 }
 
 /// The part of fusion evidence available even to a decoder without the
@@ -33,26 +71,9 @@ pub fn fused_rows<'a>(
     tables: &[&TableName], served: &[Option<VectorServed>],
     rows: impl IntoIterator<Item = Hit<'a>>,
 ) -> bool {
-    if !(2..=MAX_FUSE_COMPONENTS).contains(&tables.len()) || tables.len() != served.len() {
-        return false;
-    }
-    let mut identities = BTreeSet::new();
-    let mut occupied = BTreeSet::new();
-    for Hit { key, ranks } in rows {
-        let Some(table) = key.table else { return false };
-        if !key.score.0.is_finite() || key.score.0 < 0.0
-            || !identities.insert((table, key.place, key.id, key.valid_from))
-            || ranks.len() != tables.len() || ranks.iter().all(Option::is_none)
-        { return false; }
-        for (index, ((source, report), rank)) in tables.iter().zip(served).zip(ranks).enumerate() {
-            let Some(rank) = *rank else { continue };
-            let (examined, beyond) = report.as_ref().map_or((0, 0), |r| (r.examined, r.beyond));
-            if *source != table || !occupied.insert((index, rank))
-                || !bounds::fused_rank_in_window(rank, MAX_FUSE_WINDOW, examined, beyond, report.is_some())
-            { return false; }
-        }
-    }
-    true
+    let mut seen = FusedSeen::default();
+    step::fused_width(tables.len(), served.len(), MAX_FUSE_COMPONENTS)
+        && rows.into_iter().all(|hit| seen.admits(tables, served, hit))
 }
 
 pub struct Fusion<'a> {
@@ -68,29 +89,27 @@ impl<'a> Fusion<'a> {
         &self, rows: &'a [R], served: &[Option<VectorServed>], truncated: &[bool], resume: Option<&RankedCursor>,
         project: impl Fn(&'a R) -> Hit<'a>, origin: impl Fn(&R, usize) -> bool,
     ) -> bool {
-        if !bounds::fused_page_header_valid(
-            rows.len(), RankedPageOrder::Fused.limit(self.limit), served.len(), truncated.len(), self.components.len(),
-        ) || !(2..=MAX_FUSE_COMPONENTS).contains(&self.components.len())
-            || !valid_weights(self.components.iter().map(|component| component.weight))
-        { return false; }
-        let tables: Vec<_> = self.components.iter().map(|c| c.table).collect();
-        if !fused_rows(&tables, served, rows.iter().map(&project)) { return false; }
-        for (component, report) in self.components.iter().zip(served) {
-            match (component.ranking, report) {
-                (Ranking::Text, None) => {}
-                (Ranking::Vector { near, within }, Some(report)) if report.answers(near, within) => {}
-                _ => return false,
-            }
-        }
-        for row in rows {
-            let hit = project(row);
-            let terms = || self.components.iter().zip(hit.ranks).map(|(c, rank)| (c.weight, *rank));
-            if !terms().enumerate().all(|(index, (weight, rank))|
-                rank.is_none() || (weight.0 > 0.0 && origin(row, index)))
-                || fusion_score(terms()) != Some(hit.key.score)
-            { return false; }
-        }
-        RankedPageOrder::Fused.admits_page(self.after, rows.iter().map(|row| project(row).key), resume)
+        let tables: Vec<_> = self.components.iter().map(|component| component.table).collect();
+        self.admits_header(rows.len(), served, truncated)
+            && fused_rows(&tables, served, rows.iter().map(&project))
+            && self.components.iter().zip(served).all(|(component, report)| component.answered(report.as_ref()))
+            && rows.iter().all(|row| self.admits_score(project(row), |leg| origin(row, leg)))
+            && RankedPageOrder::Fused.admits_page(self.after, rows.iter().map(|row| project(row).key), resume)
+    }
+
+    fn admits_header(&self, rows: usize, served: &[Option<VectorServed>], truncated: &[bool]) -> bool {
+        let legs = self.components.len();
+        bounds::fused_page_header_valid(rows, RankedPageOrder::Fused.limit(self.limit), served.len(), truncated.len(), legs)
+            && step::fused_width(legs, served.len(), MAX_FUSE_COMPONENTS)
+            && valid_weights(self.components.iter().map(|component| component.weight))
+    }
+
+    fn admits_score(&self, hit: Hit<'_>, origin: impl Fn(usize) -> bool) -> bool {
+        let terms = || self.components.iter().zip(hit.ranks).map(|(component, rank)| (component.weight, *rank));
+        terms().enumerate().all(|(leg, (weight, rank))| match step::leg_settled(rank.is_some(), weight.0 > 0.0) {
+            Some(settled) => settled,
+            None => origin(leg),
+        }) && fusion_score(terms()) == Some(hit.key.score)
     }
 }
 
@@ -109,16 +128,15 @@ impl<'a, R> JoinPage<'a, R> {
         side: impl Fn(&'a R) -> (usize, Option<&'a RankedCursor>),
         admits: impl Fn(&R, Option<&RankedCursor>) -> bool,
     ) -> bool {
-        if self.right.len() > JOIN_LEFT_ROWS as usize { return false; }
+        if !step::probes_fit(self.right.len(), JOIN_LEFT_ROWS) { return false; }
         let mut pairs = 0usize;
         let mut pending = None;
         let mut last_nonempty = false;
         let mut prior = after.and_then(|c| c.right.as_ref());
         for right in self.right {
-            if pending.is_some() { return false; }
             let (size, resume) = side(right);
-            let Some(count) = pairs.checked_add(size) else { return false };
-            if count > limit as usize || !admits(right, prior.take()) { return false; }
+            let Some(count) = step::joined_pairs(pending.is_some(), pairs, size, limit) else { return false };
+            if !admits(right, prior.take()) { return false; }
             pairs = count;
             last_nonempty = size != 0;
             pending = resume;
@@ -132,10 +150,11 @@ impl<'a, R> JoinPage<'a, R> {
     pub fn nearest(&self, after: Option<&JoinCursor>, exact: bool, limit: u32, per: u32, radius: F64) -> bool {
         let clean = |c: &JoinCursor| bounds::nearest_cursor_clean(c.skip, c.right.is_some());
         bounds::admits_nearest_join_bounds(
-            exact, limit, JOIN_LEFT_ROWS, per, NEAREST_PER, radius.0.is_finite() && radius.0 >= 0.0,
+            exact, limit, JOIN_LEFT_ROWS, per, NEAREST_PER, step::radius_admitted(radius.0.is_finite(), radius.0 >= 0.0),
             self.left_len, self.right.len(),
-        ) && self.left_resume.is_none() && after.is_none_or(clean)
-            && self.resume.is_none_or(|next| clean(next) && next.left.is_some())
+        ) && step::nearest_continues(
+            self.left_resume.is_some(), after.map(clean), self.resume.map(|next| (clean(next), next.left.is_some())),
+        )
     }
 }
 
@@ -151,7 +170,16 @@ impl RankedSelection<'_> {
         self, limit: u32, after: Option<&'a RankedCursor>,
         rows: impl ExactSizeIterator<Item = RankedHitKey<'a>>, resume: Option<&RankedCursor>,
     ) -> bool {
-        let (order, ceiling) = match self {
+        let (order, ceiling) = self.order();
+        let cursor_beyond = after.into_iter().chain(resume).any(|cursor| cursor.position.score.0 > ceiling);
+        if !step::page_fits(rows.len(), order.limit(limit), cursor_beyond) { return false; }
+        let mut inside = true;
+        order.admits_page(after, rows.inspect(|hit| inside &= hit.score.0 <= ceiling), resume) && inside
+    }
+
+    /// The order of a page and the greatest score that it may show.
+    fn order(self) -> (RankedPageOrder, f64) {
+        match self {
             Self::Text => (RankedPageOrder::Text, f64::INFINITY),
             Self::Vector(within) => (RankedPageOrder::Vector, within.map_or(2.0, |distance| distance.0)),
             Self::Spatial(area) => (RankedPageOrder::spatial(area), match area {
@@ -159,18 +187,13 @@ impl RankedSelection<'_> {
                 SpatialArea::Near { radius_m, .. } => radius_m.0,
                 SpatialArea::Knn { .. } => f64::INFINITY,
             }),
-        };
-        if rows.len() > order.limit(limit)
-            || after.into_iter().chain(resume).any(|cursor| cursor.position.score.0 > ceiling)
-        { return false; }
-        let mut inside = true;
-        order.admits_page(after, rows.inspect(|hit| inside &= hit.score.0 <= ceiling), resume) && inside
+        }
     }
 }
 
 pub fn groups(width: usize, measures: usize, groups: &[super::Group], values: impl Fn(&[crate::model::Value]) -> bool) -> bool {
     groups.iter().all(|group| {
-        group.key.len() == width && group.measures.len() == measures && values(&group.key) && values(&group.measures)
+        step::group_shape(group.key.len(), group.measures.len(), width, measures) && values(&group.key) && values(&group.measures)
     }) && groups.is_sorted_by(|left, right| left.key < right.key)
 }
 
@@ -178,7 +201,7 @@ pub fn fragments(
     width: usize, measures: usize, groups: &[super::GroupFragment], values: impl Fn(&[crate::model::Value]) -> bool,
 ) -> bool {
     groups.iter().all(|group| {
-        group.key.len() == width && group.measures.len() == measures && values(&group.key)
+        step::group_shape(group.key.len(), group.measures.len(), width, measures) && values(&group.key)
             && group.measures.iter().all(|measure| match measure {
                 super::MeasureFragment::Value(value) => values(std::slice::from_ref(value)),
                 super::MeasureFragment::IntegerSum(_) => true,
@@ -187,8 +210,7 @@ pub fn fragments(
 }
 
 pub fn expiry_window(after: i64, through: Option<i64>, observed: Option<i64>) -> bool {
-    through.is_none_or(|end| after < end)
-        && observed.is_none_or(|at| after < at && through.is_none_or(|end| at <= end))
+    step::expiry_window(after, through, observed)
 }
 
 #[cfg(test)]

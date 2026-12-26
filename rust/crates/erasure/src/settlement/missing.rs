@@ -3,15 +3,19 @@
 //! [`ErasureRecords::settlement`] decides alone whether an erase settled, and it stops at the first line that is open. This only
 //! names all of them for a person, so it reads on. An erase that it finds nothing open of is still not settled by it.
 
+#[path = "missing_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod missing_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erase_ledger::{erase_ledger, purge_archive::GaveUp};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_typed::purge::{MemberDischarge, MissingLine};
+use rtdb_typed::purge::{DurableSettlement, MemberDischarge, MissingLine};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Result, timestamp::Timestamp};
 
 use super::{CommittedErase, ErasureRecords, MemberPurge, durable_settlement, lost_regions::LostRegions};
-use crate::{progress::EraseProgressRecords, receipt::Owed};
+use crate::{progress::{EraseEvidence, EraseProgressRecords}, receipt::Owed};
 
 fn line_of(owed: Owed) -> MissingLine {
     match owed {
@@ -22,11 +26,74 @@ fn line_of(owed: Owed) -> MissingLine {
     }
 }
 
+fn add_log_lines(purge: &MemberPurge, missing: &mut BTreeSet<MissingLine>) {
+    for (&database, log) in &purge.logs {
+        let database = DatabaseId::from_uuid(database);
+        let (held, images) = missing_step::log_lines(log.hold(database).is_some(), log.facts.images_retired.is_some());
+        if held { missing.insert(MissingLine::Log { database }); }
+        if images { missing.insert(MissingLine::Images { database }); }
+    }
+}
+
 impl ErasureRecords<'_> {
+    fn issuer_lines(&self, committed: &CommittedErase, evidence: &EraseEvidence, missing: &mut BTreeSet<MissingLine>) {
+        let issuer = DatabaseId::from_uuid(self.issuer);
+        let entry = committed.entry();
+        let same_bucket = entry.recovery_bucket.as_deref() == self.store.recovery_bucket();
+        if missing_step::recovery(same_bucket, evidence.recovery_settled()) { missing.insert(MissingLine::Recovery); }
+        if missing_step::files(evidence.covered.contains_key(&self.issuer)) {
+            missing.insert(MissingLine::Files { database: issuer });
+        }
+        missing.extend(evidence.owed_roots.keys().filter(|database| evidence.database_owes_a_root(**database))
+            .map(|database| MissingLine::Root { database: DatabaseId::from_uuid(*database) }));
+        if evidence.owes_search(self.issuer, committed.position(), entry) {
+            missing.insert(MissingLine::Search { database: issuer });
+        }
+    }
+
+    async fn subject_lines(
+        &self, committed: &CommittedErase, evidence: &EraseEvidence, missing: &mut BTreeSet<MissingLine>,
+    ) -> Result<()> {
+        let position = committed.position();
+        let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
+        let mask = erase_ledger::family_mask_digest(self.issuer, &committed.entry().units, &subjects);
+        let models = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap_or_default();
+        let retired = evidence.retired_routers(*self.issuer.as_bytes(), Version(position), models.into_keys());
+        let (audit, routers) = missing_step::subject_lines(evidence.audited_under(&mask), retired.is_some());
+        if audit { missing.insert(MissingLine::Audit); }
+        if routers { missing.insert(MissingLine::Routers); }
+        Ok(())
+    }
+
+    fn member_lines(
+        &self, entry: &erase_ledger::Entry, by_unit: bool, evidence: &EraseEvidence,
+        settlement: &DurableSettlement, missing: &mut BTreeSet<MissingLine>,
+    ) {
+        let issuer = DatabaseId::from_uuid(self.issuer);
+        missing.extend(evidence.rewrite_retired.iter().map(|database| DatabaseId(*database))
+            .filter(|database| missing_step::disposal(matches!(settlement.members.get(database), Some(MemberDischarge::Disposed { .. }))))
+            .map(|database| MissingLine::Disposal { database }));
+        let scope = entry.scope().into_iter().filter(|_| by_unit).map(DatabaseId::from_uuid);
+        missing.extend(evidence.claimed_members().into_iter().map(DatabaseId).chain(scope)
+            .filter(|database| missing_step::rewrite(*database == issuer, settlement.members.contains_key(database)))
+            .map(|database| MissingLine::Rewrite { database }));
+    }
+
+    async fn log_lines(
+        &self, position: u64, evidence: EraseEvidence, later: impl Iterator<Item = (u64, EraseEvidence)>,
+        missing: &mut BTreeSet<MissingLine>,
+    ) -> Result<()> {
+        let mut purge = MemberPurge::read(self, position, evidence).await?;
+        for (at, evidence) in later {
+            purge.include(MemberPurge::read(self, at, evidence).await?)?;
+        }
+        add_log_lines(&purge, missing);
+        Ok(())
+    }
+
     /// Every line of the receipt of `committed` that is open. Never empty: the caller asks it of an erase that did not settle.
     pub(crate) async fn missing_lines(&self, committed: &CommittedErase) -> Result<BTreeSet<MissingLine>> {
         let (position, entry) = (committed.basis.position(), committed.entry());
-        let issuer = DatabaseId::from_uuid(self.issuer);
         let evidence = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?;
         let mut missing = BTreeSet::new();
         let by_unit = super::settlement_step::originates(entry.units.len(), entry.resolves.len());
@@ -41,42 +108,16 @@ impl ErasureRecords<'_> {
         } else {
             None
         };
-        if entry.recovery_bucket.as_deref() != self.store.recovery_bucket() || !evidence.recovery_settled() {
-            missing.insert(MissingLine::Recovery);
-        }
-        if !evidence.covered.contains_key(&self.issuer) { missing.insert(MissingLine::Files { database: issuer }); }
-        missing.extend(evidence.owed_roots.keys().filter(|database| evidence.database_owes_a_root(**database))
-            .map(|database| MissingLine::Root { database: DatabaseId::from_uuid(*database) }));
-        if evidence.owes_search(self.issuer, position, entry) { missing.insert(MissingLine::Search { database: issuer }); }
-        let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
-        if !evidence.audited_under(&erase_ledger::family_mask_digest(self.issuer, &entry.units, &subjects)) {
-            missing.insert(MissingLine::Audit);
-        }
-        let models = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap_or_default();
-        if evidence.retired_routers(*self.issuer.as_bytes(), Version(position), models.into_keys()).is_none() {
-            missing.insert(MissingLine::Routers);
-        }
+        self.issuer_lines(committed, &evidence, &mut missing);
+        self.subject_lines(committed, &evidence, &mut missing).await?;
         let settlement = durable_settlement(position, &evidence, family.as_ref().map(|(receipt, _)| receipt));
-        missing.extend(evidence.rewrite_retired.iter().map(|database| DatabaseId(*database))
-            .filter(|database| !matches!(settlement.members.get(database), Some(MemberDischarge::Disposed { .. })))
-            .map(|database| MissingLine::Disposal { database }));
-        let scope = entry.scope().into_iter().filter(|_| by_unit).map(DatabaseId::from_uuid);
-        missing.extend(evidence.claimed_members().into_iter().map(DatabaseId).chain(scope)
-            .filter(|database| *database != issuer && !settlement.members.contains_key(database))
-            .map(|database| MissingLine::Rewrite { database }));
-        let mut purge = MemberPurge::read(self, position, evidence).await?;
-        for (at, evidence) in family.into_iter().flat_map(|(_, later)| later) {
-            purge.include(MemberPurge::read(self, at, evidence).await?)?;
-        }
-        for (&database, log) in &purge.logs {
-            let database = DatabaseId::from_uuid(database);
-            if log.hold(database).is_some() { missing.insert(MissingLine::Log { database }); }
-            if log.facts.images_retired.is_none() { missing.insert(MissingLine::Images { database }); }
-        }
+        self.member_lines(entry, by_unit, &evidence, &settlement, &mut missing);
+        let later = family.into_iter().flat_map(|(_, later)| later);
+        self.log_lines(position, evidence, later, &mut missing).await?;
         if self.resolutions_settled(position, entry, &settlement).await?.is_none() { missing.insert(MissingLine::Resolutions); }
         missing.extend(LostRegions::read(self.store, self.issuer).await?.outstanding.iter()
             .map(|lost| MissingLine::LostRegion { region: lost.region().to_owned() }));
-        if missing.is_empty() { missing.insert(MissingLine::Undated); }
+        if missing_step::undated(missing.len()) { missing.insert(MissingLine::Undated); }
         Ok(missing)
     }
 
@@ -131,7 +172,7 @@ impl ErasureRecords<'_> {
     pub(super) async fn owed_since_the_last_word(&self, position: u64) -> Result<BTreeMap<DatabaseId, Timestamp>> {
         let Some(archive) = self.purge_archive() else { return Ok(BTreeMap::new()) };
         let late = archive.owed_late(self.issuer, position).await?;
-        if late.is_empty() { return Ok(late); }
+        if !missing_step::read_late_roots(late.len()) { return Ok(late); }
         let evidence = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?;
         let ledger = CollectionRecords::new(self.store);
         let mut open = BTreeMap::new();

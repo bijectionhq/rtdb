@@ -1,5 +1,10 @@
 //! Predecessor claims for a proposed Stage.
 
+#[path = "staged_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "The marker cursor checks the batch bound before reading.")]
+mod staged_step;
+
 use super::*;
 
 impl TransactState {
@@ -82,8 +87,18 @@ impl TransactState {
         let head = self.head();
         let lineage_keys = head.snapshot().lineage_keys();
         let table = erased_units::marker_table();
-        units.units().map(|unit| point(lineage_keys, &table, &erased_units::marker_id(unit)))
-            .collect()
+        let keys = lineage_keys.table(&table);
+        // Order compact IIDs before cloning the table name into each distinct point read.
+        let mut ids: Vec<_> = units.units().map(|unit| {
+            u128::from_be_bytes(keys.of(&erased_units::marker_id(unit)).0)
+        }).collect();
+        if staged_step::needs_sort(ids.len()) { ids.sort_unstable(); }
+        let mut cursor = 0;
+        std::iter::from_fn(|| {
+            let (id, end) = staged_step::next_marker(&ids, cursor)?;
+            cursor = end;
+            Some(crate::transact::db_writer::history_read(&table, rtdb_value::id::Iid(id.to_be_bytes())))
+        }).collect()
     }
 
     /// Uses the same folded closures as a typed row decision, at this Stage's held head under `family`, the erases of the
@@ -106,5 +121,20 @@ impl TransactState {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::staged_step;
+
+    #[test]
+    fn marker_reads_consume_whole_runs_including_the_final_one() {
+        let ids = [0, 0, 1, u128::MAX, u128::MAX];
+        assert_eq!(staged_step::next_marker(&[], 0), None);
+        assert_eq!(staged_step::next_marker(&ids, 0), Some((0, 2)));
+        assert_eq!(staged_step::next_marker(&ids, 2), Some((1, 3)));
+        assert_eq!(staged_step::next_marker(&ids, 3), Some((u128::MAX, 5)));
+        assert_eq!(staged_step::next_marker(&ids, 5), None);
     }
 }

@@ -6,6 +6,9 @@ use std::collections::BTreeSet;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
+#[path = "place_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod place_step;
 
 pub use key::{row_key_into, split_key};
 #[cfg(verus_keep_ghost)]
@@ -29,9 +32,7 @@ pub use selector::{in_family, one_family};
 /// The storage key of the row `id` at `place`: a row's identity is its place and its id, so the same id at two places
 /// names two rows. The key is the place's length (two bytes, big-endian), the place, then the id.
 pub fn row_key(place: &[u8], id: &[u8]) -> Vec<u8> {
-    let mut key = Vec::new();
-    row_key_into(place, id, &mut key);
-    key
+    place_step::owned_key(place, id)
 }
 
 /// Use a storage key for one lookup without retaining its bytes.
@@ -46,11 +47,13 @@ pub fn with_row_key<R>(place: &[u8], id: &[u8], lookup: impl FnOnce(&[u8]) -> R)
 /// ([`place_key_range`]), which is what a feed over explicit places reads; any other range selects keys, not places, so the
 /// feed is bounded by every owner. `None` for no ranges.
 pub fn places_of_ranges(ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> Option<BTreeSet<Vec<u8>>> {
-    if ranges.is_empty() { return None; }
+    if !place_step::has_ranges(ranges.len()) { return None; }
     let mut places = BTreeSet::new();
     for (start, end) in ranges {
         let (place, id) = split_key(start)?;
-        if !id.is_empty() || place_key_range(place)?.1 != *end { return None; }
+        if !place_step::starts_at_place(id.len()) { return None; }
+        let (_, expected) = place_key_range(place)?;
+        if !place_step::ends_at_successor(expected.as_deref(), end.as_deref()) { return None; }
         places.insert(place.to_vec());
     }
     Some(places)
@@ -61,38 +64,40 @@ impl Selector {
     pub fn admits(&self, place: &[u8]) -> bool {
         match self {
             Self::Places(places) => places.contains(place),
-            Self::Family(family) => family_of(place) == family.as_slice(),
+            Self::Family(family) => place_step::same_family(family_of(place), family),
         }
     }
 
     /// The selector's canonical digest input: a tag byte (0 for places, 1 for a family), then for places their count
     /// and each in ascending order, each byte string preceded by its length, all lengths and counts big-endian u64.
     pub fn digest_bytes(&self) -> Vec<u8> {
-        fn field(bytes: &mut Vec<u8>, value: &[u8]) {
-            bytes.extend_from_slice(&(value.len() as u64).to_be_bytes());
-            bytes.extend_from_slice(value);
-        }
-        let mut bytes = Vec::new();
         match self {
             Self::Places(places) => {
-                bytes.push(0);
-                bytes.extend_from_slice(&(places.len() as u64).to_be_bytes());
+                let mut bytes = place_step::digest_header(Some(places.len()));
                 for place in places {
-                    field(&mut bytes, place);
+                    place_step::append_field(&mut bytes, place);
                 }
+                bytes
             }
             Self::Family(family) => {
-                bytes.push(1);
-                field(&mut bytes, family);
+                let mut bytes = place_step::digest_header(None);
+                place_step::append_field(&mut bytes, family);
+                bytes
             }
         }
-        bytes
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selector_digest_distinguishes_a_family_from_a_single_place() {
+        let field = [1u64.to_be_bytes().as_slice(), b"x"].concat();
+        assert_eq!(places(&[b"x"]).digest_bytes(), [&[0][..], &1u64.to_be_bytes(), &field].concat());
+        assert_eq!(Selector::Family(vec![b'x']).digest_bytes(), [&[1][..], &field].concat());
+    }
 
     #[test]
     fn nested_lookups_preserve_the_outer_storage_key() {

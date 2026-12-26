@@ -1,0 +1,761 @@
+{
+  "summary": "Pure decisions for receipt seats, publication owners, history collection, fence edits, catalog changes and decimal rounding.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
+    "rust/crates/unit-store/src/publication/ending.rs",
+    "rust/crates/erasure/src/passes/collection/history_floor.rs",
+    "rust/crates/fold-persisted/src/history/fence_edits.rs",
+    "rust/crates/tx/src/transact/system_tables.rs",
+    "rust/crates/value/src/decimal_float.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::receipt_admission_step::same_width": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+    "proof::receipt_admission_step::differs_at": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+    "proof::receipt_admission_step::equal_contents": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+    "proof::receipt_admission_step::same_word": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+    "proof::receipt_admission_step::wrong_log": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+    "proof::receipt_admission_step::same_class": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+    "proof::receipt_admission_step::matches_slot": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+    "proof::receipt_admission_step::regressed_head": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+    "proof::ending_step::data_prefix": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::ending_step::progress_prefix": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::ending_step::has_prefix": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::ending_step::after_data": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::ending_step::after_progress": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::ending_step::separator": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::ending_step::after_domain": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::ending_step::owner_end": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::history_floor_step::caught_up": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::required_position": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::needs_collection": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::writer_must_prune": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::inventory_incomplete": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::older_copy_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::archive_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::still_owed": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::fence_edits_step::has_edits": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::misplaced": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::changed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::issuer_changed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::sealed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::ledger_field": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::valid_flag": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::sealed_count": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::system_tables_step::previous": "rust/crates/tx/src/transact/system_tables_step.rs",
+    "proof::system_tables_step::was_indexed": "rust/crates/tx/src/transact/system_tables_step.rs",
+    "proof::system_tables_step::same_definition": "rust/crates/tx/src/transact/system_tables_step.rs",
+    "proof::system_tables_step::install": "rust/crates/tx/src/transact/system_tables_step.rs",
+    "proof::system_tables_step::needs_table": "rust/crates/tx/src/transact/system_tables_step.rs",
+    "proof::system_tables_step::removed": "rust/crates/tx/src/transact/system_tables_step.rs",
+    "proof::system_tables_step::prefix_width": "rust/crates/tx/src/transact/system_tables_step.rs",
+    "proof::system_tables_step::key_lengths": "rust/crates/tx/src/transact/system_tables_step.rs",
+    "proof::decimal_float_step::exponent": "rust/crates/value/src/decimal_float_step.rs",
+    "proof::decimal_float_step::power": "rust/crates/value/src/decimal_float_step.rs",
+    "proof::decimal_float_step::overflows": "rust/crates/value/src/decimal_float_step.rs",
+    "proof::decimal_float_step::integer_scale": "rust/crates/value/src/decimal_float_step.rs",
+    "proof::decimal_float_step::underflows": "rust/crates/value/src/decimal_float_step.rs",
+    "proof::decimal_float_step::sign_bit": "rust/crates/value/src/decimal_float_step.rs",
+    "proof::decimal_float_step::infinity_bits": "rust/crates/value/src/decimal_float_step.rs",
+    "proof::decimal_float_step::decimal_scale": "rust/crates/value/src/decimal_float_step.rs",
+    "proof::laws::slot_agreement_is_transitive": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::a_progress_name_cannot_be_a_data_prefix": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::the_owner_cannot_have_two_ends": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::the_writer_owes_only_a_raise_supported_by_both_floors": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::a_settled_floor_covers_every_earlier_copy_requirement": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::the_encoded_ledger_flag_passes_the_decoder": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::regrouping_issuer_and_mutation_changes_preserves_the_fold": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::changing_constraint_kind_does_not_remove_the_name": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::removing_both_index_kinds_is_the_only_way_to_lose_a_name": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::the_bit_cutoff_cannot_discard_a_larger_coefficient": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::overflow_and_underflow_preserve_the_same_sign": "verification/verus/w24_c17_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c17_ending_data_prefix": {
+      "defect": "Changes the first byte of the data path prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "find": "    [100, 97, 116, 97, 47]",
+          "replace": "    [0, 97, 116, 97, 47]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "function": "data_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_ending_progress_prefix": {
+      "defect": "Changes the first byte of the progress path prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "find": "    [101, 114, 97, 115, 101, 45, 112, 114, 111, 103, 114, 101, 115, 115, 47]",
+          "replace": "    [0, 114, 97, 115, 101, 45, 112, 114, 111, 103, 114, 101, 115, 115, 47]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "function": "progress_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_ending_has_prefix": {
+      "defect": "Accepts a truncated prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "find": "if key.len() < prefix.len() { return false; }",
+          "replace": "if key.len() < prefix.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "function": "has_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_ending_after_data": {
+      "defect": "Includes the data prefix in the next component.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "find": "{ Some(5) } else { None }",
+          "replace": "{ Some(0) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "function": "after_data",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_ending_after_progress": {
+      "defect": "Includes the progress prefix in the next component.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "find": "{ Some(15) } else { None }",
+          "replace": "{ Some(0) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "function": "after_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_ending_separator": {
+      "defect": "Misses a component delimiter.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "find": "if key[i] == 47 { return Some(i); }",
+          "replace": "if key[i] == 47 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "function": "separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_ending_after_domain": {
+      "defect": "Starts the progress name on the domain separator.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "find": "Some(end) => Some(end + 1)",
+          "replace": "Some(end) => Some(end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "function": "after_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_ending_owner_end": {
+      "defect": "Rejects a full simple database identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "find": "Some(32) => Some(32)",
+          "replace": "Some(32) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "function": "owner_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_history_floor_caught_up": {
+      "defect": "Skips a collection when the two positions differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "    active == collected",
+          "replace": "    active != collected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "function": "caught_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_history_floor_required_position": {
+      "defect": "Advances past a lower explicit raise.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "    if raised < active { raised }",
+          "replace": "    if raised < active { active }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "function": "required_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_history_floor_needs_collection": {
+      "defect": "Requests work on an already collected position.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "    required > collected",
+          "replace": "    required >= collected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "function": "needs_collection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_history_floor_writer_must_prune": {
+      "defect": "Ignores an unpruned root without a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "    !serves || fork",
+          "replace": "    !serves && fork"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "function": "writer_must_prune",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_history_floor_inventory_incomplete": {
+      "defect": "Allows damaged objects when none are missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "    missing != 0 || damaged != 0",
+          "replace": "    missing != 0 && damaged != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "function": "inventory_incomplete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_history_floor_older_copy_blocks": {
+      "defect": "Blocks a copy at the required floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "    writer_floor < required",
+          "replace": "    writer_floor <= required"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "function": "older_copy_blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_history_floor_archive_blocks": {
+      "defect": "Reverses the archive retention predicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "    !holds_none_below",
+          "replace": "    holds_none_below"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "function": "archive_blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_history_floor_still_owed": {
+      "defect": "Forgets the remaining work after a partial collection.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "    settled < required",
+          "replace": "    settled > required"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "function": "still_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_fence_edits_has_edits": {
+      "defect": "Rejects a single fence operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "find": "    count != 0",
+          "replace": "    count > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "function": "has_edits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_fence_edits_misplaced": {
+      "defect": "Rejects an issuer in its own database.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "find": "    ledger && !same_database",
+          "replace": "    ledger && same_database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "function": "misplaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_fence_edits_changed": {
+      "defect": "Drops the first change in a sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "find": "    before || edit",
+          "replace": "    before && edit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_fence_edits_issuer_changed": {
+      "defect": "Discards an issuer update when there is no enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "find": "None => recorded,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "function": "issuer_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_fence_edits_sealed": {
+      "defect": "Applies a raise dominated by a whole seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "find": "Some(whole) => whole",
+          "replace": "Some(whole) => !whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_fence_edits_ledger_field": {
+      "defect": "Omits the mandatory ledger flag for a non-stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "find": "None => Some(false)",
+          "replace": "None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "function": "ledger_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_fence_edits_valid_flag": {
+      "defect": "Forbids a stamp marked as a ledger write.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "find": "    !ledger || stamp",
+          "replace": "    !ledger && stamp"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "function": "valid_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_fence_edits_sealed_count": {
+      "defect": "Drops the sealed ID count from the wire stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "find": "    Some(count as u64)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+          "function": "sealed_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_system_tables_previous": {
+      "defect": "Starts a redefinition from an empty table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "find": "Some(table) => table,",
+          "replace": "Some(_) => undefined,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "function": "previous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_system_tables_was_indexed": {
+      "defect": "Forgets a previous index of just one kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "find": "    ordered || side",
+          "replace": "    ordered && side"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "function": "was_indexed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_system_tables_same_definition": {
+      "defect": "Treats a modified definition as unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "find": "Some(same) => same,",
+          "replace": "Some(same) => !same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "function": "same_definition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_system_tables_install": {
+      "defect": "Drops the declaration selected for installation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "find": "Some((_, declaration)) => Some(declaration)",
+          "replace": "Some((_, _)) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "function": "install",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_system_tables_needs_table": {
+      "defect": "Skips the initial count table declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "find": "    !declared",
+          "replace": "    declared"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "function": "needs_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_system_tables_removed": {
+      "defect": "Deletes a constraint retained under one kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "find": "    !range && !grouped",
+          "replace": "    !range || !grouped"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "function": "removed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_system_tables_prefix_width": {
+      "defect": "Truncates nonempty grouping prefixes to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "find": "Some(bytes) => Some(bytes as u64)",
+          "replace": "Some(_) => Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "function": "prefix_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_system_tables_key_lengths": {
+      "defect": "Swaps the lengths that delimit the constraint key.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "find": "    (schema.len(), table.len())",
+          "replace": "    (table.len(), schema.len())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/system_tables_step.rs",
+          "function": "key_lengths",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_decimal_float_exponent": {
+      "defect": "Reverses the exponent of the binary32 input.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "find": "    -(scale as i64)",
+          "replace": "    scale as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "function": "exponent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_decimal_float_power": {
+      "defect": "Discards every positive decimal exponent.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "find": "exponent(scale) as u32",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "function": "power",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_decimal_float_overflows": {
+      "defect": "Rounds a representable power of ten to infinity.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "find": "    scale < -308",
+          "replace": "    scale <= -308"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "function": "overflows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_decimal_float_integer_scale": {
+      "defect": "Routes scale zero through division.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "find": "    scale <= 0",
+          "replace": "    scale < 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "function": "integer_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_decimal_float_underflows": {
+      "defect": "Drops a coefficient exactly on the bit bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "find": "1075 > bits",
+          "replace": "1075 >= bits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "function": "underflows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_decimal_float_sign_bit": {
+      "defect": "Clears the sign of a negative limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "find": "if negative { 0x8000_0000_0000_0000 }",
+          "replace": "if negative { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "function": "sign_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_decimal_float_infinity_bits": {
+      "defect": "Maps negative overflow to positive infinity.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "find": "    sign_bit(negative) +",
+          "replace": "    sign_bit(false) +"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "function": "infinity_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_decimal_float_decimal_scale": {
+      "defect": "Drops the scale on a fixed-width coefficient.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "find": "    scale as i32",
+          "replace": "    0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_float_step.rs",
+          "function": "decimal_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

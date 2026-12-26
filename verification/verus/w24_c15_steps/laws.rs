@@ -1,0 +1,53 @@
+//! Composition laws for the production decisions.
+
+use vstd::prelude::*;
+
+verus! {
+
+
+proof fn the_length_test_never_decides_equal_for_distinct_names(a: Seq<u8>, b: Seq<u8>)
+    requires
+        a.len() <= usize::MAX, b.len() <= usize::MAX,
+        node_step::length_answer(a.len() as usize, b.len() as usize) == Some(true),
+    ensures a == b,
+{
+    assert(a =~= b);
+}
+
+proof fn a_new_number_fits_the_reachable_set(count: usize, limit: usize)
+    requires tla_step::available(count, limit),
+    ensures
+        count < usize::MAX,
+        tla_step::admitted((count + 1) as usize, limit),
+{
+}
+
+proof fn exactly_one_batch_path_applies(count: usize, only_batches: bool)
+    ensures
+        !(pending_step::can_join(count, only_batches) && pending_step::can_reuse(count, only_batches)),
+        (pending_step::can_join(count, only_batches) || pending_step::can_reuse(count, only_batches))
+            <==> (only_batches && count > 0),
+{
+}
+
+proof fn a_refusal_cannot_stage_a_batch(count: usize, only_batches: bool)
+    requires author_step::allowed(false, count),
+    ensures !pending_step::can_join(count, only_batches), !pending_step::can_reuse(count, only_batches),
+{
+}
+
+proof fn a_client_can_stage_every_effect_count<C, E>(clearance: C, effects: usize)
+    ensures author_step::allowed(author_step::witnessed(author_step::Writer::<C, E>::Client(clearance)), effects),
+{
+}
+
+proof fn a_valid_family_ends_at_its_full_length(name: Seq<u8>, end: int, limit: usize)
+    requires selector_step::prefix(name, end), selector_step::valid_family(name, limit),
+    ensures
+        end == name.len(),
+        node_step::length_answer(end as usize, name.len() as usize) != Some(false),
+{
+    if end < name.len() { assert(name.contains(0u8)); }
+}
+
+}

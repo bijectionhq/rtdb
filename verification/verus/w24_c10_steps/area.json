@@ -1,0 +1,226 @@
+{
+  "summary": "Pure steps for gossip answers, publication contributions, derived tags, definition histories and family reads.",
+  "caller_sources": [
+    "rust/crates/cell-membership/src/membership/gossip.rs",
+    "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+    "rust/crates/codec-derive/src/lib.rs",
+    "rust/crates/fold-persisted/src/typed_columns.rs",
+    "rust/crates/adapter-server/src/data/service/family.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::gossip_step::answer": "rust/crates/cell-membership/src/membership/gossip_step.rs",
+    "proof::gossip_step::stated_bodies": "rust/crates/cell-membership/src/membership/gossip_step.rs",
+    "proof::contribution_step::occupancy": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+    "proof::contribution_step::halves": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+    "proof::contribution_step::behind": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+    "proof::contribution_step::last_ordinal": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+    "proof::derive_step::variant_tag": "rust/crates/codec-derive/src/derive_step.rs",
+    "proof::history_step::read_cut": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+    "proof::history_step::written_at": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+    "proof::history_step::generation_after": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+    "proof::history_step::retypes": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+    "proof::family_step::entrance": "rust/crates/adapter-server/src/data/service/family_step.rs",
+    "proof::family_step::decoded_charge": "rust/crates/adapter-server/src/data/service/family_step.rs",
+    "proof::laws::a_greater_limit_refuses_no_more": "verification/verus/w24_c10_steps/laws.rs",
+    "proof::laws::a_summary_stands_without_its_log": "verification/verus/w24_c10_steps/laws.rs",
+    "proof::laws::two_places_never_share_a_tag": "verification/verus/w24_c10_steps/laws.rs",
+    "proof::laws::a_longer_query_never_charges_less": "verification/verus/w24_c10_steps/laws.rs",
+    "proof::laws::continuations_only_lower_the_charge": "verification/verus/w24_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c10_gossip_answer": {
+      "defect": "Sends the bodies to a follower that holds them.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/gossip_step.rs",
+          "find": "            } else if holds {\n",
+          "replace": "            } else if !holds {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/gossip_step.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_gossip_stated_bodies": {
+      "defect": "Leaves out the log that follows the summary.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/gossip_step.rs",
+          "find": "Some(second) => Some((first, Some(second))),",
+          "replace": "Some(_) => Some((first, None)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/gossip_step.rs",
+          "function": "stated_bodies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_contribution_occupancy": {
+      "defect": "Gives a named condition no slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+          "find": "    if present { 1 } else { 0 }\n",
+          "replace": "    if present { 0 } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+          "function": "occupancy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_contribution_halves": {
+      "defect": "Parts a contribution at a third.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+          "find": "    items.split_at(items.len() / 2)\n",
+          "replace": "    items.split_at(items.len() / 3)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+          "function": "halves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_contribution_behind": {
+      "defect": "Gives each part the ordinals of the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+          "find": "    first + before\n",
+          "replace": "    first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+          "function": "behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_contribution_last_ordinal": {
+      "defect": "Checks the first ordinal of a run in place of its last.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+          "find": "Some(behind(first, width - 1))",
+          "replace": "Some(first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+          "function": "last_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_derive_variant_tag": {
+      "defect": "Gives a variant the tag of an earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/codec-derive/src/derive_step.rs",
+          "find": "{ VariantTag::Takes(tag) } else { VariantTag::Shared }",
+          "replace": "{ VariantTag::Takes(tag) } else { VariantTag::Takes(tag) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/codec-derive/src/derive_step.rs",
+          "function": "variant_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_history_read_cut": {
+      "defect": "Reads the definitions at the own cut where the read goes past its root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+          "find": "    if past_root {\n        return head;\n",
+          "replace": "    if past_root {\n        return untimed;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+          "function": "read_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_history_written_at": {
+      "defect": "Ignores the version stamped on a definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+          "find": "        Some(version) => version,\n",
+          "replace": "        Some(_) => named,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+          "function": "written_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_history_generation_after": {
+      "defect": "Lets a table show the rows of the one dropped before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+          "find": "        Some(generation) => generation,\n",
+          "replace": "        Some(_) => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+          "function": "generation_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c10_history_retypes": {
+      "defect": "Takes each column that kept its type for one that changed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+          "find": "        Some(same) => !same,\n",
+          "replace": "        Some(same) => same,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
+          "function": "retypes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

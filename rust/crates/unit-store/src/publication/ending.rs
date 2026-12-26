@@ -17,6 +17,10 @@ pub use super::writer_kind::{EndMark, WriterKind};
 use super::writer_kind::{Announcement, announcement};
 use crate::{answer_step::found, collection_kind::CollectionKind, unit_name::{KeyFamily, exclusive_database}, unit_store::UnitStore};
 
+#[path = "ending_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ending_step;
+
 impl EndMark {
     fn record(self) -> CollectionKind {
         match self {
@@ -29,8 +33,11 @@ impl EndMark {
 /// The database that a name announced by its admission belongs to.
 fn owner(object: &ObjectKey) -> Result<Uuid> {
     let progress = || {
-        let (_, name) = object.as_str().strip_prefix("data/")?.split_once('/')?;
-        parse_simple_uuid(name.strip_prefix("erase-progress/")?.split_once('/')?.0)
+        let key = object.as_str();
+        let domain = key.get(ending_step::after_data(key.as_bytes())?..)?;
+        let name = domain.get(ending_step::after_domain(domain.as_bytes())?..)?;
+        let tail = name.get(ending_step::after_progress(name.as_bytes())?..)?;
+        parse_simple_uuid(tail.get(..ending_step::owner_end(tail.as_bytes())?)?)
     };
     exclusive_database(object).or_else(progress).ok_or_else(|| Error::InvalidKey(object.to_string()))
 }

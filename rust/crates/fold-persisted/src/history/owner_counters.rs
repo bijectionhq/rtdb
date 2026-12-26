@@ -23,6 +23,9 @@ use rtdb_value::{
 use super::{DbHead, snapshots::invalid, value_line::ValueLine};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
+#[path = "owner_counters_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owner_counters_step;
 use step::Image;
 mod wire;
 pub use wire::{
@@ -65,8 +68,8 @@ impl OwnerCounterEdit {
 impl Image {
     /// What the index of the counters says of this image: when it is due if it is still owed, and whether no attempt settled it.
     fn noted(&self) -> Noted<i64> {
-        let pending = self.pending();
-        Noted { at: pending.map(|(_, due_micros, _)| due_micros), marked: pending.is_some_and(|(_, _, attempt)| attempt == 0) }
+        let (at, marked) = owner_counters_step::noted(self.pending());
+        Noted { at, marked }
     }
 
     /// The amount, the due time and the attempts of a counter that is still owed.
@@ -169,19 +172,20 @@ impl OwnerCounterSnapshot {
     fn plan_adds(&self, tenure: Tenure, actor: FenceActor, adds: &[Add], at: Timestamp) -> Result<BTreeMap<Address, (i64, Image)>> {
         let mut planned: BTreeMap<Address, (i64, u128)> = BTreeMap::new();
         for add in adds {
-            if !add.valid() || at.0 >= add.key.window_end_micros {
+            if !owner_counters_step::accepts_add(add.valid(), at.0, add.key.window_end_micros) {
                 return Err(moved());
             }
             let address = Address { tenure, actor, key: add.key.clone() };
             // A second add of the same batch finds what the first one leaves.
-            let standing = planned.get(&address).map(|(closes, amount)| (*closes, Some((*amount, 0))))
+            let standing = planned.get(&address).map(|(closes, amount)| owner_counters_step::batch_standing(*closes, *amount))
                 .or_else(|| self.standing(&address));
-            let amount = step::found(standing, add.close_at_micros).ok_or_else(moved)?
-                .checked_add(u128::from(add.amount)).ok_or_else(Anomaly::capacity_exceeded)?;
+            let previous = step::found(standing, add.close_at_micros).ok_or_else(moved)?;
+            let amount = owner_counters_step::add_amount(previous, add.amount).ok_or_else(Anomaly::capacity_exceeded)?;
             planned.insert(address, (add.close_at_micros, amount));
         }
         Ok(planned.into_iter().map(|(address, (closes, amount))| {
-            (address, (closes, Image::Pending { amount, due_micros: closes, attempt: 0 }))
+            let (amount, due_micros, attempt) = owner_counters_step::new_pending(amount, closes);
+            (address, (closes, Image::Pending { amount, due_micros, attempt }))
         }).collect())
     }
 
@@ -204,7 +208,8 @@ impl OwnerCounterSnapshot {
             Outcome::Retry { delay_micros, attempt } => (step::Ask::Retry { attempt: *attempt, delay_micros: *delay_micros }, ""),
         };
         let owed = step::Owed { other_tenure: settlement.address.tenure != tenure, revision: revision.0, due_micros, attempt };
-        let image = match step::next_image(settlement.valid(), settlement.serving_owner == tenure.owner, owed, settlement.revision.0, ask, witnessed_lo.0, at.0) {
+        let serving = owner_counters_step::serves_owner(settlement.serving_owner, tenure.owner);
+        let image = match step::next_image(settlement.valid(), serving, owed, settlement.revision.0, ask, witnessed_lo.0, at.0) {
             step::NextImage::OtherRevision => return Err(Anomaly::from_code(
                 Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A settlement must name the exact pending owner counter revision",
@@ -233,7 +238,7 @@ impl OwnerCounterSnapshot {
                 counters.push(ClosedCounter::new(address.clone(), revision, amount, tries));
             }
         }
-        let next = rows.peek().is_some().then(|| last.cloned()).flatten();
+        let next = owner_counters_step::page_cursor(rows.peek().is_some(), last).cloned();
         CounterPage { counters, next, next_due_micros }
     }
 
@@ -245,11 +250,10 @@ impl OwnerCounterSnapshot {
     ) -> Result<()> {
         let planned = self.plan(edit, at)?;
         if planned.keys().any(|address| {
-            self.0
-                .histories
-                .get(address)
+            let previous = self.0.histories.get(address)
                 .and_then(|history| history.images.last())
-                .is_some_and(|(previous, _)| *previous >= version)
+                .map(|(revision, _)| revision.0);
+            !owner_counters_step::can_enter(previous, version.0)
         }) {
             return Err(invalid("The owner counter revision did not advance"));
         }
@@ -287,7 +291,7 @@ impl OwnerCounterSnapshot {
         }
         Arc::make_mut(&mut self.0).histories.retain(|_, history| {
             history.images.trim_below(floor);
-            !matches!(history.images.only_from(floor), Some(Image::Retired))
+            owner_counters_step::keep_history(matches!(history.images.only_from(floor), Some(Image::Retired)))
         });
     }
 
@@ -380,8 +384,8 @@ impl DbHead {
 
     pub fn owner_counter_due(&self, serving: Tenure) -> Option<i64> {
         let counters = &self.index.owner_counters.0;
-        if !serving.opened_all(counters.first_attempt.first(), counters.first_attempt.last()) { return Some(0); }
-        counters.pending.first().map(|(due, _)| *due)
+        let all_local = serving.opened_all(counters.first_attempt.first(), counters.first_attempt.last());
+        owner_counters_step::next_due(all_local, counters.pending.first().map(|(due, _)| *due))
     }
 
     pub fn owner_counter_page(
@@ -396,6 +400,15 @@ impl DbHead {
             .owner_counters
             .page(serving, through, floor, due_through, after)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn adds_stop_at_the_window_end_and_the_amount_limit() {
+    assert!(!owner_counters_step::accepts_add(true, 7, 7));
+    assert_eq!(owner_counters_step::add_amount(u128::MAX - 1, 1), Some(u128::MAX));
+    assert_eq!(owner_counters_step::add_amount(u128::MAX, 1), None);
+    assert!(!owner_counters_step::can_enter(Some(7), 7));
 }
 
 #[cfg(test)]

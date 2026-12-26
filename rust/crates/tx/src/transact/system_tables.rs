@@ -22,6 +22,10 @@ use super::db_writer::DbHead;
 use super::index_change::{self, Change};
 use super::{BranchTable, CountRange, GroupedCount};
 
+#[path = "system_tables_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod system_tables_step;
+
 pub fn count_constraints() -> TableRef { TableRef::new("xt", "count_constraints") }
 
 /// Writes what one record's definitions `declared` change in the catalog tables and side-index declarations.
@@ -37,8 +41,9 @@ pub(super) fn write_declarations(
     let undefined = BranchTable::default();
     let mut latest = BTreeMap::new();
     for (table, definition) in declared {
-        let previous = latest.insert(table, definition)
-            .or_else(|| before.definition(table, before.head().basis)).unwrap_or(&undefined);
+        let known = latest.insert(table, definition)
+            .or_else(|| before.definition(table, before.head().basis));
+        let previous = system_tables_step::previous(known, &undefined);
         for ((target, name), change) in index_declaration_changes(table, previous, definition, cut.basis.position()) {
             match change {
                 Some(declaration) => buffer.declare_index(declaration)?,
@@ -62,7 +67,7 @@ pub(super) fn index_declaration_changes(
     let names: BTreeSet<_> = [previous, definition].into_iter()
         .flat_map(|table| table.indexes.keys().chain(table.side_indexes.keys())).collect();
     for name in names {
-        let was = previous.indexes.contains_key(name) || previous.side_indexes.contains_key(name);
+        let was = system_tables_step::was_indexed(previous.indexes.contains_key(name), previous.side_indexes.contains_key(name));
         let next = match (definition.side_indexes.get(name), definition.indexes.get(name)) {
             (Some(side), _) => Some((previous.side_indexes.get(name) == Some(side), side.clone())),
             (None, Some(index)) => Some((previous.indexes.get(name) == Some(index), index.declaration(table, position))),
@@ -70,7 +75,7 @@ pub(super) fn index_declaration_changes(
         };
         let change = match index_change::change(was, next.as_ref().map(|(same, _)| *same)) {
             Change::Keep => continue,
-            Change::Install => next.map(|(_, declaration)| declaration),
+            Change::Install => system_tables_step::install(next),
             Change::Drop => None,
         };
         changes.insert((table.clone(), name.clone()), change);
@@ -105,6 +110,14 @@ fn remove(buffer: &mut TransactionBuffer<Snapshot>, table: TableRef, id: String)
     buffer.delete(table, &EntityId::String(id), Interval::ALL)
 }
 
+fn ensure_constraints_declared(buffer: &mut TransactionBuffer<Snapshot>, declared: &mut bool) -> Result<()> {
+    if system_tables_step::needs_table(*declared) {
+        declare_count_constraints(buffer)?;
+        *declared = true;
+    }
+    Ok(())
+}
+
 fn write_constraints(
     buffer: &mut TransactionBuffer<Snapshot>,
     declared: &mut bool,
@@ -112,26 +125,19 @@ fn write_constraints(
     previous: &BranchTable,
     definition: &BranchTable,
 ) -> Result<()> {
-    let mut ensure_declared = |buffer: &mut TransactionBuffer<Snapshot>| -> Result<()> {
-        if !*declared {
-            declare_count_constraints(buffer)?;
-            *declared = true;
-        }
-        Ok(())
-    };
     for (name, range) in &definition.constraints {
-        if previous.constraints.get(name) == Some(range) { continue; }
-        ensure_declared(buffer)?;
+        if system_tables_step::same_definition(previous.constraints.get(name).map(|old| old == range)) { continue; }
+        ensure_constraints_declared(buffer, declared)?;
         buffer.put(count_constraints(), range_row(table, name, range), Interval::ALL)?;
     }
     for (name, rule) in &definition.grouped_constraints {
-        if previous.grouped_constraints.get(name) == Some(rule) { continue; }
-        ensure_declared(buffer)?;
+        if system_tables_step::same_definition(previous.grouped_constraints.get(name).map(|old| old == rule)) { continue; }
+        ensure_constraints_declared(buffer, declared)?;
         buffer.put(count_constraints(), grouped_row(table, name, rule), Interval::ALL)?;
     }
     for name in previous.constraints.keys().chain(previous.grouped_constraints.keys()) {
-        if !definition.constraints.contains_key(name) && !definition.grouped_constraints.contains_key(name) {
-            ensure_declared(buffer)?;
+        if system_tables_step::removed(definition.constraints.contains_key(name), definition.grouped_constraints.contains_key(name)) {
+            ensure_constraints_declared(buffer, declared)?;
             remove(buffer, count_constraints(), constraint_id(table, name))?;
         }
     }
@@ -139,7 +145,8 @@ fn write_constraints(
 }
 
 fn constraint_id(table: &TableRef, name: &str) -> String {
-    format!("{}:{}{}:{}{name}", table.schema.len(), table.schema, table.table.len(), table.table)
+    let (schema_len, table_len) = system_tables_step::key_lengths(table.schema.as_bytes(), table.table.as_bytes());
+    format!("{schema_len}:{}{table_len}:{}{name}", table.schema, table.table)
 }
 
 fn constraint_row(table: &TableRef, name: &str, valid_at: Option<Timestamp>, maximum: u64) -> StructFields<Value> {
@@ -164,7 +171,7 @@ fn range_row(table: &TableRef, name: &str, range: &CountRange) -> StructFields<V
 fn grouped_row(table: &TableRef, name: &str, rule: &GroupedCount) -> StructFields<Value> {
     let mut cells = constraint_row(table, name, rule.valid_at, rule.n);
     cells.insert("group_column".into(), Value::Utf8(rule.column.clone()));
-    cells.insert("prefix_bytes".into(), rule.prefix_bytes.map_or(Value::Null, |width| Value::U64(width.into())));
+    cells.insert("prefix_bytes".into(), system_tables_step::prefix_width(rule.prefix_bytes).map_or(Value::Null, Value::U64));
     cells.insert("predicate_columns".into(), Value::list(rule.equals.keys().cloned().map(Value::Utf8).collect()));
     cells.insert("predicate_values".into(), Value::list(rule.equals.values().cloned().map(Value::Binary).collect()));
     cells

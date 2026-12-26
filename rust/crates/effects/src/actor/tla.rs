@@ -5,6 +5,12 @@
 //! such rows, so TLC checks the interleavings of the step that ships and of no second description of it.
 //! [`exclusive_transitions`] and `ExclusiveDrive.tla` are the same for [`drive_exclusive`](super::drive_exclusive).
 
+#![allow(unexpected_cfgs)]
+
+#[path = "tla_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tla_step;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::{contract::ActorCore, exclusive::{ExclusiveCore, Posture}};
@@ -25,7 +31,7 @@ pub fn set<T: Tla>(items: impl IntoIterator<Item = T>) -> String {
 
 impl Tla for str {
     fn tla(&self) -> String {
-        assert!(self.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'), "{self:?} needs no escape in TLA+");
+        assert!(self.bytes().all(tla_step::label_byte), "{self:?} needs no escape in TLA+");
         format!("\"{self}\"")
     }
 }
@@ -60,7 +66,7 @@ where
                 state.tla(), message.tla(), started.join(", "),
             ));
             if reached.insert(to) {
-                assert!(reached.len() <= limit, "{name} reaches more than {limit} states");
+                assert!(tla_step::within_limit(reached.len(), limit), "{name} reaches more than {limit} states");
                 open.push_back(next);
             }
         }
@@ -71,6 +77,28 @@ where
          Start == {first}\n\nTransitions == {{\n{}\n}}\n====\n",
         rows.join(",\n"),
     )
+}
+
+fn exclusive_inputs<'a, C>(
+    state: &'a C, sources: &[C::Source], news: &'a [(C::Source, C::Message)], answers: &'a [C::Message],
+) -> (Vec<C::Act>, bool, Vec<String>, impl Iterator<Item = (String, &'a C::Message)>)
+where
+    C: ExclusiveCore,
+    C::Source: Copy + Tla,
+{
+    let (acts, ended) = match state.posture() {
+        Posture::Resting => (Vec::new(), false),
+        Posture::Acting(act) => (vec![act], false),
+        Posture::Ended => (Vec::new(), true),
+    };
+    let hears: Vec<_> = sources.iter().filter_map(|source| {
+        state.rank(*source).map(|rank| format!("[source |-> {}, rank |-> {rank}]", source.tla()))
+    }).collect();
+    let heard = news.iter().filter(move |(source, _)| tla_step::hears(state.rank(*source)))
+        .map(|(source, message)| (source.tla(), message));
+    let acting = tla_step::takes_answers(acts.len());
+    let answered = answers.iter().filter(move |_| acting).map(|message| ("act".tla(), message));
+    (acts, ended, hears, heard.chain(answered))
 }
 
 /// The module `name` of an exclusive actor: `Start`, and in `States` the reachable states by number, the first one first.
@@ -91,25 +119,15 @@ where
     let mut open = VecDeque::from([start]);
     let mut states = Vec::new();
     while let Some(state) = open.pop_front() {
-        let (acts, ended) = match state.posture() {
-            Posture::Resting => (Vec::new(), false),
-            Posture::Acting(act) => (vec![act], false),
-            Posture::Ended => (Vec::new(), true),
-        };
-        let hears: Vec<_> = sources.iter().filter_map(|source| {
-            state.rank(*source).map(|rank| format!("[source |-> {}, rank |-> {rank}]", source.tla()))
-        }).collect();
-        let heard = news.iter().filter(|(source, _)| state.rank(*source).is_some())
-            .map(|(source, message)| (source.tla(), message));
-        let answered = answers.iter().filter(|_| !acts.is_empty()).map(|message| ("act".tla(), message));
+        let (acts, ended, hears, inputs) = exclusive_inputs(&state, sources, news, answers);
         let mut steps = Vec::new();
-        for (source, message) in heard.chain(answered) {
+        for (source, message) in inputs {
             let next = state.clone().step(message.clone());
             let count = numbers.len();
             let to = *numbers.entry(next.tla()).or_insert_with(|| {
-                assert!(count < limit, "{name} reaches more than {limit} states");
+                assert!(tla_step::room_for_state(count, limit), "{name} reaches more than {limit} states");
                 open.push_back(next);
-                count + 1
+                tla_step::next_number(count)
             });
             steps.push(format!("    [source |-> {source}, message |-> {}, to |-> {to}]", message.tla()));
         }

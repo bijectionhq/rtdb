@@ -1,9 +1,14 @@
 use bytes::Bytes;
-use rtdb_typed::submit as tx;
+use rtdb_typed::{fence::FenceRefusal, generation_floor::GenerationFloor, submit as tx};
 use rtdb_value::coord::DatabaseId;
 
-use crate::data::v1 as proto;
+use crate::data::v1::{self as proto, Empty, refusal::{self, Reason}};
 use crate::typed::{self as typed_wire, append};
+
+#[path = "submit_refusal_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_refusal_step;
+use submit_refusal_step::{Named, Unnamed};
 
 pub fn submit_cut_to_wire(database: DatabaseId, head: tx::Head) -> proto::Cut {
     proto::Cut {
@@ -21,19 +26,53 @@ fn wire_site(site: tx::SubmitSite) -> proto::SubmitSite {
     }
 }
 
-fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal::Reason {
-    use proto::{
-        Empty,
-        refusal::{self, Reason},
-    };
+/// The refusal of a write under a fence, with the state that the judge read, if there is one.
+fn fence_refusal(cause: FenceRefusal) -> Reason {
+    match cause {
+        FenceRefusal::Fenced { fence, current } => Reason::Fenced(refusal::Fenced {
+            epoch: None,
+            fence: Some(typed_wire::fences::id_to_wire(fence)),
+            current: current.map(|state| typed_wire::fences::value_to_wire(state.value)),
+            raised_at: current.map(|state| state.raised_at.0),
+        }),
+        FenceRefusal::FencesUnconfirmed { fence } => Reason::FencesUnconfirmed(refusal::FencesUnconfirmed {
+            fence: Some(typed_wire::fences::id_to_wire(fence)),
+        }),
+        FenceRefusal::FencesUnenrolled { fence } => Reason::FencesUnenrolled(refusal::FencesUnenrolled {
+            fence: Some(typed_wire::fences::id_to_wire(fence)),
+        }),
+    }
+}
 
-    let index = |index: usize| u32::try_from(index).ok();
+/// The refusal of the operation `mutation`, or the `unnamed` one where its ordinal does not fit on the wire.
+fn naming(mutation: usize, unnamed: Unnamed, reason: impl FnOnce(u32) -> Reason) -> Reason {
+    match submit_refusal_step::named(mutation, unnamed) {
+        Named::At(ordinal) => reason(ordinal),
+        Named::History => Reason::IncompleteHistory(Empty {}),
+        Named::Request => Reason::InvalidRequest(Default::default()),
+    }
+}
+
+fn window_side(side: tx::WindowSide) -> refusal::outside_window::Side {
+    match side {
+        tx::WindowSide::Early => refusal::outside_window::Side::Early,
+        tx::WindowSide::Late => refusal::outside_window::Side::Late,
+    }
+}
+
+/// The least generation that a protection still takes, if it takes one.
+fn minimum_generation(floor: GenerationFloor) -> Option<u64> {
+    match floor {
+        GenerationFloor::AtLeast(minimum) => Some(minimum),
+        GenerationFloor::Exhausted => None,
+    }
+}
+
+fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal::Reason {
+    let index = submit_refusal_step::ordinal;
     match *refusal {
         tx::Refusal::OutsideWindow(side) => Reason::OutsideWindow(refusal::OutsideWindow {
-            side: match side {
-                tx::WindowSide::Early => refusal::outside_window::Side::Early.into(),
-                tx::WindowSide::Late => refusal::outside_window::Side::Late.into(),
-            },
+            side: window_side(side).into(),
         }),
         tx::Refusal::NotAfterPredecessor { predecessor } => {
             Reason::NotAfterPredecessor(refusal::NotAfterPredecessor {
@@ -55,20 +94,17 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             competitor_version: competitor,
             ..Default::default()
         }),
-        tx::Refusal::CounterBound { mutation } => index(mutation)
-            .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {
-                Reason::CounterBound(refusal::CounterBound { mutation_index })
-            }),
-        tx::Refusal::CounterType { mutation } => index(mutation)
-            .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {
-                Reason::CounterType(refusal::CounterType { mutation_index })
-            }),
-        tx::Refusal::ZeroVector { mutation } => index(mutation)
-            .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {
-                Reason::ZeroVector(refusal::ZeroVector {
-                    mutation_index, code: rtdb_value::errors::VECTOR_ZERO_NORM.name.into(),
-                })
-            }),
+        tx::Refusal::CounterBound { mutation } => naming(mutation, Unnamed::History, |mutation_index| {
+            Reason::CounterBound(refusal::CounterBound { mutation_index })
+        }),
+        tx::Refusal::CounterType { mutation } => naming(mutation, Unnamed::History, |mutation_index| {
+            Reason::CounterType(refusal::CounterType { mutation_index })
+        }),
+        tx::Refusal::ZeroVector { mutation } => naming(mutation, Unnamed::History, |mutation_index| {
+            Reason::ZeroVector(refusal::ZeroVector {
+                mutation_index, code: rtdb_value::errors::VECTOR_ZERO_NORM.name.into(),
+            })
+        }),
         tx::Refusal::Expired { mutation } => Reason::Expired(refusal::Expired { mutation_index: index(mutation) }),
         tx::Refusal::RowDeadline { .. } => Reason::InvalidRequest(Default::default()),
         tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),
@@ -83,22 +119,18 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         }),
         tx::Refusal::ConstraintAboveWriter => Reason::ConstraintAboveWriter(proto::Empty {}),
         tx::Refusal::UnknownTable { ref table } => Reason::UnknownTable(refusal::UnknownTable { table: Some(typed_wire::table_to_wire(table)) }),
-        tx::Refusal::InvalidMutation { mutation } => index(mutation)
-            .map_or(Reason::InvalidRequest(Default::default()), |mutation_index| {
-                Reason::InvalidMutation(refusal::InvalidMutation { mutation_index })
-            }),
-        tx::Refusal::IncompatibleDefinition { mutation, ref table } => index(mutation)
-            .map_or(Reason::InvalidRequest(Default::default()), |mutation_index| {
-                Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index, table: Some(typed_wire::table_to_wire(table)) })
-            }),
-        tx::Refusal::IndexBuilding { mutation, coverage } => index(mutation)
-            .map_or(Reason::InvalidRequest(Default::default()), |mutation_index| {
-                Reason::IndexBuilding(refusal::IndexBuilding { mutation_index, coverage: Some(typed_wire::coverage_to_wire(coverage)) })
-            }),
-        tx::Refusal::StageHeld { mutation, ref owner } => index(mutation)
-            .map_or(Reason::InvalidRequest(Default::default()), |mutation_index| {
-                Reason::StageHeld(refusal::StageHeld { mutation_index, owner: Bytes::copy_from_slice(owner) })
-            }),
+        tx::Refusal::InvalidMutation { mutation } => naming(mutation, Unnamed::Request, |mutation_index| {
+            Reason::InvalidMutation(refusal::InvalidMutation { mutation_index })
+        }),
+        tx::Refusal::IncompatibleDefinition { mutation, ref table } => naming(mutation, Unnamed::Request, |mutation_index| {
+            Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index, table: Some(typed_wire::table_to_wire(table)) })
+        }),
+        tx::Refusal::IndexBuilding { mutation, coverage } => naming(mutation, Unnamed::Request, |mutation_index| {
+            Reason::IndexBuilding(refusal::IndexBuilding { mutation_index, coverage: Some(typed_wire::coverage_to_wire(coverage)) })
+        }),
+        tx::Refusal::StageHeld { mutation, ref owner } => naming(mutation, Unnamed::Request, |mutation_index| {
+            Reason::StageHeld(refusal::StageHeld { mutation_index, owner: Bytes::copy_from_slice(owner) })
+        }),
         tx::Refusal::RetryUnverifiable { position } => {
             Reason::RetryUnverifiable(refusal::RetryUnverifiable {
                 position: position.0,
@@ -108,13 +140,9 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::KeyExpired => Reason::KeyExpired(Empty {}),
         tx::Refusal::Erased { mutation, ref unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: Bytes::copy_from_slice(unit) }),
         tx::Refusal::GenerationBelowFloor { mutation, protection, generation, floor } => {
-            use rtdb_typed::generation_floor::GenerationFloor;
             Reason::GenerationBelowFloor(refusal::GenerationBelowFloor {
                 mutation_index: index(mutation), protection: Bytes::copy_from_slice(&protection), generation: Some(generation),
-                minimum_generation: match floor {
-                    GenerationFloor::AtLeast(minimum) => Some(minimum),
-                    GenerationFloor::Exhausted => None,
-                },
+                minimum_generation: minimum_generation(floor),
             })
         }
         tx::Refusal::Duplicate { ref table, index: ref name, mutation } => Reason::Duplicate(refusal::Duplicate {
@@ -146,23 +174,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::Unauthorized => Reason::Forbidden(Empty {}),
         tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.to_string() }),
         tx::Refusal::Reaction(ref error) => crate::status::reason_for_anomaly(error),
-        tx::Refusal::Fence(cause) => {
-            use rtdb_typed::fence::FenceRefusal;
-            match cause {
-                FenceRefusal::Fenced { fence, current } => Reason::Fenced(refusal::Fenced {
-                    epoch: None,
-                    fence: Some(typed_wire::fences::id_to_wire(fence)),
-                    current: current.map(|state| typed_wire::fences::value_to_wire(state.value)),
-                    raised_at: current.map(|state| state.raised_at.0),
-                }),
-                FenceRefusal::FencesUnconfirmed { fence } => Reason::FencesUnconfirmed(refusal::FencesUnconfirmed {
-                    fence: Some(typed_wire::fences::id_to_wire(fence)),
-                }),
-                FenceRefusal::FencesUnenrolled { fence } => Reason::FencesUnenrolled(refusal::FencesUnenrolled {
-                    fence: Some(typed_wire::fences::id_to_wire(fence)),
-                }),
-            }
-        }
+        tx::Refusal::Fence(cause) => fence_refusal(cause),
         tx::Refusal::GlobalChanged => Reason::GlobalChanged(refusal::GlobalChanged { guard_ordinal: None }),
         tx::Refusal::GlobalChangedAt { guard } => Reason::GlobalChanged(refusal::GlobalChanged { guard_ordinal: index(guard) }),
         tx::Refusal::BindingClosed { mutation, binding_ref_index, ref binding_ref } => Reason::BindingClosed(proto::refusal::BindingClosed {
@@ -206,21 +218,27 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
 /// The class that the signed commitment of a recorded refusal binds, from the reason on the wire. `None` for a reason the
 /// writer never records.
 pub fn recorded_refusal_class(reason: &proto::refusal::Reason) -> Option<tx::decision::RefusalClass> {
-    use proto::refusal::{Reason, outside_window::Side};
     use tx::decision::RefusalClass;
 
     match reason {
-        Reason::OutsideWindow(window) => match window.side() {
-            Side::Early => Some(RefusalClass::OutsideEarly),
-            Side::Late => Some(RefusalClass::OutsideLate),
-            Side::Unspecified => None,
-        },
+        Reason::OutsideWindow(window) => window_class(window.side()),
         Reason::ClockExhausted(_) => Some(RefusalClass::ClockExhausted),
         Reason::CapacityExceeded(_) => Some(RefusalClass::Capacity),
         Reason::Fenced(proto::refusal::Fenced { fence: Some(_), .. }) | Reason::FencesUnconfirmed(_) | Reason::FencesUnenrolled(_) =>
             Some(RefusalClass::Fence),
         Reason::ReactionSourcesRetired(_) => Some(RefusalClass::SourcesRetired),
         _ => None,
+    }
+}
+
+fn window_class(side: refusal::outside_window::Side) -> Option<tx::decision::RefusalClass> {
+    use refusal::outside_window::Side;
+    use tx::decision::RefusalClass;
+
+    match side {
+        Side::Early => Some(RefusalClass::OutsideEarly),
+        Side::Late => Some(RefusalClass::OutsideLate),
+        Side::Unspecified => None,
     }
 }
 

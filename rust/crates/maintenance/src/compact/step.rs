@@ -8,6 +8,11 @@ use rtdb_value::{time::{EventOp, Interval}, id::Iid, error::Result, timestamp::T
 use super::{fate_step::CellsSeen, row_fate::Found, same_time_step::{PartsSeen, part_stays, stays_whole}};
 use crate::merge::row_bytes;
 
+#[path = "resolution_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod resolution_step;
+use resolution_step as resolution;
+
 #[path = "cohort_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cohort_step;
@@ -69,13 +74,12 @@ impl<State> EntityState<State> {
 
 struct SameTimeState {
     calculator: AdmittedPolygonCalculator,
-    system_from: Option<Timestamp>,
-    erased: bool,
+    cohort: resolution::Cohort,
 }
 
 pub(crate) fn needs_same_time_resolution(events: &[PageEvent]) -> bool {
     let ordered = events.is_sorted_by(|left, right| left.iid < right.iid);
-    let exceptional = ordered && events.iter().any(|event| step::exceptional(
+    let exceptional = resolution::inspect_exceptions(ordered, events.len()) && events.iter().any(|event| step::exceptional(
         event.op == EventOp::Erase, event.valid_time.is_empty(), event.system_from == Timestamp::MAX,
     ));
     step::needs_scan(ordered, exceptional)
@@ -94,21 +98,22 @@ pub(crate) fn resolve_same_time(
     for event in events {
         let state = states.get(event.iid, || SameTimeState {
             calculator: AdmittedPolygonCalculator::new(None, Arc::clone(memory)),
-            system_from: None,
-            erased: false,
+            cohort: resolution::fresh(),
         });
-        let action = step::action(state.erased, event.op == EventOp::Erase);
-        if !state.erased && step::reset_time(state.system_from.map(|time| time.0), event.system_from.0) {
-            state.calculator.reset();
-            state.system_from = Some(event.system_from);
-        }
+        let erase = event.op == EventOp::Erase;
+        let action = step::action(state.cohort.erased, erase);
+        let at = event.system_from.0;
+        let changed = step::reset_time(state.cohort.time, at);
+        let (next, reset) = resolution::advance(state.cohort, at, changed, erase);
+        if reset { state.calculator.reset(); }
+        state.cohort = next;
         match action {
             Action::Behind => {
-                stays(Found::SameTime { behind: true, whole: false, parts: 0 });
+                let (behind, whole, parts) = resolution::same_time(true, false, 0);
+                stays(Found::SameTime { behind, whole, parts });
             }
             Action::Erase => {
                 state.calculator.visit(&event.header(), |_| Ok(()))?;
-                state.erased = true;
                 charges.push(reserve_row(event, memory)?);
                 let mut marker = event.clone();
                 marker.valid_time = Interval::ALL;
@@ -160,5 +165,6 @@ fn resolve_row(
         }
         Ok(())
     })?;
-    Ok(Found::SameTime { behind: false, whole, parts: parts.staying() })
+    let (behind, whole, parts) = resolution::same_time(false, whole, parts.staying());
+    Ok(Found::SameTime { behind, whole, parts })
 }

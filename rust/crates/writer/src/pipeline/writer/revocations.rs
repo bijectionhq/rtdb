@@ -10,6 +10,11 @@ use rtdb_effects::HeldSince;
 
 use super::*;
 
+#[path = "revocations_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod revocations_step;
+use revocations_step as step;
+
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How long a writer goes without a read of the revocations before an operator hears of it, and hears of it again.
 const UNSEEN_TOLD_EVERY: Duration = Duration::from_secs(3 * 60);
@@ -35,7 +40,8 @@ impl Unseen {
 
     /// The time without a read, once an operator must hear of it.
     fn tell(&mut self, clock: &dyn Monotonic) -> Option<Duration> {
-        if self.told.as_ref().unwrap_or(&self.since).elapsed(clock) < UNSEEN_TOLD_EVERY { return None; }
+        let base = step::warning_base(&self.since, self.told.as_ref());
+        if !step::warning_due(base.elapsed(clock).as_nanos(), UNSEEN_TOLD_EVERY.as_nanos()) { return None; }
         self.told = Some(HeldSince::now(clock));
         Some(self.since.elapsed(clock))
     }
@@ -47,9 +53,10 @@ impl RevocationPoll {
     }
 
     pub(super) fn bind(&mut self, database: &WriterCore) {
-        let epoch = database.authority().ok()
-            .filter(|_| database.options.principal_revocations.is_some() && !database.seat.phase.parking());
-        if self.epoch.map(|held| held.epoch) != epoch.map(|held| held.epoch) {
+        let epoch = step::binding(
+            database.authority().ok(), database.options.principal_revocations.is_some(), database.seat.phase.parking(),
+        );
+        if step::rebind(self.epoch.map(|held| held.epoch.0), epoch.map(|held| held.epoch.0)) {
             self.epoch = epoch;
             self.read = None;
             self.due = database.monotonic().now();
@@ -61,31 +68,39 @@ impl RevocationPoll {
         let Some(epoch) = self.epoch else { return pending().await };
         let clock = database.monotonic();
         loop {
-            let read = match &mut self.read {
-                Some(read) => read,
-                None => {
-                    clock.sleep_until(self.due).await;
-                    self.read.insert(database.observe_principal_revocations())
-                }
-            };
-            let result = read.await;
-            self.read = None;
-            self.due = clock.now() + POLL_INTERVAL;
-            match &result {
-                Ok(_) => self.unseen = Some(Unseen::from_now(clock.as_ref())),
-                // The writer goes on: to refuse would stop sound work while the store of Control's registers is away.
-                Err(error) => if let Some(unread) = self.unseen.as_mut().and_then(|unseen| unseen.tell(clock.as_ref())) {
-                    tracing::error!(target: "rtdb::incident", database = %database.options.database, code = error.code.name,
-                        seconds = unread.as_secs(), "The writer of this database can not read the recorded revocations. A principal \
-                         revoked since the last read can still write and claim fences here. The warnings before this line name the cause");
-                },
-            }
+            let result = self.read_once(database, clock.as_ref()).await;
+            self.record_read(database, clock.as_ref(), &result);
             if let Ok(ref observed) = result
-                && !database.revocation_head().and_then(|head| head.meta.principal_revocations().delta(observed))
-                    .is_ok_and(|delta| delta.is_none())
+                && step::deliver(database.revocation_head().and_then(|head| head.meta.principal_revocations().delta(observed)))
             {
                 return (epoch, result);
             }
+        }
+    }
+
+    async fn read_once(&mut self, database: &WriterCore, clock: &dyn Monotonic) -> Observation {
+        let read = match &mut self.read {
+            Some(read) => read,
+            None => {
+                clock.sleep_until(self.due).await;
+                self.read.insert(database.observe_principal_revocations())
+            }
+        };
+        let result = read.await;
+        self.read = None;
+        self.due = clock.now() + POLL_INTERVAL;
+        result
+    }
+
+    fn record_read(&mut self, database: &WriterCore, clock: &dyn Monotonic, result: &Observation) {
+        match result {
+            Ok(_) => self.unseen = Some(Unseen::from_now(clock)),
+            // The writer goes on: to refuse would stop sound work while the store of Control's registers is away.
+            Err(error) => if let Some(unread) = self.unseen.as_mut().and_then(|unseen| unseen.tell(clock)) {
+                tracing::error!(target: "rtdb::incident", database = %database.options.database, code = error.code.name,
+                    seconds = unread.as_secs(), "The writer of this database can not read the recorded revocations. A principal \
+                     revoked since the last read can still write and claim fences here. The warnings before this line name the cause");
+            },
         }
     }
 }
@@ -99,16 +114,15 @@ impl WriterCore {
         let reader = self.options.principal_revocations.clone();
         let cell = self.db_log.seat().map(|seat| rtdb_store::register::Cell::new(seat.log.scope().cell.as_str()));
         Box::pin(async move {
-            let reader = reader.ok_or_else(unavailable)?;
-            let cell = cell.ok_or_else(no_writer)?;
+            let (reader, cell) = step::read_source(reader, cell).map_err(|missing| match missing {
+                step::Missing::Reader => unavailable(),
+                step::Missing::Seat => no_writer(),
+            })?;
             let observation = reader.read_principal_revocations(&cell).await.map_err(|error| {
                 tracing::warn!(code = %error.code, "Could not read the cell revocation prefix");
                 unavailable()
             })?;
-            if observation.cell() != cell.as_str() {
-                return Err(unavailable());
-            }
-            Ok(observation)
+            step::for_cell(observation.cell() == cell.as_str(), observation).ok_or_else(unavailable)
         })
     }
 

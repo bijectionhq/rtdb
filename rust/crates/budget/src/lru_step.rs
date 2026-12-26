@@ -1,0 +1,68 @@
+//! The weights and ages of a least-recently-used cache.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// What an entry of a stated weight takes from the budget. None is free, so the budget bounds the number of entries.
+pub open spec fn charge(weight: usize) -> usize { if weight == 0 { 1 } else { weight } }
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == charge(weight)))]
+fn charged(weight: usize) -> usize {
+    if weight == 0 { 1 } else { weight }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> weight <= capacity))]
+fn is_admissible(weight: usize, capacity: usize) -> bool {
+    weight <= capacity
+}
+
+/// What a new entry takes, or nothing where it exceeds the whole budget and stays out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> charge(weight) <= capacity,
+    out matches Some(taken) ==> taken == charge(weight),
+))]
+pub(super) fn admitted(weight: usize, capacity: usize) -> Option<usize> {
+    let taken = charged(weight);
+    if is_admissible(taken, capacity) { Some(taken) } else { None }
+}
+
+/// Whether an entry has to go before one of `weight` fits beside what is `used`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> used + weight > capacity))]
+pub(super) fn is_crowded(used: usize, weight: usize, capacity: usize) -> bool {
+    weight > capacity || used > capacity - weight
+}
+
+/// What is used with one more entry. Where [`is_crowded`] is false, the sum is exact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    used + weight <= usize::MAX ==> out == used + weight,
+    used + weight > usize::MAX ==> out == usize::MAX,
+))]
+pub(super) fn used_with(used: usize, weight: usize) -> usize {
+    if weight <= usize::MAX - used { used + weight } else { usize::MAX }
+}
+
+/// What is used once an entry went.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    weight <= used ==> out == used - weight,
+    weight > used ==> out == 0,
+))]
+pub(super) fn used_without(used: usize, weight: usize) -> usize {
+    if weight <= used { used - weight } else { 0 }
+}
+
+/// The age of the entry used last. It is above every age given before.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    age < u128::MAX ==> out == age + 1,
+    age == u128::MAX ==> out == age,
+))]
+pub(super) fn next_age(age: u128) -> u128 {
+    if age < u128::MAX { age + 1 } else { age }
+}

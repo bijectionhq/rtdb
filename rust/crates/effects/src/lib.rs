@@ -23,6 +23,8 @@ pub mod cpu;
 pub mod deterministic;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deterministic_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod effects_step;
 pub mod entropy;
 pub mod guidance;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -49,7 +51,7 @@ pub const HOST_WALL_BEHIND: Duration = Duration::from_micros(rtdb_value::lapse::
 /// The host wall reading from which a certificate that ends at `not_after` counts as expired, because the time can then be
 /// at its end (Lean `RTDB.Trust.CertificateEnd`).
 pub fn certificate_cutoff(not_after: WallTime) -> WallTime {
-    not_after.checked_sub(HOST_WALL_BEHIND).unwrap_or(WallTime::MIN)
+    effects_step::expiry(not_after.checked_sub(HOST_WALL_BEHIND), WallTime::MIN)
 }
 
 /// Root-assembled bundle of the runtime port's parts.
@@ -142,22 +144,20 @@ impl HeldSince {
 /// The statement instant a wall reading labels (SQL `now()`): a wall-defined label, never a decision.
 #[allow(clippy::expect_used, reason = "A remainder of whole microseconds is below one second.")]
 pub fn query_instant(wall: WallTime) -> QueryInstant {
-    let micros = wall.as_micros();
-    let seconds = micros.div_euclid(1_000_000);
-    let nanos = (micros.rem_euclid(1_000_000) as u32) * 1_000;
+    let (seconds, nanos) = effects_step::query_parts(wall.as_micros());
     QueryInstant::new(seconds, nanos).expect("microsecond remainder is below one second")
 }
 
 /// The anomaly an unreadable entropy source (`bijection_effects::EntropyFailed`) raises in RTDB.
 pub fn entropy_failed(_: bijection_effects::EntropyFailed) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(errors::ENTROPY, "Could not draw random bytes from the entropy source")
+    rtdb_value::error::Anomaly::from_code(errors::ENTROPY, effects_step::entropy_message())
 }
 
 /// Why a joined task gave no answer. Tokio's own text for a [`tokio::task::JoinError`] quotes the panic, which can quote a
 /// row, a key or a statement, so a refusal or a log line takes this text and never that one. The panic hook prints where
 /// the panic happened.
 pub fn task_stopped(error: &tokio::task::JoinError) -> &'static str {
-    if error.is_panic() { "The task panicked" } else { "The task was cancelled" }
+    effects_step::stop_message(error.is_panic())
 }
 
 /// Yields the current async task to the executor once.
@@ -201,6 +201,16 @@ mod tests {
         fn now(&self) -> WallTime {
             WallTime::from_micros(self.0.load(Ordering::Relaxed))
         }
+    }
+
+    #[test]
+    fn query_labels_use_the_floor_second_across_the_epoch() {
+        for micros in [i64::MIN, -1_000_001, -1_000_000, -1, 0, 1, 999_999, 1_000_000, i64::MAX] {
+            let instant = query_instant(WallTime::from_micros(micros));
+            assert_eq!(instant.seconds(), micros.div_euclid(1_000_000));
+            assert_eq!(instant.nanos(), micros.rem_euclid(1_000_000) as u32 * 1_000);
+        }
+        assert_eq!(certificate_cutoff(WallTime::MIN), WallTime::MIN);
     }
 
     #[test]

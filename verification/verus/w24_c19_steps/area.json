@@ -1,0 +1,804 @@
+{
+  "summary": "Replay counters, resampling, retirement reachability, point transitions and ordered range scratch.",
+  "caller_sources": [
+    "rust/crates/tx/src/unexplained.rs",
+    "rust/crates/typed/src/series_resample.rs",
+    "rust/crates/erasure/src/passes/collection/retirement_seals.rs",
+    "rust/crates/typed/src/changes/transition.rs",
+    "rust/crates/typed/src/read/analytics.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::unexplained_step::at_capacity": "rust/crates/tx/src/unexplained_step.rs",
+    "proof::unexplained_step::admission": "rust/crates/tx/src/unexplained_step.rs",
+    "proof::unexplained_step::empty": "rust/crates/tx/src/unexplained_step.rs",
+    "proof::unexplained_step::include": "rust/crates/tx/src/unexplained_step.rs",
+    "proof::unexplained_step::reportable": "rust/crates/tx/src/unexplained_step.rs",
+    "proof::unexplained_step::increment": "rust/crates/tx/src/unexplained_step.rs",
+    "proof::unexplained_step::charge": "rust/crates/tx/src/unexplained_step.rs",
+    "proof::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
+    "proof::series_resample_step::valid_gap": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::series_resample_step::accepts": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::series_resample_step::before": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::series_resample_step::after": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::series_resample_step::can_interpolate": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::series_resample_step::difference": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::series_resample_step::fraction": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::series_resample_step::grid_payload": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::series_resample_step::held_bytes": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::retirement_seals_step::holds": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+    "proof::retirement_seals_step::lost": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+    "proof::retirement_seals_step::visited": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+    "proof::retirement_seals_step::initial": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+    "proof::retirement_seals_step::with_wait": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+    "proof::retirement_seals_step::with_loss": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+    "proof::retirement_seals_step::mark_for": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+    "proof::retirement_seals_step::advance": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+    "proof::transition_step::stable_number": "rust/crates/typed/src/changes/transition_step.rs",
+    "proof::transition_step::stable_point": "rust/crates/typed/src/changes/transition_step.rs",
+    "proof::transition_step::stable_member": "rust/crates/typed/src/changes/transition_step.rs",
+    "proof::transition_step::same_address": "rust/crates/typed/src/changes/transition_step.rs",
+    "proof::transition_step::source_allowed": "rust/crates/typed/src/changes/transition_step.rs",
+    "proof::transition_step::clear_action": "rust/crates/typed/src/changes/transition_step.rs",
+    "proof::transition_step::selection_allowed": "rust/crates/typed/src/changes/transition_step.rs",
+    "proof::transition_step::bindable": "rust/crates/typed/src/changes/transition_step.rs",
+    "proof::analytics_step::plus": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::analytics_step::triple": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::analytics_step::widest": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::analytics_step::range_charge": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::analytics_step::ceiling": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::analytics_step::field_charge": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::analytics_step::projectable": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::analytics_step::append_column": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::analytics_step::scalar": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::analytics_step::bitmap_bytes": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::laws::duplicates_never_displace_a_record": "verification/verus/w24_c19_steps/laws.rs",
+    "proof::laws::absent_kinds_and_full_counters_never_advance": "verification/verus/w24_c19_steps/laws.rs",
+    "proof::laws::only_an_observation_has_both_timestamps": "verification/verus/w24_c19_steps/laws.rs",
+    "proof::laws::interpolation_partitions_the_interval": "verification/verus/w24_c19_steps/laws.rs",
+    "proof::laws::a_second_visit_stops": "verification/verus/w24_c19_steps/laws.rs",
+    "proof::laws::loss_and_wait_commute": "verification/verus/w24_c19_steps/laws.rs",
+    "proof::laws::binding_a_selected_scalar_requires_its_place_and_bits": "verification/verus/w24_c19_steps/laws.rs",
+    "proof::laws::a_range_reserves_both_endpoints": "verification/verus/w24_c19_steps/laws.rs",
+    "proof::laws::splitting_a_saturating_charge_preserves_the_total": "verification/verus/w24_c19_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c19_unexplained_at_capacity": {
+      "defect": "Fails to evict at exact capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "find": "    len >= limit\n",
+          "replace": "    len > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "function": "at_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_unexplained_admission": {
+      "defect": "Replaces an entry on a duplicate replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "find": "    if seen { return Admission::Duplicate; }\n",
+          "replace": "    if seen { return Admission::Replace; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_unexplained_empty": {
+      "defect": "Records a put before seeing a change.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "find": "    Kinds { put: false, erase: false, drop: false, remove: false }\n",
+          "replace": "    Kinds { put: true, erase: false, drop: false, remove: false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_unexplained_include": {
+      "defect": "Charges erases as drops.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "find": "        Kind::Erase => next.erase = true,\n",
+          "replace": "        Kind::Erase => next.drop = true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "function": "include",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_unexplained_reportable": {
+      "defect": "Suppresses a remove-only incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "find": "    kinds.put || kinds.erase || kinds.drop || kinds.remove\n",
+          "replace": "    kinds.put || kinds.erase || kinds.drop\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "function": "reportable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_unexplained_increment": {
+      "defect": "Resets a saturated counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "find": "    if total == u64::MAX { total } else { total + 1 }\n",
+          "replace": "    if total == u64::MAX { 0 } else { total + 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "function": "increment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_unexplained_charge": {
+      "defect": "Charges a kind absent from the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "find": "    if present { increment(total) } else { total }\n",
+          "replace": "    increment(total)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_unexplained_tally": {
+      "defect": "Uses put membership to charge the drop counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "find": "        drop: charge(old_counts.drop, kinds.drop),\n",
+          "replace": "        drop: charge(old_counts.drop, kinds.put),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/unexplained_step.rs",
+          "function": "tally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_series_resample_valid_gap": {
+      "defect": "Admits a zero gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "find": "    gap > 0\n",
+          "replace": "    gap >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "function": "valid_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_series_resample_accepts": {
+      "defect": "Accepts the excluded end of the axis.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "find": "    advances && at != i64::MAX\n",
+          "replace": "    advances\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_series_resample_before": {
+      "defect": "Loses the before timestamp of an observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "find": "    if sample <= at { Some(sample) } else { None }\n",
+          "replace": "    if sample < at { Some(sample) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_series_resample_after": {
+      "defect": "Loses the after timestamp of an observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "find": "    if sample >= at { Some(sample) } else { None }\n",
+          "replace": "    if sample > at { Some(sample) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_series_resample_can_interpolate": {
+      "defect": "Interpolates with one nonfinite endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "find": "    first_finite && last_finite\n",
+          "replace": "    first_finite || last_finite\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "function": "can_interpolate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_series_resample_difference": {
+      "defect": "Reverses the signed time difference.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "find": "    end as i128 - start as i128\n",
+          "replace": "    start as i128 - end as i128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "function": "difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_series_resample_fraction": {
+      "defect": "Measures from the wrong end of the interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "find": "    (difference(start, at), difference(start, end))\n",
+          "replace": "    (difference(at, end), difference(start, end))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "function": "fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_series_resample_grid_payload": {
+      "defect": "Charges one byte per instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "find": "    count * 8\n",
+          "replace": "    count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "function": "grid_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_series_resample_held_bytes": {
+      "defect": "Omits the inline value from the charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "find": "    (header + payload) as u64\n",
+          "replace": "    payload as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "function": "held_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_retirement_seals_holds": {
+      "defect": "Treats unmarked objects as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "        None | Some(Mark::Unfollowed) => false,\n",
+          "replace": "        None | Some(Mark::Unfollowed) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_retirement_seals_lost": {
+      "defect": "Forgets a missing successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "        Some(Mark::Unfollowed) | Some(Mark::Both) => true,\n",
+          "replace": "        Some(Mark::Unfollowed) | Some(Mark::Both) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "function": "lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_retirement_seals_visited": {
+      "defect": "Stops a wait traversal at an unrelated loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "        Reason::Wait => holds(mark),\n",
+          "replace": "        Reason::Wait => lost(mark),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "function": "visited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_retirement_seals_initial": {
+      "defect": "Seeds a missing chain as a temporary wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "        Reason::Loss => Mark::Unfollowed,\n",
+          "replace": "        Reason::Loss => Mark::Waiting,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_retirement_seals_with_wait": {
+      "defect": "Adding a wait clears loss evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "    if lost(mark) { Mark::Both } else { initial(Reason::Wait) }\n",
+          "replace": "    Mark::Waiting\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "function": "with_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_retirement_seals_with_loss": {
+      "defect": "Adding loss clears a wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "    if holds(mark) { Mark::Both } else { initial(Reason::Loss) }\n",
+          "replace": "    Mark::Unfollowed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "function": "with_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_retirement_seals_mark_for": {
+      "defect": "Extends a loss path with the wrong reason.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "        Reason::Loss => with_loss(previous),\n",
+          "replace": "        Reason::Loss => with_wait(previous),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "function": "mark_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_retirement_seals_advance": {
+      "defect": "Expands visited nodes and stops at fresh ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "    if visited(previous, reason) { return None; }\n",
+          "replace": "    if !visited(previous, reason) { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_transition_stable_number": {
+      "defect": "Admits NaNs as stable numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "find": "    !nan\n",
+          "replace": "    nan\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "function": "stable_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_transition_stable_point": {
+      "defect": "Ignores latitude NaNs.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "find": "    stable_number(lon_nan) && stable_number(lat_nan)\n",
+          "replace": "    stable_number(lon_nan)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "function": "stable_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_transition_stable_member": {
+      "defect": "Equates a null member with an omitted one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "find": "    stable && !null\n",
+          "replace": "    stable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "function": "stable_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_transition_same_address": {
+      "defect": "Accepts the same id in another place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "find": "    place && id\n",
+          "replace": "    id\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "function": "same_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_transition_source_allowed": {
+      "defect": "Checks source eligibility against a different table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "find": "    table && source\n",
+          "replace": "    source\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "function": "source_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_transition_clear_action": {
+      "defect": "Accepts a non-point action.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "find": "        Edit::Other => false,\n",
+          "replace": "        Edit::Other => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "function": "clear_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_transition_selection_allowed": {
+      "defect": "Binds an edit outside the selected places.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "find": "    projection && table && place\n",
+          "replace": "    projection && table\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "function": "selection_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_transition_bindable": {
+      "defect": "Binds an image of the wrong shape.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "find": "    clear && shape\n",
+          "replace": "    clear\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "function": "bindable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_plus": {
+      "defect": "Drops a saturated scratch charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    if b > usize::MAX - a { usize::MAX } else { a + b }\n",
+          "replace": "    if b > usize::MAX - a { 0 } else { a + b }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_triple": {
+      "defect": "Reserves only two copies of decoded data.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    plus(plus(bytes, bytes), bytes)\n",
+          "replace": "    plus(bytes, bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "triple",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_widest": {
+      "defect": "Chooses the shorter endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    if endpoint > key { endpoint } else { key }\n",
+          "replace": "    if endpoint < key { endpoint } else { key }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "widest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_range_charge": {
+      "defect": "Omits the upper bound suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    let end = widest(high, plus(entry, 1));\n",
+          "replace": "    let end = widest(high, entry);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "range_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_ceiling": {
+      "defect": "Omits field overhead from the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    plus(plus(base, fields), triple(entry))\n",
+          "replace": "    plus(base, triple(entry))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_field_charge": {
+      "defect": "Counts only one copy of a field.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    256 + name + 3 * payload\n",
+          "replace": "    256 + name + payload\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "field_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_projectable": {
+      "defect": "Projects a non-field reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    vectorized && fields_only\n",
+          "replace": "    vectorized\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "projectable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_append_column": {
+      "defect": "Allows a seventeenth projected field.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    supported && count < 16\n",
+          "replace": "    supported && count <= 16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "append_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_scalar": {
+      "defect": "Projects singletons through Arrow.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    columns == 0 || rows == 1\n",
+          "replace": "    columns == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c19_analytics_bitmap_bytes": {
+      "defect": "Truncates the final partial bitmap byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "find": "    if rows % 8 == 0 { full } else { full + 1 }\n",
+          "replace": "    full\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "function": "bitmap_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

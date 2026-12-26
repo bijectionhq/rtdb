@@ -2,6 +2,11 @@ use rtdb_store::register::{Domain, GrantClass, RegisterFamily, RegisterKey, Writ
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
+#[path = "pool_domain_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_domain_step;
+use pool_domain_step as step;
+
 /// The storage domain a pool serves.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,8 +52,11 @@ impl std::fmt::Display for StorageBinding {
 impl StorageBinding {
     /// A storage domain whose media live in this process's memory.
     pub fn in_memory(domain: impl Into<String>) -> Self {
-        let name = |medium: &str| format!("memory:{medium}");
-        let media = MediaNames { objects: name("objects"), primary_keys: name("primary"), replica_keys: name("secondary") };
+        let media = MediaNames {
+            objects: step::memory_objects().into(),
+            primary_keys: step::memory_keys(false).into(),
+            replica_keys: step::memory_keys(true).into(),
+        };
         Self { domain: Domain::new(domain), media }
     }
 }
@@ -59,10 +67,10 @@ impl MediaNames {
         GrantClass::DomainMutable,
         WriteDiscipline::CreateThenDelete,
         rtdb_store::register_owner!(persisted "rtdb-cell"),
-        "domain-media",
-        1,
+        step::media_family(),
+        step::media_format(),
     );
-    pub const KEY_SUFFIX: &'static str = "names";
+    pub const KEY_SUFFIX: &'static str = step::media_suffix();
 
     pub fn key(domain: &Domain) -> Result<RegisterKey> {
         Self::FAMILY.key(domain.as_str(), &[Self::KEY_SUFFIX])
@@ -74,10 +82,10 @@ impl PoolDomainRecord {
         GrantClass::PoolCreateOnly,
         WriteDiscipline::CreateThenDelete,
         rtdb_store::register_owner!(persisted "rtdb-cell"),
-        "pool-domain",
-        3,
+        step::pool_family(),
+        step::pool_format(),
     );
-    pub const KEY_SUFFIX: &'static str = "domain";
+    pub const KEY_SUFFIX: &'static str = step::pool_suffix();
 
     pub fn key(pool: &str) -> Result<RegisterKey> {
         Self::FAMILY.key(pool, &[Self::KEY_SUFFIX])

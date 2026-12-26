@@ -16,6 +16,11 @@ use crate::serving::Attachment;
 use rtdb_database::serving::{HostedDatabase, ServingAttachment};
 use bijection_effects::WallClock;
 
+#[path = "database_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod database_step;
+use database_step::{self as step, Refusal};
+
 pub(crate) struct HostedServingAttachment {
     pub driver: Arc<Attachment>,
     pub token: Arc<AttachmentGeneration>,
@@ -53,7 +58,7 @@ impl Database {
         partition_columns: &[String],
         options: &std::collections::BTreeMap<String, rtdb_value::value::Value>,
     ) -> Result<Vec<u8>> {
-        let codec = self.side_indexes.spec(kind).ok_or_else(|| {
+        let codec = step::codec(self.side_indexes.spec(kind)).map_err(|()| {
             Anomaly::from_code(crate::errors::UNKNOWN_KIND, format!("No side-index spec codec is registered for kind '{kind}'"))
         })?;
         codec.validate(table, name, columns, partition_columns, options)
@@ -61,7 +66,7 @@ impl Database {
     pub(crate) fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.attachment_generation }
     pub fn serving(&self) -> &Attachment { self.serving.as_ref() }
 
-    pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.placed().database_id()) }
+    pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.database_id()) }
 
     pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.serving.placed().read_tokens() }
 
@@ -73,9 +78,9 @@ impl Database {
     /// Distinguishes this attachment from every other attachment this process has opened, including later ones under the same name.
     pub fn attachment(&self) -> u64 { self.attachment }
     pub fn fragment_origin(&self) -> &rtdb_query_scan::FragmentOrigin { &self.fragment_origin }
-    pub fn cache_bytes(&self) -> u64 { self.storage.pool_retained_bytes() as u64 }
+    pub fn cache_bytes(&self) -> u64 { step::retained_bytes(self.storage.pool_retained_bytes()) }
     pub(crate) fn query_cpu_tracker(&self) -> Option<Arc<rtdb_query::QueryCpu>> {
-        Some(Arc::clone(&self.query_cpu)).filter(|counter| counter.is_observed())
+        step::tracker(Arc::clone(&self.query_cpu), self.query_cpu.is_observed())
     }
     pub fn submitted_bytes(&self) -> u64 { self.submitted_bytes.load(Ordering::Relaxed) }
     pub fn storage(&self) -> &DatabaseFiles { &self.storage }
@@ -84,14 +89,14 @@ impl Database {
     }
 
     pub(crate) fn require_writable(&self) -> Result<()> {
-        if self.cancellation.is_cancelled() { return Err(closed()); }
-        if self.serving.placed().is_stateless_analytical() {
-            return Err(Anomaly::from_code(
+        let analytical = (!self.cancellation.is_cancelled()).then(|| self.serving.placed().is_stateless_analytical());
+        step::write_access(analytical).map_err(|reason| match reason {
+            Refusal::Closed => closed(),
+            Refusal::ReadOnly => Anomaly::from_code(
                 crate::errors::READ_ONLY_TX,
                 "Stateless analytical reader holds no writer tenure and refuses write statements",
-            ));
-        }
-        Ok(())
+            ),
+        })
     }
 }
 
@@ -163,12 +168,16 @@ impl DatabaseFactory {
             side_indexes: Arc::clone(&self.side_indexes),
             cancellation: cancellation.clone(), default_timezone: self.options.default_timezone.clone(),
             execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() });
-        let fragment_origin = rtdb_query_scan::FragmentOrigin { database: driver.placed().database_id() };
+        let placed = driver.placed().database_id();
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
+        let ticket = ATTACHMENTS.fetch_add(1, Ordering::Relaxed);
+        let opening = step::opening(ticket, placed, rtdb_effects::entropy::random_uuid_bytes());
+        let fragment_origin = rtdb_query_scan::FragmentOrigin { database: opening.fragment };
         Ok(Arc::new(Database {
-            attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), name, storage, resolve, memory,
+            attachment: opening.attachment, protected_equality_epoch: uuid::Uuid::from_bytes(opening.equality),
+            name, storage, resolve, memory,
             serving: driver, attachment_generation: token,
-            submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin,
+            submitted_bytes: AtomicU64::new(opening.submitted), query_cpu, fragment_origin,
             side_indexes: Arc::clone(&self.side_indexes), interactive_conflicts: Arc::clone(&self.interactive_conflicts),
             cancellation,
         }))

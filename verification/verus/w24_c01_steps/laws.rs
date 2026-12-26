@@ -1,0 +1,54 @@
+//! Composition laws for the decisions used by the four production callers.
+
+use vstd::prelude::*;
+
+verus! {
+
+/// Two headers that state one length are one header, so a protocol name has one encoding.
+proof fn a_length_has_one_header(high: u8, low: u8, other_high: u8, other_low: u8)
+    requires frame_step::stated(high, low) == frame_step::stated(other_high, other_low),
+    ensures high == other_high, low == other_low,
+{
+}
+
+/// A frame that a writer keeps within the limit is one that a reader with the same limit takes, and its name ends within it.
+proof fn a_written_frame_is_admitted(protocol: nat, body: nat, limit: int)
+    requires frame_step::framed(protocol as int, body as int) <= limit,
+    ensures
+        frame_step::admitted(frame_step::framed(protocol as int, body as int), limit),
+        2 + protocol <= frame_step::framed(protocol as int, body as int),
+{
+}
+
+/// The room for a request does not depend on whether a tag or the next row is charged first.
+proof fn a_charge_ignores_the_order_of_rows_and_tags(held: int, name: int, key: int, value: int)
+    ensures
+        otlp_step::with_tag(otlp_step::with_row(held, name), key, value)
+            == otlp_step::with_row(otlp_step::with_tag(held, key, value), name),
+{
+}
+
+/// One more observation in the overflow bucket counts once.
+proof fn a_last_bucket_adds_its_observations(buckets: Seq<u64>, last: u64)
+    ensures otlp_step::total(buckets.push(last)) == otlp_step::total(buckets) + last,
+{
+    assert(buckets.push(last).drop_last() =~= buckets);
+}
+
+/// A batch never fails more points than it had, whatever a destination says.
+proof fn a_batch_fails_no_more_than_it_sent(count: u64, rejected: u64)
+    ensures otlp_step::refused(count, rejected) <= count,
+{
+}
+
+
+
+
+/// A page that is archived below one tip stays archived when the journal goes on.
+proof fn an_archived_page_stays_archived(last: u64, tip: u64, later: u64)
+    requires feed_step::archived(last, tip), tip <= later,
+    ensures feed_step::archived(last, later),
+{
+}
+
+}

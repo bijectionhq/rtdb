@@ -1,0 +1,613 @@
+{
+  "summary": "Pure decisions for family directories, erase notices, asked maintenance passes, the served-log watch, native request refusals and reservation limits.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/local/family.rs",
+    "rust/crates/catalog/src/taint.rs",
+    "rust/crates/cell/src/agent/asked_passes.rs",
+    "rust/crates/host/src/logkeeper_logs/served_watch.rs",
+    "rust/crates/native-api/src/grpc/request_codec.rs",
+    "rust/crates/cell-records/src/records/reservation_limits.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::family_step::names_scope": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::first_sequence": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::next_sequence": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::is_published": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::stops_at": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::may_go_on": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::roster_is_whole": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::roster_form": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::needs_no_key": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::is_identified": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::owes_turn": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::taint_step::adds_nothing": "rust/crates/catalog/src/taint/taint_step.rs",
+    "proof::taint_step::entry_over": "rust/crates/catalog/src/taint/taint_step.rs",
+    "proof::taint_step::owed_where": "rust/crates/catalog/src/taint/taint_step.rs",
+    "proof::taint_step::taints_anew": "rust/crates/catalog/src/taint/taint_step.rs",
+    "proof::taint_step::leaves_rows_at_first": "rust/crates/catalog/src/taint/taint_step.rs",
+    "proof::asked_passes_step::slot_of": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+    "proof::asked_passes_step::asker_of": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+    "proof::asked_passes_step::is_recent": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+    "proof::asked_passes_step::stays": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+    "proof::asked_passes_step::admits_local": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+    "proof::asked_passes_step::was_heard": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+    "proof::asked_passes_step::answers_in_time": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+    "proof::served_watch_step::same_break": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+    "proof::served_watch_step::was_told": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+    "proof::served_watch_step::lasts": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+    "proof::served_watch_step::owes_word": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+    "proof::served_watch_step::break_told": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+    "proof::served_watch_step::shown": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+    "proof::served_watch_step::gauge_bytes": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+    "proof::request_codec_step::names_key": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
+    "proof::request_codec_step::needs_words": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
+    "proof::reservation_limits_step::provision_of": "rust/crates/cell-records/src/records/reservation_limits/reservation_limits_step.rs",
+    "proof::reservation_limits_step::ceiling_of": "rust/crates/cell-records/src/records/reservation_limits/reservation_limits_step.rs",
+    "proof::reservation_limits_step::edit_fault": "rust/crates/cell-records/src/records/reservation_limits/reservation_limits_step.rs",
+    "proof::laws::a_turn_is_always_readable": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::no_sequence_is_used_twice": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::only_a_known_image_ends_a_doubt": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::a_family_without_a_member_reads_back": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::an_erase_owes_one_entry": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::an_erase_of_a_subject_keeps_its_rows": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::only_catalog_jobs_share_a_slot": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::a_forgotten_failure_stays_forgotten": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::a_known_break_is_told_once": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::a_new_break_is_told_again": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::limits_come_from_the_birth_alone": "verification/verus/w24_c02_steps/laws.rs",
+    "proof::laws::an_edit_needs_a_route_and_room": "verification/verus/w24_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c02_family_names_scope": {
+      "defect": "Takes the zero scope for a family.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "-> bool { scope != 0 }",
+          "replace": "-> bool { scope == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "names_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_first_sequence": {
+      "defect": "Starts a new directory at a sequence that a reader takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "fn first_sequence() -> u64 { 0 }",
+          "replace": "fn first_sequence() -> u64 { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "first_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_next_sequence": {
+      "defect": "Publishes two turns under one sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "if sequence < u64::MAX { Some(sequence + 1) } else { None }\n}\n\n/// Whether an image",
+          "replace": "if sequence < u64::MAX { Some(sequence) } else { None }\n}\n\n/// Whether an image"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "next_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_is_published": {
+      "defect": "Takes an image without a sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "-> bool { sequence != 0 }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "is_published",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_stops_at": {
+      "defect": "Goes on after a replacement whose end is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "        Moment::Staged | Moment::Ended => true,\n        Moment::Opened | Moment::Landed => false,\n",
+          "replace": "        Moment::Ended => true,\n        Moment::Staged | Moment::Opened | Moment::Landed => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "stops_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_may_go_on": {
+      "defect": "Lets a stopped owner publish.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "-> bool { !stopped }",
+          "replace": "-> bool { stopped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "may_go_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_roster_is_whole": {
+      "defect": "Publishes a turn that leaves a member out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "-> bool { members == keys && keys == known }\n\n/// Which",
+          "replace": "-> bool { members == keys }\n\n/// Which"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "roster_is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_roster_form": {
+      "defect": "Reads a family with members as a membership alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "    if keys == 0 { Roster::Directory } else { Roster::Members }\n}\n\n/// Whether",
+          "replace": "    if keys <= 1 { Roster::Directory } else { Roster::Members }\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "roster_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_needs_no_key": {
+      "defect": "Opens a membership whose live members have no key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "-> bool { known == 0 }",
+          "replace": "-> bool { known <= 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "needs_no_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_is_identified": {
+      "defect": "Takes a database under a foreign identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "-> bool { named == held }",
+          "replace": "-> bool { named != held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "is_identified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_family_owes_turn": {
+      "defect": "Leaves the recovery of a single lineage unpublished.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "-> bool { lineages != 0 }",
+          "replace": "-> bool { lineages > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "function": "owes_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_taint_adds_nothing": {
+      "defect": "Drops a single finding.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "find": "-> bool { found == 0 }",
+          "replace": "-> bool { found <= 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "function": "adds_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_taint_entry_over": {
+      "defect": "Forgets what an erase owed already.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "find": "        Some(held) => held,\n        None => empty,\n",
+          "replace": "        Some(_) => empty,\n        None => empty,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "function": "entry_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_taint_owed_where": {
+      "defect": "Owes no entry for an erase of one subject.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "find": "    if subjects > 0 { Some(rows) } else { None }\n}\n\n/// Whether",
+          "replace": "    if subjects > 1 { Some(rows) } else { None }\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "function": "owed_where",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_taint_taints_anew": {
+      "defect": "Taints only the tables that are tainted.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "find": "-> bool { !tainted }",
+          "replace": "-> bool { tainted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "function": "taints_anew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_taint_leaves_rows_at_first": {
+      "defect": "Says that a whole notice still owes rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "find": "fn leaves_rows_at_first() -> bool { false }",
+          "replace": "fn leaves_rows_at_first() -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/taint_step.rs",
+          "function": "leaves_rows_at_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_asked_slot_of": {
+      "defect": "Lets an index expiry run beside a pass and cancel its jobs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "find": "        Asked::Pass | Asked::ExpireIndex => Slot::Jobs,\n        Asked::HeldCopies => Slot::HeldCopies,\n        Asked::DamagedRoot => Slot::DamagedRoot,\n        Asked::PruneHistory => Slot::PruneHistory,\n        Asked::HoldLease => Slot::HoldLease,\n        Asked::RowExpiry => Slot::RowExpiry,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        Asked::Pass => Slot::Jobs,\n        Asked::HeldCopies => Slot::HeldCopies,\n        Asked::DamagedRoot => Slot::DamagedRoot,\n        Asked::PruneHistory => Slot::PruneHistory,\n        Asked::HoldLease => Slot::HoldLease,\n        Asked::RowExpiry | Asked::ExpireIndex => Slot::RowExpiry,\n    }\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "function": "slot_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_asked_asker_of": {
+      "defect": "Answers the due of a maintenance pass for a damaged root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "find": "        Asked::Pass => AskedBy::Maintenance,\n        Asked::ExpireIndex => AskedBy::IndexExpiry,\n        Asked::HeldCopies => AskedBy::HeldCopies,\n        Asked::DamagedRoot | Asked::PruneHistory => AskedBy::Collect,\n        Asked::HoldLease => AskedBy::Awake,\n        Asked::RowExpiry => AskedBy::RowExpiry,\n    }\n}\n\n/// Whether a failure",
+          "replace": "        Asked::Pass | Asked::DamagedRoot => AskedBy::Maintenance,\n        Asked::ExpireIndex => AskedBy::IndexExpiry,\n        Asked::HeldCopies => AskedBy::HeldCopies,\n        Asked::PruneHistory => AskedBy::Collect,\n        Asked::HoldLease => AskedBy::Awake,\n        Asked::RowExpiry => AskedBy::RowExpiry,\n    }\n}\n\n/// Whether a failure"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "function": "asker_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_asked_is_recent": {
+      "defect": "Tells a failure at the instant that it is too old.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "find": "-> bool { age < limit }",
+          "replace": "-> bool { age <= limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "function": "is_recent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_asked_stays": {
+      "defect": "Forgets a pass that still runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "find": "        Some(age) => is_recent(age, limit),\n        None => true,\n",
+          "replace": "        Some(age) => is_recent(age, limit),\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "function": "stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_asked_admits_local": {
+      "defect": "Begins a local pass beside one that runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "find": "        Some(running) => !running,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "function": "admits_local",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_asked_was_heard": {
+      "defect": "Takes the failure of other work away.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "find": "        Some(same) => same,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "function": "was_heard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_asked_answers_in_time": {
+      "defect": "Leaves the asker no time after the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "find": "-> bool { answered <= question / 2 }",
+          "replace": "-> bool { answered <= question }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+          "function": "answers_in_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_served_same_break": {
+      "defect": "Counts on over a new break.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "-> bool { seen == number }",
+          "replace": "-> bool { seen <= number }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "function": "same_break",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_served_was_told": {
+      "defect": "Takes any break seen for one that was told.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "same_break(seen, number) && told,",
+          "replace": "same_break(seen, number) || told,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "function": "was_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_served_lasts": {
+      "defect": "Waits past the instant at which an operator is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "-> bool { lasted >= after }\n\n/// Whether an operator is told now",
+          "replace": "-> bool { lasted > after }\n\n/// Whether an operator is told now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "function": "lasts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_served_owes_word": {
+      "defect": "Tells of one break again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "-> bool { lasts(lasted, after) && !told }",
+          "replace": "-> bool { lasts(lasted, after) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "function": "owes_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_served_break_told": {
+      "defect": "Lets the node end itself before an operator was told.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "    if told { Some((number, lasted)) } else { None }\n}\n\n/// What the gauge",
+          "replace": "    if told { None } else { Some((number, lasted)) }\n}\n\n/// What the gauge"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "function": "break_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_served_shown": {
+      "defect": "Shows no break where one stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "        Some(lasted) => lasted,\n",
+          "replace": "        Some(_) => none,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_served_gauge_bytes": {
+      "defect": "Reserves nothing for a reading of the gauge.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "fn gauge_bytes() -> usize { 1024 }",
+          "replace": "fn gauge_bytes() -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "function": "gauge_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_codec_names_key": {
+      "defect": "Says that the refusal of a write settles its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
+          "find": "        RequestKind::TxStatus | RequestKind::Transact => true,\n        RequestKind::Capabilities | RequestKind::Query | RequestKind::Changes => false,\n",
+          "replace": "        RequestKind::TxStatus => true,\n        RequestKind::Transact | RequestKind::Capabilities | RequestKind::Query | RequestKind::Changes => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
+          "function": "names_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_codec_needs_words": {
+      "defect": "Refuses a malformed request without saying so.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
+          "find": "        Fault::Body => true,\n",
+          "replace": "        Fault::Body => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
+          "function": "needs_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -25,6 +25,10 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turn;
 
+#[path = "fence_edits_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_edits_step;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FenceEdits {
     namespace: FenceNamespace,
@@ -44,7 +48,7 @@ impl FenceEdits {
         incarnation: FenceIncarnation,
         operations: Vec<FenceWrite>,
     ) -> Option<Self> {
-        (!operations.is_empty()).then_some(Self {
+        fence_edits_step::has_edits(operations.len()).then_some(Self {
             namespace,
             incarnation,
             operations,
@@ -67,33 +71,11 @@ impl FenceEdits {
         let mut changed = false;
         let mut keys = BTreeSet::new();
         for operation in &self.operations {
-            if let FenceWrite::Stamp { stamp, ledger: true } = operation
-                && stamp.issuer().lineage.ledger != self.incarnation.database
-            {
-                return Err(invalid("A fence ledger stamp must be written in its own ledger database"));
-            }
             if let FenceWrite::Raise { key, .. } = operation {
                 keys.insert(*key);
             }
-            let ledger = operation.ledger();
-            changed |= register
-                .record_issuer(self.namespace, operation)
-                .map_err(|_| invalid("A fence edit's issuer cannot advance the local floor"))?;
-            if let Some(issuer) = operation.issuer() {
-                changed |= register.mark_enrolled(self.namespace, ledger, issuer)
-                    .map_err(|_| invalid("A fence edit conflicts with the enrolled issuer"))?;
-            }
-            // A whole seal dominates an enrolling raise without creating another entry.
-            let sealed = matches!(operation, FenceWrite::Raise { key, .. } if register.get(FenceId { namespace: self.namespace, key: *key })
-                .is_some_and(|state| state.value == FenceValue::Sealed));
-            match turn::turn(sealed, register.is_enrolled(self.namespace, ledger)) {
-                turn::Turn::Dominated => continue,
-                turn::Turn::Unenrolled => return Err(invalid("An enrolling fence raise has no issuer")),
-                turn::Turn::Applies => {}
-            }
-            if let Some(mutation) = operation.mutation() {
-                changed |= register.apply(self.namespace, mutation, self.incarnation, at);
-            }
+            let edit = self.fold_operation(&mut register, operation, at)?;
+            changed = fence_edits_step::changed(changed, edit);
         }
         let states = keys
             .into_iter()
@@ -111,6 +93,36 @@ impl FenceEdits {
             changed,
             states,
         })
+    }
+
+    fn fold_operation(&self, register: &mut FenceRegister, operation: &FenceWrite, at: Version) -> Result<bool> {
+        let changed = self.fold_issuer(register, operation)?;
+        // A whole seal dominates an enrolling raise without creating another entry.
+        let sealed = matches!(operation, FenceWrite::Raise { key, .. } if fence_edits_step::sealed(
+            register.get(FenceId { namespace: self.namespace, key: *key }).map(|state| state.value == FenceValue::Sealed)
+        ));
+        match turn::turn(sealed, register.is_enrolled(self.namespace, operation.ledger())) {
+            turn::Turn::Dominated => return Ok(changed),
+            turn::Turn::Unenrolled => return Err(invalid("An enrolling fence raise has no issuer")),
+            turn::Turn::Applies => {}
+        }
+        let applied = operation.mutation().is_some_and(|mutation| register.apply(self.namespace, mutation, self.incarnation, at));
+        Ok(fence_edits_step::changed(changed, applied))
+    }
+
+    fn fold_issuer(&self, register: &mut FenceRegister, operation: &FenceWrite) -> Result<bool> {
+        if let FenceWrite::Stamp { stamp, ledger } = operation
+            && fence_edits_step::misplaced(*ledger, stamp.issuer().lineage.ledger == self.incarnation.database)
+        {
+            return Err(invalid("A fence ledger stamp must be written in its own ledger database"));
+        }
+        let recorded = register.record_issuer(self.namespace, operation)
+            .map_err(|_| invalid("A fence edit's issuer cannot advance the local floor"))?;
+        let enrolled = operation.issuer().map(|issuer| {
+            register.mark_enrolled(self.namespace, operation.ledger(), issuer)
+                .map_err(|_| invalid("A fence edit conflicts with the enrolled issuer"))
+        }).transpose()?;
+        Ok(fence_edits_step::issuer_changed(recorded, enrolled))
     }
 }
 
@@ -173,14 +185,20 @@ pub fn encode_fence_operation(operation: &FenceWrite) -> wire::Operation {
         }),
         FenceWrite::Stamp { stamp, .. } => Kind::Stamp(stamp_to_wire(stamp)),
     };
-    let ledger_stamp = Some(matches!(operation, FenceWrite::Stamp { ledger: true, .. }));
-    wire::Operation { kind: Some(kind), ledger_stamp }
+    wire::Operation { kind: Some(kind), ledger_stamp: ledger_field(operation) }
+}
+
+fn ledger_field(operation: &FenceWrite) -> Option<bool> {
+    fence_edits_step::ledger_field(match operation {
+        FenceWrite::Stamp { ledger, .. } => Some(*ledger),
+        FenceWrite::Raise { .. } | FenceWrite::Seal { .. } | FenceWrite::Confirm { .. } => None,
+    })
 }
 
 fn stamp_to_wire(stamp: &LineageStamp) -> fence_floors::Stamp {
     fence_floors::Stamp {
         issuer: Some(issuer_to_wire(stamp.issuer())),
-        sealed_ids_count: Some(stamp.sealed_ids().len() as u64),
+        sealed_ids_count: fence_edits_step::sealed_count(stamp.sealed_ids().len()),
         sealed_ids: stamp.sealed_ids().iter().map(|id| id.0.to_vec()).collect(),
         sealed_below: Some(stamp.sealed_below().bytes().to_vec()),
     }
@@ -189,7 +207,7 @@ fn stamp_to_wire(stamp: &LineageStamp) -> fence_floors::Stamp {
 pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> {
     use wire::operation::Kind;
     let ledger_stamp = SNAPSHOT.required(operation.ledger_stamp, "whether a fence operation is a ledger stamp")?;
-    if ledger_stamp && !matches!(&operation.kind, Some(Kind::Stamp(_))) {
+    if !fence_edits_step::valid_flag(ledger_stamp, matches!(&operation.kind, Some(Kind::Stamp(_)))) {
         return Err(invalid("Only a lineage stamp can be a ledger stamp"));
     }
     Ok(
@@ -197,42 +215,8 @@ pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> 
             .kind
             .ok_or_else(|| invalid("A fence operation must name its kind"))?
         {
-            Kind::Raise(raise) => {
-                let key = FenceKey::from_bytes(SNAPSHOT.fixed(raise.key.as_deref(), "a fence raise's key")?);
-                let issued_under = raise
-                    .issued_under
-                    .as_ref()
-                    .map(|issuer| issuer_of(Some(issuer)))
-                    .transpose()?;
-                let value = match raise.value {
-                    Some(wire::raise::Value::At(at)) => FenceValue::at(at)
-                        .ok_or_else(|| invalid("A fence raise must be positive"))?,
-                    Some(wire::raise::Value::Sealed(_)) => FenceValue::Sealed,
-                    None => return Err(invalid("A fence raise must name its value")),
-                };
-                FenceWrite::Raise {
-                    key,
-                    value,
-                    issued_under,
-                }
-            }
-            Kind::Seal(seal) => {
-                let from = FenceLineage::from_bytes(SNAPSHOT.fixed(seal.from.as_deref(), "a fence seal's lower bound")?);
-                let upper = match &seal.upper {
-                    Some(wire::seal::Upper::To(to)) => {
-                        FenceUpper::To(FenceLineage::from_bytes(SNAPSHOT.fixed(Some(to), "a fence seal's upper bound")?))
-                    }
-                    Some(wire::seal::Upper::IdEnd(_)) => FenceUpper::IdEnd,
-                    None => return Err(invalid("A fence seal must name its upper bound")),
-                };
-                let span = FenceSpan::new(from, upper).ok_or_else(|| {
-                    invalid("A fence seal must cover a nonempty range of one ledger")
-                })?;
-                FenceWrite::Seal {
-                    span,
-                    issued_under: issuer_of(seal.issued_under.as_ref())?,
-                }
-            }
+            Kind::Raise(raise) => decode_raise(raise)?,
+            Kind::Seal(seal) => decode_seal(seal)?,
             Kind::Confirm(confirm) => FenceWrite::Confirm {
                 lineage: FenceLineage::from_bytes(SNAPSHOT.fixed(confirm.lineage.as_deref(), "a fence confirmation's lineage")?),
                 issued_under: issuer_of(confirm.issued_under.as_ref())?,
@@ -243,6 +227,44 @@ pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> 
             },
         },
     )
+}
+
+fn decode_raise(raise: wire::Raise) -> Result<FenceWrite> {
+    let key = FenceKey::from_bytes(SNAPSHOT.fixed(raise.key.as_deref(), "a fence raise's key")?);
+    let issued_under = raise
+        .issued_under
+        .as_ref()
+        .map(|issuer| issuer_of(Some(issuer)))
+        .transpose()?;
+    let value = match raise.value {
+        Some(wire::raise::Value::At(at)) => FenceValue::at(at)
+            .ok_or_else(|| invalid("A fence raise must be positive"))?,
+        Some(wire::raise::Value::Sealed(_)) => FenceValue::Sealed,
+        None => return Err(invalid("A fence raise must name its value")),
+    };
+    Ok(FenceWrite::Raise {
+        key,
+        value,
+        issued_under,
+    })
+}
+
+fn decode_seal(seal: wire::Seal) -> Result<FenceWrite> {
+    let from = FenceLineage::from_bytes(SNAPSHOT.fixed(seal.from.as_deref(), "a fence seal's lower bound")?);
+    let upper = match &seal.upper {
+        Some(wire::seal::Upper::To(to)) => {
+            FenceUpper::To(FenceLineage::from_bytes(SNAPSHOT.fixed(Some(to), "a fence seal's upper bound")?))
+        }
+        Some(wire::seal::Upper::IdEnd(_)) => FenceUpper::IdEnd,
+        None => return Err(invalid("A fence seal must name its upper bound")),
+    };
+    let span = FenceSpan::new(from, upper).ok_or_else(|| {
+        invalid("A fence seal must cover a nonempty range of one ledger")
+    })?;
+    Ok(FenceWrite::Seal {
+        span,
+        issued_under: issuer_of(seal.issued_under.as_ref())?,
+    })
 }
 
 #[cfg(test)]

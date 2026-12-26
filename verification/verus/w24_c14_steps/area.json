@@ -1,0 +1,761 @@
+{
+  "summary": "Pure decisions for BM25 terms, record refusals, read footprints, point routes, staged marker reads and partition bases.",
+  "caller_sources": [
+    "rust/crates/text/src/score/mod.rs",
+    "rust/crates/value/src/record_reader.rs",
+    "rust/crates/domain/src/claim.rs",
+    "rust/crates/fold-persisted/src/persisted/point_routes.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/staged.rs",
+    "rust/crates/value/src/position.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::score_step::posting_frequency": "rust/crates/text/src/score/score_step.rs",
+    "proof::score_step::initial_weight": "rust/crates/text/src/score/score_step.rs",
+    "proof::score_step::scored_operand": "rust/crates/text/src/score/score_step.rs",
+    "proof::score_step::expanded_weight": "rust/crates/text/src/score/score_step.rs",
+    "proof::score_step::increment": "rust/crates/text/src/score/score_step.rs",
+    "proof::score_step::first_match": "rust/crates/text/src/score/score_step.rs",
+    "proof::score_step::exact_count": "rust/crates/text/src/score/score_step.rs",
+    "proof::score_step::empty_counts": "rust/crates/text/src/score/score_step.rs",
+    "proof::record_reader_step::field_failure": "rust/crates/value/src/record_reader_step.rs",
+    "proof::record_reader_step::field": "rust/crates/value/src/record_reader_step.rs",
+    "proof::record_reader_step::required": "rust/crates/value/src/record_reader_step.rs",
+    "proof::record_reader_step::fixed": "rust/crates/value/src/record_reader_step.rs",
+    "proof::record_reader_step::validate": "rust/crates/value/src/record_reader_step.rs",
+    "proof::record_reader_step::once": "rust/crates/value/src/record_reader_step.rs",
+    "proof::record_reader_step::needs_order": "rust/crates/value/src/record_reader_step.rs",
+    "proof::record_reader_step::ascending": "rust/crates/value/src/record_reader_step.rs",
+    "proof::claim_step::empty": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::combine": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::bounded": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::extend": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::merge": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::exceeds_limit": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::batch": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::iid_read": "rust/crates/domain/src/claim_step.rs",
+    "proof::point_routes_step::pool_share": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
+    "proof::point_routes_step::cache_limit": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
+    "proof::point_routes_step::route_bytes": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
+    "proof::point_routes_step::can_learn": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
+    "proof::point_routes_step::covers": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
+    "proof::point_routes_step::must_evict": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
+    "proof::point_routes_step::released": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
+    "proof::point_routes_step::retained": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
+    "proof::staged_step::needs_sort": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::has_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::marker_at": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::same_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::advance": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::continues": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::run_end": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::next_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::position_step::in_origin": "rust/crates/value/src/position_step.rs",
+    "proof::position_step::prefix_byte": "rust/crates/value/src/position_step.rs",
+    "proof::position_step::prefix": "rust/crates/value/src/position_step.rs",
+    "proof::position_step::same_width": "rust/crates/value/src/position_step.rs",
+    "proof::position_step::later_tx": "rust/crates/value/src/position_step.rs",
+    "proof::position_step::at_or_before": "rust/crates/value/src/position_step.rs",
+    "proof::position_step::earlier": "rust/crates/value/src/position_step.rs",
+    "proof::position_step::cap": "rust/crates/value/src/position_step.rs",
+    "proof::laws::absent_scoring_weight_is_the_fallback": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::counting_reaches_and_stays_at_the_limit": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::absent_fields_keep_the_kind_of_requirement": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::a_read_of_no_rows_has_no_effect": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::database_reads_are_absorbing": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::evicting_a_route_preserves_room": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::the_cache_never_exceeds_its_pool_share": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::consecutive_marker_reads_advance_to_distinct_ids": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::a_run_cannot_hide_a_different_marker": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::partition_merge_is_associative": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::a_tighter_cap_subsumes_a_looser_one": "verification/verus/w24_c14_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c14_score_posting_frequency": {
+      "defect": "Scores a posting for a negative term.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "find": "    if scores { Some(frequency) } else { None }\n",
+          "replace": "    Some(frequency)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "function": "posting_frequency",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_score_initial_weight": {
+      "defect": "Gives an excluded operand the absent weight.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "find": "    if scores { absent } else { 0 }\n",
+          "replace": "    absent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "function": "initial_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_score_scored_operand": {
+      "defect": "Installs an exact weight for a non-scoring operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "find": "        Some((index, scores)) => if scores { Some(index) } else { None },\n",
+          "replace": "        Some((index, _)) => Some(index),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "function": "scored_operand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_score_expanded_weight": {
+      "defect": "Drops a published expansion weight.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "find": "    match found { Some(bits) => bits, None => absent }\n",
+          "replace": "    absent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "function": "expanded_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_score_increment": {
+      "defect": "Fails to count the next occurrence.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "find": "    if previous == u32::MAX { previous } else { previous + 1 }\n",
+          "replace": "    previous\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "function": "increment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_score_first_match": {
+      "defect": "Starts the matched term at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "find": "    if scores { Some(1) } else { None }\n",
+          "replace": "    if scores { Some(0) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "function": "first_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_score_exact_count": {
+      "defect": "Ignores an exact occurrence.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "find": "    increment(frequencies[index])\n",
+          "replace": "    frequencies[index]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "function": "exact_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_score_empty_counts": {
+      "defect": "Counts each exact term before seeing it.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "find": "    vec![0u32; terms]\n",
+          "replace": "    vec![1u32; terms]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "function": "empty_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_record_reader_field_failure": {
+      "defect": "Loses the required width.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "find": "    match width { None => Failure::Missing, Some(n) => Failure::Width(n) }\n",
+          "replace": "    Failure::Missing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "function": "field_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_record_reader_field": {
+      "defect": "Reports a missing field as a duplicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "find": "        None => Err(field_failure(width)),\n",
+          "replace": "        None => Err(Failure::Duplicate),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "function": "field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_record_reader_required": {
+      "defect": "Requires a width for a field with no width constraint.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "find": "    field(value, None)\n",
+          "replace": "    field(value, Some(0))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_record_reader_fixed": {
+      "defect": "Drops the width from a failed fixed field.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "find": "    field(value, Some(N))\n",
+          "replace": "    field(value, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "function": "fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_record_reader_validate": {
+      "defect": "Suppresses a failed entry check.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "find": "    if valid { Ok(()) } else { Err(failure) }\n",
+          "replace": "    Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "function": "validate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_record_reader_once": {
+      "defect": "Refuses a new entry and accepts a repeated one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "find": "    validate(new, Failure::Duplicate)\n",
+          "replace": "    validate(!new, Failure::Duplicate)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "function": "once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_record_reader_needs_order": {
+      "defect": "Skips the sole comparison of a pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "find": "    count > 1\n",
+          "replace": "    count > 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "function": "needs_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_record_reader_ascending": {
+      "defect": "Reports disorder as a duplicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "find": "    validate(ordered, Failure::Unordered)\n",
+          "replace": "    validate(ordered, Failure::Duplicate)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_reader_step.rs",
+          "function": "ascending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_claim_empty": {
+      "defect": "Mistakes a singleton for the empty footprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    count == 0\n",
+          "replace": "    count == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_claim_combine": {
+      "defect": "Loses existing regions on a nonempty union.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    if empty(held) { Merge::Take(new) } else { Merge::Union(old, new) }\n",
+          "replace": "    Merge::Take(new)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "combine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_claim_bounded": {
+      "defect": "Rebuilds the union for an empty read.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    if empty(new.1) { Merge::Keep } else { combine(old.0, new.0, old.1) }\n",
+          "replace": "    combine(old.0, new.0, old.1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_claim_extend": {
+      "defect": "Discards a database-wide read.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    match read { Some(new) => bounded(old, new), None => Merge::Database }\n",
+          "replace": "    match read { Some(new) => bounded(old, new), None => Merge::Keep }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_claim_merge": {
+      "defect": "Replaces an already database-wide footprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    match held { Some(old) => extend(old, read), None => Merge::Keep }\n",
+          "replace": "    match held { Some(old) => extend(old, read), None => Merge::Database }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_claim_exceeds_limit": {
+      "defect": "Coarsens the last permitted row.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    limit < count\n",
+          "replace": "    limit <= count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "exceeds_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_claim_batch": {
+      "defect": "Retains a batch over the table limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    if exceeds_limit(count, limit) { Batch::Table } else { Batch::Rows(rows) }\n",
+          "replace": "    Batch::Rows(rows)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_claim_iid_read": {
+      "defect": "Issues a row read for an empty batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    if empty(count) { None } else { Some(batch(rows, count, limit)) }\n",
+          "replace": "    Some(batch(rows, count, limit))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "iid_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_staged_needs_sort": {
+      "defect": "Leaves a pair of markers unordered.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "    count > 1\n",
+          "replace": "    count > 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "function": "needs_sort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_staged_has_marker": {
+      "defect": "Treats the end of the batch as a marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "    index < count\n",
+          "replace": "    index <= count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "function": "has_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_staged_marker_at": {
+      "defect": "Drops a marker at an in-bounds index.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "    if has_marker(index, ids.len()) { Some(ids[index]) } else { None }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "function": "marker_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_staged_same_marker": {
+      "defect": "Coalesces different marker reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "    match candidate { Some(value) => value == id, None => false }\n",
+          "replace": "    match candidate { Some(value) => value != id, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "function": "same_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_staged_advance": {
+      "defect": "Does not consume a marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "    index + 1\n",
+          "replace": "    index\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_staged_continues": {
+      "defect": "Stops in the middle of a run.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "    same_marker(marker_at(ids, index), id)\n",
+          "replace": "    !same_marker(marker_at(ids, index), id)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_staged_run_end": {
+      "defect": "Leaves the first marker of a run unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "    end\n",
+          "replace": "    start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "function": "run_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_staged_next_marker": {
+      "defect": "Reuses the current cursor after emitting a marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "        Some(id) => Some((id, run_end(ids, start, id))),\n",
+          "replace": "        Some(id) => Some((id, start)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "function": "next_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_position_in_origin": {
+      "defect": "Counts the first attempt byte as part of the origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "find": "    index < 32\n",
+          "replace": "    index <= 32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "function": "in_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_position_prefix_byte": {
+      "defect": "Repeats the first byte of the attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "find": "    if in_origin(index) { origin[index] } else { attempt[index - 32] }\n",
+          "replace": "    if in_origin(index) { origin[index] } else { attempt[0] }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "function": "prefix_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_position_prefix": {
+      "defect": "Returns the archive prefix for every publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "find": "    bytes\n",
+          "replace": "    [0u8; 48]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_position_same_width": {
+      "defect": "Accepts an extra partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "find": "    left == right\n",
+          "replace": "    left <= right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "function": "same_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_position_later_tx": {
+      "defect": "Takes the earlier transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "find": "    if left >= right { left } else { right }\n",
+          "replace": "    if left >= right { right } else { left }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "function": "later_tx",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_position_at_or_before": {
+      "defect": "Ignores nanoseconds within a second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "find": "    if time.0 == upper.0 { time.1 <= upper.1 } else { time.0 < upper.0 }\n",
+          "replace": "    time.0 <= upper.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "function": "at_or_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_position_earlier": {
+      "defect": "Keeps a time later than the cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "find": "    if at_or_before(time.1, upper.1) { time.0 } else { upper.0 }\n",
+          "replace": "    time.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c14_position_cap": {
+      "defect": "Advances times below the cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "find": "    match time { Some(t) => earlier(t, upper), None => upper.0 }\n",
+          "replace": "    upper.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position_step.rs",
+          "function": "cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

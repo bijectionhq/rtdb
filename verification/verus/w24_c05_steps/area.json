@@ -1,0 +1,187 @@
+{
+  "summary": "Pure decisions for family transactions, idle-owner call faults, job admission and captured databases.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/family/transaction.rs",
+    "rust/crates/cell/src/head_access/remote_idle_beacon.rs",
+    "rust/crates/host/src/jobs.rs",
+    "rust/crates/query/src/capture.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::transaction_step::names_member": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "proof::transaction_step::is_purge_history": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "proof::transaction_step::carried_time": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "proof::transaction_step::owes_progress": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "proof::transaction_step::settled_any": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "proof::transaction_step::advanced": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "proof::call_step::call_fault": "rust/crates/cell/src/head_access/remote_idle_beacon/call_step.rs",
+    "proof::jobs_step::admitted": "rust/crates/host/src/jobs/jobs_step.rs",
+    "proof::capture_step::chosen": "rust/crates/query/src/capture/capture_step.rs",
+    "proof::laws::no_collection_takes_progress_back": "verification/verus/w24_c05_steps/laws.rs",
+    "proof::laws::progress_ignores_the_order_of_collections": "verification/verus/w24_c05_steps/laws.rs",
+    "proof::laws::only_a_replay_carries_its_time_outside_the_decision": "verification/verus/w24_c05_steps/laws.rs",
+    "proof::laws::a_failed_read_admits_no_writer": "verification/verus/w24_c05_steps/laws.rs",
+    "proof::laws::no_other_entry_shadows_the_default": "verification/verus/w24_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c05_transaction_names_member": {
+      "defect": "Takes another member for the one that was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "find": "    held == asked\n",
+          "replace": "    held <= asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "function": "names_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c05_transaction_is_purge_history": {
+      "defect": "Collects a history under a ledger that does not owe its purge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "find": "    names_member(held, asked) && same_ledger\n",
+          "replace": "    names_member(held, asked)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "function": "is_purge_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c05_transaction_carried_time": {
+      "defect": "Folds the time of a fresh attempt outside its decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "find": "fn carried_time<T>(fresh: bool, lower: Option<T>) -> Option<T> {\n    if fresh { None } else { lower }\n",
+          "replace": "fn carried_time<T>(fresh: bool, lower: Option<T>) -> Option<T> {\n    lower\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "function": "carried_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c05_transaction_owes_progress": {
+      "defect": "Forgets the erased keys that are still held.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "find": "    pending_members || key_targets > 0\n",
+          "replace": "    pending_members\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "function": "owes_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c05_transaction_settled_any": {
+      "defect": "Takes one resolved member for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "find": "    resolved > 0\n",
+          "replace": "    resolved > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "function": "settled_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c05_transaction_advanced": {
+      "defect": "Takes back the progress of an earlier collection.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "find": "fn advanced(before: bool, moved: bool, keys_retained: bool) -> bool {\n    before || moved || !keys_retained\n",
+          "replace": "fn advanced(before: bool, moved: bool, keys_retained: bool) -> bool {\n    moved || !keys_retained\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "function": "advanced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c05_beacon_call_fault": {
+      "defect": "Asks again with fields that the peer does not know.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/remote_idle_beacon/call_step.rs",
+          "find": "        3 | 12 => CallFault::Unknown,\n",
+          "replace": "        12 => CallFault::Unknown,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/remote_idle_beacon/call_step.rs",
+          "function": "call_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c05_jobs_admitted": {
+      "defect": "Builds for a writer whose entry could not be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/jobs/jobs_step.rs",
+          "find": "        Err(error) => Err(Refused::Unread(error)),\n",
+          "replace": "        Err(_) => Ok(()),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/jobs/jobs_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c05_capture_chosen": {
+      "defect": "Looks for the default database among the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/capture/capture_step.rs",
+          "find": "fn chosen<T>(names_default: bool, default: T, other: Option<T>) -> Option<T> {\n    if names_default { Some(default) } else { other }\n",
+          "replace": "fn chosen<T>(names_default: bool, default: T, other: Option<T>) -> Option<T> {\n    other\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/capture/capture_step.rs",
+          "function": "chosen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

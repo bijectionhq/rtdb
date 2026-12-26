@@ -1,5 +1,9 @@
 //! BM25 scoring over admitted corpus statistics and analyzed document terms.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "The exact operand is an index into the query terms.")]
+mod score_step;
+
 use std::collections::BTreeMap;
 
 use crate::query::Query;
@@ -30,7 +34,10 @@ impl Scorer<()> {
     /// Weights for concrete posting terms in the caller's scoring order.
     pub fn for_postings(statistics: &TextStatistics, scoring: impl IntoIterator<Item = bool>) -> Self {
         let idfs = statistics.frequencies.iter().zip(scoring).map(|(&frequency, scores)| {
-            if scores { statistics.term_idf(frequency) } else { 0.0 }
+            match score_step::posting_frequency(scores, frequency) {
+                Some(df) => statistics.term_idf(df),
+                None => 0.0,
+            }
         }).collect();
         Self { query: (), weights: Weights::new(Some(statistics.average()), idfs) }
     }
@@ -52,12 +59,13 @@ impl Scorer {
     pub fn new(query: Query, terms: impl IntoIterator<Item = String>, statistics: &TextStatistics) -> Self {
         let absent = statistics.term_idf(0);
         let mut idfs: Vec<_> = (0..query.terms().len()).map(|term| {
-            if query.scores_term(term) { absent } else { 0.0 }
+            f64::from_bits(score_step::initial_weight(query.scores_term(term), absent.to_bits()))
         }).collect();
         let mut expanded_idfs = query.has_patterns().then(BTreeMap::new);
         for (token, &df) in terms.into_iter().zip(&statistics.frequencies) {
             let idf = statistics.term_idf(df);
-            if let Some(term) = query.exact_operand(&token) && query.scores_term(term) {
+            let operand = query.exact_operand(&token).map(|term| (term, query.scores_term(term)));
+            if let Some(term) = score_step::scored_operand(operand) {
                 idfs[term] = idf;
             }
             if let Some(expanded) = &mut expanded_idfs && query.scores_token(&token) {
@@ -76,38 +84,51 @@ impl Scorer {
         self.score_document(|visit| self.query().analyzer().visit_counted_tokens(text, visit).len())
     }
 
-    #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
     fn score_document(&self, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
-        if self.query().has_patterns() {
-            let mut matched = BTreeMap::<String, u32>::new();
-            let length = stored_length(visit(&mut |token| {
-                if let Some(tf) = matched.get_mut(token) {
-                    *tf = tf.saturating_add(1);
-                } else if self.query().scores_token(token) {
-                    matched.insert(token.to_owned(), 1);
-                }
-            }));
-            matched.into_iter().map(|(token, tf)| {
-                let idf = self.query.expanded_idfs.as_ref()
-                    .and_then(|terms| terms.get(&token).copied())
-                    .unwrap_or(self.query.absent_idf);
-                self.weights.score_with_idf(idf, tf, length)
-            }).sum()
-        } else {
-            let mut frequencies = vec![0u32; self.query().terms().len()];
-            let length = stored_length(visit(&mut |token| {
-                if let Some(term) = self.query().exact_operand(token) {
-                    frequencies[term] = frequencies[term].saturating_add(1);
-                }
-            }));
-            self.score(&frequencies, length)
+        match &self.query.expanded_idfs {
+            Some(terms) => self.score_patterns(terms, visit),
+            None => self.score_exact(visit),
         }
+    }
+
+    fn score_patterns(&self, terms: &BTreeMap<String, f64>, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
+        let mut matched = BTreeMap::<String, u32>::new();
+        let length = stored_length(visit(&mut |token| {
+            if let Some(tf) = matched.get_mut(token) {
+                *tf = score_step::increment(*tf);
+            } else if let Some(first) = score_step::first_match(self.query().scores_token(token)) {
+                matched.insert(token.to_owned(), first);
+            }
+        }));
+        matched.into_iter().map(|(token, tf)| {
+            let found = terms.get(&token).copied().map(f64::to_bits);
+            let bits = score_step::expanded_weight(found, self.query.absent_idf.to_bits());
+            self.weights.score_with_idf(f64::from_bits(bits), tf, length)
+        }).sum()
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
+    fn score_exact(&self, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
+        let mut frequencies = score_step::empty_counts(self.query().terms().len());
+        let length = stored_length(visit(&mut |token| {
+            if let Some(term) = self.query().exact_operand(token) {
+                frequencies[term] = score_step::exact_count(&frequencies, term);
+            }
+        }));
+        self.score(&frequencies, length)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_and_pattern_counts_share_the_saturation_boundary() {
+        assert_eq!(score_step::exact_count(&[u32::MAX - 1], 0), u32::MAX);
+        assert_eq!(score_step::increment(u32::MAX), u32::MAX);
+        assert_eq!(score_step::first_match(false), None);
+    }
 
     fn scorer(query: &str, documents: i128, length: i128, counts: &[(&str, i128)]) -> Scorer {
         let frequencies = counts.iter().map(|(_, df)| *df).collect();

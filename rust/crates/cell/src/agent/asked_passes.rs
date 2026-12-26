@@ -12,46 +12,39 @@ use rtdb_value::error::Anomaly;
 
 use super::pass_step::{Begins, Last, begins};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod asked_passes_step;
+use asked_passes_step::{Asked, AskedBy, Slot};
+
 /// How long an asker waits for the end of a pass. It is well below the time that the asker gives its whole question
 /// ([`super::mover::TAKEOVER_WITHIN`]), so that the answer still arrives.
 pub(super) const PASS_ANSWERED_WITHIN: Duration = Duration::from_secs(15);
 
-const _: () = assert!(PASS_ANSWERED_WITHIN.as_secs() * 2 <= super::mover::TAKEOVER_WITHIN.as_secs());
+const _: () = assert!(asked_passes_step::answers_in_time(PASS_ANSWERED_WITHIN.as_secs(), super::mover::TAKEOVER_WITHIN.as_secs()));
 
-/// What may not run twice at once for a database.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Slot {
-    /// The passes that run catalog jobs. They share one cancellation of the seat.
-    Jobs,
-    HeldCopies,
-    DamagedRoot,
-    PruneHistory,
-    HoldLease,
-    RowExpiry,
-}
-
-impl Slot {
-    fn of(work: &MaintenanceWork) -> Self {
-        match work {
-            MaintenanceWork::Pass | MaintenanceWork::ExpireIndex(_) => Self::Jobs,
-            MaintenanceWork::HeldCopies => Self::HeldCopies,
-            MaintenanceWork::ReplaceDamagedRoot { .. } => Self::DamagedRoot,
-            MaintenanceWork::PruneHistory => Self::PruneHistory,
-            MaintenanceWork::SettleHoldLease => Self::HoldLease,
-            MaintenanceWork::RowExpiry => Self::RowExpiry,
-        }
+fn asked(work: &MaintenanceWork) -> Asked {
+    match work {
+        MaintenanceWork::Pass => Asked::Pass,
+        MaintenanceWork::ExpireIndex(_) => Asked::ExpireIndex,
+        MaintenanceWork::HeldCopies => Asked::HeldCopies,
+        MaintenanceWork::ReplaceDamagedRoot { .. } => Asked::DamagedRoot,
+        MaintenanceWork::PruneHistory => Asked::PruneHistory,
+        MaintenanceWork::SettleHoldLease => Asked::HoldLease,
+        MaintenanceWork::RowExpiry => Asked::RowExpiry,
     }
 }
 
+fn key_of(db: Db, work: &MaintenanceWork) -> Key { (db, asked_passes_step::slot_of(asked(work))) }
+
 /// The kind of the due that asks for `work`.
 pub(super) fn due_kind(work: &MaintenanceWork) -> DueKind {
-    match work {
-        MaintenanceWork::Pass => DueKind::Maintenance,
-        MaintenanceWork::ExpireIndex(_) => DueKind::IndexExpiry,
-        MaintenanceWork::HeldCopies => DueKind::HeldCopies,
-        MaintenanceWork::ReplaceDamagedRoot { .. } | MaintenanceWork::PruneHistory => DueKind::Collect,
-        MaintenanceWork::SettleHoldLease => DueKind::Awake,
-        MaintenanceWork::RowExpiry => DueKind::RowExpiry,
+    match asked_passes_step::asker_of(asked(work)) {
+        AskedBy::Maintenance => DueKind::Maintenance,
+        AskedBy::IndexExpiry => DueKind::IndexExpiry,
+        AskedBy::HeldCopies => DueKind::HeldCopies,
+        AskedBy::Collect => DueKind::Collect,
+        AskedBy::Awake => DueKind::Awake,
+        AskedBy::RowExpiry => DueKind::RowExpiry,
     }
 }
 
@@ -61,6 +54,33 @@ enum Pass {
     Running,
     /// It failed after its asker had left, and nobody has been told.
     Failed { work: MaintenanceWork, error: Anomaly, at: Tick },
+}
+
+impl Pass {
+    fn is_running(&self) -> bool { matches!(self, Self::Running) }
+
+    /// How long ago it failed, in nanoseconds. A pass that runs has no such age.
+    fn failure_age(&self, now: Tick) -> Option<u128> {
+        match self {
+            Self::Running => None,
+            Self::Failed { at, .. } => Some(now.saturating_duration_since(*at).as_nanos()),
+        }
+    }
+
+    /// Whether it failed at `work`, or at other work of its kind. A pass that runs has not failed.
+    fn failed_same(&self, work: &MaintenanceWork) -> Option<bool> {
+        match self {
+            Self::Running => None,
+            Self::Failed { work: failed, .. } => Some(failed == work),
+        }
+    }
+
+    fn last(&self, work: &MaintenanceWork) -> Last {
+        match self.failed_same(work) {
+            None => Last::Running,
+            Some(same) => Last::Failed { same },
+        }
+    }
 }
 
 #[derive(Default)]
@@ -78,17 +98,10 @@ pub(super) enum Begun {
 impl AskedPasses {
     /// Begins a pass for `work`. Only a failure is handed on: an earlier success says nothing about what is owed now.
     pub(super) fn begin(self: &Arc<Self>, db: Db, work: &MaintenanceWork, now: Tick) -> Begun {
-        let key = (db, Slot::of(work));
+        let key = key_of(db, work);
         let mut passes = self.0.lock();
-        passes.retain(|_, pass| match pass {
-            Pass::Running => true,
-            Pass::Failed { at, .. } => now.saturating_duration_since(*at) < STOPPED_AFTER,
-        });
-        let last = passes.get(&key).map(|pass| match pass {
-            Pass::Running => Last::Running,
-            Pass::Failed { work: failed, .. } => Last::Failed { same: failed == work },
-        });
-        match begins(last) {
+        passes.retain(|_, pass| asked_passes_step::stays(pass.failure_age(now), STOPPED_AFTER.as_nanos()));
+        match begins(passes.get(&key).map(|pass| pass.last(work))) {
             Begins::Waits => return Begun::Running,
             Begins::Tells => if let Some(Pass::Failed { error, .. }) = passes.remove(&key) { return Begun::Failed(error); },
             Begins::Pass => {}
@@ -102,7 +115,7 @@ impl AskedPasses {
     pub(super) fn try_begin_local(self: &Arc<Self>, db: Db) -> Option<RunningPass> {
         let key = (db, Slot::Jobs);
         let mut passes = self.0.lock();
-        if matches!(passes.get(&key), Some(Pass::Running)) {
+        if !asked_passes_step::admits_local(passes.get(&key).map(Pass::is_running)) {
             return None;
         }
         let prior_failed = passes.insert(key, Pass::Running);
@@ -111,9 +124,10 @@ impl AskedPasses {
 
     /// The asker heard how its pass for `work` ended.
     pub(super) fn told(&self, db: Db, work: &MaintenanceWork) {
-        let key = (db, Slot::of(work));
+        let key = key_of(db, work);
         let mut passes = self.0.lock();
-        if matches!(passes.get(&key), Some(Pass::Failed { work: failed, .. }) if failed == work) { passes.remove(&key); }
+        let same = passes.get(&key).and_then(|pass| pass.failed_same(work));
+        if asked_passes_step::was_heard(same) { passes.remove(&key); }
     }
 }
 

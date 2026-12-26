@@ -19,18 +19,22 @@ use rtdb_effects::HeldSince;
 use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
+#[path = "held_judgement_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_judgement_step;
+
 /// The last judgement of one held read, shared by everything that judges it.
 pub struct HeldJudgement {
     monotonic: Arc<dyn Monotonic>,
     at: Mutex<Judged>,
 }
 
-#[derive(Clone, Copy)]
-struct Judged {
-    /// When the last judgement that served the read began.
-    last: HeldSince,
-    /// When the next is due.
-    next: Tick,
+/// When the last judgement that served the read began, and when the next is due.
+type Judged = (HeldSince, Tick);
+
+/// The record that a judgement which began at `began` leaves when it serves the read.
+fn judged(began: HeldSince) -> Judged {
+    (began, began.tick().saturating_add(HeldJudgement::EVERY))
 }
 
 impl HeldJudgement {
@@ -40,33 +44,43 @@ impl HeldJudgement {
 
     /// A read captured now, which no erase already visible is missing from.
     pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
-        let last = HeldSince::now(monotonic.as_ref());
-        Self { at: Mutex::new(Judged { last, next: last.tick().saturating_add(Self::EVERY) }), monotonic }
+        Self { at: Mutex::new(judged(HeldSince::now(monotonic.as_ref()))), monotonic }
     }
 
     /// When a holder must judge the read again.
-    pub fn next(&self) -> Tick { self.at.lock().next }
+    pub fn next(&self) -> Tick { self.at.lock().1 }
 
     /// What a judgement about to begin is recorded under.
     pub(super) fn begins(&self) -> HeldSince { HeldSince::now(self.monotonic.as_ref()) }
 
     pub(super) fn served(&self, began: HeldSince) {
         let mut at = self.at.lock();
-        if began.tick() >= at.last.tick() {
-            *at = Judged { last: began, next: began.tick().saturating_add(Self::EVERY) };
-        }
+        let order = began.tick().cmp(&at.0.tick());
+        *at = held_judgement_step::served(*at, judged(began), order);
+    }
+
+    /// Asks again after [`Self::EVERY`], and no later than `end`, where the window of the last judgement ends.
+    fn postpone(&self, end: Tick) {
+        let retry = self.monotonic.now().saturating_add(Self::EVERY);
+        let mut at = self.at.lock();
+        *at = held_judgement_step::postponed(*at, end, retry, end.cmp(&retry));
     }
 
     /// Judges the read by `check`. An error says that it must be dropped now: an erase it misses has run out, or no
     /// judgement has come for [`Self::UNJUDGED`]. Any other failure of `check` leaves the read for the next round.
     pub async fn judge(&self, check: impl Future<Output = Result<()>>) -> Result<()> {
         let began = self.begins();
-        let last = self.at.lock().last;
+        let last = self.at.lock().0;
         let Some(end) = last.until(Self::UNJUDGED, self.monotonic.as_ref()) else { return Err(unjudged()) };
         let outcome = match select(pin!(check), self.monotonic.sleep_until(end)).await {
             Either::Left((outcome, _)) => outcome,
             Either::Right(_) => return Err(unjudged()),
         };
+        self.settle(outcome, began, end)
+    }
+
+    /// What an answered check leaves of the read, whose last judgement holds until `end`.
+    fn settle(&self, outcome: Result<()>, began: HeldSince, end: Tick) -> Result<()> {
         match outcome {
             Ok(()) => {
                 self.served(began);
@@ -74,7 +88,7 @@ impl HeldJudgement {
             }
             Err(error) if erased(&error) => Err(error),
             Err(_) => {
-                self.at.lock().next = end.min(self.monotonic.now().saturating_add(Self::EVERY));
+                self.postpone(end);
                 Ok(())
             }
         }
@@ -98,7 +112,9 @@ impl HeldJudgement {
 }
 
 fn erased(error: &Anomaly) -> bool {
-    error.code == rtdb_fold_core::errors::ERASED_SINCE_BASIS || error.is(&Kind::Conflict(ConflictKind::EraseRetired))
+    held_judgement_step::is_erased(
+        error.code == rtdb_fold_core::errors::ERASED_SINCE_BASIS, error.is(&Kind::Conflict(ConflictKind::EraseRetired)),
+    )
 }
 
 fn unjudged() -> Anomaly {

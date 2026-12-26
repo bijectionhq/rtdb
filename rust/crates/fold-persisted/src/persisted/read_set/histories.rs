@@ -1,5 +1,10 @@
 use super::*;
 
+#[path = "histories_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod histories_step;
+use histories_step as step;
+
 /// Resolves the labels of the exact signed document versions selected by a bitemporal read, omitting those the reader
 /// may not see and, where the read judges lifetimes, those expired at `live_at`.
 /// The held snapshot supplies fork caps, erasures and private writes.
@@ -9,8 +14,8 @@ pub async fn label_index_versions(
     mut versions: BTreeSet<rtdb_index::projection::VersionId>,
     visibility: &rtdb_value::labels::ReadVisibility, cancellation: &CancellationToken,
 ) -> Result<BTreeMap<rtdb_index::projection::VersionId, rtdb_text_epochs::epochs::TextLabel>> {
-    if versions.is_empty() { return Ok(BTreeMap::new()); }
-    let _reservation = memory.reserve(versions.len().saturating_mul(96))?;
+    if step::complete(versions.len()) { return Ok(BTreeMap::new()); }
+    let _reservation = memory.reserve(step::label_bytes(versions.len()))?;
     let iids: Vec<_> = versions.iter().map(|version| Iid(version.iid)).collect::<BTreeSet<_>>().into_iter().collect();
     let reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
     let visibility_column = label_column.map(|column| rtdb_value::labels::Visibility { column: column.to_owned() });
@@ -25,18 +30,23 @@ pub async fn label_index_versions(
             && versions.remove(&version)
         {
             let label = visibility_column.as_ref().and_then(|visibility| visibility.label(cells));
-            let live = match live_at {
-                Some(at) => rtdb_typed::model::expiry_live_at(stored_expiry(cells)?, at.0),
-                None => true,
-            };
-            if visibility.admits_winner(visibility_column.is_some(), label).map_err(Anomaly::from)? && live {
+            let live = label_live(cells, live_at)?;
+            let visible = visibility.admits_winner(visibility_column.is_some(), label).map_err(Anomaly::from)?;
+            if step::show_label(visible, live) {
                 admitted.insert(version, label.map(|label| snapshot.lineage_keys().text_statistics_label(label)));
             }
         }
         Ok(())
     }).await?;
-    if !versions.is_empty() { return Err(crate::index::section_missing(table)); }
+    if !step::complete(versions.len()) { return Err(crate::index::section_missing(table)); }
     Ok(admitted)
+}
+
+fn label_live(cells: &StructFields<Value>, live_at: Option<Timestamp>) -> Result<bool> {
+    match live_at {
+        Some(at) => Ok(rtdb_typed::model::expiry_live_at(stored_expiry(cells)?, at.0)),
+        None => Ok(true),
+    }
 }
 
 /// When the lifetime of a stored document ends, `None` where it has none.
@@ -59,18 +69,26 @@ pub async fn retained_table_history<T: Send>(
     let mut charge = Charge { admission, bytes: 0 };
     let mut rows = BTreeMap::<Iid, Vec<ProjectedEvent<T>>>::new();
     let mut retain = |batch: &EventBatch, row, header: EventHeader| -> Result<()> {
-        if !reader.admits_header(header) || !matches!(header.op, EventOp::Put | EventOp::Erase) { return Ok(()); }
-        let Some(event) = open(batch, row, header)? else { return Ok(()); };
-        if event.put.is_some() {
-            charge.hold(EVENT_OVERHEAD.saturating_add(batch.borrow_event(row)?.document_allocation_bound()?))?;
-        } else if event.header.op == EventOp::Erase {
-            charge.hold(EVENT_OVERHEAD)?;
-        } else {
+        if !step::project_header(reader.admits_header(header), header.op == EventOp::Put, header.op == EventOp::Erase) {
             return Ok(());
         }
+        let Some(event) = open(batch, row, header)? else { return Ok(()); };
+        let Some(document) = step::charge_document(event.put.is_some(), event.header.op == EventOp::Erase) else {
+            return Ok(());
+        };
+        let bytes = if document { batch.borrow_event(row)?.document_allocation_bound()? } else { 0 };
+        charge.hold(step::event_charge(EVENT_OVERHEAD, bytes))?;
         rtdb_value::rows::push_under(&mut rows, header.iid, event);
         Ok(())
     };
+    visit_history(&reader, storage, table, &mut retain).await?;
+    Ok(retained_puts(rows))
+}
+
+async fn visit_history(
+    reader: &Reader<'_>, storage: &Arc<BufferPool>, table: &TableRef,
+    retain: &mut (impl FnMut(&EventBatch, usize, EventHeader) -> Result<()> + Send),
+) -> Result<()> {
     for segment in reader.snapshot.iter_segments(table) {
         for row in segment.ordered_events()? {
             retain(row.source.batch.view(), row.source.row, row.header)?;
@@ -90,12 +108,16 @@ pub async fn retained_table_history<T: Send>(
             ).await?;
         }
     }
+    Ok(())
+}
+
+fn retained_puts<T>(rows: BTreeMap<Iid, Vec<ProjectedEvent<T>>>) -> Vec<T> {
     let mut puts = Vec::new();
     for mut events in rows.into_values() {
         events.sort_by_key(|event| std::cmp::Reverse(event.header.precedence()));
-        puts.extend(events.into_iter().take_while(|event| event.header.op != EventOp::Erase).filter_map(|event| event.put));
+        puts.extend(events.into_iter().take_while(|event| step::before_erase(event.header.op == EventOp::Erase)).filter_map(|event| event.put));
     }
-    Ok(puts)
+    puts
 }
 
 /// Every entity of `table` that some version at or below `head`'s cut put under one of `iids`, at any system or valid
@@ -104,29 +126,8 @@ pub async fn retained_table_history<T: Send>(
 pub async fn entities_ever(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, iids: &BTreeSet<Iid>, admission: &mut Admission,
 ) -> Result<BTreeMap<Iid, EntityId>> {
-    let named = BTreeSet::from([table.clone()]);
-    let missing = head.unresident(&named);
-    let resident;
-    let head = if missing.is_empty() { head } else {
-        resident = head.make_resident(&missing).await?;
-        &resident
-    };
-    let reader = Reader::history(head, storage, Arc::clone(admission.reservation_mut().budget()))?;
-    let mut charge = Charge { admission, bytes: 0 };
-    let mut found = BTreeMap::<Iid, EntityId>::new();
-    let identity_column = ["_id".to_owned()];
-    for iid in iids {
-        reader.visit_selected(table, EventSelection::Span(*iid, *iid), Some(&identity_column), &mut |event| {
-            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
-            let Some(id) = cells.get("_id") else { return Ok(()) };
-            if !found.contains_key(&event.iid) {
-                charge.event(&event)?;
-                found.insert(event.iid, id.owned_entity_id()?);
-            }
-            Ok(())
-        }).await?;
-    }
-    Ok(found)
+    let columns = ["_id".to_owned()];
+    scan_entities(head, storage, table, iids, admission, &columns, |id, _| id).await
 }
 
 /// The entities of `table` that one of `iids` names, as [`entities_ever`] finds them, each with its value of the
@@ -137,25 +138,31 @@ pub async fn located_entities_ever(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, locality: Option<&str>, iids: &BTreeSet<Iid>,
     admission: &mut Admission,
 ) -> Result<BTreeMap<Iid, (EntityId, Option<EntityId>)>> {
+    let columns: Vec<String> = std::iter::once("_id".to_owned()).chain(locality.map(str::to_owned)).collect();
+    let located = |cells: &StructFields<Value>| locality.and_then(|column| cells.get(column)?.owned_entity_id().ok());
+    scan_entities(head, storage, table, iids, admission, &columns, |id, cells| (id, located(cells))).await
+}
+
+async fn scan_entities<T: Send>(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, iids: &BTreeSet<Iid>, admission: &mut Admission,
+    columns: &[String], project: impl Fn(EntityId, &StructFields<Value>) -> T + Send + Sync,
+) -> Result<BTreeMap<Iid, T>> {
     let named = BTreeSet::from([table.clone()]);
     let missing = head.unresident(&named);
     let resident;
-    let head = if missing.is_empty() { head } else {
+    let head = if step::resident(missing.len()) { head } else {
         resident = head.make_resident(&missing).await?;
         &resident
     };
     let reader = Reader::history(head, storage, Arc::clone(admission.reservation_mut().budget()))?;
     let mut charge = Charge { admission, bytes: 0 };
-    let mut found = BTreeMap::<Iid, (EntityId, Option<EntityId>)>::new();
-    let columns: Vec<String> = std::iter::once("_id".to_owned()).chain(locality.map(str::to_owned)).collect();
-    let located = |cells: &StructFields<Value>| locality.and_then(|column| cells.get(column)?.owned_entity_id().ok());
+    let mut found = BTreeMap::new();
     for iid in iids {
-        reader.visit_selected(table, EventSelection::Span(*iid, *iid), Some(columns.as_slice()), &mut |event| {
+        reader.visit_selected(table, EventSelection::Span(*iid, *iid), Some(columns), &mut |event| {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
-            let Some(id) = cells.get("_id") else { return Ok(()) };
-            if !found.contains_key(&event.iid) {
+            if let Some(id) = step::first_identity(cells.get("_id"), found.contains_key(&event.iid)) {
                 charge.event(&event)?;
-                found.insert(event.iid, (id.owned_entity_id()?, located(cells)));
+                found.insert(event.iid, project(id.owned_entity_id()?, cells));
             }
             Ok(())
         }).await?;

@@ -10,6 +10,10 @@ use rtdb_value::format_tag;
 use super::{Directory, Locked, invalid};
 use crate::memory::{ForkShare, MemoryDatabase, family::{Families, KeptCopy, transition::FamilyMember}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_step;
+use family_step::{Moment, Roster};
+
 const NAME: &str = "family.bin";
 const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v1\0");
 type Id = [u8; 16];
@@ -51,7 +55,7 @@ impl FamilyState {
     }
 
     fn detached(&self) -> io::Result<Self> {
-        require!(self.members.iter().all(|(id, db)| *id == db.cut().basis.database_id()), "misidentified family member");
+        require!(self.members.iter().all(identified), "misidentified family member");
         Ok(Self {
             families: self.families.clone(),
             members: self.families.fork_members(self.members.values()).map_err(io::Error::other)?,
@@ -60,7 +64,20 @@ impl FamilyState {
     }
 }
 
+/// Whether a member stands under the identity of its database.
+fn identified((id, db): (&Id, &MemoryDatabase)) -> bool {
+    family_step::is_identified(u128::from_be_bytes(*id), u128::from_be_bytes(db.cut().basis.database_id()))
+}
+
 impl Families {
+    /// The lineage of a database that has pending work, with the member that takes the work on.
+    fn pending_root(&self, database: &MemoryDatabase) -> io::Result<Option<(Id, Id)>> {
+        if !database.has_pending_progress() { return Ok(None); }
+        let id = database.cut().basis.database_id();
+        let root = self.root(id).ok_or_else(|| invalid("unregistered family member"))?;
+        Ok(Some((root, id)))
+    }
+
     /// Retry pending mask settlement and retained key work once per affected
     /// lineage, including lineages whose issuer has retired. The caller must
     /// publish the updated projections before admitting traffic.
@@ -69,15 +86,10 @@ impl Families {
     ) -> io::Result<bool> {
         let mut pending = BTreeMap::new();
         for member in members.values() {
-            let database = member.view();
-            if database.has_pending_progress() {
-                let id = database.cut().basis.database_id();
-                let root = self.root(id).ok_or_else(|| invalid("unregistered family member"))?;
-                pending.entry(root).or_insert(id);
-            }
+            if let Some((root, id)) = self.pending_root(member.view())? { pending.entry(root).or_insert(id); }
         }
         for &id in pending.values() { self.progress(id, members).map_err(io::Error::other)?; }
-        Ok(!pending.is_empty())
+        Ok(family_step::owes_turn(pending.len()))
     }
 }
 
@@ -93,9 +105,33 @@ pub struct FamilyDirectory {
 }
 
 fn cipher(scope: Id, storage_key: &[u8; 32]) -> io::Result<Aes256Siv> {
-    require!(scope != [0; 16], "a family directory requires a nonzero scope");
+    require!(family_step::names_scope(u128::from_be_bytes(scope)), "a family directory requires a nonzero scope");
     let key = hkdf_sha256::<64>(&scope, storage_key, &[DOMAIN]).map_err(|_| invalid("invalid family opening key"))?;
     Ok(Aes256Siv::new(&key))
+}
+
+fn uncertain() -> io::Error { io::Error::other("reopen the family directory after an uncertain turn") }
+
+/// The body of an image: each live member and the membership at one `sequence`, with the caller's metadata.
+fn encoded(sequence: u64, families: &Families, members: Vec<&MemoryDatabase>, metadata: &[u8]) -> io::Result<Vec<u8>> {
+    let keys: Opening = members.iter().map(|db| db.family_opening()).collect();
+    require!(family_step::roster_is_whole(members.len(), keys.len(), families.len()), "incomplete family roster");
+    let image = match family_step::roster_form(keys.len()) {
+        Roster::Directory => families.snapshot(),
+        Roster::Members => families.export_full_snapshot_bytes(members),
+    }.map_err(io::Error::other)?;
+    bincode::serialize(&(sequence, keys, image, metadata)).map_err(|_| invalid("cannot encode family checkpoint"))
+}
+
+fn restored(keys: &Opening, image: &[u8]) -> io::Result<(Families, Members)> {
+    match family_step::roster_form(keys.len()) {
+        Roster::Directory => {
+            let directory = Families::reopen(image).map_err(io::Error::other)?;
+            require!(family_step::needs_no_key(directory.len()), "missing member tokens");
+            Ok((directory, BTreeMap::new()))
+        }
+        Roster::Members => Families::from_full_snapshot_bytes(keys, image).map_err(io::Error::other),
+    }
 }
 
 impl FamilyDirectory {
@@ -107,7 +143,9 @@ impl FamilyDirectory {
     ) -> io::Result<Self> {
         let cipher = cipher(scope, storage_key)?;
         let directory = Locked::create(path.as_ref())?;
-        let mut owner = Self { directory, scope, cipher, sequence: 0, stopped: false };
+        let mut owner = Self {
+            directory, scope, cipher, sequence: family_step::first_sequence(), stopped: family_step::stops_at(Moment::Opened),
+        };
         owner.publish(families, members, metadata)?;
         Ok(owner)
     }
@@ -123,50 +161,41 @@ impl FamilyDirectory {
         let (sequence, keys, image, metadata): (u64, Opening, Vec<u8>, Vec<u8>) =
             bincode::DefaultOptions::new().with_fixint_encoding().with_limit(bytes.len() as u64)
                 .deserialize(&bytes).map_err(|_| invalid("invalid family checkpoint"))?;
-        require!(sequence != 0, "missing family sequence");
-        let (families, members) = if keys.is_empty() {
-            let directory = Families::reopen(&image).map_err(io::Error::other)?;
-            require!(directory.is_empty(), "missing member tokens");
-            (directory, BTreeMap::new())
-        } else {
-            Families::from_full_snapshot_bytes(&keys, &image).map_err(io::Error::other)?
-        };
+        require!(family_step::is_published(sequence), "missing family sequence");
+        let (families, members) = restored(&keys, &image)?;
         // A previous rename may have completed before its directory barrier.
         // Never interpret leftover staging bytes as an acknowledged turn.
         directory.replace(NAME, |file| file.write_all(&sealed))?;
-        let owner = Self { directory, scope, cipher, sequence, stopped: false };
+        let owner = Self { directory, scope, cipher, sequence, stopped: family_step::stops_at(Moment::Opened) };
         Ok((owner, FamilyState { families, members, metadata }))
     }
 
     pub fn scope(&self) -> Id { self.scope }
     pub fn sequence(&self) -> u64 { self.sequence }
     pub fn stopped(&self) -> bool { self.stopped }
-    pub fn stop(&mut self) { self.stopped = true; }
+    pub fn stop(&mut self) { self.stopped = family_step::stops_at(Moment::Ended); }
+
+    /// Refuses an owner that does not know which image the disk holds.
+    fn require_certain(&self) -> io::Result<()> {
+        if family_step::may_go_on(self.stopped) { Ok(()) } else { Err(uncertain()) }
+    }
 
     /// Commit every live member plus the caller's exact metadata, including
     /// retries and directory-only decisions after the last database retires.
     pub fn publish<'a>(
         &mut self, families: &Families, members: impl IntoIterator<Item = &'a MemoryDatabase>, metadata: &[u8],
     ) -> io::Result<()> {
-        if self.stopped { return Err(io::Error::other("reopen the family directory after an uncertain turn")); }
-        self.stopped = true;
-        let sequence = self.sequence.checked_add(1).ok_or_else(|| invalid("family sequence exhausted"))?;
-        let members: Vec<_> = members.into_iter().collect();
-        let keys: Opening = members.iter().map(|db| db.family_opening()).collect();
-        require!(members.len() == keys.len() && keys.len() == families.len(), "incomplete family roster");
-        let image = if members.is_empty() {
-            families.snapshot()
-        } else {
-            families.export_full_snapshot_bytes(members)
-        }.map_err(io::Error::other)?;
-        let bytes = bincode::serialize(&(sequence, keys, image, metadata)).map_err(|_| invalid("cannot encode family checkpoint"))?;
+        self.require_certain()?;
+        self.stopped = family_step::stops_at(Moment::Staged);
+        let sequence = family_step::next_sequence(self.sequence).ok_or_else(|| invalid("family sequence exhausted"))?;
+        let bytes = encoded(sequence, families, members.into_iter().collect(), metadata)?;
         let sealed = self.cipher.seal(&[DOMAIN, &self.scope], &bytes).map_err(|_| invalid("cannot seal family checkpoint"))?;
         self.directory.replace(NAME, |file| {
             file.write_all(DOMAIN)?;
             file.write_all(&sealed)
         })?;
         self.sequence = sequence;
-        self.stopped = false;
+        self.stopped = family_step::stops_at(Moment::Landed);
         Ok(())
     }
 }
@@ -202,7 +231,7 @@ impl LocalFamily {
     pub fn sequence(&self) -> u64 { self.owner.sequence() }
 
     pub fn snapshot(&self) -> io::Result<FamilyState> {
-        if self.owner.stopped() { return Err(io::Error::other("reopen the family directory after an uncertain turn")); }
+        self.owner.require_certain()?;
         self.state.detached()
     }
 

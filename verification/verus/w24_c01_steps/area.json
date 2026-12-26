@@ -1,0 +1,328 @@
+{
+  "summary": "Pure decisions for peer frames, the route journal feed, OTLP metric publication and family turns.",
+  "caller_sources": [
+    "rust/crates/cell-membership/src/peer_protocol.rs",
+    "rust/crates/cell-records/src/records/routes/feed.rs",
+    "rust/crates/host/src/metric_export/otlp/mod.rs",
+    "rust/crates/typed-memory/src/memory/family/transition.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::frame_step::framed_bytes": "rust/crates/cell-membership/src/frame_step.rs",
+    "proof::frame_step::protocol_header": "rust/crates/cell-membership/src/frame_step.rs",
+    "proof::frame_step::length_admitted": "rust/crates/cell-membership/src/frame_step.rs",
+    "proof::frame_step::stated_protocol": "rust/crates/cell-membership/src/frame_step.rs",
+    "proof::frame_step::protocol_end": "rust/crates/cell-membership/src/frame_step.rs",
+    "proof::frame_step::same_protocol": "rust/crates/cell-membership/src/frame_step.rs",
+    "proof::feed_step::resumes_listing": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+    "proof::feed_step::is_archived": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+    "proof::otlp_step::base_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::row_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::tag_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::reserved_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::point_count": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::delivered": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::left_after": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::buckets_hold": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::turn_step::marked_by": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::turn_step::same_reading": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::turn_step::holds_head": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::turn_step::control_turn": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::turn_step::takes_turn": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::turn_step::is_purge_member": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::turn_step::closing": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::turn_step::names_child": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::turn_step::reserved_at_source": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::turn_step::commits_filter": "rust/crates/typed-memory/src/memory/family/turn_step.rs",
+    "proof::otlp_step::first_buckets_hold_no_more": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::laws::a_length_has_one_header": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::a_written_frame_is_admitted": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::a_charge_ignores_the_order_of_rows_and_tags": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::a_last_bucket_adds_its_observations": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::a_batch_fails_no_more_than_it_sent": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::a_mark_stays_in_the_history": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::a_quiet_control_kept_its_database_and_head": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::a_sealed_database_never_closes_again": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c01_frame_framed_bytes": {
+      "defect": "States one byte less than a frame has.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "find": "Some(total as u32)",
+          "replace": "Some((total - 1) as u32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "function": "framed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_frame_protocol_header": {
+      "defect": "Writes the lower byte of a length first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "find": "Some(((protocol / 256) as u8, (protocol % 256) as u8))",
+          "replace": "Some(((protocol % 256) as u8, (protocol / 256) as u8))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "function": "protocol_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_frame_length_admitted": {
+      "defect": "Takes a frame that is too short for its header.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "find": "total >= 2 && total as usize <= limit",
+          "replace": "total >= 1 && total as usize <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "function": "length_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_frame_stated_protocol": {
+      "defect": "Reads the lower byte of a length first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "find": "high as usize * 256 + low as usize",
+          "replace": "low as usize * 256 + high as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "function": "stated_protocol",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_frame_protocol_end": {
+      "defect": "Leaves the header out of where the name ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "find": "Some(2 + protocol) }",
+          "replace": "Some(protocol) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "function": "protocol_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_frame_same_protocol": {
+      "defect": "Takes a protocol whose name has another length.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "find": "if told.len() != expected.len() {\n        return false;",
+          "replace": "if told.len() != expected.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/frame_step.rs",
+          "function": "same_protocol",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_feed_resumes_listing": {
+      "defect": "Lists again from the start for a cursor at the first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+          "find": "    after != 0\n",
+          "replace": "    after > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+          "function": "resumes_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_feed_is_archived": {
+      "defect": "Reads the page of the tip a second time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+          "find": "    last < tip\n",
+          "replace": "    last <= tip\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+          "function": "is_archived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_otlp_base_bytes": {
+      "defect": "Leaves one byte of the request uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "find": "Some(4_096 + resource)",
+          "replace": "Some(4_095 + resource)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "function": "base_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_otlp_row_bytes": {
+      "defect": "Does not charge the name of a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "find": "Some(framed + name)",
+          "replace": "Some(framed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "function": "row_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_otlp_tag_bytes": {
+      "defect": "Does not charge the value of a tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "find": "Some(keyed + value)",
+          "replace": "Some(keyed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "function": "tag_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_otlp_reserved_bytes": {
+      "defect": "Reserves the messages without their encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "find": "Some(bound * 2)",
+          "replace": "Some(bound)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "function": "reserved_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_otlp_point_count": {
+      "defect": "Refuses a count of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "find": "if told < 0 { None }",
+          "replace": "if told <= 0 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "function": "point_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_otlp_delivered": {
+      "defect": "Counts a batch that was rejected whole as exported.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "find": "else { (0, count) }",
+          "replace": "else { (count, 0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "function": "delivered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_otlp_left_after": {
+      "defect": "Keeps points that were already told.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "find": "    if count <= remaining { remaining - count } else { 0 }\n",
+          "replace": "    if count <= remaining { remaining - count } else { remaining }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "function": "left_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_otlp_buckets_hold": {
+      "defect": "Takes a timer whose buckets miss an observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "find": "    left == 0\n}",
+          "replace": "    left <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "function": "buckets_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

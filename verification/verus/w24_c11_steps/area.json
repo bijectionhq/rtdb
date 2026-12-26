@@ -1,0 +1,794 @@
+{
+  "summary": "Trust anchors, revocation reads, column spans, historical visibility, erase deadlines and owner counter wakes.",
+  "caller_sources": [
+    "rust/crates/identity/src/ingress.rs",
+    "rust/crates/writer/src/pipeline/writer/revocations.rs",
+    "rust/crates/columnar/src/spans.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/histories.rs",
+    "rust/crates/reclaim/src/physical.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::ingress_step::decoded": "rust/crates/identity/src/ingress_step.rs",
+    "proof::ingress_step::append_root": "rust/crates/identity/src/ingress_step.rs",
+    "proof::ingress_step::collect_root": "rust/crates/identity/src/ingress_step.rs",
+    "proof::ingress_step::has_anchors": "rust/crates/identity/src/ingress_step.rs",
+    "proof::ingress_step::anchor_set": "rust/crates/identity/src/ingress_step.rs",
+    "proof::ingress_step::issuer": "rust/crates/identity/src/ingress_step.rs",
+    "proof::ingress_step::bind_cell": "rust/crates/identity/src/ingress_step.rs",
+    "proof::ingress_step::anchor_message": "rust/crates/identity/src/ingress_step.rs",
+    "proof::revocations_step::reads_enabled": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+    "proof::revocations_step::binding": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+    "proof::revocations_step::rebind": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+    "proof::revocations_step::warning_base": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+    "proof::revocations_step::warning_due": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+    "proof::revocations_step::deliver": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+    "proof::revocations_step::read_source": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+    "proof::revocations_step::for_cell": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+    "proof::spans_step::source_row": "rust/crates/columnar/src/spans_step.rs",
+    "proof::spans_step::covered": "rust/crates/columnar/src/spans_step.rs",
+    "proof::spans_step::visits_run": "rust/crates/columnar/src/spans_step.rs",
+    "proof::spans_step::arrow_fits": "rust/crates/columnar/src/spans_step.rs",
+    "proof::spans_step::compatible_layout": "rust/crates/columnar/src/spans_step.rs",
+    "proof::spans_step::run_count": "rust/crates/columnar/src/spans_step.rs",
+    "proof::spans_step::last_run": "rust/crates/columnar/src/spans_step.rs",
+    "proof::spans_step::source_owner": "rust/crates/columnar/src/spans_step.rs",
+    "proof::spans_step::lendable": "rust/crates/columnar/src/spans_step.rs",
+    "proof::histories_step::label_bytes": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::histories_step::complete": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::histories_step::show_label": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::histories_step::project_header": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::histories_step::charge_document": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::histories_step::event_charge": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::histories_step::before_erase": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::histories_step::resident": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::histories_step::first_identity": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::physical_step::past_deadline": "rust/crates/reclaim/src/physical_step.rs",
+    "proof::physical_step::met_deadline": "rust/crates/reclaim/src/physical_step.rs",
+    "proof::physical_step::late_evidence": "rust/crates/reclaim/src/physical_step.rs",
+    "proof::physical_step::interval": "rust/crates/reclaim/src/physical_step.rs",
+    "proof::physical_step::landing": "rust/crates/reclaim/src/physical_step.rs",
+    "proof::physical_step::owes_incident": "rust/crates/reclaim/src/physical_step.rs",
+    "proof::physical_step::proven_late": "rust/crates/reclaim/src/physical_step.rs",
+    "proof::physical_step::incident": "rust/crates/reclaim/src/physical_step.rs",
+    "proof::owner_counters_step::supported": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::may_watch": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::visit": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::admitted": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::same_writer": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::clipped": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::watch_result": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::wake_fields": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::laws::the_first_decoded_root_establishes_a_nonempty_set": "verification/verus/w24_c11_steps/laws.rs",
+    "proof::laws::parking_invalidates_a_bound_reader": "verification/verus/w24_c11_steps/laws.rs",
+    "proof::laws::a_writer_change_invalidates_both_observation_and_wake": "verification/verus/w24_c11_steps/laws.rs",
+    "proof::laws::a_covered_source_advances_one_row": "verification/verus/w24_c11_steps/laws.rs",
+    "proof::laws::an_admitted_erase_is_retained_without_a_document": "verification/verus/w24_c11_steps/laws.rs",
+    "proof::laws::a_late_incident_requires_a_strict_lower_bound": "verification/verus/w24_c11_steps/laws.rs",
+    "proof::laws::missing_and_straddling_witnesses_owe_the_same_incident": "verification/verus/w24_c11_steps/laws.rs",
+    "proof::laws::a_clipped_page_and_a_failed_read_both_require_recovery": "verification/verus/w24_c11_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c11_ingress_decoded": {
+      "defect": "Blames the trust store for malformed PEM.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "find": "    Err(_) => Err(AnchorFault::Pem),",
+          "replace": "    Err(_) => Err(AnchorFault::Roots),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "function": "decoded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_ingress_append_root": {
+      "defect": "Drops a decoded certificate from the anchor list.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "find": "    list.push(root);",
+          "replace": "    let _ = root;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "function": "append_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_ingress_collect_root": {
+      "defect": "Keeps a partial trust list after a PEM error.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "find": "    Err(fault) => Err(fault),",
+          "replace": "    Err(fault) => Ok(roots),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "function": "collect_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_ingress_has_anchors": {
+      "defect": "Accepts only an empty trust list.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "function": "has_anchors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_ingress_anchor_set": {
+      "defect": "Lets an empty anchor set reach the chain verifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "find": "if has_anchors(roots.len())",
+          "replace": "if !has_anchors(roots.len())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "function": "anchor_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_ingress_issuer": {
+      "defect": "Reports a rejected issuer as a PEM decoding failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "find": "    Err(_) => Err(AnchorFault::Roots),",
+          "replace": "    Err(_) => Err(AnchorFault::Pem),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "function": "issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_ingress_bind_cell": {
+      "defect": "Refuses to bind a successfully constructed verifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "find": "    Ok(verifier) => Ok((cell, verifier)),",
+          "replace": "    Ok(verifier) => Err(AnchorFault::Roots),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "function": "bind_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_ingress_anchor_message": {
+      "defect": "Loses the specific PEM refusal at the anomaly boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "find": "AnchorFault::Pem => \"Invalid ingress client trust anchor PEM\",",
+          "replace": "AnchorFault::Pem => \"Invalid ingress client trust anchors\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/ingress_step.rs",
+          "function": "anchor_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_revocations_reads_enabled": {
+      "defect": "Reads revocations only while parking.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "    configured && !parking\n",
+          "replace": "    configured && parking\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "function": "reads_enabled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_revocations_binding": {
+      "defect": "Retains the authority of a disabled reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "if reads_enabled(configured, parking)",
+          "replace": "if !reads_enabled(configured, parking)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_revocations_rebind": {
+      "defect": "Carries an outstanding read over a change of epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "(Some(a), Some(b)) => a != b",
+          "replace": "(Some(a), Some(b)) => a == b"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "function": "rebind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_revocations_warning_base": {
+      "defect": "Repeats a warning from the beginning of the outage.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "    Some(last) => last,",
+          "replace": "    Some(last) => since,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "function": "warning_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_revocations_warning_due": {
+      "defect": "Skips the warning at the exact interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "    elapsed >= interval\n",
+          "replace": "    elapsed > interval\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "function": "warning_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_revocations_deliver": {
+      "defect": "Delivers an unchanged observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "    Ok(None) => false,",
+          "replace": "    Ok(None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "function": "deliver",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_revocations_read_source": {
+      "defect": "Loses reader refusal priority when both inputs are missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "    (None, _) => Err(Missing::Reader),",
+          "replace": "    (None, _) => Err(Missing::Seat),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "function": "read_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_revocations_for_cell": {
+      "defect": "Accepts a revocation list for another cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "    if same { Some(observation) }",
+          "replace": "    if !same { Some(observation) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "function": "for_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_spans_source_row": {
+      "defect": "Ignores the row offset within a source run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "find": "    Some(first) => first + place,",
+          "replace": "    Some(first) => first,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "function": "source_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_spans_covered": {
+      "defect": "Treats null runs as covering source rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "find": "    reaches && source.is_some()\n",
+          "replace": "    reaches || source.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_spans_visits_run": {
+      "defect": "Visits the run starting at the exclusive end.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "find": "    start < end\n",
+          "replace": "    start <= end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "function": "visits_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_spans_arrow_fits": {
+      "defect": "Rejects an Arrow span ending at the last boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "find": "    end <= length\n",
+          "replace": "    end < length\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "function": "arrow_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_spans_compatible_layout": {
+      "defect": "Accepts a conflicting field layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "find": "    typed && same\n",
+          "replace": "    typed || same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "function": "compatible_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_spans_run_count": {
+      "defect": "Underfunds slots by ignoring null runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "find": "    vectors + null_runs\n",
+          "replace": "    vectors\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "function": "run_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_spans_last_run": {
+      "defect": "Selects the slot after the final run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "find": "else { Some(count - 1) }",
+          "replace": "else { Some(count) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "function": "last_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_spans_source_owner": {
+      "defect": "Discards an explicit custody reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "find": "    Some(owner) => owner,",
+          "replace": "    Some(owner) => batch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "function": "source_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_spans_lendable": {
+      "defect": "Offers a null array as a source.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "find": "    if is_null { None }",
+          "replace": "    if !is_null { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/spans_step.rs",
+          "function": "lendable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_histories_label_bytes": {
+      "defect": "Reserves one byte per requested version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "find": "else { count * 96 }",
+          "replace": "else { count }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "function": "label_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_histories_complete": {
+      "defect": "Accepts a missing signed version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_histories_show_label": {
+      "defect": "Includes a visible but expired document.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "find": "    visible && live\n",
+          "replace": "    visible || live\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "function": "show_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_histories_project_header": {
+      "defect": "Skips the erase that bounds older history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "find": "    admitted && (put || erase)\n",
+          "replace": "    admitted && put\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "function": "project_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_histories_charge_document": {
+      "defect": "Drops the charge and the barrier for an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "find": "else if erase { Some(false) }",
+          "replace": "else if erase { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "function": "charge_document",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_histories_event_charge": {
+      "defect": "Omits the retained event overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "find": "else { overhead + document }",
+          "replace": "else { document }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "function": "event_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_histories_before_erase": {
+      "defect": "Keeps history only after an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "find": "    !erased\n",
+          "replace": "    erased\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "function": "before_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_histories_resident": {
+      "defect": "Reads without loading missing tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "find": "    missing == 0\n",
+          "replace": "    missing != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "function": "resident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_histories_first_identity": {
+      "defect": "Lets a later historical id replace the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "find": "    if known { None }",
+          "replace": "    if !known { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+          "function": "first_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_physical_past_deadline": {
+      "defect": "Calls a lower bound at the deadline late.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "    lower > by\n",
+          "replace": "    lower >= by\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "past_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_physical_met_deadline": {
+      "defect": "Rejects an upper bound exactly on the deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "    upper <= by\n",
+          "replace": "    upper < by\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "met_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_physical_late_evidence": {
+      "defect": "Swaps the deadline and the witnessed lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "if past_deadline(by, lower) { Some((by, lower)) }",
+          "replace": "if past_deadline(by, lower) { Some((lower, by)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "late_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_physical_interval": {
+      "defect": "Certifies an interval straddling the deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "if met_deadline(by, upper)",
+          "replace": "if !met_deadline(by, upper)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_physical_landing": {
+      "defect": "Certifies a landing without a witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "    None => Finding::Unjudged,\n        Some((lower, upper)) => interval",
+          "replace": "    None => Finding::OnTime,\n        Some((lower, upper)) => interval"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "landing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_physical_owes_incident": {
+      "defect": "Reports successful landings as incidents.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "    Finding::OnTime => false,",
+          "replace": "    Finding::OnTime => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "owes_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_physical_proven_late": {
+      "defect": "Treats proven lateness as uncertainty.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "    Finding::Late(_, _) => true,",
+          "replace": "    Finding::Late(_, _) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "proven_late",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c11_physical_incident": {
+      "defect": "Exchanges unjudged and late incident tags.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "if proven_late(finding)",
+          "replace": "if !proven_late(finding)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

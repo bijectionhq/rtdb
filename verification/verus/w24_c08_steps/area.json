@@ -1,0 +1,500 @@
+{
+  "summary": "Pure decisions for whole digits, vector declarations, pool move controls, held answer names, maintenance orders and forwarded change feeds.",
+  "caller_sources": [
+    "rust/crates/value/src/exact_sum/wide.rs",
+    "rust/crates/format/src/vector_index_spec.rs",
+    "rust/crates/cell/src/lifecycle/move_fence.rs",
+    "rust/crates/reclaim-ledger/src/held_answers.rs",
+    "rust/crates/adapter-server/src/admin/maintenance.rs",
+    "rust/crates/adapter-server/src/ingress.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::wide_step::lowest_half": "rust/crates/value/src/exact_sum/wide_step.rs",
+    "proof::wide_step::halves": "rust/crates/value/src/exact_sum/wide_step.rs",
+    "proof::wide_step::one_limb": "rust/crates/value/src/exact_sum/wide_step.rs",
+    "proof::vector_index_spec_step::lower": "rust/crates/format/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::names_ivf": "rust/crates/format/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::is_unpartitioned": "rust/crates/format/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::is_operand_length": "rust/crates/format/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::magnitude": "rust/crates/format/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::raised": "rust/crates/format/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::has_direction": "rust/crates/format/src/vector_index_spec_step.rs",
+    "proof::move_fence_step::id_bytes": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::move_fence_step::names_move": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::move_fence_step::same_time": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::move_fence_step::same_cut": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::move_fence_step::may_move": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::move_fence_step::amendment": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::move_fence_step::is_first": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::move_fence_step::same_choice": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::move_fence_step::same_order": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::held_answers_step::cut_end": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
+    "proof::held_answers_step::ends_any": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
+    "proof::maintenance_step::transfer": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+    "proof::maintenance_step::database_bytes": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+    "proof::maintenance_step::reports_flush": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+    "proof::ingress_call_step::feed_claim": "rust/crates/adapter-server/src/ingress_call_step.rs",
+    "proof::ingress_call_step::feed_end": "rust/crates/adapter-server/src/ingress_call_step.rs",
+    "proof::laws::digits_name_one_number": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::a_limb_fills_two_digits": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::a_scale_ignores_the_order": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::only_zeros_have_no_scale": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::the_written_method_is_read": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::a_control_stands_under_one_id": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::a_control_is_cut_at_one_time": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::a_name_has_one_cut": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::a_claimed_pin_stays_claimed": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::only_a_flush_reports_one": "verification/verus/w24_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c08_wide_lowest_half": {
+      "defect": "Drops the upper half of what is left of a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "find": "((n % 0x1_0000_0000) as u32, n / 0x1_0000_0000)",
+          "replace": "((n % 0x1_0000_0000) as u32, n / 0x1_0000_0000_0000_0000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "function": "lowest_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_wide_halves": {
+      "defect": "Writes the two lowest digits in the wrong order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "find": "[first, second, third, rest as u32]",
+          "replace": "[second, first, third, rest as u32]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "function": "halves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_wide_one_limb": {
+      "defect": "Tells the lowest limb of a number of two limbs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "find": "if limbs > 1 {\n        return None;",
+          "replace": "if limbs > 2 {\n        return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/wide_step.rs",
+          "function": "one_limb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_vector_index_spec_lower": {
+      "defect": "Leaves the letter Z in upper case.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "find": "if 65 <= byte && byte <= 90 { byte + 32 }",
+          "replace": "if 65 <= byte && byte < 90 { byte + 32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "function": "lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_vector_index_spec_names_ivf": {
+      "defect": "Takes any third letter.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "find": " && lower(name[1]) == 118 && lower(name[2]) == 102\n}",
+          "replace": " && lower(name[1]) == 118\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "function": "names_ivf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_vector_index_spec_is_unpartitioned": {
+      "defect": "Admits one partition column.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "find": "    columns == 0\n}",
+          "replace": "    columns <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "function": "is_unpartitioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_vector_index_spec_is_operand_length": {
+      "defect": "Refuses the longest operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "find": "components != 0 && components <= 4096",
+          "replace": "components != 0 && components < 4096"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "function": "is_operand_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_vector_index_spec_magnitude": {
+      "defect": "Keeps the sign of a negative component.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "find": "{ bits - 0x8000_0000_0000_0000 } else { bits }\n}",
+          "replace": "{ bits } else { bits }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "function": "magnitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_vector_index_spec_raised": {
+      "defect": "Keeps the lesser magnitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "find": "if next > held { next } else { held }",
+          "replace": "if next < held { next } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_vector_index_spec_has_direction": {
+      "defect": "Refuses the least scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "find": "    scale != 0\n}",
+          "replace": "    scale > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "function": "has_direction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_move_fence_id_bytes": {
+      "defect": "Writes zeros in place of the digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "find": "    id\n}\n",
+          "replace": "    [0u8; 16]\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "function": "id_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_move_fence_names_move": {
+      "defect": "Takes a control whose source is its destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "find": "    stored == selected && database == logged && !one_pool\n}\n\n/// Whether two cuts",
+          "replace": "    stored == selected && database == logged\n}\n\n/// Whether two cuts"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "function": "names_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_move_fence_same_time": {
+      "defect": "Takes a cut without a time for one with any time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "find": "(Some(_), None) | (None, Some(_)) => false",
+          "replace": "(Some(_), None) | (None, Some(_)) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "function": "same_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_move_fence_same_cut": {
+      "defect": "Takes a control with another last frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "find": "position == recorded && same_time(time, observed) && same_frame",
+          "replace": "position == recorded && same_time(time, observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "function": "same_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_move_fence_may_move": {
+      "defect": "Moves a database that has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "find": "    cold && !ended\n}",
+          "replace": "    cold\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "function": "may_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_move_fence_amendment": {
+      "defect": "Amends a move that its destination has not adopted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "find": "if adopted { Amendment::Amends(digest) } else { Amendment::Refused }",
+          "replace": "Amendment::Amends(digest)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "function": "amendment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_move_fence_is_first": {
+      "defect": "Takes an amended control for the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "find": "id == amended && !is_amended && same_selection\n}",
+          "replace": "id == amended && same_selection\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "function": "is_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_move_fence_same_choice": {
+      "defect": "Ignores the head that the move was selected from.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "find": "same_order && database == other_database && version == other_version && same_cut\n}",
+          "replace": "same_order && database == other_database && same_cut\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "function": "same_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_move_fence_same_order": {
+      "defect": "Ignores the authority of an order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "find": "    source && destination && authority\n}",
+          "replace": "    source && destination\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+          "function": "same_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_held_answers_cut_end": {
+      "defect": "Says that a name with a slash writes no cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
+          "find": "            return Some(at);\n",
+          "replace": "            return None;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
+          "function": "cut_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_held_answers_ends_any": {
+      "defect": "Skips the pass at floor one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
+          "find": "    floor != 0\n}",
+          "replace": "    floor > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
+          "function": "ends_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_maintenance_transfer": {
+      "defect": "Parks a database that has a successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "find": "Some(node) => Transfer::To(node),\n        None",
+          "replace": "Some(_) => Transfer::Parked,\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "function": "transfer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_maintenance_database_bytes": {
+      "defect": "Writes zeros in place of the id.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "find": "    Some(id)\n}\n",
+          "replace": "    Some([0u8; 16])\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "function": "database_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_maintenance_reports_flush": {
+      "defect": "Reports a flush that was not asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "function": "reports_flush",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_ingress_call_feed_claim": {
+      "defect": "Claims a pin before any command asked for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress_call_step.rs",
+          "find": "-> P {\n    if asked { held } else { free }\n}\n\n/// How",
+          "replace": "-> P {\n    if asked { free } else { held }\n}\n\n/// How"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress_call_step.rs",
+          "function": "feed_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c08_ingress_call_feed_end": {
+      "defect": "Ends a feed cleanly after a command failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress_call_step.rs",
+          "find": "Ok(error) => Err(error),",
+          "replace": "Ok(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/ingress_call_step.rs",
+          "function": "feed_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

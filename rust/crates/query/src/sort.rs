@@ -10,6 +10,9 @@ use rtdb_value::{logical::LogicalType, error::Result};
 use crate::{QueryContext, execution::Execution};
 use rtdb_query_operators::spill::{SpillFile, SpillWriter};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sort_step;
+
 pub(crate) struct SortRuntime(Execution);
 
 impl SortRuntime {
@@ -33,11 +36,11 @@ impl SortWork for SortRuntime {
 
     fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>> {
         let mut bound = rtdb_plan::schema_allocation_bound(schema)?;
-        for order in order { bound = bound.checked_add(rtdb_plan::expression_allocation_bound(&order.expr)?).ok_or_else(sort_size_error)?; }
-        for ty in self.0.parameters.types() { bound = bound.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error)?; }
-        for schema in self.0.outer.schemas() { bound = bound.checked_add(rtdb_plan::schema_allocation_bound(schema)?).ok_or_else(sort_size_error)?; }
+        for order in order { bound = grown(bound, rtdb_plan::expression_allocation_bound(&order.expr)?)?; }
+        for ty in self.0.parameters.types() { bound = grown(bound, ty.retained_bytes()?)?; }
+        for schema in self.0.outer.schemas() { bound = grown(bound, rtdb_plan::schema_allocation_bound(schema)?)?; }
         let scope = self.0.scope()?;
-        scope.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(sort_size_error)?)?;
+        scope.reserve(sort_step::workspace_bytes(bound).ok_or_else(sort_size_error)?)?;
         Ok(order.iter().map(|order| order.expr.data_type()).collect())
     }
 
@@ -46,6 +49,8 @@ impl SortWork for SortRuntime {
         Ok(Box::new(SortWriter { writer, context: Arc::clone(&self.0.context) }))
     }
 }
+
+fn grown(bound: usize, part: usize) -> Result<usize> { sort_step::with_part(bound, part).ok_or_else(sort_size_error) }
 
 struct SortWriter {
     writer: SpillWriter,

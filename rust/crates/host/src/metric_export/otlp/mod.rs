@@ -1,5 +1,7 @@
 //! One cumulative stream per configured destination. No work or backlog on instrument callers.
 mod wire;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod otlp_step;
 
 use std::{
     collections::BTreeMap,
@@ -21,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 use super::{Process, invalid};
 use crate::metrics::{
     MetricRegistration, MetricScope, ObservedSeries, Registry, overflow,
-    trace::{OtlpInstrumentationScope, OtlpResource, nanos, string_attribute},
+    trace::{OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, nanos, string_attribute},
 };
 use crate::otlp::Payload;
 use wire::*;
@@ -177,12 +179,10 @@ impl Publisher {
             let count = batch.len() as u64;
             match result {
                 Ok(rejected) => {
-                    let rejected = rejected.min(count);
-                    self.stats
-                        .exported
-                        .fetch_add(count - rejected, Ordering::Relaxed);
-                    self.stats.failed.fetch_add(rejected, Ordering::Relaxed);
-                    remaining -= count;
+                    let (exported, failed) = otlp_step::delivered(count, rejected);
+                    self.stats.exported.fetch_add(exported, Ordering::Relaxed);
+                    self.stats.failed.fetch_add(failed, Ordering::Relaxed);
+                    remaining = otlp_step::left_after(remaining, count);
                 }
                 Err(error) => {
                     self.stats.failed.fetch_add(remaining, Ordering::Relaxed);
@@ -203,8 +203,8 @@ fn decode(body: &[u8]) -> Result<u64> {
     if !partial.error_message.is_empty() {
         tracing::warn!("OTLP metrics response: {}", partial.error_message);
     }
-    u64::try_from(partial.rejected_data_points)
-        .map_err(|_| invalid("Negative OTLP rejection count"))
+    otlp_step::point_count(partial.rejected_data_points)
+        .ok_or_else(|| invalid("Negative OTLP rejection count"))
 }
 
 fn unit_name(unit: Option<CatalogMetricUnit>) -> &'static str {
@@ -215,6 +215,130 @@ fn unit_name(unit: Option<CatalogMetricUnit>) -> &'static str {
     }
 }
 
+/// Per row allow a map entry, a metric, point vector growth, both bucket arrays and framing. Charge variable text and
+/// attributes separately, then allow both messages and encoding to coexist.
+fn encoded_bound(rows: &[CatalogMetric], resource: &OtlpResource) -> Option<usize> {
+    let mut bound = otlp_step::base_bytes(resource.encoded_len())?;
+    for row in rows {
+        bound = otlp_step::row_bytes(bound, row.name().len())?;
+        for (key, value) in row.tags() {
+            bound = otlp_step::tag_bytes(bound, key.len(), value.len())?;
+        }
+    }
+    otlp_step::reserved_bytes(bound)
+}
+
+/// The unit of a row's metric, and the metric without points.
+fn empty_metric(row: &CatalogMetric) -> (&'static str, OtlpMetricData) {
+    match row {
+        CatalogMetric::Gauge { unit, .. } => (
+            unit_name(*unit),
+            OtlpMetricData::Gauge(OtlpGauge::default()),
+        ),
+        CatalogMetric::Counter { .. } => (
+            "",
+            OtlpMetricData::Sum(OtlpSum {
+                temporality: CUMULATIVE,
+                monotonic: true,
+                points: vec![],
+            }),
+        ),
+        CatalogMetric::Timer { .. } => (
+            "s",
+            OtlpMetricData::Histogram(OtlpHistogram {
+                temporality: CUMULATIVE,
+                points: vec![],
+            }),
+        ),
+        CatalogMetric::DistributionSummary { unit, .. } => (
+            unit_name(*unit),
+            OtlpMetricData::Summary(OtlpSummary::default()),
+        ),
+    }
+}
+
+fn timer_point(
+    attributes: Vec<OtlpKeyValue>,
+    start: u64,
+    time: u64,
+    count: i64,
+    total_ns: f64,
+    buckets: &[u64],
+) -> Result<OtlpHistogramPoint> {
+    let count = otlp_step::point_count(count).ok_or_else(|| invalid("Negative timer count"))?;
+    if !otlp_step::buckets_hold(buckets, count) {
+        return Err(invalid("Inconsistent timer bucket counts"));
+    }
+    Ok(OtlpHistogramPoint {
+        attributes,
+        start,
+        time,
+        count,
+        sum: total_ns / 1e9,
+        buckets: buckets.to_vec(),
+        bounds: CatalogMetric::TIMER_BOUNDS_NS
+            .map(|ns| ns as f64 / 1e9)
+            .into(),
+    })
+}
+
+fn summary_point(
+    attributes: Vec<OtlpKeyValue>,
+    start: u64,
+    time: u64,
+    count: i64,
+    sum: f64,
+    percentiles: [f64; 3],
+) -> Result<OtlpSummaryPoint> {
+    let count = otlp_step::point_count(count).ok_or_else(|| invalid("Negative summary count"))?;
+    let quantiles = [0.5, 0.95, 0.99]
+        .into_iter()
+        .zip(percentiles)
+        .map(|(quantile, value)| OtlpQuantile { quantile, value })
+        .collect();
+    Ok(OtlpSummaryPoint {
+        attributes,
+        start,
+        time,
+        count,
+        sum,
+        quantiles,
+    })
+}
+
+/// Adds the row to the points of its metric, which an earlier row of the same name may have made of another kind.
+fn append_point(metric: &mut OtlpMetric, row: &CatalogMetric, start: u64, time: u64) -> Result<()> {
+    let attributes = row
+        .tags()
+        .iter()
+        .map(|(k, v)| string_attribute(k, v))
+        .collect();
+    match (metric.data.as_mut(), row) {
+        (Some(OtlpMetricData::Gauge(gauge)), CatalogMetric::Gauge { value, .. }) => {
+            gauge.points.push(OtlpNumberPoint { attributes, start: 0, time, value: *value });
+        }
+        (Some(OtlpMetricData::Sum(sum)), CatalogMetric::Counter { count, .. }) => {
+            sum.points.push(OtlpNumberPoint { attributes, start, time, value: *count });
+        }
+        (
+            Some(OtlpMetricData::Histogram(histogram)),
+            CatalogMetric::Timer { count, total_ns, cumulative_buckets, .. },
+        ) => {
+            let point = timer_point(attributes, start, time, *count, *total_ns, cumulative_buckets)?;
+            histogram.points.push(point);
+        }
+        (
+            Some(OtlpMetricData::Summary(summary)),
+            CatalogMetric::DistributionSummary { count, total, percentiles, .. },
+        ) => {
+            let point = summary_point(attributes, start, time, *count, *total, *percentiles)?;
+            summary.points.push(point);
+        }
+        _ => return Err(invalid("Conflicting OTLP metric kinds")),
+    }
+    Ok(())
+}
+
 fn encode(
     rows: &[CatalogMetric],
     resource: &OtlpResource,
@@ -222,52 +346,10 @@ fn encode(
     time: u64,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Payload> {
-    // Per row allow a map entry, a metric, point vector growth, both bucket arrays and framing.
-    // Charge variable text and attributes separately, then allow both messages and encoding to coexist.
-    let mut bound = 4096usize
-        .checked_add(resource.encoded_len())
-        .ok_or_else(overflow)?;
-    for row in rows {
-        bound = bound
-            .checked_add(2048)
-            .and_then(|n| n.checked_add(row.name().len()))
-            .ok_or_else(overflow)?;
-        for (key, value) in row.tags() {
-            bound = bound
-                .checked_add(256)
-                .and_then(|n| n.checked_add(key.len()))
-                .and_then(|n| n.checked_add(value.len()))
-                .ok_or_else(overflow)?;
-        }
-    }
-    let reservation = memory.reserve(bound.checked_mul(2).ok_or_else(overflow)?)?;
+    let reservation = memory.reserve(encoded_bound(rows, resource).ok_or_else(overflow)?)?;
     let mut metrics = BTreeMap::new();
     for row in rows {
-        let (unit, data) = match row {
-            CatalogMetric::Gauge { unit, .. } => (
-                unit_name(*unit),
-                OtlpMetricData::Gauge(OtlpGauge::default()),
-            ),
-            CatalogMetric::Counter { .. } => (
-                "",
-                OtlpMetricData::Sum(OtlpSum {
-                    temporality: CUMULATIVE,
-                    monotonic: true,
-                    points: vec![],
-                }),
-            ),
-            CatalogMetric::Timer { .. } => (
-                "s",
-                OtlpMetricData::Histogram(OtlpHistogram {
-                    temporality: CUMULATIVE,
-                    points: vec![],
-                }),
-            ),
-            CatalogMetric::DistributionSummary { unit, .. } => (
-                unit_name(*unit),
-                OtlpMetricData::Summary(OtlpSummary::default()),
-            ),
-        };
+        let (unit, data) = empty_metric(row);
         let metric = metrics.entry(row.name()).or_insert_with(|| OtlpMetric {
             name: row.name().into(),
             unit: unit.into(),
@@ -276,79 +358,7 @@ fn encode(
         if metric.unit != unit {
             return Err(invalid("Conflicting OTLP metric units"));
         }
-        let attributes = row
-            .tags()
-            .iter()
-            .map(|(k, v)| string_attribute(k, v))
-            .collect();
-        match (metric.data.as_mut(), row) {
-            (Some(OtlpMetricData::Gauge(gauge)), CatalogMetric::Gauge { value, .. }) => {
-                gauge.points.push(OtlpNumberPoint {
-                    attributes,
-                    start: 0,
-                    time,
-                    value: *value,
-                })
-            }
-            (Some(OtlpMetricData::Sum(sum)), CatalogMetric::Counter { count, .. }) => {
-                sum.points.push(OtlpNumberPoint {
-                    attributes,
-                    start,
-                    time,
-                    value: *count,
-                })
-            }
-            (
-                Some(OtlpMetricData::Histogram(histogram)),
-                CatalogMetric::Timer {
-                    count,
-                    total_ns,
-                    cumulative_buckets,
-                    ..
-                },
-            ) => {
-                let count = u64::try_from(*count).map_err(|_| invalid("Negative timer count"))?;
-                if count != cumulative_buckets.iter().sum::<u64>() {
-                    return Err(invalid("Inconsistent timer bucket counts"));
-                }
-                histogram.points.push(OtlpHistogramPoint {
-                    attributes,
-                    start,
-                    time,
-                    count,
-                    sum: total_ns / 1e9,
-                    buckets: cumulative_buckets.to_vec(),
-                    bounds: CatalogMetric::TIMER_BOUNDS_NS
-                        .map(|ns| ns as f64 / 1e9)
-                        .into(),
-                });
-            }
-            (
-                Some(OtlpMetricData::Summary(summary)),
-                CatalogMetric::DistributionSummary {
-                    count,
-                    total,
-                    percentiles,
-                    ..
-                },
-            ) => {
-                let count = u64::try_from(*count).map_err(|_| invalid("Negative summary count"))?;
-                let quantiles = [0.5, 0.95, 0.99]
-                    .into_iter()
-                    .zip(*percentiles)
-                    .map(|(quantile, value)| OtlpQuantile { quantile, value })
-                    .collect();
-                summary.points.push(OtlpSummaryPoint {
-                    attributes,
-                    start,
-                    time,
-                    count,
-                    sum: *total,
-                    quantiles,
-                });
-            }
-            _ => return Err(invalid("Conflicting OTLP metric kinds")),
-        }
+        append_point(metric, row, start, time)?;
     }
     let request = OtlpExportMetricsRequest {
         resources: vec![OtlpResourceMetrics {

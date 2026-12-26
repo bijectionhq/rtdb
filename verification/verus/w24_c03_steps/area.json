@@ -1,0 +1,532 @@
+{
+  "summary": "Pure decisions for pending deadline pages, read reservations, incarnation floors, leaving nodes, plan rewrites and Control registrations.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/pending.rs",
+    "rust/crates/blob/src/read_reservation.rs",
+    "rust/crates/cell/src/head_access/floors.rs",
+    "rust/crates/host/src/logkeeper_logs/leaving.rs",
+    "rust/crates/plan/src/rewrite.rs",
+    "rust/crates/cell-membership/src/membership/control.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pending_step::may_fire": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::head_stands": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::resume_stands": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::range_admitted": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::disclosed": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::probe_rows": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::has_more": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::room": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::is_full": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::deferred_due": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::follows": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::coordinate": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::label_admitted": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::pending_step::row_step": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::read_reservation_step::range_bytes": "rust/crates/blob/src/read_reservation_step.rs",
+    "proof::read_reservation_step::range_fits": "rust/crates/blob/src/read_reservation_step.rs",
+    "proof::read_reservation_step::scratch_request": "rust/crates/blob/src/read_reservation_step.rs",
+    "proof::read_reservation_step::is_whole": "rust/crates/blob/src/read_reservation_step.rs",
+    "proof::read_reservation_step::passed_on": "rust/crates/blob/src/read_reservation_step.rs",
+    "proof::floors_step::lowered": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::floors_step::retired_floor": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::floors_step::lowest_birth": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::floors_step::is_unraised": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::floors_step::chain_is_full": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::floors_step::has_too_many_targets": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::floors_step::is_descendant": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::floors_step::is_born_of": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::floors_step::head_stood_still": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::leaving_step::told_millis": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+    "proof::leaving_step::is_same_break": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+    "proof::leaving_step::standing": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+    "proof::leaving_step::exit_is_won": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+    "proof::leaving_step::tries_again": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+    "proof::rewrite_step::changed_input": "rust/crates/plan/src/rewrite_step.rs",
+    "proof::rewrite_step::is_rebuilt": "rust/crates/plan/src/rewrite_step.rs",
+    "proof::rewrite_step::input_after": "rust/crates/plan/src/rewrite_step.rs",
+    "proof::rewrite_step::highest_id": "rust/crates/plan/src/rewrite_step.rs",
+    "proof::control_step::is_live": "rust/crates/cell-membership/src/membership/control_step.rs",
+    "proof::control_step::is_same_seat": "rust/crates/cell-membership/src/membership/control_step.rs",
+    "proof::control_step::is_same_registration": "rust/crates/cell-membership/src/membership/control_step.rs",
+    "proof::laws::a_full_probe_shows_another_page": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::a_walk_never_overfills": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::an_ended_database_has_no_timers": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::a_watermark_survives_later_writes": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::an_admitted_range_is_read_whole": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::a_retired_floor_is_below_every_bound": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::the_lowest_birth_ignores_the_order_of_children": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::only_the_same_break_stands": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::a_rebuilt_operator_holds_what_the_rewrite_gave": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::the_highest_id_ignores_the_order_of_names": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::laws::a_moved_member_is_not_on_its_seat": "verification/verus/w24_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w24_c03_pending_may_fire": {
+      "defect": "Fires a slot for a page whose cut was undone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn may_fire(terminal: bool, undone: bool) -> bool {\n    !(terminal || undone)\n}",
+          "replace": "fn may_fire(terminal: bool, undone: bool) -> bool {\n    !terminal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "may_fire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_head_stands": {
+      "defect": "Reads on after the database has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn head_stands(prepared: u64, head: u64, same_end: bool) -> bool {\n    prepared == head && same_end\n}",
+          "replace": "fn head_stands(prepared: u64, head: u64, same_end: bool) -> bool {\n    prepared == head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "head_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_resume_stands": {
+      "defect": "Takes a watermark from a cut that the head has not reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn resume_stands(same_context: bool, cut: u64, head: u64, in_range: bool) -> bool {\n    same_context && in_range && cut <= head\n}",
+          "replace": "fn resume_stands(same_context: bool, cut: u64, head: u64, in_range: bool) -> bool {\n    same_context && in_range\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "resume_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_range_admitted": {
+      "defect": "Takes a range of a table without a valid name.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn range_admitted(ends_early: bool, misnamed: bool) -> bool {\n    !ends_early && !misnamed\n}",
+          "replace": "fn range_admitted(ends_early: bool, misnamed: bool) -> bool {\n    !ends_early\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "range_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_disclosed": {
+      "defect": "Tells a reader what it has no right to.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn disclosed<T>(allowed: bool, value: Option<T>) -> Option<T> {\n    if allowed { value } else { None }\n}",
+          "replace": "fn disclosed<T>(allowed: bool, value: Option<T>) -> Option<T> {\n    value\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "disclosed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_probe_rows": {
+      "defect": "Asks for no row past the page, so none is ever left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn probe_rows(limit: usize) -> usize {\n    if limit < usize::MAX { limit + 1 } else { limit }\n}",
+          "replace": "fn probe_rows(limit: usize) -> usize {\n    if limit < usize::MAX { limit } else { limit }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "probe_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_has_more": {
+      "defect": "Promises another page after a page that is just full.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn has_more(found: usize, limit: usize) -> bool {\n    limit < found\n}",
+          "replace": "fn has_more(found: usize, limit: usize) -> bool {\n    limit <= found\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "has_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_room": {
+      "defect": "Takes a whole page again for every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn room(limit: usize, found: usize) -> usize {\n    if found < limit { limit - found } else { 0 }\n}",
+          "replace": "fn room(limit: usize, found: usize) -> usize {\n    if found < limit { limit } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_is_full": {
+      "defect": "Ends the page while it has room.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn is_full(found: usize, limit: usize) -> bool {\n    limit == found\n}",
+          "replace": "fn is_full(found: usize, limit: usize) -> bool {\n    limit != found\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_deferred_due": {
+      "defect": "Shows every armed slot as fired though no writer is parked.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn deferred_due(at: i64, lower: Option<i64>) -> bool {\n    match lower { Some(lower) => at <= lower, None => false }\n}",
+          "replace": "fn deferred_due(at: i64, lower: Option<i64>) -> bool {\n    match lower { Some(lower) => at <= lower, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "deferred_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_follows": {
+      "defect": "Leaves every due out of the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn follows(beyond: Option<bool>) -> bool {\n    match beyond { Some(beyond) => beyond, None => true }\n}",
+          "replace": "fn follows(beyond: Option<bool>) -> bool {\n    match beyond { Some(beyond) => beyond, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_coordinate": {
+      "defect": "Puts a row without a placement beside the Home coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn coordinate(placed: Option<u32>) -> u32 {\n    match placed { Some(at) => at, None => 0 }\n}",
+          "replace": "fn coordinate(placed: Option<u32>) -> u32 {\n    match placed { Some(at) => at, None => 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "coordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_label_admitted": {
+      "defect": "Shows a table without labels to a reader that reads by label.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn label_admitted(governed: bool, scoped: bool) -> bool {\n    governed || !scoped\n}",
+          "replace": "fn label_admitted(governed: bool, scoped: bool) -> bool {\n    governed || scoped\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "label_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_pending_row_step": {
+      "defect": "Ends a walk of every table at the first row outside the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "fn row_step(in_range: bool, one_table: bool) -> RowStep {\n    if in_range { RowStep::Visit } else if one_table { RowStep::End } else { RowStep::Skip }\n}",
+          "replace": "fn row_step(in_range: bool, one_table: bool) -> RowStep {\n    if in_range { RowStep::Visit } else if !one_table { RowStep::End } else { RowStep::Skip }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "function": "row_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_read_reservation_range_bytes": {
+      "defect": "Takes the empty range for one that ends before it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "find": "fn range_bytes(start: u64, end: u64) -> Option<u64> {\n    if start <= end { Some(end - start) } else { None }\n}",
+          "replace": "fn range_bytes(start: u64, end: u64) -> Option<u64> {\n    if start < end { Some(end - start) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "function": "range_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_read_reservation_range_fits": {
+      "defect": "Takes a range that ends before it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "find": "fn range_fits(start: u64, end: u64, reserved: usize) -> bool {\n    match range_bytes(start, end) { Some(bytes) => bytes == reserved as u64, None => false }\n}",
+          "replace": "fn range_fits(start: u64, end: u64, reserved: usize) -> bool {\n    match range_bytes(start, end) { Some(bytes) => bytes == reserved as u64, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "function": "range_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_read_reservation_scratch_request": {
+      "defect": "Makes a reservation of temporary bytes for a read that needs none.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "find": "fn scratch_request(bytes: usize) -> Option<usize> {\n    if bytes > 0 { Some(bytes) } else { None }\n}",
+          "replace": "fn scratch_request(bytes: usize) -> Option<usize> {\n    Some(bytes)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "function": "scratch_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_read_reservation_is_whole": {
+      "defect": "Takes a short read for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "find": "fn is_whole(received: usize, reserved: usize) -> bool {\n    reserved == received\n}",
+          "replace": "fn is_whole(received: usize, reserved: usize) -> bool {\n    reserved >= received\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_read_reservation_passed_on": {
+      "defect": "Passes the charge to a read of another length.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "find": "fn passed_on<T>(charge: T, received: usize, reserved: usize) -> Option<T> {\n    if is_whole(received, reserved) { Some(charge) } else { None }\n}",
+          "replace": "fn passed_on<T>(charge: T, received: usize, reserved: usize) -> Option<T> {\n    let _ = (received, reserved); Some(charge)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_reservation_step.rs",
+          "function": "passed_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_leaving_told_millis": {
+      "defect": "Takes a time that no word holds for no time.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { u64::MAX }\n}",
+          "replace": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "function": "told_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_leaving_is_same_break": {
+      "defect": "Takes a later break for the one that the node asks about.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked == now\n}",
+          "replace": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked <= now\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "function": "is_same_break",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_leaving_standing": {
+      "defect": "Tells how long another break has lasted.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { Some(lasted) } else { None }, None => None }\n}",
+          "replace": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { None } else { Some(lasted) }, None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_leaving_exit_is_won": {
+      "defect": "Leaves the pool where nobody knows who won.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => false }\n}",
+          "replace": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "function": "exit_is_won",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_leaving_tries_again": {
+      "defect": "Ends the watch where no break was told.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => true }\n}",
+          "replace": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "function": "tries_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_control_is_live": {
+      "defect": "Holds a lease at the instant when it is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/control_step.rs",
+          "find": "fn is_live(now: i64, expires_at: i64) -> bool {\n    now < expires_at\n}",
+          "replace": "fn is_live(now: i64, expires_at: i64) -> bool {\n    now <= expires_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/control_step.rs",
+          "function": "is_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_control_is_same_seat": {
+      "defect": "Takes a member at another address for the same seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/control_step.rs",
+          "find": "fn is_same_seat(same_tag: bool, same_instance: bool, same_addr: bool) -> bool {\n    same_tag && same_instance && same_addr\n}",
+          "replace": "fn is_same_seat(same_tag: bool, same_instance: bool, same_addr: bool) -> bool {\n    same_tag && same_instance\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/control_step.rs",
+          "function": "is_same_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_control_is_same_registration": {
+      "defect": "Takes another node of the same revision for this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/control_step.rs",
+          "find": "fn is_same_registration(same_node: bool, same_revision: bool, same_seat: bool) -> bool {\n    same_node && (same_revision || same_seat)\n}",
+          "replace": "fn is_same_registration(same_node: bool, same_revision: bool, same_seat: bool) -> bool {\n    same_revision || same_seat\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/control_step.rs",
+          "function": "is_same_registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

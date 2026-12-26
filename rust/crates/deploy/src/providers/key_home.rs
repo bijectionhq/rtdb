@@ -14,6 +14,11 @@ use rtdb_value::error::{Anomaly, Result};
 use super::Bound;
 use crate::deployment::{Cloud, Deployment, KmsKeyArn};
 
+#[path = "key_home_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_home_step;
+use key_home_step as step;
+
 mod companion;
 use companion::CompanionBucket;
 
@@ -23,42 +28,53 @@ pub(super) async fn open(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
 }
 
 pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Result<KeyHomeMedia> {
-    let (primary, secondary, medium, kms): (Arc<dyn Bucket>, Arc<dyn Bucket>, HomeMedium, Arc<dyn Kms>) = match bound.deployment() {
-        Deployment::Local(local) => {
-            let path = &local.keys.directory;
-            let sync = super::keyhome_sync_policy()?;
-            let kms = keyhome::FileKms::open(path.join("kms.key"), bound.effects().entropy().clone()).map_err(key_home_error)?;
-            (Arc::new(keyhome::FileKeyBucket::with_sync_policy("primary", path.join("primary"), sync)),
-             Arc::new(keyhome::FileKeyBucket::with_sync_policy("secondary", path.join("secondary"), sync)),
-             HomeMedium::LocalFiles,
-             Arc::new(kms))
-        }
-        Deployment::Cloud(cloud) => {
-            let keys = &cloud.keys;
-            let aws = bound.aws()?;
-            let kms = AwsKms::with_replica(
-                kms_client(aws, &keys.kms_key_arn)?, keys.kms_key_arn.as_str().to_owned(),
-                kms_client(aws, &keys.replica_kms_key_arn)?, keys.replica_kms_key_arn.as_str().to_owned(), domain.as_str(),
-            );
-            (bucket(aws, &keys.primary_bucket, &keys.kms_key_arn).await?,
-             bucket(aws, &keys.replica_bucket, &keys.replica_kms_key_arn).await?,
-             HomeMedium::ObjectStore {
-                 primary: generations(aws, &keys.primary_bucket, &keys.kms_key_arn)?,
-                 replica: generations(aws, &keys.replica_bucket, &keys.replica_kms_key_arn)?,
-             },
-             Arc::new(kms))
-        }
+    let (primary, secondary, medium, kms) = match bound.deployment() {
+        Deployment::Local(local) => local_home(bound, &local.keys.directory)?,
+        Deployment::Cloud(cloud) => cloud_home(bound.aws()?, cloud, &domain).await?,
     };
-    if primary.name() == secondary.name() {
-        return Err(key_home_error(keyhome::Error::Invalid("the key home needs two distinct buckets".into())));
+    if let Some(reason) = step::bucket_conflict(primary.name(), secondary.name()) {
+        return Err(key_home_error(keyhome::Error::Invalid(reason.into())));
     }
     Ok(KeyHomeMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
 }
 
+type Home = (Arc<dyn Bucket>, Arc<dyn Bucket>, HomeMedium, Arc<dyn Kms>);
+
+fn local_home(bound: &Bound<'_>, path: &std::path::Path) -> Result<Home> {
+    let sync = super::keyhome_sync_policy()?;
+    let kms = keyhome::FileKms::open(path.join(step::kms_file()), bound.effects().entropy().clone()).map_err(key_home_error)?;
+    let primary = step::primary_directory();
+    let replica = step::replica_directory();
+    Ok((Arc::new(keyhome::FileKeyBucket::with_sync_policy(primary, path.join(primary), sync)),
+        Arc::new(keyhome::FileKeyBucket::with_sync_policy(replica, path.join(replica), sync)),
+        HomeMedium::LocalFiles, Arc::new(kms)))
+}
+
+type Route<'a> = (&'a str, &'a KmsKeyArn);
+
+fn routes(cloud: &Cloud) -> (Route<'_>, Route<'_>) {
+    let keys = &cloud.keys;
+    step::pair_media(keys.primary_bucket.as_str(), keys.replica_bucket.as_str(), &keys.kms_key_arn, &keys.replica_kms_key_arn)
+}
+
+async fn cloud_home(aws: &Aws, cloud: &Cloud, domain: &StorageDomain) -> Result<Home> {
+    let ((primary, key), (replica, backup)) = routes(cloud);
+    let kms = AwsKms::with_replica(
+        kms_client(aws, key)?, key.as_str().to_owned(),
+        kms_client(aws, backup)?, backup.as_str().to_owned(), domain.as_str(),
+    );
+    Ok((bucket(aws, primary, key).await?, bucket(aws, replica, backup).await?,
+        HomeMedium::ObjectStore {
+            primary: generations(aws, primary, key)?,
+            replica: generations(aws, replica, backup)?,
+        },
+        Arc::new(kms)))
+}
+
 /// Recovery history uses the replica key home's region, scoped to its own bucket's origins.
 pub(super) fn recovery_history(cloud: &Cloud, aws: &Aws) -> Result<rtdb_log::recovery_history::RecoveryHistory> {
-    let bucket = S3Objects::new(s3_client(aws, &cloud.recovery_history_bucket, &cloud.keys.replica_kms_key_arn)?,
-        &cloud.recovery_history_bucket);
+    let (name, key) = step::history_route(cloud.recovery_history_bucket.as_str(), routes(cloud));
+    let bucket = S3Objects::new(s3_client(aws, name, key)?, name);
     Ok(rtdb_log::recovery_history::RecoveryHistory::new(Arc::new(bucket)))
 }
 
@@ -83,8 +99,9 @@ pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
         Deployment::Local(local) => BucketKeyService::files(domain, local.keys.directory.clone(), bound.effects()).await,
         Deployment::Cloud(cloud) => {
             let aws = bound.aws()?;
-            let primary = medium(aws, &cloud.keys.primary_bucket, &cloud.keys.kms_key_arn)?;
-            let replica = medium(aws, &cloud.keys.replica_bucket, &cloud.keys.replica_kms_key_arn)?;
+            let ((name, key), (other, backup)) = routes(cloud);
+            let primary = medium(aws, name, key)?;
+            let replica = medium(aws, other, backup)?;
             BucketKeyService::open(domain, primary, replica, bound.effects()).await
         }
     }
@@ -115,10 +132,16 @@ pub(super) fn kms_client(aws: &Aws, key: &KmsKeyArn) -> Result<aws_sdk_kms::Clie
 }
 
 fn require_unversioned(bucket: &str, versioning: Versioning) -> Result<()> {
-    match versioning {
-        Versioning::Unversioned => Ok(()),
-        Versioning::Versioned | Versioning::Unknown => Err(Anomaly::from_code(crate::errors::KEY_HOME_VERSIONED,
-            format!("The key-home bucket {bucket} needs a never-versioned guarantee"))),
+    let versioned = match versioning {
+        Versioning::Unversioned => Some(false),
+        Versioning::Versioned => Some(true),
+        Versioning::Unknown => None,
+    };
+    if step::unversioned(versioned) {
+        Ok(())
+    } else {
+        Err(Anomaly::from_code(crate::errors::KEY_HOME_VERSIONED,
+            format!("The key-home bucket {bucket} needs a never-versioned guarantee")))
     }
 }
 

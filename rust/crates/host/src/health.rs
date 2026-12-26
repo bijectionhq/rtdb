@@ -24,6 +24,11 @@ use tokio_util::sync::CancellationToken;
 
 const CONNECTION_BYTES: usize = 64 * 1024;
 
+#[path = "health_step.rs"]
+#[cfg_attr(not(feature = "servers"), allow(dead_code, reason = "Only a node with client servers listens for probes."))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod health_step;
+
 mod checks;
 pub use checks::{HealthChecks, HealthResponse};
 
@@ -37,11 +42,17 @@ pub struct HealthConfig {
 impl HealthConfig {
     /// Control and ingress have no engine budget. Bound their probes by the connection capacity.
     pub(crate) fn connection_budget(&self) -> Arc<MemoryBudget> {
-        MemoryBudget::new(self.maximum_connections.saturating_mul(CONNECTION_BYTES))
+        MemoryBudget::new(health_step::budget_bytes(self.maximum_connections, CONNECTION_BYTES))
     }
 }
 impl Default for HealthConfig {
-    fn default() -> Self { Self { address: NetAddress::Tcp(([127, 0, 0, 1], 0).into()), maximum_connections: 64, header_timeout: Duration::from_secs(30), drain_timeout: Duration::from_secs(5) } }
+    fn default() -> Self {
+        let (maximum_connections, header, drain) = health_step::default_limits();
+        Self {
+            address: NetAddress::Tcp(health_step::default_address().into()), maximum_connections,
+            header_timeout: Duration::from_secs(header), drain_timeout: Duration::from_secs(drain),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -67,7 +78,7 @@ impl HealthDriver {
         config: HealthConfig, network: &dyn Network, memory: Arc<MemoryBudget>,
         parent: &CancellationToken,
     ) -> Result<(HealthHandle, Self)> {
-        if config.maximum_connections == 0 || config.header_timeout.is_zero() { return Err(Anomaly::from_code(crate::errors::HEALTH_INVALID_CONFIG, "Health connection capacity and header timeout must be positive")); }
+        if !health_step::admits_config(config.maximum_connections, config.header_timeout.is_zero()) { return Err(Anomaly::from_code(crate::errors::HEALTH_INVALID_CONFIG, "Health connection capacity and header timeout must be positive")); }
         let listener = network.bind(config.address.clone()).await?;
         let address = listener.local_addr();
         let cancellation = parent.child_token();
@@ -97,8 +108,9 @@ impl HealthDriver {
             let header_timeout = self.config.header_timeout;
             async move {
                 let Ok(_reservation) = memory.reserve(CONNECTION_BYTES) else { return };
+                let buffer = health_step::read_buffer_bytes(CONNECTION_BYTES);
                 let mut http = http1::Builder::new();
-                http.timer(TokioTimer::new()).header_read_timeout(header_timeout).max_buf_size(16 * 1024).max_headers(64);
+                http.timer(TokioTimer::new()).header_read_timeout(header_timeout).max_buf_size(buffer).max_headers(health_step::header_count(buffer));
                 let connection = http.serve_connection(TokioIo::new(stream), service_fn(move |request| {
                     let health = Arc::clone(&health);
                     async move { health.respond(request).await }
@@ -139,8 +151,8 @@ impl HealthApplication {
             "/healthz/ready" => Probe::Ready,
             _ => return Ok(text(404, "Not found")),
         };
-        if request.method() != Method::GET {
-            return Ok(text(405, "Method not allowed"));
+        if let Some(status) = health_step::method_refusal(request.method() == Method::GET) {
+            return Ok(text(status, "Method not allowed"));
         }
         let check = match probe {
             Probe::Started => self.checks.started(),
@@ -154,7 +166,7 @@ impl HealthApplication {
 #[cfg(feature = "servers")]
 fn text(status: u16, body: &'static str) -> Response<Full<Bytes>> {
     let mut response = Response::new(Full::new(Bytes::from_static(body.as_bytes())));
-    *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    *response.status_mut() = StatusCode::from_u16(health_step::sent_status(status)).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     response.headers_mut().insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static("text/plain; charset=utf-8"));
     response.headers_mut().insert(http::header::CACHE_CONTROL, http::HeaderValue::from_static("no-store"));
     response

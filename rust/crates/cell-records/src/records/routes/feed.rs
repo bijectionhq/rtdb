@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "feed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feed_step;
+
 impl ControlRecords {
     /// The materialized feed position a read-only pool may use to begin its snapshot.
     pub async fn snapshot_route_tip(&self, cell: &Cell, pool: &Pool) -> Result<RoutePosition> {
@@ -25,17 +29,7 @@ impl ControlRecords {
             phase_step::Resume::Read(first) => RoutePosition(first),
         };
 
-        let prefix = self.route_journal_prefix(cell, pool)?;
-        // Pages are keyed by their last position, so this also lists the page containing after + 1.
-        let start = (after != RoutePosition::ORIGIN).then(|| self.route_page_key(cell, pool, after)).transpose()?;
-        let keys = self.store.list(prefix.as_str(), start.as_ref().map(RegisterKey::as_str), limit).await?.into_items();
-        let mut archived = Vec::with_capacity(keys.len());
-        for key in keys {
-            if Self::route_page_tip(&key)? >= tip {
-                break;
-            }
-            archived.push(key);
-        }
+        let archived = self.archived_pages(cell, pool, after, tip, limit).await?;
         // The observed bounds include the last accepted page, even if its projection stopped mid-page.
         let pages = stream::iter(archived)
             .map(|key| async move { self.listed::<RouteJournalPage>(ControlFamily::RouteJournal, &key).await })
@@ -63,12 +57,43 @@ impl ControlRecords {
         self.route_gap(cell, pool, after, expected).await
     }
 
+    /// The keys of the pages after the cursor that the journal archived before the page of its tip.
+    async fn archived_pages(
+        &self, cell: &Cell, pool: &Pool, after: RoutePosition, tip: RoutePosition, limit: usize,
+    ) -> Result<Vec<String>> {
+        let prefix = self.route_journal_prefix(cell, pool)?;
+        // Pages are keyed by their last position, so this also lists the page containing after + 1.
+        let start = feed_step::resumes_listing(after.0).then(|| self.route_page_key(cell, pool, after)).transpose()?;
+        let keys = self.store.list(prefix.as_str(), start.as_ref().map(RegisterKey::as_str), limit).await?.into_items();
+        let mut archived = Vec::with_capacity(keys.len());
+        for key in keys {
+            if !feed_step::is_archived(Self::route_page_tip(&key)?.0, tip.0) {
+                break;
+            }
+            archived.push(key);
+        }
+        Ok(archived)
+    }
+
     async fn route_gap(&self, cell: &Cell, pool: &Pool, after: RoutePosition, expected: RoutePosition) -> Result<RouteChanges> {
         let floor = self.route_bounds(cell, pool).await?.map_or(RoutePosition(1), |bounds| bounds.floor);
         if phase_step::cursor_expired(after.0, floor.0) {
             return Ok(RouteChanges::Expired { floor });
         }
         Err(unavailable(format!("route journal position {} is missing in {pool}; retry", expected.0)))
+    }
+
+    /// The pool as closed or as draining. Only the first page of a snapshot tells it.
+    async fn pool_standing(
+        &self, cell: &Cell, pool: &Pool, continued: bool,
+    ) -> Result<(Vec<ClosedRoutePool>, Vec<ClosedRoutePool>)> {
+        if continued {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        match self.route_pool_retired(cell, pool).await? {
+            Some(retired) => Ok((vec![retired], Vec::new())),
+            None => Ok((Vec::new(), self.route_pool_draining(cell, pool).await?.into_iter().collect())),
+        }
     }
 
     /// The first page takes a published cut before listing the pool's current routes. A database whose route does not decode is
@@ -86,14 +111,7 @@ impl ControlRecords {
             }
             None => (self.snapshot_route_tip(cell, pool).await?, None),
         };
-        let (closed_pools, draining_pools) = if after.is_none() {
-            match self.route_pool_retired(cell, pool).await? {
-                Some(retired) => (vec![retired], Vec::new()),
-                None => (Vec::new(), self.route_pool_draining(cell, pool).await?.into_iter().collect()),
-            }
-        } else {
-            (Vec::new(), Vec::new())
-        };
+        let (closed_pools, draining_pools) = self.pool_standing(cell, pool, after.is_some()).await?;
         let page = self.store.list(prefix.as_str(), after.as_deref(), limit).await?;
         let after = page.resume().cloned();
         let mut slots = stream::iter(page.into_items())

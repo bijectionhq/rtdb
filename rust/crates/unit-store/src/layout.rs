@@ -1,3 +1,7 @@
+#[path = "layout_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod layout_step;
+
 use {rtdb_value::{error::{Anomaly, Result}, ordered_hex::lex_hex}, rtdb_value::position::StorageEpoch, rtdb_value::position::StorageVersion};
 
 pub fn storage_root(version: StorageVersion, epoch: StorageEpoch, partition: u32, partitions: u32) -> Result<String> {
@@ -10,14 +14,17 @@ pub fn storage_root(version: StorageVersion, epoch: StorageEpoch, partition: u32
 pub struct StorageRoot { version: u64, epoch: u64, partition: u32, partitions: u32 }
 
 impl StorageRoot {
-    pub fn new(version: StorageVersion, epoch: StorageEpoch) -> Result<Self> { Self::partitioned(version, epoch, 0, 1) }
+    pub fn new(version: StorageVersion, epoch: StorageEpoch) -> Result<Self> {
+        let (partition, partitions) = layout_step::single_partition();
+        Self::partitioned(version, epoch, partition, partitions)
+    }
 
     pub fn partitioned(version: StorageVersion, epoch: StorageEpoch, partition: u32, partitions: u32) -> Result<Self> {
-        if partitions == 0 {
+        if !layout_step::has_partitions(partitions) {
             return Err(Anomaly::from_code(crate::errors::INVALID_TOTAL_PARTITIONS, "totalPartitions must be >= 1, got 0")
                 .with_context("total-partitions", partitions.into()));
         }
-        if partition >= partitions {
+        if !layout_step::in_range(partition, partitions) {
             return Err(Anomaly::from_code(
                 crate::errors::INVALID_PARTITION,
                 format!("partition must be in 0..<{partitions}, got {partition}"),
@@ -31,18 +38,23 @@ impl StorageRoot {
     /// The root as a key prefix: `v06`, `v06_e110`, `parts/2/v06`.
     pub fn key(&self) -> String {
         let mut root = format!("v{}", lex_hex(self.version));
-        if self.epoch > 0 { root.push_str(&format!("_e{}", lex_hex(self.epoch))); }
-        if self.partitions == 1 { root } else { format!("parts/{}/{root}", self.partition) }
+        if let Some(epoch) = layout_step::epoch_suffix(self.epoch) {
+            root.push_str(&format!("_e{}", lex_hex(epoch)));
+        }
+        match layout_step::partition_directory(self.partition, self.partitions) {
+            Some(part) => format!("parts/{part}/{root}"),
+            None => root,
+        }
     }
 
     /// `root` (a root's key) under a provider's configured prefix, if it has a non-empty one.
     pub fn under_prefix(prefix: Option<&str>, root: &str) -> String {
-        match prefix { Some(prefix) if !prefix.is_empty() => format!("{prefix}/{root}"), _ => root.to_owned() }
+        match prefix { Some(prefix) if layout_step::use_prefix(prefix.len()) => format!("{prefix}/{root}"), _ => root.to_owned() }
     }
 }
 
 fn nonnegative(value: i64, name: &str) -> Result<u64> {
-    u64::try_from(value).map_err(|_| Anomaly::from_code(crate::errors::NEGATIVE_POSITION, format!("{name} must be non-negative")))
+    layout_step::storage_position(value).ok_or_else(|| Anomaly::from_code(crate::errors::NEGATIVE_POSITION, format!("{name} must be non-negative")))
 }
 
 #[cfg(test)]
