@@ -24,7 +24,11 @@ async fn standalone_recovers_the_shared_contract_between_operations() {
             }
             run(&mut Memory::reopening(schedule).unwrap(), &vector).await
                 .unwrap_or_else(|error| panic!("{} {schedule:?}: {error}", vector.name));
-            exercised += 1;
+            if !vector.setup.is_empty() || vector.operation.iter()
+                .any(|step| !matches!(&step.operation, rtdb_conformance::Operation::Evolution { .. }))
+            {
+                exercised += 1;
+            }
         }
         assert!(exercised > 0);
     }
