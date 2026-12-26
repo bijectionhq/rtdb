@@ -6,7 +6,8 @@
     "rust/crates/typed/src/series_buckets.rs",
     "rust/crates/log/src/served.rs",
     "rust/crates/host/src/metrics/mod.rs",
-    "rust/crates/text/src/lib.rs"
+    "rust/crates/text/src/lib.rs",
+    "rust/crates/text/src/spec.rs"
   ],
   "flags": [
     "--edition",
@@ -77,7 +78,9 @@
     "proof::text_step::is_apostrophe": "rust/crates/text/src/text_step.rs",
     "proof::text_step::gives_none": "rust/crates/text/src/text_step.rs",
     "proof::text_step::counted": "rust/crates/text/src/text_step.rs",
-    "proof::text_step::none_counted": "rust/crates/text/src/text_step.rs"
+    "proof::text_step::none_counted": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::history_flag": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::analyzer_extent": "rust/crates/text/src/text_step.rs"
   },
   "controls": {
     "w14_c06_recovery_same_version": {
@@ -1130,6 +1133,40 @@
         {
           "file": "rust/crates/text/src/text_step.rs",
           "function": "none_counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_history_flag": {
+      "defect": "A history-enabled declaration loses its history bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "1 => Some(true),",
+          "replace": "1 => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "history_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_analyzer_extent": {
+      "defect": "Undeclared trailing bytes are accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "declared as usize == remaining",
+          "replace": "declared as usize <= remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "analyzer_extent",
           "category": "postcondition not satisfied"
         }
       ]

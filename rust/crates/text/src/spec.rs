@@ -2,7 +2,7 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::Analyzer;
+use crate::{Analyzer, text_step};
 
 /// Search declaration options as stored in the SQL catalog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,12 +30,10 @@ impl SearchSpec {
         let &[1, history, len, ref name @ ..] = bytes else {
             return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed search index specification"));
         };
-        let history = match history {
-            0 => false,
-            1 => true,
-            _ => return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Invalid search history flag")),
+        let Some(history) = text_step::history_flag(history) else {
+            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Invalid search history flag"));
         };
-        if name.len() != usize::from(len) {
+        if !text_step::analyzer_extent(len, name.len()) {
             return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Truncated search analyzer specification"));
         }
         let name = std::str::from_utf8(name)
@@ -55,6 +53,9 @@ mod tests {
         let spec = SearchSpec::named("simple", true).unwrap();
         assert_eq!(spec.encode(), bytes);
         assert_eq!(SearchSpec::decode(bytes).unwrap(), spec);
+        assert_eq!(SearchSpec::decode(b"\x01\x00\x06simple").unwrap(), SearchSpec::named("simple", false).unwrap());
+        assert!(SearchSpec::decode(b"\x01\x02\x06simple").is_err());
+        assert!(SearchSpec::decode(b"\x01\x01\x05simple").is_err());
         assert!(SearchSpec::decode(&bytes[..bytes.len() - 1]).is_err());
     }
 }

@@ -96,3 +96,26 @@ pub(crate) fn counted(tokens: usize) -> usize { tokens + 1 }
 /// Whether a text gave no token.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (tokens == 0)))]
 pub(crate) fn none_counted(tokens: usize) -> bool { tokens == 0 }
+
+/// The history flag has exactly two encodings in a catalog declaration.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(false) <==> flag == 0,
+        out == Some(true) <==> flag == 1,
+        out is None <==> flag > 1,
+))]
+pub(crate) fn history_flag(flag: u8) -> Option<bool> {
+    match flag {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// The analyzer name consumes the entire tail of the declaration.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> declared as int == remaining as int,
+))]
+pub(crate) fn analyzer_extent(declared: u8, remaining: usize) -> bool {
+    declared as usize == remaining
+}
