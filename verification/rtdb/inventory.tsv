@@ -7935,6 +7935,8 @@ rust/crates/writer/src/flush_cut.rs	segment_boundary	verus	keep	r-w2-fold	Caller
 rust/crates/writer/src/flush_cut.rs	trie_insert	verus	keep	r-w10-system	RTDB.Read.LiveFold a_row_is_found_by_its_key (insertRows, Grows) and RTDB.Repr.Layout.MemoryTrie addAll_preserves_rows: an insertion keeps every row once, in the leaf its IID leads to	inferred	active
 rust/crates/writer/src/flush_cut/receipt.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached, minimal summary for receipt reclamation and failure on invalid columns [P6-08, P7-06]	design	active
 rust/crates/writer/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads decoded bodies without the quota projection	design	active
+rust/crates/writer/src/image_export.rs	opening_step	verus	keep	r-w1-core	Records above the recovery root and exact cut tenure (opening_step)	design	active
+rust/crates/writer/src/image_export/cut_step.rs	opening_step	verus	keep	r-w1-core	Records above the recovery root and exact cut tenure (opening_step)	design	active
 rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: client store adapter	design	retired
 rust/crates/writer/src/opener.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	inferred	active
 rust/crates/writer/src/opener/opener_step.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	design	active

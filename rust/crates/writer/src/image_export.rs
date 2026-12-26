@@ -33,6 +33,10 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::DatabaseOpener;
+use cut_step::{Verdict, certify, contribution};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_step;
 
 /// The most committed batches one suffix object holds.
 pub const SUFFIX_RECORDS: usize = 1024;
@@ -119,10 +123,11 @@ impl DatabaseOpener {
         while let Some(record) = scan.next().await {
             let (lsn, bytes) = record.map_err(unreachable_cut)?;
             let (header, coordinates, framed, _) = db_log.decode_record_frame(&bytes)?;
-            if lsn == at.position {
+            let part = contribution(publish.through.0, lsn.0, at.position.0);
+            if part.epoch {
                 cut_epoch = Some(framed.epoch);
             }
-            if lsn.0 <= publish.through.0 {
+            if !part.suffix {
                 continue;
             }
             collect_publications(db_log, lsn, &bytes, &mut published, &mut roots)?;
@@ -139,15 +144,13 @@ impl DatabaseOpener {
         let deadlines = self.export_deadlines(&log, &head, version).await?;
         let (open_erases, open_erase) = self.export_open_erases(database, version).await?;
         let history = ExportedHistory { base, suffix: split(database, records), deadlines, open_erases, open_erase, held_rows: HeldRows::NotKnown };
-        if history.through() != (at.position.0, at.recorded_time) {
-            return Err(unreachable_cut(ScanError::Gap));
-        }
-        match cut_epoch {
-            Some(epoch) if epoch == at.writer_epoch => Ok(history),
-            Some(_) => Err(Anomaly::from_code(
+        let (position, time) = history.through();
+        match certify(position, time.0, cut_epoch.map(|epoch| epoch.0), at.position.0, at.recorded_time.0, at.writer_epoch.0) {
+            Verdict::Exact => Ok(history),
+            Verdict::WrongEpoch => Err(Anomaly::from_code(
                 crate::errors::RECOVERY_WRITER_EPOCH, "The record at the recovery cut was written under another writer tenure",
             )),
-            None => Err(unreachable_cut(ScanError::Gap)),
+            Verdict::Gap => Err(unreachable_cut(ScanError::Gap)),
         }
     }
 
@@ -243,10 +246,11 @@ impl DatabaseOpener {
         while let Some(record) = scan.next().await {
             let (lsn, bytes) = record.map_err(unreachable_cut)?;
             let (header, _, framed, _) = db_log.decode_record_frame(&bytes)?;
-            if lsn.0 > publish.through.0 {
+            let part = contribution(publish.through.0, lsn.0, committed.0);
+            if part.suffix {
                 recorded_time = header.system_time()?.unwrap_or(recorded_time);
             }
-            if lsn == committed {
+            if part.epoch {
                 writer_epoch = Some(framed.epoch);
             }
         }

@@ -63930,6 +63930,8 @@
         "rtdb_writer::due::report_step::is_below": "rust/crates/writer/src/due/report_step.rs",
         "rtdb_writer::due::report_step::report_step": "rust/crates/writer/src/due/report_step.rs",
         "rtdb_writer::flush_cut::receipt::observe": "rust/crates/writer/src/flush_cut/receipt.rs",
+        "rtdb_writer::image_export::cut_step::certify": "rust/crates/writer/src/image_export/cut_step.rs",
+        "rtdb_writer::image_export::cut_step::contribution": "rust/crates/writer/src/image_export/cut_step.rs",
         "rtdb_writer::opener::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::arms_erase": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
@@ -64866,6 +64868,30 @@
           "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
           "find": "pub(super) fn has_live_work(last_writes_empty: bool, batch_times_empty: bool) -> bool {\n    !(last_writes_empty && batch_times_empty)\n}",
           "replace": "pub(super) fn has_live_work(last_writes_empty: bool, batch_times_empty: bool) -> bool {\n    let _ = batch_times_empty;\n    !last_writes_empty\n}"
+        },
+        "image_export_cut_without_epoch": {
+          "function": "rtdb_writer::image_export::cut_step::certify",
+          "file": "rust/crates/writer/src/image_export/cut_step.rs",
+          "find": "None => Verdict::Gap,",
+          "replace": "None => Verdict::Exact,"
+        },
+        "image_export_cut_wrong_time": {
+          "function": "rtdb_writer::image_export::cut_step::certify",
+          "file": "rust/crates/writer/src/image_export/cut_step.rs",
+          "find": "if position != cut || time != requested {",
+          "replace": "if position != cut {"
+        },
+        "image_export_root_replayed": {
+          "function": "rtdb_writer::image_export::cut_step::contribution",
+          "file": "rust/crates/writer/src/image_export/cut_step.rs",
+          "find": "suffix: record > root",
+          "replace": "suffix: record >= root"
+        },
+        "image_export_wrong_record_epoch": {
+          "function": "rtdb_writer::image_export::cut_step::contribution",
+          "file": "rust/crates/writer/src/image_export/cut_step.rs",
+          "find": "epoch: record == cut",
+          "replace": "epoch: record <= cut"
         },
         "grant_seat_grant_is_suspended_always_false": {
           "function": "rtdb_writer::pipeline::grant::seat_grant::WriterAdmission::is_suspended",

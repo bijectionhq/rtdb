@@ -1,7 +1,8 @@
 {
-  "summary": "What a writer that opens still has to read. Records above the opened root are always replayed, erase ledgers read with the root stand only where nothing was replayed for a database without ancestors, and a newer root that the walk passed over is seen.",
+  "summary": "What a writer that opens still has to read. Records above the opened root are always replayed, erase ledgers read with the root stand only where nothing was replayed for a database without ancestors, and a newer root that the walk passed over is seen. A recovery export checks the tenure even at the root.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/seat.rs"
+    "rust/crates/writer/src/pipeline/seat.rs",
+    "rust/crates/writer/src/image_export.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -10,7 +11,10 @@
     "proof::opening_step::clean_wake": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::opening_step::work": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::opening_step::passed_over": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
-    "proof::laws::a_writer_opens_at_the_end_of_its_log": "verification/verus/opening_step/laws.rs"
+    "proof::laws::a_writer_opens_at_the_end_of_its_log": "verification/verus/opening_step/laws.rs",
+    "proof::cut_step::contribution": "rust/crates/writer/src/image_export/cut_step.rs",
+    "proof::cut_step::certify": "rust/crates/writer/src/image_export/cut_step.rs",
+    "proof::laws::root_at_cut": "verification/verus/opening_step/laws.rs"
   },
   "controls": {
     "a_clean_wake_skips_the_log": {
@@ -100,6 +104,23 @@
           "file": "verification/verus/opening_step/laws.rs",
           "function": "a_writer_opens_at_the_end_of_its_log",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_tenure": {
+      "defect": "A recovery image accepts a record from another tenure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/cut_step.rs",
+          "find": "Some(e) if e == writer => Verdict::Exact,",
+          "replace": "Some(e) if e != writer => Verdict::Exact,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/cut_step.rs",
+          "function": "certify",
+          "category": "postcondition not satisfied"
         }
       ]
     }
