@@ -154,6 +154,7 @@ class TransactionShellTests(ShellCase):
             (basis, "at: at.map(|at| at.0), written: event", "at: None, written: event"),
             (basis, "if !row_images(&mut changes, defined, id, since, after, &stored, superseded || erased_since)? { return Ok(Err(untold)); }",
              "let _ = row_images(&mut changes, defined, id, since, after, &stored, superseded || erased_since)?;"),
+            (condition, "Ok(()) => Ok(Some(vec![])),", "Ok(()) => Ok(None),"),
             (condition, "Err(Refusal::AssertFailed { .. }) => Ok(None)", "Err(_) => Ok(None)"),
             (edges, "changed_slices(stored, clock.0, since.0, superseded)", "changed_slices(stored, clock.0, since.0, true)"),
         ):
