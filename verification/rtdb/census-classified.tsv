@@ -12560,6 +12560,7 @@ rust/crates/fold-persisted/src/history/pins.rs	settle_past_fence	shell	drops the
 rust/crates/fold-persisted/src/history/pins.rs	settle_pins	shell	register_step::receipt decides; takes each settled pin through the verified placing
 rust/crates/fold-persisted/src/history/pins.rs	settle_refused	shell	reads the latest end by `latest_freed` before `settle_pins` frees the pins, and fences the request until then
 rust/crates/fold-persisted/src/history/placement_values.rs	overlaps	shell	asks `overlaps` of both ranges where both hold a cell
+rust/crates/fold-persisted/src/history/principal_revocations.rs	delta	shell	Checks preserves on the full row at every held principal and gathers only the observations selected by addition.
 rust/crates/fold-persisted/src/history/principal_revocations.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/principal_revocations.rs	extend	shell	takes each row on a copy and refuses what `take` does not hold
 rust/crates/fold-persisted/src/history/principal_revocations.rs	fold	shell	gives back what `extend`, `rows` answer for its own arguments and fields

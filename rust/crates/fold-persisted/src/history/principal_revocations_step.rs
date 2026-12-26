@@ -74,6 +74,24 @@ pub(super) fn neighbours_climb(one_cell: bool, left: &[u8; 32], right: &[u8; 32]
     one_cell && stands_before(left, right)
 }
 
+/// Every ordered row must be found in the complete observation, with the same contents.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (observed == Some(true))))]
+// lean-link: revocation_delta = RTDB.Read.RevocationDelta.preserved
+pub(super) fn preserves(observed: Option<bool>) -> bool {
+    matches!(observed, Some(true))
+}
+
+/// Once preservation is established, emit only rows without an earlier receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if prior is None { Some(observed) } else { None },
+))]
+pub(super) fn addition<T>(prior: Option<T>, observed: T) -> Option<T> {
+    match prior {
+        None => Some(observed),
+        Some(_) => None,
+    }
+}
+
 /// Whether there is a row to state. An edit without one is none, and a checkpoint without one is not written.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> rows > 0))]
 pub(super) fn states_rows(rows: usize) -> bool {

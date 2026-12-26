@@ -879,8 +879,19 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a complete observation must preserve every immutable ordered row before producing a delta",
-                "view.get(&held.principal()) != Some(held)",
-                ("view.get(&held.principal()).is_some_and(|row| row != held)", "view.get(&held.principal()).is_none()"),
+                "preserves(view.get(&held.principal()).map(|row| row == held))",
+                ("view.get(&held.principal()).is_some_and(|row| row != held)", "view.get(&held.principal()).is_none()",
+                 "preserves(view.get(&held.principal()).map(|_| true))"),
+            ),
+            (
+                "a complete observation must preserve every immutable ordered row before producing a delta",
+                "!self.0.rows().all(|(held, _)|",
+                ("!self.0.rows().any(|(held, _)|",),
+            ),
+            (
+                "a complete observation must preserve every immutable ordered row before producing a delta",
+                "addition(self.get(&row.principal()), row)",
+                ("Some(row)", "addition(None, row)"),
             ),
             (
                 "a complete scan is accepted under the latest observation guard",

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_contradictory_observation_preserves_the_order",
+    "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "find": "out == (observed == Some(true))",
+    "replace": "out == (observed == Some(false))",
+    "theorem": "link_preserves"
+  },
+  {
+    "name": "a_missing_observation_counts_as_confirmation",
+    "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "find": "out == (observed == Some(true))",
+    "replace": "out == (observed != Some(false))",
+    "theorem": "link_preserves"
+  }
+]

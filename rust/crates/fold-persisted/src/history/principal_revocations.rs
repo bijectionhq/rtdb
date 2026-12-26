@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::{proto, schemas::*};
 use super::DbHead;
-use principal_revocations_step::{may_follow, names_row, neighbours_climb, required, states_rows};
+use principal_revocations_step::{addition, may_follow, names_row, neighbours_climb, preserves, required, states_rows};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TrustRevocations(Arc<[TerminalPrincipalRevocation]>);
@@ -54,11 +54,11 @@ impl PrincipalRevocationCheckpoint {
     }
 
     pub fn delta(&self, view: &PrincipalRevocations) -> Result<Option<TrustRevocations>> {
-        if self.0.rows().any(|(held, _)| view.get(&held.principal()) != Some(held)) {
+        if !self.0.rows().all(|(held, _)| preserves(view.get(&held.principal()).map(|row| row == held))) {
             let kind = rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable);
             return Err(Anomaly::from_code(kind.code(), "The terminal revocation observation does not cover the ordered predecessor"));
         }
-        TrustRevocations::new(view.rows().filter(|row| self.get(&row.principal()).is_none()).cloned().collect())
+        TrustRevocations::new(view.rows().filter_map(|row| addition(self.get(&row.principal()), row)).cloned().collect())
     }
 
     pub(super) fn fold(&mut self, edit: &TrustRevocations, at: Version) -> Result<()> {
@@ -182,7 +182,13 @@ mod tests {
             conflicting_view.observe(conflicting.clone())?;
             assert!(held.delta(&conflicting_view).is_err());
             observed.observe(known.clone())?;
-            assert_eq!(held.delta(&observed)?.unwrap().rows(), std::slice::from_ref(&new));
+            let delta = held.delta(&observed)?.unwrap();
+            assert_eq!(delta.rows(), std::slice::from_ref(&new));
+            let mut advanced = held.clone();
+            advanced.fold(&delta, Version(15))?;
+            assert_eq!(advanced.receipt(&known.principal()), held.receipt(&known.principal()));
+            assert_eq!(advanced.receipt(&new.principal()), Some((&new, Version(15))));
+            assert_eq!(advanced.delta(&observed)?, None);
             assert!(held.delta(&PrincipalRevocations::empty("other-cell".into())).is_err());
         }
         Ok(())

@@ -33,6 +33,8 @@
     "proof::expiry_entries_step::page_bound": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
     "proof::expiry_entries_step::row_bound": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
     "proof::expiry_entries_step::typed_key": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::principal_revocations_step::preserves": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "proof::principal_revocations_step::addition": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
     "proof::principal_revocations_step::stands_before": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
     "proof::principal_revocations_step::may_follow": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
     "proof::principal_revocations_step::neighbours_climb": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
@@ -59,6 +61,7 @@
     "proof::removals::expired_at": "rust/crates/typed/src/judge/removals.rs",
     "proof::removals::all_due": "rust/crates/typed/src/judge/removals.rs",
     "proof::laws::a_code_names_one_control": "verification/verus/w25_c01_steps/laws.rs",
+    "proof::laws::only_the_first_observation_adds_a_row": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::no_principal_stands_before_itself": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::the_order_of_principals_passes_on": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::no_deadline_is_told_twice": "verification/verus/w25_c01_steps/laws.rs",
@@ -404,6 +407,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "another_revocation_for_the_same_principal_counts": {
+      "defect": "The observation only has to name the principal, even if its immutable revocation changed.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs", "find": "matches!(observed, Some(true))", "replace": "matches!(observed, Some(_))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs", "function": "preserves", "category": "postcondition not satisfied"}]
+    },
+    "a_new_principal_has_no_delta": {
+      "defect": "A first observation never receives a position.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs", "find": "None => Some(observed),", "replace": "None => None,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs", "function": "addition", "category": "postcondition not satisfied"}]
+    },
+    "the_held_row_is_compared_to_itself": {
+      "defect": "The comparison never sees a change to the revocation.",
+      "mutate": [{"file": "verification/verus/w25_c01_steps/laws.rs", "find": "preserves(Some(seen == held))", "replace": "preserves(Some(held == held))"}],
+      "expect": [{"file": "verification/verus/w25_c01_steps/laws.rs", "function": "only_the_first_observation_adds_a_row", "category": "assertion failed"}]
     },
     "w25_c01_revocations_states_rows": {
       "defect": "Writes a checkpoint without a row.",

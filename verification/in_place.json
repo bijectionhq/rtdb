@@ -33870,11 +33870,13 @@
         "rtdb_fold_persisted::history::pins::register_step::stays_fenced": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
         "rtdb_fold_persisted::history::placement_values::range::PlacedRange::bounds": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
         "rtdb_fold_persisted::history::placement_values::range::PlacedRange::holds": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
+        "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::addition": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::is_principal": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::is_revocation": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::may_follow": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::names_row": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::neighbours_climb": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+        "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::preserves": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::required": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::stands_before": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::states_rows": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
@@ -41084,6 +41086,18 @@
           "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
           "find": "    visible || put\n",
           "replace": "    put\n"
+        },
+        "a_revocation_disappears_from_the_observation": {
+          "function": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::preserves",
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "matches!(observed, Some(true))",
+          "replace": "!matches!(observed, Some(false))"
+        },
+        "a_repeated_revocation_takes_a_new_position": {
+          "function": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::addition",
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "None => Some(observed),\n        Some(_) => None,",
+          "replace": "None => Some(observed),\n        Some(_) => Some(observed),"
         },
         "w25_c01_revocations_is_principal": {
           "function": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::is_principal",

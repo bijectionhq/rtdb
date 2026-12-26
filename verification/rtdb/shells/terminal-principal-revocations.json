@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/history/principal_revocations.rs"
       ],
       "require": {
-        "a complete observation must preserve every immutable ordered row before producing a delta": "(?s)pub fn delta\\(&self, view: &PrincipalRevocations\\).*?if self\\.0\\.rows\\(\\)\\.any\\(\\|\\(held, _\\)\\| view\\.get\\(&held\\.principal\\(\\)\\) != Some\\(held\\)\\) \\{\\s*let kind = rtdb_value::error::Kind::Unavailable\\(.*?return Err\\(Anomaly::from_code\\(kind\\.code\\(\\), .*?\\);\\s*\\}\\s*TrustRevocations::new\\(view\\.rows\\(\\)\\.filter\\(\\|row\\| self\\.get\\(&row\\.principal\\(\\)\\)\\.is_none\\(\\)\\)\\.cloned\\(\\)\\.collect\\(\\)\\)"
+        "a complete observation must preserve every immutable ordered row before producing a delta": "(?s)pub fn delta\\(&self, view: &PrincipalRevocations\\).*?if !self\\.0\\.rows\\(\\)\\.all\\(\\|\\(held, _\\)\\| preserves\\(view\\.get\\(&held\\.principal\\(\\)\\)\\.map\\(\\|row\\| row == held\\)\\)\\) \\{\\s*let kind = rtdb_value::error::Kind::Unavailable\\(.*?return Err\\(Anomaly::from_code\\(kind\\.code\\(\\), .*?\\);\\s*\\}\\s*TrustRevocations::new\\(view\\.rows\\(\\)\\.filter_map\\(\\|row\\| addition\\(self\\.get\\(&row\\.principal\\(\\)\\), row\\)\\)\\.cloned\\(\\)\\.collect\\(\\)\\)"
       }
     },
     {

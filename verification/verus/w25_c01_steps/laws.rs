@@ -2,7 +2,7 @@
 
 use crate::clock_step::{Control, code};
 use crate::counter_step::{in_time, position_after, stands};
-use crate::principal_revocations_step::{before, same_front};
+use crate::principal_revocations_step::{addition, before, preserves, same_front};
 use crate::removals::{Step, Told, tells, then};
 use vstd::prelude::*;
 
@@ -13,6 +13,18 @@ proof fn a_code_names_one_control(one: Control, other: Control)
     requires code(one) == code(other),
     ensures one == other,
 {
+}
+
+/// Equality admits a repeat, but only the first observation produces a row for the edit.
+fn only_the_first_observation_adds_a_row(held: u64, seen: u64) {
+    let missing = preserves(None);
+    let unchanged = preserves(Some(seen == held));
+    let repeat = addition(Some(held), seen);
+    let first = addition(None, seen);
+    assert(!missing);
+    assert(unchanged <==> seen == held);
+    assert(repeat is None);
+    assert(first == Some(seen));
 }
 
 /// Rows that climb hold no principal twice.
