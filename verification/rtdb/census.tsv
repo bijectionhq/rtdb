@@ -537,13 +537,13 @@ rust/crates/cell-records/src/records/quarantine/step.rs	rust/crates/cell-records
 rust/crates/cell-records/src/records/raise_step.rs	rust/crates/cell-records	kernel	1	1	0	0	0	0	0	0	0	0	1	0	raised_time
 rust/crates/cell-records/src/records/reads.rs	rust/crates/cell-records	kernel	4	0	0	1	0	1	0	2	0	0	0	0	-
 rust/crates/cell-records/src/records/rebuildable.rs	rust/crates/cell-records	kernel	3	2	0	0	0	0	0	0	0	1	2	0	rebuildable
-rust/crates/cell-records/src/records/receipt_clock.rs	rust/crates/cell-records	kernel+test	21	0	0	1	0	9	1	1	8	1	0	0	-
+rust/crates/cell-records/src/records/receipt_clock.rs	rust/crates/cell-records	kernel+test	21	0	0	1	0	6	1	4	8	1	0	0	-
 rust/crates/cell-records/src/records/receipt_reclamation.rs	rust/crates/cell-records	kernel+test	79	0	0	13	0	1	0	37	26	2	0	0	-
 rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs	rust/crates/cell-records	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w17_c04_steps
-rust/crates/cell-records/src/records/receipt_write_step.rs	rust/crates/cell-records	kernel	3	3	0	0	0	0	0	0	0	0	3	0	receipt_write
+rust/crates/cell-records/src/records/receipt_write_step.rs	rust/crates/cell-records	kernel+test	5	2	2	0	0	0	0	0	1	0	4	0	receipt_write
 rust/crates/cell-records/src/records/receipts.rs	rust/crates/cell-records	kernel	10	0	0	0	0	8	0	0	0	2	0	0	-
 rust/crates/cell-records/src/records/records_step.rs	rust/crates/cell-records	kernel	19	19	0	0	0	0	0	0	0	0	19	0	cell_idx_engine_steps
-rust/crates/cell-records/src/records/replace_step.rs	rust/crates/cell-records	kernel	6	4	0	0	0	0	0	0	0	2	4	0	record_replace
+rust/crates/cell-records/src/records/replace_step.rs	rust/crates/cell-records	kernel+test	7	3	1	0	0	0	0	0	1	2	4	0	record_replace
 rust/crates/cell-records/src/records/reservation_limits.rs	rust/crates/cell-records	kernel	6	0	0	1	0	4	0	0	0	1	0	0	-
 rust/crates/cell-records/src/records/restore.rs	rust/crates/cell-records	kernel+test	17	0	0	0	0	4	0	0	12	1	0	0	-
 rust/crates/cell-records/src/records/restore_step.rs	rust/crates/cell-records	kernel	20	13	0	0	0	0	0	0	0	7	13	0	restore_step

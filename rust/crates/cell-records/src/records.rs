@@ -922,7 +922,10 @@ async fn unfinished_receipt_act(
     Ok(match act {
         Act::Read => match receipts.read_identified(key).await? {
             None => Told::Missing,
-            Some(row) => Told::Row { over: row.value.request_fingerprint == fingerprint && row.value.outcome.is_none(), row },
+            Some(row) => Told::Row {
+                over: receipt_write_step::unfinished_of(row.value.request_fingerprint == fingerprint, row.value.outcome.is_some()),
+                row,
+            },
         },
         // The order itself gives its receipt back, before anything refers to it.
         Act::Refers(row) => Told::Unreferred(row),

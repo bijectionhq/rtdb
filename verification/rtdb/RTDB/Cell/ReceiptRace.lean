@@ -175,6 +175,16 @@ def finishApplies (g : Guards) (fingerprint : Nat) (receipt : Option (Receipt Ou
 def cleanupReceipt (g : Guards) (fingerprint : Nat) (receipt : Option (Receipt Out)) : Option (Receipt Out) :=
   if g.cleanupGuard then (if unfinishedOf fingerprint receipt then none else receipt) else none
 
+/-- A cleanup changes exactly those receipts on which the same request can still finish. -/
+theorem cleanup_changes_iff_finish_applies (fingerprint : Nat) (receipt : Option (Receipt Out)) :
+    cleanupReceipt Guards.code fingerprint receipt ≠ receipt ↔
+      finishApplies Guards.code fingerprint receipt = true := by
+  cases receipt with
+  | none => simp [cleanupReceipt, finishApplies, Guards.code, unfinishedOf]
+  | some held =>
+    cases h : unfinishedOf fingerprint (some held) <;>
+      simp [cleanupReceipt, finishApplies, Guards.code, h]
+
 def confirmRead (g : Guards) (current firstRead : Int) : Int :=
   if g.confirm then current else firstRead
 

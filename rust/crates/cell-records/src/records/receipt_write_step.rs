@@ -16,6 +16,13 @@ pub(super) struct HeldReceipt {
     pub(super) ordered_again: bool,
 }
 
+/// Finishing and withdrawing an order both need its own still unfinished receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_request && !finished)))]
+// lean-link: receipt_write = RTDB.Cell.ReceiptRace.unfinishedOf
+pub(super) fn unfinished_of(same_request: bool, finished: bool) -> bool {
+    same_request && !finished
+}
+
 /// Records the outcome on the unfinished receipt of the same request. Every other receipt stays, and its reader learns
 /// from it what stands.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -24,8 +31,8 @@ pub(super) struct HeldReceipt {
 ))]
 pub(super) fn finishing<R>(held: Option<HeldReceipt>) -> Ruling<(), R> {
     match held {
-        Some(HeldReceipt { same_request: true, finished: false, .. }) => Ruling::Write(()),
-        None | Some(_) => Ruling::Keep,
+        Some(receipt) => if unfinished_of(receipt.same_request, receipt.finished) { Ruling::Write(()) } else { Ruling::Keep },
+        None => Ruling::Keep,
     }
 }
 
@@ -51,5 +58,22 @@ pub(super) fn repeating<R>(held: Option<HeldReceipt>) -> Ruling<(), R> {
     match held {
         Some(HeldReceipt { same_request: true, finished: false, ordered_again: false, .. }) => Ruling::Write(()),
         None | Some(_) => Ruling::Keep,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finish_and_cleanup_require_the_same_unanswered_request() {
+        assert!(matches!(finishing::<()>(None), Ruling::Keep));
+        for (same_request, finished, eligible) in [
+            (true, false, true), (true, true, false), (false, false, false), (false, true, false),
+        ] {
+            let held = HeldReceipt { same_request, finished, reserved: true, ordered_again: true };
+            assert_eq!(unfinished_of(same_request, finished), eligible);
+            assert_eq!(matches!(finishing::<()>(Some(held)), Ruling::Write(())), eligible);
+        }
     }
 }

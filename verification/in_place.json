@@ -11432,6 +11432,7 @@
         "rtdb_cell_records::records::receipt_write_step::finishing": "rust/crates/cell-records/src/records/receipt_write_step.rs",
         "rtdb_cell_records::records::receipt_write_step::repeating": "rust/crates/cell-records/src/records/receipt_write_step.rs",
         "rtdb_cell_records::records::receipt_write_step::reserving": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+        "rtdb_cell_records::records::receipt_write_step::unfinished_of": "rust/crates/cell-records/src/records/receipt_write_step.rs",
         "rtdb_cell_records::records::records_step::birth_blocked_by_recorded_end": "rust/crates/cell-records/src/records/records_step.rs",
         "rtdb_cell_records::records::records_step::destroyed_store_matches": "rust/crates/cell-records/src/records/records_step.rs",
         "rtdb_cell_records::records::records_step::feed_key_within_limit": "rust/crates/cell-records/src/records/records_step.rs",
@@ -11736,11 +11737,29 @@
           "find": "Proposed::SealedLedger => Swap::Refused,",
           "replace": "Proposed::SealedLedger => if operator { Swap::Switch } else { Swap::Refused },"
         },
+        "cleanup_takes_another_request": {
+          "function": "rtdb_cell_records::records::receipt_write_step::unfinished_of",
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "    same_request && !finished\n",
+          "replace": "    !finished\n"
+        },
+        "cleanup_takes_a_finished_receipt": {
+          "function": "rtdb_cell_records::records::receipt_write_step::unfinished_of",
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "    same_request && !finished\n",
+          "replace": "    same_request\n"
+        },
+        "admission_refuses_the_exact_skew_limit": {
+          "function": "rtdb_cell_records::records::replace_step::key_time",
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "find": "} else if issued as i128 > now as i128 + skew as i128 {",
+          "replace": "} else if issued as i128 >= now as i128 + skew as i128 {"
+        },
         "a_second_outcome_replaces_the_first": {
           "function": "rtdb_cell_records::records::receipt_write_step::finishing",
           "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
-          "find": "Some(HeldReceipt { same_request: true, finished: false, .. }) => Ruling::Write(()),",
-          "replace": "Some(HeldReceipt { same_request: true, .. }) => Ruling::Write(()),"
+          "find": "if unfinished_of(receipt.same_request, receipt.finished) { Ruling::Write(()) }",
+          "replace": "if receipt.same_request { Ruling::Write(()) }"
         },
         "a_set_aside_member_is_served": {
           "function": "rtdb_cell_records::fences::set_aside::place",

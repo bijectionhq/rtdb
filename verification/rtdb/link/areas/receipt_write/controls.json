@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_different_request_can_finish",
+    "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "find": "out == (same_request && !finished)",
+    "replace": "out == (!finished)",
+    "theorem": "link_unfinished_of"
+  },
+  {
+    "name": "a_finished_receipt_can_be_removed",
+    "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "find": "out == (same_request && !finished)",
+    "replace": "out == same_request",
+    "theorem": "link_unfinished_of"
+  }
+]

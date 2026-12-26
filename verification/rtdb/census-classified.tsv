@@ -3560,7 +3560,7 @@ rust/crates/cell-records/src/records.rs	state_in	shell	thin control-records orch
 rust/crates/cell-records/src/records.rs	terminal_evidence_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	terminal_predecessor	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	terms	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-records/src/records.rs	unfinished_receipt_act	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	unfinished_receipt_act	shell	unfinished_of judges the fingerprint and outcome on the identified row carried to the conditional delete
 rust/crates/cell-records/src/records.rs	unrecorded_class	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	unrecorded_statement	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	validate_split	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
@@ -3828,6 +3828,9 @@ rust/crates/cell-records/src/records/quarantine.rs	quarantines	shell	opens the Q
 rust/crates/cell-records/src/records/reads.rs	binding	shell	forwards the cell and database to the underlying binding read
 rust/crates/cell-records/src/records/reads.rs	loss_record	shell	forwards the cell and loss identifier to the underlying loss_record read
 rust/crates/cell-records/src/records/receipt_clock.rs	busy	shell	constructs CONTENDED for an unsettled receipt clock
+rust/crates/cell-records/src/records/receipt_clock.rs	receipt_clock	shell	builds the clock register and its single key for this cell
+rust/crates/cell-records/src/records/receipt_clock.rs	state_pool_clock	shell	widening rules on the prior and registered bounds before the exchange maps its result
+rust/crates/cell-records/src/records/receipt_clock.rs	stated_pool_clock	shell	reads the pool clock statement at the cell and pool key and projects its bounds
 rust/crates/cell-records/src/records/receipt_reclamation.rs	advance_pool_backlog_cursor	shell	one conditional write, left out where `is_stored` says so
 rust/crates/cell-records/src/records/receipt_reclamation.rs	claim_pool_receipt_sweep	shell	tries a claim up to the budget and pauses between two
 rust/crates/cell-records/src/records/receipt_reclamation.rs	claim_sweep_once	shell	sends one claim and settles it

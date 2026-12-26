@@ -11,6 +11,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::receipt_write_step::unfinished_of": "rust/crates/cell-records/src/records/receipt_write_step.rs",
     "proof::receipt_write_step::finishing": "rust/crates/cell-records/src/records/receipt_write_step.rs",
     "proof::receipt_write_step::reserving": "rust/crates/cell-records/src/records/receipt_write_step.rs",
     "proof::receipt_write_step::repeating": "rust/crates/cell-records/src/records/receipt_write_step.rs",
@@ -19,13 +20,47 @@
     "proof::laws::the_first_deadline_stays": "verification/verus/receipt_write/laws.rs"
   },
   "controls": {
+    "cleanup_takes_another_request": {
+      "defect": "The caller gives back the unfinished receipt of a different request under its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "    same_request && !finished\n",
+          "replace": "    !finished\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "function": "unfinished_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cleanup_takes_a_finished_receipt": {
+      "defect": "The cleanup can remove a recorded outcome after its request won the race.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "    same_request && !finished\n",
+          "replace": "    same_request\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "function": "unfinished_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_second_outcome_replaces_the_first": {
       "defect": "The outcome of a finished receipt is written again.",
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
-          "find": "Some(HeldReceipt { same_request: true, finished: false, .. }) => Ruling::Write(()),",
-          "replace": "Some(HeldReceipt { same_request: true, .. }) => Ruling::Write(()),"
+          "find": "if unfinished_of(receipt.same_request, receipt.finished) { Ruling::Write(()) }",
+          "replace": "if receipt.same_request { Ruling::Write(()) }"
         }
       ],
       "expect": [

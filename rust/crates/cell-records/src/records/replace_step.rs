@@ -54,6 +54,7 @@ pub(crate) open spec fn follows(held: Option<NameState>, next: NameState) -> boo
 }
 
 /// Whether a receipt of this time is neither forgotten nor too far ahead.
+// lean-link: record_replace = RTDB.Cell.ReceiptRace.checks
 pub(crate) open spec fn admitted(issued: i64, now: i64, skew: i64, expired_through: i64) -> bool {
     expired_through < issued && issued <= now + skew
 }
@@ -116,6 +117,7 @@ pub(crate) enum KeyTime {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Admitted <==> admitted(issued, now, skew, expired_through),
     out is Expired <==> issued <= expired_through,
+    out is Ahead <==> expired_through < issued && now + skew < issued,
 ))]
 pub(crate) fn key_time(issued: i64, now: i64, skew: i64, expired_through: i64) -> KeyTime {
     if issued <= expired_through {
@@ -134,4 +136,17 @@ pub(crate) fn key_time(issued: i64, now: i64, skew: i64, expired_through: i64) -
 ))]
 pub(crate) fn before_end(end_version: u64) -> Option<u64> {
     if end_version > 1 { Some(end_version - 1) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expiry_precedes_skew_and_the_skew_limit_is_inclusive() {
+        assert!(matches!(key_time(11, 5, 5, 11), KeyTime::Expired));
+        assert!(matches!(key_time(11, 5, 5, 9), KeyTime::Ahead));
+        assert!(matches!(key_time(10, 5, 5, 9), KeyTime::Admitted));
+        assert!(matches!(key_time(i64::MAX, i64::MAX, 1, 0), KeyTime::Admitted));
+    }
 }

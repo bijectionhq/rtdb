@@ -151,6 +151,23 @@
         }
       ]
     },
+    "admission_refuses_the_exact_skew_limit": {
+      "defect": "A retry key exactly at the permitted future skew is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "find": "} else if issued as i128 > now as i128 + skew as i128 {",
+          "replace": "} else if issued as i128 >= now as i128 + skew as i128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "function": "key_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_key_ahead_of_the_skew_is_admitted": {
       "defect": "A key is admitted however far ahead it lies, and outlives its watermark.",
       "mutate": [

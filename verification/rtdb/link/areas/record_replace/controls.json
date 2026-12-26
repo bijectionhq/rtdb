@@ -1,0 +1,16 @@
+[
+  {
+    "name": "admit_a_key_at_the_watermark",
+    "file": "rust/crates/cell-records/src/records/replace_step.rs",
+    "find": "expired_through < issued && issued <= now + skew",
+    "replace": "expired_through <= issued && issued <= now + skew",
+    "theorem": "link_admitted"
+  },
+  {
+    "name": "refuse_the_last_admitted_millisecond",
+    "file": "rust/crates/cell-records/src/records/replace_step.rs",
+    "find": "expired_through < issued && issued <= now + skew",
+    "replace": "expired_through < issued && issued < now + skew",
+    "theorem": "link_admitted"
+  }
+]
