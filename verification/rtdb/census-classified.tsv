@@ -30147,7 +30147,9 @@ rust/crates/typed-memory/src/memory/controls.rs	control_body	shell	Opens the suf
 rust/crates/typed-memory/src/memory/controls.rs	firing_basis	shell	Hashes the previous slots in the order of the changed row keys.
 rust/crates/typed-memory/src/memory/controls.rs	install_collection	shell	Obtains the target from collection_request and applies the observed floor only under collection_admitted.
 rust/crates/typed-memory/src/memory/controls.rs	install_firing	shell	Passes the decoded map to install_fired only after fires and same_digest accept the complete record and its prior slots.
+rust/crates/typed-memory/src/memory/controls.rs	install_register	shell	Decodes the register at register_head after register_floor and same_digest, checks register_fits and restores a missing collection under raises_floor and floor_agrees before publication.
 rust/crates/typed-memory/src/memory/controls.rs	journal_collection	shell	Delegates admission and clamping to require_collection and collection_floor and seals the resulting record.
+rust/crates/typed-memory/src/memory/controls.rs	journal_firing	shell	Checks live and terminal status, obtains rows from due_changes and seals the firing only when owes_firing selects a nonempty map.
 rust/crates/typed-memory/src/memory/controls.rs	journal_register	shell	Seals the register under its original basis according to basis_stands, register_motion, stationary_entry and advanced_entry.
 rust/crates/typed-memory/src/memory/controls.rs	open_entry	shell	Opens the journal tag at body_end using the supplied sequence and checks the sealed body with same_digest.
 rust/crates/typed-memory/src/memory/controls.rs	register_basis	shell	Captures the current identity, ancestry, floor, witness and serialized register digest for the live database.

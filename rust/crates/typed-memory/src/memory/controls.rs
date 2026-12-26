@@ -5,7 +5,8 @@
 use super::{MemoryDatabase, Result, ancestry, retention::Retention, snapshot::invalid};
 use super::control_step::{
     RegisterMotion, StationaryEntry, advanced_entry, advances_clock, basis_stands, body_end, collection_admitted,
-    collection_request, fires, follows, register_floor, register_head, register_motion, same_digest, stationary_entry,
+    collection_request, fires, floor_agrees, follows, owes_firing, raises_floor, read_out, register_fits,
+    register_floor, register_head, register_motion, same_digest, stationary_entry, witnessed_at,
 };
 use rtdb_history::{
     history_pin::{FloorClamp, RaisedFloor},
@@ -59,7 +60,8 @@ impl MemoryDatabase {
         if !same_digest(expected.as_slice(), &Sha256::digest(body)) { return Err(invalid()); }
         let mut input = body;
         let (action, prior, witness): (u8, Digest, Option<Timestamp>) = snapshot_read!(&mut input);
-        if !follows(action, kind, prior == self.state.ancestry.0, witness == self.storage_witness()) {
+        let same_witness = witnessed_at(witness.map(|time| time.0), self.storage_witness().map(|time| time.0));
+        if !follows(action, kind, same_digest(&prior, &self.state.ancestry.0), same_witness) {
             return Err(invalid());
         }
         Ok(input)
@@ -96,10 +98,10 @@ impl MemoryDatabase {
             let prior: Digest = snapshot_read!(&mut input);
             if !same_digest(&prior, &Sha256::digest(self.register_bytes()?)) { return Err(invalid()); }
             let next = Retention::decode_snapshot(&mut input, self.retention.floor, self.head)?;
-            if next.witnessed_lower() != Some(time) { return Err(invalid()); }
+            if !witnessed_at(next.witnessed_lower().map(|lower| lower.0), Some(time.0)) { return Err(invalid()); }
             Some(next)
         } else { None };
-        if !input.is_empty() { return Err(invalid()); }
+        if !read_out(input.len()) { return Err(invalid()); }
         if let Some(register) = register { self.retention.replace_register(register); }
         self.retention.install_witness(time);
         for key in retired { self.receipts.remove(&key); }
@@ -159,11 +161,13 @@ impl MemoryDatabase {
         }
         let position = at.map(|time| self.next_cut(time)).transpose()?;
         let next = Retention::decode_snapshot(&mut input, floor, register_head(self.head, position))?;
-        if !input.is_empty() || next.witnessed_lower() != self.storage_witness() { return Err(invalid()); }
+        if !register_fits(
+            input.len(), next.witnessed_lower().map(|time| time.0), self.storage_witness().map(|time| time.0),
+        ) { return Err(invalid()); }
         // A crash during checkpoint replacement can leave the prior directory with a lower floor.
-        if floor > self.retention.floor {
+        if raises_floor(self.retention.floor, floor) {
             let observed = self.retention.collection_floor(floor, self.state.reaction_history_after());
-            if observed.floor != floor { return Err(invalid()); }
+            if !floor_agrees(observed.floor, floor) { return Err(invalid()); }
             self.apply_collection(observed);
         }
         self.retention.replace_register(next);
@@ -185,7 +189,7 @@ impl MemoryDatabase {
         self.require_live()?;
         if self.is_terminal() { return Err(invalid()); }
         let changes = self.due_changes()?;
-        if changes.is_empty() { return Ok(None); }
+        if !owes_firing(changes.len()) { return Ok(None); }
         let mut body = Vec::new();
         snapshot_write!(&mut body, (FIRING, self.state.ancestry.0, self.storage_witness(), self.firing_basis(&changes)?, changes));
         self.seal_control(self.head, body).map(Some)

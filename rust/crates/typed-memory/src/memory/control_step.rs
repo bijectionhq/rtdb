@@ -43,6 +43,29 @@ pub(super) fn follows(action: u8, kind: u8, same_parent: bool, same_witness: boo
     same_parent && same_witness && action == kind
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (trailing == 0)))]
+pub(super) fn read_out(trailing: usize) -> bool {
+    trailing == 0
+}
+
+/// An unwitnessed database and the earliest representable witness are distinct.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (snapshot == expected)))]
+pub(super) fn witnessed_at(snapshot: Option<i64>, expected: Option<i64>) -> bool {
+    match (snapshot, expected) {
+        (Some(at), Some(time)) => at == time,
+        (None, None) => true,
+        (Some(_), None) => false,
+        (None, Some(_)) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (trailing == 0 && snapshot == prior),
+))]
+pub(super) fn register_fits(trailing: usize, snapshot: Option<i64>, prior: Option<i64>) -> bool {
+    read_out(trailing) && witnessed_at(snapshot, prior)
+}
+
 /// A pin operation cannot silently include a clock advance or a collection.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (same_database && same_witness && prior == current),
@@ -81,6 +104,11 @@ pub(super) fn register_head(head: u64, position: Option<u64>) -> u64 {
     match position { None => head, Some(next) => next }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (changed > 0)))]
+pub(super) fn owes_firing(changed: usize) -> bool {
+    changed != 0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (changed > 0 && trailing == 0),
 ))]
@@ -104,6 +132,17 @@ pub(super) fn collection_admitted(observed: u64, recorded: u64, same_clamp: bool
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.registerFloor
 pub(super) fn register_floor(retained: u64, recorded: u64, head: u64) -> bool {
     recorded >= retained && recorded <= head
+}
+
+/// Only an older checkpoint needs the collection that preceded this register.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (retained < recorded)))]
+pub(super) fn raises_floor(retained: u64, recorded: u64) -> bool {
+    recorded > retained
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (observed == recorded)))]
+pub(super) fn floor_agrees(observed: u64, recorded: u64) -> bool {
+    observed == recorded
 }
 
 #[cfg(verus_keep_ghost)]
@@ -173,6 +212,26 @@ fn replay_recovers_prior_collection_without_rewinding_or_passing_head() {
     assert!(matches!(register_motion(u64::MAX - 1, u64::MAX), RegisterMotion::Advance));
     assert!(advances_clock(None, i64::MIN));
     assert!(!advances_clock(Some(i64::MAX), i64::MAX));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn replay_keeps_the_exact_clock_and_restores_a_missing_floor_only_once() {
+    assert!(register_fits(0, None, None));
+    assert!(register_fits(0, Some(i64::MIN), Some(i64::MIN)));
+    assert!(!register_fits(1, None, None));
+    assert!(!register_fits(0, Some(i64::MIN), None));
+    assert!(!register_fits(0, None, Some(i64::MIN)));
+    assert!(!register_fits(0, Some(1), Some(2)));
+    assert!(raises_floor(0, u64::MAX));
+    assert!(!raises_floor(u64::MAX, u64::MAX));
+    assert!(!raises_floor(u64::MAX, 0));
+    assert!(!floor_agrees(2, 3));
+    assert!(!floor_agrees(4, 3));
+    assert!(floor_agrees(3, 3));
+    assert!(!owes_firing(0));
+    assert!(owes_firing(1));
+    assert_eq!(owes_firing(usize::MAX), fires(usize::MAX, 0));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

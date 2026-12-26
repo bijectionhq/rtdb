@@ -1,11 +1,49 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{control_step, ended_nodes_step, firing_authority_step, letters_step, outcome_step, purge_step};
 use vstd::prelude::*;
 
 verus! {
 
+/// Writer and replay agree on exactly which complete firing payloads carry work.
+fn an_owed_firing_is_installed(changed: usize, trailing: usize) {
+    let owed = control_step::owes_firing(changed);
+    let consumed = control_step::read_out(trailing);
+    let accepted = control_step::fires(changed, trailing);
+    assert(accepted == (owed && consumed));
+    assert(owed && trailing == 0 ==> accepted);
+}
 
+/// Replay after recovery from the older checkpoint has no further collection to apply.
+fn a_second_replay_raises_nothing(retained: u64, recorded: u64, head: u64, observed: u64) {
+    let valid = control_step::register_floor(retained, recorded, head);
+    let raise = control_step::raises_floor(retained, recorded);
+    let agrees = control_step::floor_agrees(observed, recorded);
+    if valid && (!raise || agrees) {
+        let installed = if raise { observed } else { retained };
+        let valid_again = control_step::register_floor(installed, recorded, head);
+        let raise_again = control_step::raises_floor(installed, recorded);
+        assert(retained <= installed && installed == recorded);
+        assert(valid_again && !raise_again);
+    }
+}
 
+/// A header can match only one triple of action, ancestry and clock witness.
+fn a_record_follows_one_state_only(
+    action: u8, prior: &[u8], witness: Option<i64>,
+    first_kind: u8, first: &[u8], first_time: Option<i64>,
+    second_kind: u8, second: &[u8], second_time: Option<i64>,
+) {
+    let first_parent = control_step::same_digest(prior, first);
+    let first_clock = control_step::witnessed_at(witness, first_time);
+    let one = control_step::follows(action, first_kind, first_parent, first_clock);
+    let second_parent = control_step::same_digest(prior, second);
+    let second_clock = control_step::witnessed_at(witness, second_time);
+    let other = control_step::follows(action, second_kind, second_parent, second_clock);
+    if one && other {
+        assert(first_kind == second_kind && first@ == second@ && first_time == second_time);
+    }
+}
 
 /// A generation that repeats the id of an event names that event as well.
 proof fn a_repeated_id_names_the_event(generation: Seq<u8>, event: Seq<u8>)

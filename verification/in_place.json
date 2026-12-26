@@ -89999,12 +89999,18 @@
         "rtdb_typed_memory::memory::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::collection_request": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::fires": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::floor_agrees": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::follows": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::owes_firing": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::raises_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::read_out": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::register_fits": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::register_head": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::register_motion": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::same_digest": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::stationary_entry": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::witnessed_at": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::armed_slot_is_due": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::birth_loss_version": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::deadline_row_check_window": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
@@ -90357,6 +90363,42 @@
           "file": "rust/crates/typed-memory/src/memory/control_step.rs",
           "find": "same_parent && same_witness && action == kind",
           "replace": "same_parent && action == kind"
+        },
+        "control_wrong_floor": {
+          "function": "rtdb_typed_memory::memory::control_step::floor_agrees",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "    observed == recorded\n}",
+          "replace": "    observed <= recorded\n}"
+        },
+        "control_wrong_register_witness": {
+          "function": "rtdb_typed_memory::memory::control_step::register_fits",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "read_out(trailing) && witnessed_at(snapshot, prior)",
+          "replace": "read_out(trailing)"
+        },
+        "control_wrong_snapshot": {
+          "function": "rtdb_typed_memory::memory::control_step::witnessed_at",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "(None, Some(_)) => false,",
+          "replace": "(None, Some(_)) => true,"
+        },
+        "control_wrong_suffix": {
+          "function": "rtdb_typed_memory::memory::control_step::read_out",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "    trailing == 0\n}",
+          "replace": "    trailing <= 1\n}"
+        },
+        "control_wrong_threshold": {
+          "function": "rtdb_typed_memory::memory::control_step::owes_firing",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "    changed != 0\n}",
+          "replace": "    changed > 1\n}"
+        },
+        "control_wrongly_repeated_collection": {
+          "function": "rtdb_typed_memory::memory::control_step::raises_floor",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "    recorded > retained\n}",
+          "replace": "    recorded >= retained\n}"
         },
         "duplicate_head_in_turn": {
           "function": "rtdb_typed_memory::memory::family_step::head_edit",
