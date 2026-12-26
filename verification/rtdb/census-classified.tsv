@@ -8941,6 +8941,8 @@ rust/crates/domain/src/principal_revocation.rs	deserialize	shell	reads a Uuid an
 rust/crates/domain/src/principal_revocation.rs	new	shell	identified_by decides; this passes the bytes of the Uuid
 rust/crates/domain/src/principal_revocation.rs	rows	shell	iterates the rows in the order of their principals
 rust/crates/domain/src/principal_revocation.rs	serialize	shell	writes the bytes as a Uuid
+rust/crates/domain/src/publication.rs	default	shell	staged-publication checks the fixed domain passed to the digest constructor
+rust/crates/domain/src/publication.rs	finish	shell	staged-publication checks the direct conversion of the completed digest
 rust/crates/domain/src/revision.rs	try_from	shell	operator-names checks conversion only translates failed set admission to the decoding error
 rust/crates/domain/src/tenant.rs	admits	shell	from_member names the selector, and the audience is asked for it
 rust/crates/domain/src/tenant.rs	cell	shell	gives the Cell that the selector names

@@ -61,8 +61,15 @@
       "require": {
         "Submit and Publish share the principal-scoped receipt key": "pub fn receipt_key\\(&self\\) -> RetryIdentity \\{\\s*rtdb_typed::submit::receipt_key\\(&self\\.principal, &self\\.key\\)\\s*\\}",
         "the rooted part decoder requires canonical body bytes": "if part\\.encode\\(\\) != bytes \\{ return Err\\(PartError::InvalidEncoding\\); \\}",
-        "a publication manifest binds the cell range independently of the part name": "digest\\.update\\(key\\.cell\\.encode\\(\\)\\);\\s*digest\\.update\\(\\(key\\.name\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);",
+        "a publication manifest binds the cell range independently of the part name": "pub fn manifest_digest<'a>\\([^{]*\\{\\s*let mut manifest = rtdb_domain::publication::Manifest::default\\(\\);\\s*for \\(key, part\\) in parts \\{\\s*manifest\\.append\\(key\\.cell\\.0, &key\\.name, part\\);\\s*\\}\\s*manifest\\.finish\\(\\)\\s*\\}",
         "each staged row address must lie within the claimed cell range": "if !scope\\.contains\\(cell\\) \\{\\s*return Err\\(PartError::CellMismatch\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/domain/src/publication.rs"],
+      "require": {
+        "the cell manifest starts in its own domain and returns the completed digest": "fn default\\(\\) -> Self \\{\\s*Self\\(Sha256::new_with_prefix\\(b\"rtdb\\.tx/staged-publication/cell-manifest\\\\0\"\\)\\)\\s*\\}[\\s\\S]*?pub fn finish\\(self\\) -> Digest \\{\\s*self\\.0\\.finalize\\(\\)\\.into\\(\\)\\s*\\}",
+        "Home and inclusive endpoints precede the length, exact name and part": "pub fn append\\(&mut self, endpoints: Option<\\(u64, u64\\)>, name: &\\[u8\\], part: &Digest\\) \\{\\s*match endpoints \\{\\s*None => self\\.0\\.update\\(\\[0xfe\\]\\),\\s*Some\\(\\(start, last\\)\\) => \\{\\s*self\\.0\\.update\\(\\[0xff\\]\\);\\s*self\\.0\\.update\\(start\\.to_be_bytes\\(\\)\\);\\s*self\\.0\\.update\\(last\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*\\}\\s*self\\.0\\.update\\(\\(name\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*self\\.0\\.update\\(name\\);\\s*self\\.0\\.update\\(part\\);\\s*\\}"
       }
     },
     {
@@ -630,7 +637,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a request that the writer never answered says what is known of its key": "async fn order<T>\\([\\s\\S]*?require_public_submit\\(submit\\)\\.map_err\\(uncompared\\)\\?;[\\s\\S]*?reserve\\(\\)\\.await\\.map_err\\(\\|_\\| self\\.unsent\\(asked::Asked::Write\\)\\)\\?;[\\s\\S]*?prepare_work\\(work\\)\\)\\.await\\.map_err\\(uncompared\\)\\?;[\\s\\S]*?result\\.await\\.map_err\\(\\|_\\| lost\\(asked::Loss::Unanswered\\(asked::Asked::Write\\)\\)\\)\\?;[\\s\\S]*?fn unsent\\(&self, asked: asked::Asked\\) -> Anomaly \\{\\s*lost\\(asked::Loss::Unsent \\{ ended: self\\.ended\\.load\\(std::sync::atomic::Ordering::Acquire\\), asked \\}\\)\\s*\\}[\\s\\S]*?let \\(submission, asked\\) = queued\\.split\\(\\);\\s*self\\.input\\.send\\(submission\\)\\.await\\.map_err\\(\\|_\\| self\\.unsent\\(asked\\)\\)\\?;\\s*result\\.await\\.map_err\\(\\|_\\| lost\\(asked::Loss::Unanswered\\(asked\\)\\)\\)\\?",
+        "a request that the writer never answered says what is known of its key": "async fn order<T>\\([\\s\\S]*?require_public_submit\\(submit\\)\\.map_err\\(uncompared\\)\\?;[\\s\\S]*?reserve\\(\\)\\.await\\.map_err\\(\\|_\\| self\\.unsent\\(asked::Asked::Write\\)\\)\\?;[\\s\\S]*?prepare_work\\(work\\)\\)\\.await\\.map_err\\(uncompared\\)\\?;[\\s\\S]*?if self\\.input\\.is_closed\\(\\) \\{\\s*return Err\\(self\\.unsent\\(asked::Asked::Write\\)\\);\\s*\\}\\s*send_boxed_work\\(slot, work\\);\\s*(?://[^\\n]*\\s*)*let reply = tokio::select! \\{\\s*biased;\\s*res = result => res\\.map_err\\(\\|_\\| lost\\(asked::Loss::Unanswered\\(asked::Asked::Write\\)\\)\\)\\?,\\s*\\(\\) = self\\.input\\.closed\\(\\) => return Err\\(lost\\(asked::Loss::Unanswered\\(asked::Asked::Write\\)\\)\\),\\s*\\};[\\s\\S]*?fn unsent\\(&self, asked: asked::Asked\\) -> Anomaly \\{\\s*lost\\(asked::Loss::Unsent \\{ ended: self\\.ended\\.load\\(std::sync::atomic::Ordering::Acquire\\), asked \\}\\)\\s*\\}[\\s\\S]*?let \\(submission, asked\\) = queued\\.split\\(\\);\\s*self\\.input\\.send\\(submission\\)\\.await\\.map_err\\(\\|_\\| self\\.unsent\\(asked\\)\\)\\?;\\s*result\\.await\\.map_err\\(\\|_\\| lost\\(asked::Loss::Unanswered\\(asked\\)\\)\\)\\?",
         "a refusal in the place of the writer's keeps its doubt about the key": "async fn reorder\\([\\s\\S]*?\\(now\\.saturating_add\\(PARK_POLL\\), binding_incomplete\\(\\)\\.in_place_of\\(&refusal\\)\\)[\\s\\S]*?async fn look_up\\([\\s\\S]*?Err\\(ending\\) => Err\\(ending\\.in_place_of\\(&refusal\\)\\),[\\s\\S]*?asked::told\\(loss, no_writer, pipeline_closed, outcome_unknown, Anomaly::with_prior_use_unknown\\)[\\s\\S]*?refused\\.with_key\\(rtdb_value::error::Key::Uncompared\\)"
       }
     },
