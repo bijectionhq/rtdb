@@ -20958,6 +20958,7 @@ rust/crates/log/src/deadline.rs	settle_row_deadline_append	shell	passes the call
 rust/crates/log/src/deadline.rs	settle_row_deadline_reservation	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	settled_roots	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	step_over	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
+rust/crates/log/src/end_order.rs	shown_order	shell	Projects the selected record and decoded annex to their optional order bytes. order_matches decides agreement and the shell maps disagreement to Corrupted.
 rust/crates/log/src/ended.rs	certify_held_tail	shell	reads the held head and each retained batch, verifies every frame at tail_step::frame_at and advances only on a full linked span through the selected seal
 rust/crates/log/src/ended.rs	checked	shell	Converts the witness to its head and optional record, then forwards the verdict from drop_read::judged.
 rust/crates/log/src/ended.rs	db	shell	projects the database from the dropped or lost witness

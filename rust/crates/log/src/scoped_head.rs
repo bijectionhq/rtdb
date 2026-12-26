@@ -47,7 +47,7 @@ pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 pub use cut::RecordedCut;
 pub use marks::RestoreShown;
-pub(crate) use ownership::resume_basis;
+pub(crate) use ownership::{order_matches, resume_basis};
 pub use ownership::{HeldTenure, Named};
 pub use restore_debt::{RestoreDebt, restore_debt};
 
@@ -2241,8 +2241,8 @@ impl ScopedHeadRegisters {
                     return Err(RegisterError::Lost);
                 }
                 let stated = crate::end_order::stated_order(&evidence).map_err(|_| malformed())?;
-                if !ownership::names_its_order(
-                    matches!(&current.head, Head::End { .. }), stated.is_some(), annex.end_order.is_some(), stated == annex.end_order,
+                if !ownership::install_order(
+                    matches!(&current.head, Head::End { .. }), stated.map(|order| *order.bytes()), annex.end_order.map(|order| *order.bytes()),
                 ) {
                     return Err(RegisterError::Lost);
                 }

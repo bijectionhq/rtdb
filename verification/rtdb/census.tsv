@@ -3038,7 +3038,7 @@ rust/crates/log/src/deadline.rs	rust/crates/log	kernel+test	39	0	0	8	0	2	0	24	2	
 rust/crates/log/src/deadline/append_step.rs	rust/crates/log	kernel	9	7	0	0	0	0	0	0	0	2	7	0	w17_c01_steps
 rust/crates/log/src/deadline/pending.rs	rust/crates/log	kernel	8	5	0	0	0	0	0	0	0	3	5	0	pending_deadline_roots
 rust/crates/log/src/deadline/step.rs	rust/crates/log	kernel	6	5	0	0	0	0	0	0	0	1	5	0	deadline_step
-rust/crates/log/src/end_order.rs	rust/crates/log	kernel+test	8	0	0	0	0	2	0	0	3	3	0	0	-
+rust/crates/log/src/end_order.rs	rust/crates/log	kernel+test	8	0	0	0	0	1	0	1	3	3	0	0	-
 rust/crates/log/src/ended.rs	rust/crates/log	kernel+test	31	0	0	8	0	0	0	12	9	2	0	0	-
 rust/crates/log/src/ended/drop_read.rs	rust/crates/log	kernel	9	6	0	0	0	0	0	0	0	3	5	0	drop_read;segment_account;uncovered_extent;uncovered_walk
 rust/crates/log/src/ended/tail_step.rs	rust/crates/log	kernel+test	7	3	3	0	0	0	0	0	1	0	6	0	held_tail
@@ -3117,7 +3117,7 @@ rust/crates/log/src/scoped_head/installed_keepers.rs	rust/crates/log	kernel+test
 rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs	rust/crates/log	kernel	8	5	1	0	0	0	0	0	0	2	6	0	w22_c02_steps
 rust/crates/log/src/scoped_head/marks.rs	rust/crates/log	kernel	11	10	0	0	0	0	0	0	0	1	10	0	restore_spans
 rust/crates/log/src/scoped_head/own_log.rs	rust/crates/log	kernel	5	3	0	0	0	0	0	0	0	2	3	0	own_log
-rust/crates/log/src/scoped_head/ownership.rs	rust/crates/log	kernel+test	28	8	10	0	0	0	0	0	7	3	18	0	seat_ownership
+rust/crates/log/src/scoped_head/ownership.rs	rust/crates/log	kernel+test	31	8	12	0	0	0	0	0	8	3	20	0	seat_ownership
 rust/crates/log/src/scoped_head/replaced.rs	rust/crates/log	kernel	13	0	0	7	0	0	2	4	0	0	0	0	-
 rust/crates/log/src/scoped_head/replaced_members.rs	rust/crates/log	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
 rust/crates/log/src/scoped_head/replaced_members_step.rs	rust/crates/log	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w25_c18_steps

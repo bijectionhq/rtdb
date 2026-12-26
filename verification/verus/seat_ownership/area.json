@@ -2,6 +2,7 @@
   "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, an applied adoption is never answered as lost, and a move is refused only over an End or its own mark, never over a quarantine alone; a fenced head is taken back only by the write that marks the move, and an adopted one never; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a seal keeps the recorded epoch only for a roll of the serving writer; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks; an End shows exactly the order in the record it selects, and no second order changes it.",
   "caller_sources": [
     "rust/crates/log/src/database_scope.rs",
+    "rust/crates/log/src/end_order.rs",
     "rust/crates/log/src/scoped_head.rs",
     "rust/crates/log/src/scoped_head/replaced.rs",
     "rust/crates/cell/src/decide/quiet_window.rs"
@@ -116,6 +117,9 @@
     "proof::ownership::goes_on": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::may_end": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::selects_held": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::order_matches": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::install_order": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::laws::the_terminal_cas_uses_the_reader_order": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::names_its_order": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::laws::an_end_names_exactly_the_order_that_made_it": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_second_order_never_changes_what_an_end_names": "verification/verus/seat_ownership/laws.rs",
@@ -1288,6 +1292,28 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_terminal_digest_compares_against_itself": {
+      "defect": "A terminal order that agrees only in presence passes readback.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "(Some(left), Some(right)) => same_key(&left, &right),",
+          "replace": "(Some(left), Some(_)) => same_key(&left, &left),"
+        }
+      ],
+      "expect": [{"file": "rust/crates/log/src/scoped_head/ownership.rs", "function": "order_matches", "category": "postcondition not satisfied"}]
+    },
+    "a_terminal_order_ignores_an_ended_head": {
+      "defect": "The reader's matching order authorizes an installation even after End.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "names_its_order(ended, stated.is_some(), shown.is_some(), order_matches(stated, shown))",
+          "replace": "names_its_order(false, stated.is_some(), shown.is_some(), order_matches(stated, shown))"
+        }
+      ],
+      "expect": [{"file": "rust/crates/log/src/scoped_head/ownership.rs", "function": "install_order", "category": "postcondition not satisfied"}]
     },
     "an_end_names_another_order": {
       "defect": "An End shows another order than the one in the record it selects.",

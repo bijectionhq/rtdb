@@ -82,7 +82,9 @@ pub fn stated_order(record: &[u8]) -> Result<Option<EndOrder>, Refusal> {
 pub fn shown_order(annex: &[u8], record: &[u8]) -> Result<Option<EndOrder>, Refusal> {
     let shown = HeadAnnex::decode(annex).ok_or(Refusal::Corrupted)?.end_order;
     let stated = stated_order(record)?;
-    if stated != shown { return Err(Refusal::Corrupted); }
+    if !crate::scoped_head::order_matches(stated.map(|order| *order.bytes()), shown.map(|order| *order.bytes())) {
+        return Err(Refusal::Corrupted);
+    }
     Ok(stated)
 }
 

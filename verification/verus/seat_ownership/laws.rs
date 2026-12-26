@@ -5,6 +5,7 @@
 // decisions with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::control::{ControlKind, WriteFence, selects_transfer, write_fence};
+use crate::ownership::{install_order, order_matches};
 use crate::ownership::{HeldTenure, HotHead, Leave, Named, SeatName, held_back, leave, names_its_order, sealed_epoch, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
 use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveRefusal, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_waits_fit, move_refusal, move_step, stand};
@@ -160,6 +161,20 @@ pub fn an_end_names_exactly_the_order_that_made_it(stated: Option<u64>, shown: O
     };
     let written = names_its_order(false, stated.is_some(), shown.is_some(), same);
     assert(!written);
+}
+
+pub fn the_terminal_cas_uses_the_reader_order(
+    ended: bool, stated: Option<[u8; 32]>, shown: Option<[u8; 32]>,
+) {
+    let written = install_order(ended, stated, shown);
+    let read = order_matches(stated, shown);
+    assert(written == (!ended && read));
+    assert(written ==> (stated is Some) == (shown is Some));
+    assert(written ==> match (stated, shown) {
+        (Some(left), Some(right)) => left@ == right@,
+        (None, None) => true,
+        _ => false,
+    });
 }
 
 pub fn a_second_order_never_changes_what_an_end_names(stated: bool, shown: bool, same: bool) {

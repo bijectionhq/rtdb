@@ -291,12 +291,41 @@ pub(super) fn selects_held(selected: bool, recorded: bool, same: bool) -> bool {
     selected == recorded && (!selected || same)
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+/// A missing order matches only another missing order.
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.orderMatches
+pub(crate) open spec fn order_matches_spec(stated: Option<[u8; 32]>, shown: Option<[u8; 32]>) -> bool {
+    match (stated, shown) {
+        (Some(left), Some(right)) => left@ == right@,
+        (None, None) => true,
+        _ => false,
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == order_matches_spec(stated, shown)))]
+pub(crate) fn order_matches(stated: Option<[u8; 32]>, shown: Option<[u8; 32]>) -> bool {
+    match (stated, shown) {
+        (Some(left), Some(right)) => same_key(&left, &right),
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    }
+}
+
 /// Whether an End may be written with the order that its head shows. `stated` says that the record it selects carries an order,
 /// `shown` that the head shows one, and `same` that both are equal. So an End names exactly the order that made it, and no second
 /// order changes what a head that `ended` shows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!ended && stated == shown && (stated ==> same))))]
 pub(super) fn names_its_order(ended: bool, stated: bool, shown: bool, same: bool) -> bool {
     !ended && stated == shown && (!stated || same)
+}
+
+/// The first End binds the order exactly as it will be read back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!ended && order_matches_spec(stated, shown))))]
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.installOrder
+pub(super) fn install_order(ended: bool, stated: Option<[u8; 32]>, shown: Option<[u8; 32]>) -> bool {
+    names_its_order(ended, stated.is_some(), shown.is_some(), order_matches(stated, shown))
 }
 
 /// The seal by which a destination takes a head that its source fenced for a move.
@@ -374,6 +403,22 @@ pub(super) fn wakes(same_database: bool, same_annex: bool, plain: bool, sets_ann
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_write_and_its_readback_compare_every_order_byte() {
+        let stated = Some([7u8; 32]);
+        assert!(install_order(false, stated, stated));
+        assert!(!install_order(true, stated, stated));
+        assert!(install_order(false, None, None));
+        assert!(!install_order(false, stated, None));
+        assert!(!install_order(false, None, stated));
+        for offset in 0..32 {
+            let mut shown = [7u8; 32];
+            shown[offset] = 8;
+            assert!(!install_order(false, stated, Some(shown)));
+            assert!(!order_matches(stated, Some(shown)));
+        }
+    }
 
     #[test]
     fn only_a_plain_wake_selects_the_parked_pools_explicit_resume() {

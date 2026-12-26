@@ -58,6 +58,21 @@ theorem sealCheck_asks (controlled selects ending recovers : Bool) :
       controlled = false ∧ ending = false ∧ recovers = false := by
   cases controlled <;> cases selects <;> cases ending <;> cases recovers <;> decide
 
+/-- The order on the selected record and the order on the head are the same optional digest. -/
+def orderMatches {α : Type} (stated shown : Option α) : Prop := stated = shown
+
+def installOrder {α : Type} (ended : Bool) (stated shown : Option α) : Prop :=
+  ended = false ∧ orderMatches stated shown
+
+/-- A read of the order selected by a successful End must agree with the first installation. -/
+theorem installed_order_reads_back {α : Type} (ended : Bool) (written shown observed : Option α)
+    (installed : installOrder ended written shown) (seen : orderMatches observed shown) :
+    ended = false ∧ written = observed := by
+  obtain ⟨first, selected⟩ := installed
+  exact ⟨first, Eq.trans selected (Eq.symm seen)⟩
+
+#print axioms installed_order_reads_back
+
 /-- A selected Resume starts at the parked head of its own pool. -/
 def resumeBasis (cold samePool : Bool) : Prop := cold = true ∧ samePool = true
 

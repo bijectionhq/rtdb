@@ -64856,9 +64856,11 @@
         "rtdb_log::scoped_head::ownership::binds": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::goes_on": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::held_back": "rust/crates/log/src/scoped_head/ownership.rs",
+        "rtdb_log::scoped_head::ownership::install_order": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::leave": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::may_end": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::names_its_order": "rust/crates/log/src/scoped_head/ownership.rs",
+        "rtdb_log::scoped_head::ownership::order_matches": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::prepares_resume": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::resume_basis": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::same_key": "rust/crates/log/src/scoped_head/ownership.rs",
@@ -65435,6 +65437,18 @@
           "file": "rust/crates/log/src/head_annex/control.rs",
           "find": "matches!(fence, WriteFence::Move(_) | WriteFence::Resume)",
           "replace": "matches!(fence, WriteFence::Move(_))"
+        },
+        "a_terminal_digest_compares_against_itself": {
+          "function": "rtdb_log::scoped_head::ownership::order_matches",
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "(Some(left), Some(right)) => same_key(&left, &right),",
+          "replace": "(Some(left), Some(_)) => same_key(&left, &left),"
+        },
+        "a_terminal_order_ignores_an_ended_head": {
+          "function": "rtdb_log::scoped_head::ownership::install_order",
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "names_its_order(ended, stated.is_some(), shown.is_some(), order_matches(stated, shown))",
+          "replace": "names_its_order(false, stated.is_some(), shown.is_some(), order_matches(stated, shown))"
         },
         "an_end_drops_its_held_batch": {
           "function": "rtdb_log::database_scope::end_step::dispatch",

@@ -1,5 +1,19 @@
 [
   {
+    "name": "order_presence_is_enough_for_readback",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "(Some(left), Some(right)) => left@ == right@,",
+    "replace": "(Some(left), Some(right)) => true,",
+    "theorem": "link_order_matches_spec"
+  },
+  {
+    "name": "another_end_reuses_the_order",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "ensures out == (!ended && order_matches_spec(stated, shown))",
+    "replace": "ensures out == order_matches_spec(stated, shown)",
+    "theorem": "link_install_order"
+  },
+  {
     "name": "incomplete_resume_basis",
     "file": "rust/crates/log/src/scoped_head/ownership.rs",
     "find": "ensures out == (cold && same_pool)",

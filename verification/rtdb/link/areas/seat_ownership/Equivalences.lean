@@ -61,6 +61,18 @@ theorem link_held_back (marked ending recovers : Bool) :
     held_back marked ending recovers <-> Succession.refusedByQuarantine marked ending recovers = true := by
   cases marked <;> cases ending <;> cases recovers <;> simp [held_back, Succession.refusedByQuarantine]
 
+theorem link_order_matches_spec (stated shown : Option (Vector UInt8 32)) :
+    order_matches_spec stated shown ↔ RTDB.Log.RecordedEpochs.orderMatches stated shown := by
+  cases stated <;> cases shown <;>
+    simp [order_matches_spec, RTDB.Log.RecordedEpochs.orderMatches, Vector.toList_inj]
+
+theorem link_install_order (ended : Bool) (stated shown : Option (Vector UInt8 32)) :
+    install_order ended stated shown ↔ RTDB.Log.RecordedEpochs.installOrder ended stated shown := by
+  cases ended <;> simp [install_order, RTDB.Log.RecordedEpochs.installOrder, link_order_matches_spec]
+
+#print axioms link_order_matches_spec
+#print axioms link_install_order
+
 theorem link_resume_basis (cold samePool : Bool) :
     resume_basis cold samePool ↔ RTDB.Log.RecordedEpochs.resumeBasis cold samePool := by
   rfl
