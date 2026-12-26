@@ -106,8 +106,7 @@ impl<'a> ContentAudit<'a> {
 
     /// Leaves the object `name` unread for `rows`, so that the audit does not pass and no later pass takes the object for clean.
     fn leave_unread(&mut self, name: String, table: &TableRef, file: ObjectKey, rows: BTreeSet<UnreadRow>, pages: usize) -> Read {
-        self.budget.spend(pages);
-        self.budget.unfinished = true;
+        self.budget.leave_unread(pages);
         self.unread.insert(name, (table.clone(), file, rows));
         Read::Unread
     }

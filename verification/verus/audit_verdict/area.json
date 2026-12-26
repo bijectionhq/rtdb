@@ -1,5 +1,5 @@
 {
-  "summary": "Whether the audit of an erase passed, and whether it may read another object. An audit passes only where it found nothing and left nothing unread for lack of budget. What each object holds, and which objects it has to read, stay with the caller.",
+  "summary": "Whether the audit of an erase passed, and whether it may read another object. A finding, unreadable units or an object left unread for lack of budget prevent a pass. Which objects to read and what they hold stay with the caller.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure/audit.rs"
   ],
@@ -12,10 +12,46 @@
     "proof::verdict::Budget::of": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
     "proof::verdict::Budget::admit": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
     "proof::verdict::Budget::spend": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "proof::verdict::Budget::leave_unread": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "proof::laws::unreadable_units_block_a_pass": "verification/verus/audit_verdict/laws.rs",
     "proof::laws::an_unread_object_fails_the_pass": "verification/verus/audit_verdict/laws.rs",
     "proof::laws::a_finding_is_never_a_pass": "verification/verus/audit_verdict/laws.rs"
   },
   "controls": {
+    "unreadable_units_only_count_at_exhaustion": {
+      "defect": "A row with unreadable units lets the audit pass while there are still pages to spend.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "        self.spend(pages);\n        self.unfinished = true;",
+          "replace": "        self.spend(pages);\n        self.unfinished = self.remaining == 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "leave_unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_oversized_read_leaves_one_page": {
+      "defect": "A read consuming the last two or more pages leaves a spurious admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "{ self.remaining - pages } else { 0 };",
+          "replace": "{ self.remaining - pages } else if self.remaining > 1 { 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "spend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unfinished_audit_passes": {
       "defect": "An audit that ran out of budget passes because it found nothing.",
       "mutate": [

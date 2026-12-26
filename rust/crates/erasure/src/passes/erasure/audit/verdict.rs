@@ -104,9 +104,42 @@ impl Budget {
             final(self).remaining <= old(self).remaining,
             old(self).remaining > 0 ==> final(self).remaining < old(self).remaining,
             pages < old(self).remaining ==> final(self).remaining == old(self).remaining - (if pages > 0 { pages as int } else { 1 }),
+            pages >= old(self).remaining ==> final(self).remaining == 0,
     ))]
     pub(super) fn spend(&mut self, pages: usize) {
         let pages = if pages > 0 { pages } else { 1 };
         self.remaining = if pages < self.remaining { self.remaining - pages } else { 0 };
+    }
+
+    /// An admitted object can still contain unreadable units. Further reads cannot discharge that debt.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures
+            final(self).unfinished,
+            final(self).remaining == (if pages >= old(self).remaining { 0 }
+                else { old(self).remaining - (if pages > 0 { pages as int } else { 1 }) }),
+    ))]
+    pub(super) fn leave_unread(&mut self, pages: usize) {
+        self.spend(pages);
+        self.unfinished = true;
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_units_survive_further_reads_even_with_pages_to_spare() {
+        for (pages, left) in [(0, 3), (2, 2), (4, 0), (usize::MAX, 0)] {
+            let mut budget = Budget::of(4);
+            assert!(budget.admit());
+            budget.leave_unread(pages);
+            assert_eq!(budget.remaining, left);
+            assert_eq!(budget.admit(), left > 0);
+            budget.spend(1);
+            let audit = EraseAudit { unfinished: budget.unfinished, ..Default::default() };
+            assert!(!audit.passed());
+            assert!(!audit.failed());
+        }
     }
 }
