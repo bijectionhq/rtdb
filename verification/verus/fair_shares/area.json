@@ -43,6 +43,40 @@
     "proof::laws::memory_comes_back": "verification/verus/fair_shares/laws.rs"
   },
   "controls": {
+    "small_nodes_get_a_second_block": {
+      "defect": "A node below the first memory threshold gets twice the minimum slot count.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "if parts == 0 { SLOTS_FOR_EACH }",
+          "replace": "if parts == 0 { 2 * SLOTS_FOR_EACH }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "slots_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserved_slots_are_reported_as_busy": {
+      "defect": "A database above its share is told that the node is full while other databases can still take a slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "if free == 0 { Refused::Full } else { Refused::OverShare }",
+          "replace": "Refused::Full"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_reserve_goes_to_anybody": {
       "defect": "A database that has its share takes the slot that is kept for a newcomer.",
       "mutate": [

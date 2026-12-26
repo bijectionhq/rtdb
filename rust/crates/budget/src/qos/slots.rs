@@ -97,6 +97,7 @@ impl RequestSlots {
 /// How many requests a node with this much execution memory serves at once.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out >= 128,
+    memory_bytes < 0x400_0000 ==> out == 128,
     memory_bytes >= 0x400_0000 ==> out == 128 * (memory_bytes as int / 0x400_0000),
 ))]
 pub(super) fn slots_for(memory_bytes: u64) -> u64 {
@@ -136,6 +137,8 @@ impl RequestSlots {
                 &&& final(self).moves_only(*old(self), database)
             },
             out is Err ==> final(self).as_before(*old(self)),
+            (out matches Err(Refused::Full)) <==> old(self).taken() == old(self).all(),
+            (out matches Err(Refused::OverShare)) <==> (out is Err && old(self).taken() < old(self).all()),
             old(self).below_share(database) ==> (out is Ok <==> old(self).taken() < old(self).all()),
             !old(self).below_share(database) ==> (out is Ok <==>
                 old(self).taken() + 1 + old(self).owes(database) + reserved(old(self).all()) <= old(self).all()),
