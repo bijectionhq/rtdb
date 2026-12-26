@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/adapter-api/src/evidence/database_end.rs"],
+      "require": {
+        "The birth digest binds the database before its arbitrary length key": "digest\\.update\\(b\"rtdb\\.cell\\.v1/database-end/birth-key/v1\\\\0\"\\);\\s+digest\\.update\\(database\\.as_bytes\\(\\)\\);\\s+digest\\.update\\(birth_key\\);",
+        "Shared cuts write their own arity, position and nullable time": "let \\(items, position, time\\) = database_end_step::write_shared\\(position, time\\);\\s+out\\.array\\(items\\)\\.u64\\(position\\);\\s+put_time\\(out, time\\);",
+        "Shared cuts read one nullable item and never discard a bad time": "let \\(position, time\\) = database_end_step::read_shared\\(input\\.array\\(\\)\\?, input\\.u64\\(\\)\\?, or_null\\(input, time\\)\\)\\?;\\s+Some\\(SharedCut \\{ position, time \\}\\)",
+        "The decoder closes the signed cause and the entire input": "let cause = pool_step::read_end\\(\\(cause, unreadable_by, dropped_at, ordered, successor, shared\\)\\)\\?;\\s+super::seal_step::finish_seal\\(input\\.finished\\(\\), Self",
+        "A fresh statement answers this challenge within the reader's clock bounds": "let stated = stated_about\\(signed, cell, pool, slot, about\\)\\?;\\s+asked\\.judge\\(Some\\(&stated\\.challenge\\), Some\\(stated\\.observed_at\\)\\)\\.map_err\\(not_current\\)\\?;\\s+Ok\\(stated\\)"
+      }
+    }
+  ]
+}

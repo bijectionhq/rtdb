@@ -23,6 +23,27 @@ fn evidence_headers_are_disjoint(items: u64) -> (out: (bool, bool, bool))
     (end::is_statement(items), end::is_shared_cut(items), member::statement_header(items))
 }
 
+/// M59. A shared cut keeps its exact position and its nullable observation.
+fn shared_cut_round_trip<T>(position: u64, time: Option<T>) -> (out: Option<(u64, Option<T>)>)
+    ensures out == Some((position, time)),
+{
+    let (items, position, time) = end::write_shared(position, time);
+    end::read_shared(items, position, Some(time))
+}
+
+/// The reverse direction excludes malformed times and all other array lengths.
+fn accepted_shared_cut_is_canonical<T>(items: u64, position: u64, time: Option<Option<T>>)
+    -> (out: Option<(u64, u64, Option<T>)>)
+    ensures
+        out is Some <==> (items == 2 && time is Some),
+        out matches Some(fields) ==> (fields.0 == items && fields.1 == position && Some(fields.2) == time),
+{
+    match end::read_shared(items, position, time) {
+        Some((at, observed)) => Some(end::write_shared(at, observed)),
+        None => None,
+    }
+}
+
 fn one_birth_cannot_answer_for_two_databases(db: u128, a: u128, b: u128, key: bool) -> (out: (bool, bool))
     ensures
         out.0 <==> (db == a && key),

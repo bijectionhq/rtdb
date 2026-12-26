@@ -116,10 +116,18 @@ rust/crates/adapter-api/src/evidence/cut.rs	purged_erase	shell	Opens either rece
 rust/crates/adapter-api/src/evidence/cut.rs	read_page	shell	passes the requested page evidence and held segment to signed_cut, whose held-segment selection remains open
 rust/crates/adapter-api/src/evidence/cut.rs	signed_tip	shell	Dispatches the admitted tip shape to the segment proof or floor check.
 rust/crates/adapter-api/src/evidence/cut.rs	unproven_erase	shell	Requires missing lines before opening the issuer, signature and evidence.
+rust/crates/adapter-api/src/evidence/database_end.rs	birth_key_digest	shell	feeds the domain, UUID and birth key in that order to SHA-256
+rust/crates/adapter-api/src/evidence/database_end.rs	decode_cbor	shell	reads exact fields through fixed and or_null, applies read_shared and read_end and rejects suffixes through finish_seal
 rust/crates/adapter-api/src/evidence/database_end.rs	drop_ordered	shell	order_item selects no order or the fixed-width digest to read after a non-null marker
+rust/crates/adapter-api/src/evidence/database_end.rs	encode_cbor	shell	writes fields under statement_items using write_end, drop_times and write_shared for the tagged cause and shared cut
+rust/crates/adapter-api/src/evidence/database_end.rs	invalid	shell	wraps a diagnostic under the typed invalid end statement code
+rust/crates/adapter-api/src/evidence/database_end.rs	not_current	shell	maps each Stale reason to the corresponding diagnostic under the not-current code
 rust/crates/adapter-api/src/evidence/database_end.rs	or_null	shell	reads a CBOR null marker or one field before nullable distinguishes omission from a failed read
+rust/crates/adapter-api/src/evidence/database_end.rs	put_time	shell	emits the timestamp micros or CBOR null for the absent variant
 rust/crates/adapter-api/src/evidence/database_end.rs	sign_database_end	shell	packages the statement with the signer version and returns its signed bytes
 rust/crates/adapter-api/src/evidence/database_end.rs	stated_about	shell	checks the signature with the supplied slot then applies in_scope and names_birth to the signed subject
+rust/crates/adapter-api/src/evidence/database_end.rs	verify_end_stated_by_pool	shell	passes the authenticated statement challenge and timestamp to Asked::judge after stated_about
+rust/crates/adapter-api/src/evidence/database_end.rs	verify_kept_end_statement	shell	wraps only the statement authenticated by stated_about for the retained signer slot
 rust/crates/adapter-api/src/evidence/edep.rs	admit	shell	passes the wire observation to observed at the supplied cut and uses opened and seen for the log
 rust/crates/adapter-api/src/evidence/edep.rs	admit_page	shell	applies admit at page_position and checks every footprint against the page
 rust/crates/adapter-api/src/evidence/edep.rs	admit_refused	shell	admit opens evidence only at the cut returned by refusal_cut
@@ -165,6 +173,7 @@ rust/crates/adapter-api/src/evidence/member_read.rs	request_digest	shell	uses th
 rust/crates/adapter-api/src/evidence/member_read.rs	require_live	shell	maps the skew-aware pool lifetime check to a delegation refusal
 rust/crates/adapter-api/src/evidence/member_read.rs	seal	shell	opens the proved actor before signing the scope and digest
 rust/crates/adapter-api/src/evidence/member_read.rs	verify	shell	verifies the pool signature and delegated binding before opening the actor
+rust/crates/adapter-api/src/evidence/mod.rs	cbor	shell	hands a fresh CBOR writer to the caller once and returns the complete byte buffer
 rust/crates/adapter-api/src/evidence/publication.rs	append	shell	Resolves the part address and appends the normalized span after CellRange validation.
 rust/crates/adapter-api/src/evidence/publication.rs	check_request	shell	Passes the canonical request digest and the commitment field to binds_digest
 rust/crates/adapter-api/src/evidence/publication.rs	commitment_digest	shell	Checks the commitment shape and hashes the encoding without its seal.

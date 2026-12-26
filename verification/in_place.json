@@ -60,8 +60,10 @@
         "rtdb_adapter_api::evidence::database_end_step::names_birth": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::nullable": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+        "rtdb_adapter_api::evidence::database_end_step::read_shared": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::statement_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+        "rtdb_adapter_api::evidence::database_end_step::write_shared": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_opening_step::certificate_of": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_opening_step::named_owner": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_opening_step::owner_progress": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
@@ -2348,6 +2350,18 @@
           "file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
           "find": "None => Observed::NoneThrough(looked),\n    }\n}",
           "replace": "None => Observed::NoneThrough(0),\n    }\n}"
+        },
+        "end_shared_drops_time": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::write_shared",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "(shared_cut_items(), position, time)",
+          "replace": "(shared_cut_items(), position, None)"
+        },
+        "end_shared_accepts_malformed_time": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::read_shared",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "Some(value) => Some((position, value)),\n        None => None,",
+          "replace": "Some(value) => Some((position, value)),\n        None => Some((position, None)),"
         },
         "w20_end_cut_size": {
           "function": "rtdb_adapter_api::evidence::database_end_step::shared_cut_items",

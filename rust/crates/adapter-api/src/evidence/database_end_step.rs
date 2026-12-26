@@ -22,6 +22,27 @@ pub(super) fn is_shared_cut(count: u64) -> bool {
     count == shared_cut_items()
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (2u64, position, time),
+))]
+pub(super) fn write_shared<T>(position: u64, time: Option<T>) -> (u64, u64, Option<T>) {
+    (shared_cut_items(), position, time)
+}
+
+/// A missing or malformed time item differs from an explicit null at the shared position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (items == 2 && time is Some),
+        out matches Some(pair) ==> (pair.0 == position && Some(pair.1) == time),
+))]
+pub(super) fn read_shared<T>(items: u64, position: u64, time: Option<Option<T>>) -> Option<(u64, Option<T>)> {
+    if !is_shared_cut(items) { return None; }
+    match time {
+        Some(value) => Some((position, value)),
+        None => None,
+    }
+}
+
 /// The unreadability deadline precedes the lower bound on admission in the signed record.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out[0] == unreadable_by, out[1] == dropped_at,

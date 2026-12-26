@@ -41,6 +41,8 @@
     "proof::database_end_step::is_statement": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::is_shared_cut": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::write_shared": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::read_shared": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::pool_step::write_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::read_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",

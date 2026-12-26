@@ -20,6 +20,8 @@
     "proof::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::is_statement": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::is_shared_cut": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::write_shared": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::read_shared": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::drop_times": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::nullable": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
@@ -65,6 +67,8 @@
     "proof::address_history_step::unnamed_erase": "rust/crates/fold-persisted/src/history/address_history_step.rs",
     "proof::address_history_step::last_receipt": "rust/crates/fold-persisted/src/history/address_history_step.rs",
     "proof::laws::evidence_headers_are_disjoint": "verification/verus/w21_c19_steps/laws.rs",
+    "proof::laws::shared_cut_round_trip": "verification/verus/w21_c19_steps/laws.rs",
+    "proof::laws::accepted_shared_cut_is_canonical": "verification/verus/w21_c19_steps/laws.rs",
     "proof::laws::one_birth_cannot_answer_for_two_databases": "verification/verus/w21_c19_steps/laws.rs",
     "proof::laws::boolean_words_order_false_first": "verification/verus/w21_c19_steps/laws.rs",
     "proof::laws::every_split_fits_the_prefix_limit": "verification/verus/w21_c19_steps/laws.rs",
@@ -74,6 +78,16 @@
     "proof::laws::a_retained_window_keeps_its_unnamed_erases": "verification/verus/w21_c19_steps/laws.rs"
   },
   "controls": {
+    "end_shared_drops_time": {
+      "defect": "A loss statement omits the last shared batch time.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "(shared_cut_items(), position, time)", "replace": "(shared_cut_items(), position, None)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "write_shared", "category": "postcondition not satisfied"}]
+    },
+    "end_shared_accepts_malformed_time": {
+      "defect": "A corrupted shared time is treated as an explicit null.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "Some(value) => Some((position, value)),\n        None => None,", "replace": "Some(value) => Some((position, value)),\n        None => Some((position, None)),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "read_shared", "category": "postcondition not satisfied"}]
+    },
     "w21_end_reversed_times": {
       "defect": "The admission lower bound precedes the unreadability deadline in the signed record.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "[unreadable_by, dropped_at]", "replace": "[dropped_at, unreadable_by]"}],

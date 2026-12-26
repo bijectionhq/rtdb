@@ -4,12 +4,13 @@
 //! can leak, a node can read wrongly, and the decision can be wrong. Whoever deletes data because a database ended also reads
 //! the End on the head of the database, with credentials of its own and without asking any pool or node.
 
-use rtdb_crypto::cbor::Reader;
+use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
     end_order::{DropOrdered, EndOrder},
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
+    record_field::fixed,
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -80,19 +81,20 @@ impl Signable for DatabaseEnd {
                 .bytes(stated.database.as_bytes()).bytes(&stated.birth_key_digest).u8(cause)
                 .u64(stated.head_version).u64(stated.position);
             for time in database_end_step::drop_times(unreadable_by, dropped_at) {
-                match time { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
+                put_time(out, time);
             }
             match ordered {
                 None => { out.null(); }
                 Some(DropOrdered::ByNobody) => { out.bool(false); }
                 Some(DropOrdered::By(order)) => { out.bytes(order.bytes()); }
             }
-            match stated.recorded_at { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
+            put_time(out, stated.recorded_at);
             match successor { Some(successor) => out.bytes(successor.as_bytes()), None => out.null() };
             match shared {
                 Some(SharedCut { position, time }) => {
-                    out.array(database_end_step::shared_cut_items()).u64(position);
-                    match time { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
+                    let (items, position, time) = database_end_step::write_shared(position, time);
+                    out.array(items).u64(position);
+                    put_time(out, time);
                 }
                 None => { out.null(); }
             }
@@ -106,24 +108,23 @@ impl Signable for DatabaseEnd {
         let cell = input.str()?.to_owned();
         let pool = input.str()?.to_owned();
         let signer_version = input.u64()?;
-        let database = Uuid::from_slice(input.bytes()?).ok()?;
-        let birth_key_digest = input.bytes()?.try_into().ok()?;
+        let database = Uuid::from_bytes(fixed(input.bytes()?)?);
+        let birth_key_digest = fixed(input.bytes()?)?;
         let cause = input.u8()?;
         let (head_version, position) = (input.u64()?, input.u64()?);
         let unreadable_by = or_null(&mut input, time)?;
         let dropped_at = or_null(&mut input, time)?;
         let ordered = or_null(&mut input, drop_ordered)?;
         let recorded_at = or_null(&mut input, time)?;
-        let successor = or_null(&mut input, |input| Uuid::from_slice(input.bytes()?).ok())?;
+        let successor = or_null(&mut input, |input| fixed(input.bytes()?).map(Uuid::from_bytes))?;
         let shared = or_null(&mut input, |input| {
-            if !database_end_step::is_shared_cut(input.array()?) { return None; }
-            Some(SharedCut { position: input.u64()?, time: or_null(input, time)? })
+            let (position, time) = database_end_step::read_shared(input.array()?, input.u64()?, or_null(input, time))?;
+            Some(SharedCut { position, time })
         })?;
-        let challenge = input.bytes()?.try_into().ok()?;
+        let challenge = fixed(input.bytes()?)?;
         let observed_at = time(&mut input)?;
-        if !input.finished() { return None; }
         let cause = pool_step::read_end((cause, unreadable_by, dropped_at, ordered, successor, shared))?;
-        Some(Self { signer_version, stated: EndStatedByPool {
+        super::seal_step::finish_seal(input.finished(), Self { signer_version, stated: EndStatedByPool {
             cell, pool, database, birth_key_digest, cause, head_version, position, recorded_at, challenge, observed_at,
         } })
     }
@@ -133,8 +134,12 @@ fn drop_ordered(input: &mut Reader<'_>) -> Option<DropOrdered> {
     use database_end_step::OrderItem;
     match database_end_step::order_item(input.bool())? {
         OrderItem::ByNobody => Some(DropOrdered::ByNobody),
-        OrderItem::ReadDigest => Some(DropOrdered::By(EndOrder::named(input.bytes()?.try_into().ok()?))),
+        OrderItem::ReadDigest => Some(DropOrdered::By(EndOrder::named(fixed(input.bytes()?)?))),
     }
+}
+
+fn put_time(out: &mut Writer, time: Option<Timestamp>) {
+    match time { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
 }
 
 fn time(input: &mut Reader<'_>) -> Option<Timestamp> { input.i64().map(Timestamp) }
@@ -219,6 +224,35 @@ fn not_current(stale: Stale) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lost_statement_preserves_null_and_zero_times_and_refuses_a_malformed_shared_cut() {
+        for time in [None, Some(Timestamp(0)), Some(Timestamp(i64::MIN))] {
+            let statement = DatabaseEnd {
+                signer_version: 1,
+                stated: EndStatedByPool {
+                    cell: "cell".into(), pool: "pool".into(), database: Uuid::from_u128(1),
+                    birth_key_digest: [2; 32],
+                    cause: StatedCause::Lost {
+                        successor: Uuid::from_u128(3),
+                        shared: Some(SharedCut { position: 11, time }),
+                    },
+                    head_version: 12, position: 13, recorded_at: None, challenge: [4; 32], observed_at: Timestamp(100),
+                },
+            };
+            let mut bytes = statement.encode_cbor();
+            assert_eq!(DatabaseEnd::decode_cbor(&bytes).as_ref(), Some(&statement));
+            bytes.push(0);
+            assert_eq!(DatabaseEnd::decode_cbor(&bytes), None);
+            assert_eq!(bytes.pop(), Some(0));
+            let at = bytes.windows(2).position(|prefix| prefix == [0x82, 11]).expect("shared cut");
+            bytes[at] = 0x81;
+            assert_eq!(DatabaseEnd::decode_cbor(&bytes), None);
+            bytes[at] = 0x82;
+            bytes[at + 2] = 0xf5;
+            assert_eq!(DatabaseEnd::decode_cbor(&bytes), None);
+        }
+    }
 
     #[test]
     fn a_malformed_non_null_time_is_not_an_absent_time() {
