@@ -43220,6 +43220,7 @@
       },
       "required": {
         "rtdb_plan::access_step::coverage": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::declared_claim": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::disjunction_fits": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::identity_read": "rust/crates/plan/src/access_step.rs",
@@ -43842,6 +43843,12 @@
           "file": "rust/crates/plan/src/bound_reach.rs",
           "find": "predicates != 0 || points",
           "replace": "predicates != 0 && points"
+        },
+        "plan_stale_declaration": {
+          "function": "rtdb_plan::access_step::declared_claim",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "same_name && declared == claimed\n}",
+          "replace": "same_name && declared >= claimed\n}"
         },
         "row_estimate_group_product": {
           "function": "rtdb_plan::row_estimate::group_product",

@@ -1,13 +1,15 @@
 {
-  "summary": "A scan can retain its place restriction after its point budget is exhausted. A standing row claim requires the cut and excludes ended versions.",
+  "summary": "A scan can retain its place restriction after its point budget is exhausted. A standing row claim requires the cut and excludes ended versions. A side-index declaration must match the table, provider kind, name and generation together.",
   "caller_sources": [
     "rust/crates/plan/src/access.rs",
+    "rust/crates/plan/src/side_index.rs",
     "rust/crates/plan/src/rules/membership.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::access_step::declared_claim": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::coverage": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
@@ -18,6 +20,23 @@
     "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs"
   },
   "controls": {
+    "plan_stale_declaration": {
+      "defect": "Admits an old claim against a newer declaration of the same name.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "same_name && declared == claimed\n}",
+          "replace": "same_name && declared >= claimed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "declared_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "plan_access_coverage": {
       "defect": "An oversized place set still narrows a scan.",
       "mutate": [
