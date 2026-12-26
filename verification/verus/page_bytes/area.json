@@ -1,6 +1,7 @@
 {
   "summary": "A page of rows takes every next row that fits under the caller's ceiling together with the cursor that a page ending there carries. It ends only after a row that it holds, and names the needed bytes of a first row that does not fit.",
   "caller_sources": [
+    "rust/crates/typed/src/read/answer_charge.rs",
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed/src/read/primary.rs"
   ],
@@ -8,6 +9,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_bytes::AnswerCharge::hold": "rust/crates/typed/src/read/page_bytes.rs",
+    "proof::page_bytes::AnswerCharge::limited": "rust/crates/typed/src/read/page_bytes.rs",
+    "proof::page_bytes::AnswerCharge::fits": "rust/crates/typed/src/read/page_bytes.rs",
+    "proof::page_bytes::AnswerCharge::new": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::PageBytes::new": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::PageBytes::cap": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::PageBytes::take": "rust/crates/typed/src/read/page_bytes.rs",
@@ -15,6 +20,74 @@
     "proof::page_bytes::PageBytes::holds": "rust/crates/typed/src/read/page_bytes.rs"
   },
   "controls": {
+    "answer_charge_hold": {
+      "defect": "A small tail hides an earlier overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "self.exceeded = self.exceeded || !fits;",
+          "replace": "self.exceeded = !fits;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_charge_limited": {
+      "defect": "Skip the walk for a bounded page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "bool { self.page.is_some() }",
+          "replace": "bool { self.page.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "limited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_charge_fits": {
+      "defect": "Invert the verdict.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "fn fits(&self) -> bool { !self.exceeded }",
+          "replace": "fn fits(&self) -> bool { self.exceeded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_charge_new": {
+      "defect": "Treat zero as a usable budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "exceeded: cap == 0",
+          "replace": "exceeded: false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_new_page_holds_a_row": {
       "defect": "A page says from its start that it holds a row, so it ends empty where it has to refuse.",
       "mutate": [

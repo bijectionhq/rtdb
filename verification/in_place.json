@@ -51203,6 +51203,10 @@
     },
     "rust/crates/typed": {
       "required": {
+        "rtdb_typed::read::page_bytes::AnswerCharge::hold": "rust/crates/typed/src/read/page_bytes.rs",
+        "rtdb_typed::read::page_bytes::AnswerCharge::limited": "rust/crates/typed/src/read/page_bytes.rs",
+        "rtdb_typed::read::page_bytes::AnswerCharge::fits": "rust/crates/typed/src/read/page_bytes.rs",
+        "rtdb_typed::read::page_bytes::AnswerCharge::new": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::changes::changes_step::keyed_place_valid": "rust/crates/typed/src/changes/changes_step.rs",
         "rtdb_typed::changes::changes_step::transition_matches": "rust/crates/typed/src/changes/changes_step.rs",
         "rtdb_typed::planning::planning_step::unkeyed_fanout": "rust/crates/typed/src/planning/planning_step.rs",
@@ -52993,6 +52997,30 @@
         "rust/crates/typed/src/submit/erase_only.rs"
       ],
       "controls": {
+        "answer_charge_hold": {
+          "function": "rtdb_typed::read::page_bytes::AnswerCharge::hold",
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "self.exceeded = self.exceeded || !fits;",
+          "replace": "self.exceeded = !fits;"
+        },
+        "answer_charge_limited": {
+          "function": "rtdb_typed::read::page_bytes::AnswerCharge::limited",
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "bool { self.page.is_some() }",
+          "replace": "bool { self.page.is_none() }"
+        },
+        "answer_charge_fits": {
+          "function": "rtdb_typed::read::page_bytes::AnswerCharge::fits",
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "fn fits(&self) -> bool { !self.exceeded }",
+          "replace": "fn fits(&self) -> bool { self.exceeded }"
+        },
+        "answer_charge_new": {
+          "function": "rtdb_typed::read::page_bytes::AnswerCharge::new",
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "exceeded: cap == 0",
+          "replace": "exceeded: false"
+        },
         "changes_keyed_place_valid_boundary": {
           "function": "rtdb_typed::changes::changes_step::keyed_place_valid",
           "file": "rust/crates/typed/src/changes/changes_step.rs",

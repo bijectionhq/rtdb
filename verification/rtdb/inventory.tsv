@@ -6006,6 +6006,7 @@ rust/crates/typed/src/read.rs	walk_ranges	verus	keep	r-w4-query	WALK-RANGES-1: t
 rust/crates/typed/src/read.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
 rust/crates/typed/src/read/after_window.rs	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
 rust/crates/typed/src/read/aggregate_stop.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: the page after an aggregate page finds the entry that was left, and no key lies between the two pages	design	active
+rust/crates/typed/src/read/answer_charge.rs	page_bytes	verus	keep	r-w4-query	A bounded answer keeps every failed charge across the entire page	inferred	active
 rust/crates/typed/src/read/answer_step.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	design	active
 rust/crates/typed/src/read/batch_cut.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
 rust/crates/typed/src/read/empty_range.rs	empty_range	verus	keep	r-w1-core	whether a key range held no row through an interval	inferred	active

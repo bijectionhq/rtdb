@@ -5,33 +5,14 @@
 use arrow_array::{Array, BinaryArray, ListArray, RecordBatch};
 use rtdb_value::error::Result;
 
-use super::{AdapterRow, PageBytes, TypedAnswer};
+use super::{AdapterRow, AnswerCharge, TypedAnswer};
 use crate::{
     count_contributors, filter::Keyset, model::{ID, PLACE, Row, TableDef, UNITS},
     query::{self, AggregateFragment, Answer, JoinCursor, MeasureFragment, RankedCursor, RankedPage, RankedPageMeta, ReadFootprint},
     submit::columnar::{arrow_value_at, row_units}, workspace,
 };
 
-/// Accumulates one answer, including every side of a join. An excess or an unrepresentable
-/// charge is sticky. A caller that requested no limit need not walk any row buffers.
-pub struct AnswerCharge {
-    page: Option<PageBytes>,
-    exceeded: bool,
-}
-
 impl AnswerCharge {
-    pub fn new(limit: Option<u64>) -> Self {
-        Self { page: limit.map(PageBytes::new), exceeded: limit == Some(0) }
-    }
-
-    fn hold(&mut self, bytes: Option<u64>) {
-        if let Some(page) = &mut self.page {
-            self.exceeded |= !page.holds(bytes);
-        }
-    }
-
-    pub fn fits(&self) -> bool { !self.exceeded }
-
     pub fn ordered(&mut self, resume: Option<&Keyset>) {
         if let Some(cursor) = resume { self.hold(query::checked_keyset_bytes(cursor)); }
     }
@@ -39,7 +20,7 @@ impl AnswerCharge {
     pub fn section(&mut self) { self.hold(Some(256)); }
 
     pub fn ranked<D>(&mut self, footprint: &ReadFootprint<D>, resume: Option<&RankedCursor>, meta: Option<&RankedPageMeta>) {
-        if self.page.is_none() { return; }
+        if !self.limited() { return; }
         self.hold(query::checked_footprint_bytes(footprint));
         if let Some(cursor) = resume { self.hold(query::checked_ranked_cursor_bytes(cursor)); }
         if let Some(meta) = meta { self.hold(query::checked_ranked_page_meta_bytes(meta)); }
@@ -58,7 +39,7 @@ impl AnswerCharge {
     /// The same logical images as the row decoder, without a second IPC decode or materializing
     /// a page of rows. Null columns are absent from an RTDB row. Units are a set.
     pub fn arrow_rows(&mut self, def: &TableDef, batches: &[RecordBatch]) -> std::result::Result<(), &'static str> {
-        if self.page.is_none() { return Ok(()); }
+        if !self.limited() { return Ok(()); }
         for batch in batches {
             let address = |name: &str| batch.column_by_name(name)
                 .and_then(|col| col.as_any().downcast_ref::<BinaryArray>()).ok_or("missing Arrow row address");
@@ -67,7 +48,7 @@ impl AnswerCharge {
             let units = batch.column_by_name(UNITS).and_then(|col| col.as_any().downcast_ref::<ListArray>())
                 .ok_or("missing Arrow row units")?;
             for index in 0..batch.num_rows() {
-                if self.exceeded { return Ok(()); }
+                if !self.fits() { return Ok(()); }
                 let mut fields = 0usize;
                 for column in &def.columns {
                     let Some(array) = batch.column_by_name(&column.name) else { continue };
@@ -106,7 +87,7 @@ impl AnswerCharge {
 
     /// Native pages and decoded wire answers differ only in the representations of sealed information.
     pub fn materialized<C, D>(&mut self, answer: &Answer<AdapterRow, C, D>, contributors: Option<&count_contributors::Page>) {
-        if self.page.is_none() { return; }
+        if !self.limited() { return; }
         if let Some(page) = contributors { self.hold(Some(page.charge)); }
         match answer {
             Answer::Rows { rows, resume } => {

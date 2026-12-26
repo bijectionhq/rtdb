@@ -110,9 +110,90 @@ impl PageBytes {
     }
 }
 
+/// Accumulates one answer, including every side of a join. An excess or an unrepresentable
+/// charge is sticky. A caller that requested no limit need not walk any row buffers.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct AnswerCharge {
+    page: Option<PageBytes>,
+    exceeded: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl AnswerCharge {
+    pub closed spec fn admitted(self) -> bool { !self.exceeded }
+
+    pub closed spec fn ceiling(self) -> Option<u64> {
+        match self.page {
+            None => None,
+            Some(page) => Some(page.cap),
+        }
+    }
+
+    pub closed spec fn used(self) -> int {
+        match self.page {
+            None => 0,
+            Some(page) => page.kept(),
+        }
+    }
+
+    pub open spec fn accepts(self, bytes: Option<u64>) -> bool {
+        match self.ceiling() {
+            None => true,
+            Some(cap) => bytes is Some && self.used() + bytes->0 <= cap,
+        }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AnswerCharge {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.ceiling() == limit, out.used() == 0, out.admitted() == (limit != Some(0u64)),
+    ))]
+    pub fn new(limit: Option<u64>) -> Self {
+        match limit {
+            Some(cap) => Self { page: Some(PageBytes::new(cap)), exceeded: cap == 0 },
+            None => Self { page: None, exceeded: false },
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).ceiling() == old(self).ceiling(),
+        final(self).admitted() == (old(self).admitted() && old(self).accepts(bytes)),
+        final(self).used() == old(self).used() + (if old(self).ceiling() is Some && old(self).accepts(bytes) {
+            bytes->0 as int
+        } else { 0 }),
+    ))]
+    pub(super) fn hold(&mut self, bytes: Option<u64>) {
+        if let Some(page) = &mut self.page {
+            let fits = page.holds(bytes);
+            self.exceeded = self.exceeded || !fits;
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.admitted()))]
+    pub fn fits(&self) -> bool { !self.exceeded }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.ceiling() is Some)))]
+    pub(super) fn limited(&self) -> bool { self.page.is_some() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unlimited_and_zero_caps_differ_even_for_empty_answers() {
+        let mut free = AnswerCharge::new(None);
+        assert!(!free.limited());
+        free.hold(None);
+        assert!(free.fits());
+        let mut zero = AnswerCharge::new(Some(0));
+        assert!(zero.limited());
+        zero.hold(Some(0));
+        assert!(!zero.fits());
+    }
 
     #[test]
     fn a_whole_page_is_weighed_by_each_of_its_parts() {
