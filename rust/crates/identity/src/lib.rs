@@ -46,6 +46,8 @@ mod renewal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod renewal_step;
 pub mod subject;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod subject_step;
 mod trust;
 pub mod errors;
 pub mod issuer_records;

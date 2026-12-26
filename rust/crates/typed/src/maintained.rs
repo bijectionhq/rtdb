@@ -17,6 +17,8 @@ mod decimal_sum;
 mod failed_pairs;
 pub mod fused_top_k;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fused_top_k_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_change;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod keyed_bags;

@@ -22,6 +22,7 @@ use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRec
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod create_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod name_bind_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod names_step;

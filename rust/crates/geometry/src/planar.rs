@@ -23,6 +23,7 @@ use crate::{
     geodesy::SEMI_MAJOR_AXIS_METRES,
     geojson,
     number,
+    planar_step::{self, CutSheetMode, PlanarSpaceAction, PoleTransition},
     space::CoordinateFrame,
     Coords,
     Geometry,
@@ -88,18 +89,20 @@ pub fn from_planar(
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
     validate_tolerance(tolerance)?;
-    if declaration.space.frame != CoordinateFrame::Wgs84 {
-        return crate::admit_value_with_work(value, declaration, work);
-    }
-    if declaration.space.dimensions != crate::space::Dimensions::Xy {
-        return Err(crate::unsupported_space(
+    match planar_step::planar_space_action(
+        declaration.space.frame == CoordinateFrame::Wgs84,
+        declaration.space.dimensions == crate::space::Dimensions::Xy,
+    ) {
+        PlanarSpaceAction::PassThrough => crate::admit_value_with_work(value, declaration, work),
+        PlanarSpaceAction::Unsupported => Err(crate::unsupported_space(
             "Planar boundaries take WGS84 ground values",
-        ));
+        )),
+        PlanarSpaceAction::Convert => {
+            // The conversion's scratch is released before admission accounts for the value it produced.
+            let converted = work.scoped(|work| import(value, tolerance, work))?;
+            crate::admit_value_with_work(&converted, declaration, work)
+        }
     }
-    // The conversion's scratch is released before admission accounts for
-    // the value it produced.
-    let converted = work.scoped(|work| import(value, tolerance, work))?;
-    crate::admit_value_with_work(&converted, declaration, work)
 }
 
 fn kind(value: &Gv) -> Result<Kind, GeometryRefusal> {
@@ -117,12 +120,15 @@ fn items(value: Option<&Gv>) -> Result<&[Gv], GeometryRefusal> {
 }
 
 fn position(value: &Gv) -> Result<Pos, GeometryRefusal> {
-    match value {
-        Gv::Array(items) => match items.as_slice() {
-            [x, y] => match (number(x), number(y)) {
-                (Some(x), Some(y)) if crate::boxes::on_earth(x, y) => Ok([x, y]),
-                _ => Err(invalid("expected WGS84 longitude/latitude")),
-            },
+    let Gv::Array(items) = value else {
+        return Err(invalid("expected WGS84 longitude/latitude"));
+    };
+    if !planar_step::position_arity_ok(items.len()) {
+        return Err(invalid("expected WGS84 longitude/latitude"));
+    }
+    match items.as_slice() {
+        [x, y] => match (number(x), number(y)) {
+            (Some(x), Some(y)) if crate::boxes::on_earth(x, y) => Ok([x, y]),
             _ => Err(invalid("expected WGS84 longitude/latitude")),
         },
         _ => Err(invalid("expected WGS84 longitude/latitude")),
@@ -132,7 +138,7 @@ fn position(value: &Gv) -> Result<Pos, GeometryRefusal> {
 fn positions(value: &Gv, work: &mut GeometryWork) -> Result<Vec<Pos>, GeometryRefusal> {
     let items = items(Some(value))?;
     work.charge(items.len())?;
-    work.allocate(items.len().saturating_mul(16))?;
+    work.allocate(planar_step::positions_alloc_bytes(items.len()))?;
     items.iter().map(position).collect()
 }
 
@@ -176,53 +182,75 @@ fn import(value: &Gv, tolerance: f64, work: &mut GeometryWork) -> Result<Gv, Geo
                     .collect::<Result<_, GeometryRefusal>>()?,
             ),
         ),
-        Kind::Polygon | Kind::MultiPolygon => {
-            let polygons = if kind == Kind::Polygon {
-                vec![coordinates.unwrap_or(&Gv::Null)]
-            } else {
-                items(coordinates)?.iter().collect()
-            };
-            let mut structured: Vec<Vec<Vec<Pos>>> = Vec::new();
-            let mut rings = Vec::new();
-            for (at, polygon) in polygons.into_iter().enumerate() {
-                let mut part = Vec::new();
-                for (index, ring) in items(Some(polygon))?.iter().enumerate() {
-                    let mut ring = positions(ring, work)?;
-                    if ring.len() < 4 || ring[0] != ring[ring.len() - 1] {
-                        return Err(invalid("unclosed ring"));
-                    }
-                    // The join would cancel such a ring on the antimeridian.
-                    if ring.iter().all(|p| p[0] == ring[0][0]) {
-                        return Err(invalid("zero area ring"));
-                    }
-                    // Shells run counterclockwise and holes clockwise in
-                    // the plane, so the region lies left of each ring.
-                    let hole = index > 0;
-                    if (planar_area(&ring) < 0.0) != hole {
-                        ring.reverse();
-                    }
-                    let ring = densify_line(&ring, tolerance, work)?;
-                    part.push(ring.clone());
-                    rings.push((ring, hole, at));
-                }
-                structured.push(part);
-            }
-            let polygons = if rings.iter().flat_map(|(ring, ..)| ring).any(|p| on_seam(*p)) {
-                join(rings, work)?
-            } else {
-                structured
-            };
-            let mut parts = polygons
-                .iter()
-                .map(|polygon| rings_value(polygon))
-                .collect::<Vec<_>>();
-            if kind == Kind::Polygon && parts.len() == 1 && let Some(part) = parts.pop() {
-                geojson(Kind::Polygon, part)
-            } else {
-                geojson(Kind::MultiPolygon, Gv::Array(parts))
-            }
-        },
+        Kind::Polygon | Kind::MultiPolygon => import_polygons(kind, coordinates, tolerance, work)?,
     })
+}
+
+fn import_polygons(
+    kind: Kind,
+    coordinates: Option<&Gv>,
+    tolerance: f64,
+    work: &mut GeometryWork,
+) -> Result<Gv, GeometryRefusal> {
+    let polygons = if kind == Kind::Polygon {
+        vec![coordinates.unwrap_or(&Gv::Null)]
+    } else {
+        items(coordinates)?.iter().collect()
+    };
+    let (structured, rings) = import_polygon_rings(&polygons, tolerance, work)?;
+    let polygons = if rings.iter().flat_map(|(ring, ..)| ring).any(|p| on_seam(*p)) {
+        join(rings, work)?
+    } else {
+        structured
+    };
+    let mut parts: Vec<_> = polygons.iter().map(|polygon| rings_value(polygon)).collect();
+    if planar_step::imported_polygon_is_single(kind == Kind::Polygon, parts.len())
+        && let Some(part) = parts.pop()
+    {
+        Ok(geojson(Kind::Polygon, part))
+    } else {
+        Ok(geojson(Kind::MultiPolygon, Gv::Array(parts)))
+    }
+}
+
+fn import_polygon_rings(
+    polygons: &[&Gv],
+    tolerance: f64,
+    work: &mut GeometryWork,
+) -> Result<(Vec<Vec<Vec<Pos>>>, Vec<(Vec<Pos>, bool, usize)>), GeometryRefusal> {
+    let mut structured: Vec<Vec<Vec<Pos>>> = Vec::new();
+    let mut rings = Vec::new();
+    for (at, polygon) in polygons.iter().enumerate() {
+        let mut part = Vec::new();
+        for (index, ring) in items(Some(*polygon))?.iter().enumerate() {
+            let (ring, hole) = import_one_ring(ring, index, tolerance, work)?;
+            part.push(ring.clone());
+            rings.push((ring, hole, at));
+        }
+        structured.push(part);
+    }
+    Ok((structured, rings))
+}
+
+fn import_one_ring(
+    raw: &Gv,
+    index: usize,
+    tolerance: f64,
+    work: &mut GeometryWork,
+) -> Result<(Vec<Pos>, bool), GeometryRefusal> {
+    let mut ring = positions(raw, work)?;
+    let closed = ring.first() == ring.last();
+    if !planar_step::ring_closure_valid(ring.len(), closed) {
+        return Err(invalid("unclosed ring"));
+    }
+    if ring.iter().all(|p| p[0] == ring[0][0]) {
+        return Err(invalid("zero area ring"));
+    }
+    let hole = planar_step::ring_is_hole_index(index);
+    if planar_step::ring_needs_reversal(planar_area(&ring) < 0.0, hole) {
+        ring.reverse();
+    }
+    Ok((densify_line(&ring, tolerance, work)?, hole))
 }
 
 /// Twice the signed shoelace area of a closed ring in the plane.
@@ -254,7 +282,7 @@ fn split_planar(
     work: &mut GeometryWork,
 ) -> Result<(), GeometryRefusal> {
     work.charge(4)?;
-    if depth >= MAX_DEPTH || fits(p, q, tolerance) {
+    if planar_step::planar_depth_reached(depth, MAX_DEPTH) || fits(p, q, tolerance) {
         work.allocate(16)?;
         out.push(q);
         return Ok(());
@@ -308,6 +336,16 @@ fn join(
     rings: Vec<(Vec<Pos>, bool, usize)>,
     work: &mut GeometryWork,
 ) -> Result<Vec<Vec<Vec<Pos>>>, GeometryRefusal> {
+    let latitudes = collect_seam_latitudes(&rings);
+    let edges = build_join_edges(&rings, &latitudes, work)?;
+    work.allocate(planar_step::edge_alloc_bytes(edges.len()))?;
+    let mut live = cancel_reverse_edges(&edges, work)?;
+    check_all_parts_bounded(&rings, &edges, &live)?;
+    let linked = link_join_rings(&edges, &mut live, work)?;
+    group(linked, work)
+}
+
+fn collect_seam_latitudes(rings: &[(Vec<Pos>, bool, usize)]) -> Vec<f64> {
     let mut latitudes: Vec<f64> = rings
         .iter()
         .flat_map(|(ring, ..)| ring)
@@ -316,40 +354,62 @@ fn join(
         .collect();
     latitudes.sort_by(f64::total_cmp);
     latitudes.dedup();
-    let mut edges: Vec<(Pos, Pos, bool, usize)> = Vec::new();
-    for (ring, hole, part) in &rings {
+    latitudes
+}
+
+fn build_join_edges(
+    rings: &[(Vec<Pos>, bool, usize)],
+    latitudes: &[f64],
+    work: &mut GeometryWork,
+) -> Result<Vec<(Pos, Pos, bool, usize)>, GeometryRefusal> {
+    let mut edges = Vec::new();
+    for (ring, hole, part) in rings {
         for pair in ring.windows(2) {
             let (p, q) = (pair[0], pair[1]);
             work.charge(1)?;
             if key(p) == key(q) {
                 continue;
             }
-            if on_seam(p) && on_seam(q) {
-                // Along the antimeridian: split at every seam latitude
-                // strictly between the ends.
-                let side = if p[1].abs() == 90.0 { q[0] } else { p[0] };
-                let mut stops: Vec<f64> = latitudes
-                    .iter()
-                    .copied()
-                    .filter(|lat| *lat > p[1].min(q[1]) && *lat < p[1].max(q[1]))
-                    .collect();
-                if q[1] < p[1] {
-                    stops.reverse();
-                }
-                let mut from = p;
-                for lat in stops {
-                    let to = [side, lat];
-                    edges.push((from, to, *hole, *part));
-                    from = to;
-                }
-                edges.push((from, q, *hole, *part));
+            if planar_step::seam_edge_splits(on_seam(p), on_seam(q)) {
+                push_split_seam_edge(p, q, latitudes, *hole, *part, &mut edges);
             } else {
                 edges.push((p, q, *hole, *part));
             }
         }
     }
-    work.allocate(edges.len().saturating_mul(64))?;
-    // Cancel each edge against an unmatched reverse.
+    Ok(edges)
+}
+
+fn push_split_seam_edge(
+    p: Pos,
+    q: Pos,
+    latitudes: &[f64],
+    hole: bool,
+    part: usize,
+    edges: &mut Vec<(Pos, Pos, bool, usize)>,
+) {
+    let side = if p[1].abs() == 90.0 { q[0] } else { p[0] };
+    let mut stops: Vec<f64> = latitudes
+        .iter()
+        .copied()
+        .filter(|lat| *lat > p[1].min(q[1]) && *lat < p[1].max(q[1]))
+        .collect();
+    if q[1] < p[1] {
+        stops.reverse();
+    }
+    let mut from = p;
+    for lat in stops {
+        let to = [side, lat];
+        edges.push((from, to, hole, part));
+        from = to;
+    }
+    edges.push((from, q, hole, part));
+}
+
+fn cancel_reverse_edges(
+    edges: &[(Pos, Pos, bool, usize)],
+    work: &mut GeometryWork,
+) -> Result<Vec<bool>, GeometryRefusal> {
     let mut open: BTreeMap<([u64; 3], [u64; 3]), Vec<usize>> = BTreeMap::new();
     let mut live = vec![true; edges.len()];
     for (index, (p, q, ..)) in edges.iter().enumerate() {
@@ -361,18 +421,33 @@ fn join(
             open.entry((key(*p), key(*q))).or_default().push(index);
         }
     }
+    Ok(live)
+}
+
+fn check_all_parts_bounded(
+    rings: &[(Vec<Pos>, bool, usize)],
+    edges: &[(Pos, Pos, bool, usize)],
+    live: &[bool],
+) -> Result<(), GeometryRefusal> {
     let mut unbounded: BTreeSet<usize> = rings.iter().map(|(.., part)| *part).collect();
-    for ((.., part), live) in edges.iter().zip(&live) {
-        if *live {
+    for ((.., part), is_live) in edges.iter().zip(live) {
+        if *is_live {
             unbounded.remove(part);
         }
     }
     if !unbounded.is_empty() {
-        // The sides of the frame cancel against each other, or against those of other parts.
         return Err(invalid(
             "a part has no boundary left on the ellipsoid: it is the whole earth, or other parts share all its sides, and no polygon writes it",
         ));
     }
+    Ok(())
+}
+
+fn link_join_rings(
+    edges: &[(Pos, Pos, bool, usize)],
+    live: &mut [bool],
+    work: &mut GeometryWork,
+) -> Result<Vec<(Vec<Pos>, bool)>, GeometryRefusal> {
     let mut outgoing: BTreeMap<[u64; 3], Vec<usize>> = BTreeMap::new();
     for (index, (p, ..)) in edges.iter().enumerate() {
         if live[index] {
@@ -381,37 +456,45 @@ fn join(
     }
     let mut linked = Vec::new();
     for first in 0..edges.len() {
-        if !live[first] {
-            continue;
+        if live[first] {
+            linked.push(trace_joined_ring(edges, &outgoing, live, first, work)?);
         }
-        let start = key(edges[first].0);
-        let mut ring = vec![edges[first].0];
-        let mut hole = edges[first].2;
-        let mut current = first;
-        loop {
-            work.charge(1)?;
-            live[current] = false;
-            let (from, to, edge_hole, _) = edges[current];
-            hole &= edge_hole;
-            ring.push(to);
-            if key(to) == start {
-                break;
-            }
-            let next = outgoing
-                .get(&key(to))
-                .into_iter()
-                .flatten()
-                .copied()
-                .filter(|&index| live[index])
-                .max_by(|&a, &b| turn(from, to, edges[a].1).total_cmp(&turn(from, to, edges[b].1)))
-                .ok_or_else(|| invalid("rings do not close across the antimeridian"))?;
-            current = next;
-        }
-        let last = ring.len() - 1;
-        ring[last] = ring[0];
-        linked.push((ring, hole));
     }
-    group(linked, work)
+    Ok(linked)
+}
+
+fn trace_joined_ring(
+    edges: &[(Pos, Pos, bool, usize)],
+    outgoing: &BTreeMap<[u64; 3], Vec<usize>>,
+    live: &mut [bool],
+    first: usize,
+    work: &mut GeometryWork,
+) -> Result<(Vec<Pos>, bool), GeometryRefusal> {
+    let start = key(edges[first].0);
+    let mut ring = vec![edges[first].0];
+    let mut hole = edges[first].2;
+    let mut current = first;
+    loop {
+        work.charge(1)?;
+        live[current] = false;
+        let (from, to, edge_hole, _) = edges[current];
+        hole &= edge_hole;
+        ring.push(to);
+        if key(to) == start {
+            break;
+        }
+        current = outgoing
+            .get(&key(to))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&index| live[index])
+            .max_by(|&a, &b| turn(from, to, edges[a].1).total_cmp(&turn(from, to, edges[b].1)))
+            .ok_or_else(|| invalid("rings do not close across the antimeridian"))?;
+    }
+    let last = ring.len() - 1;
+    ring[last] = ring[0];
+    Ok((ring, hole))
 }
 
 /// Polygons from rings whose region lies on their left. Two rings bound one
@@ -422,7 +505,6 @@ fn group(
     rings: Vec<(Vec<Pos>, bool)>,
     work: &mut GeometryWork,
 ) -> Result<Vec<Vec<Vec<Pos>>>, GeometryRefusal> {
-    // Admission checks each ring afterwards; here a ring only locates.
     let mut regions = Vec::with_capacity(rings.len());
     for (ring, _) in &rings {
         regions.push(
@@ -430,55 +512,77 @@ fn group(
                 .ok_or_else(|| invalid("a ring needs three positions"))?,
         );
     }
-    // Whether ring `a` lies in ring `b`'s region, by its first vertex off
-    // b's boundary.
-    let within = |a: usize, b: usize, work: &mut GeometryWork| {
-        for p in &rings[a].0 {
-            match work.scoped(|work| regions[b].locate(*p, work))? {
-                Rel::Inside => return Ok(true),
-                Rel::Outside => return Ok(false),
-                Rel::Boundary => {},
-            }
-        }
-        Ok::<_, GeometryRefusal>(false)
-    };
-    // A ring can lie in another's region only when its first vertex meets
-    // that region's box, or the box's image a turn away.
     let boxes: Vec<Vec<[f64; 4]>> = regions
         .iter()
         .map(|region| arcs::turns(true, region.bounds(true)))
         .collect();
-    let near = |a: usize, b: usize| {
-        let p = rings[a].0[0];
-        boxes[b]
-            .iter()
-            .any(|bounds| crate::boxes_meet(&[p[0], p[1], p[0], p[1]], bounds))
-    };
-    let mut parent: Vec<usize> = (0..rings.len()).collect();
-    fn root(parent: &mut [usize], mut k: usize) -> usize {
-        while parent[k] != k {
-            parent[k] = parent[parent[k]];
-            k = parent[k];
+    let mut parent = union_related_rings(&rings, &regions, &boxes, work)?;
+    assemble_ring_groups(rings, &mut parent)
+}
+
+fn ring_within(
+    rings: &[(Vec<Pos>, bool)],
+    regions: &[arcs::Ring],
+    a: usize,
+    b: usize,
+    work: &mut GeometryWork,
+) -> Result<bool, GeometryRefusal> {
+    for p in &rings[a].0 {
+        match work.scoped(|work| regions[b].locate(*p, work))? {
+            Rel::Inside => return Ok(true),
+            Rel::Outside => return Ok(false),
+            Rel::Boundary => {},
         }
-        k
     }
+    Ok(false)
+}
+
+fn ring_near(rings: &[(Vec<Pos>, bool)], boxes: &[Vec<[f64; 4]>], a: usize, b: usize) -> bool {
+    let p = rings[a].0[0];
+    boxes[b]
+        .iter()
+        .any(|bounds| crate::boxes_meet(&[p[0], p[1], p[0], p[1]], bounds))
+}
+
+fn root(parent: &mut [usize], mut k: usize) -> usize {
+    while parent[k] != k {
+        parent[k] = parent[parent[k]];
+        k = parent[k];
+    }
+    k
+}
+
+fn union_related_rings(
+    rings: &[(Vec<Pos>, bool)],
+    regions: &[arcs::Ring],
+    boxes: &[Vec<[f64; 4]>],
+    work: &mut GeometryWork,
+) -> Result<Vec<usize>, GeometryRefusal> {
+    let mut parent: Vec<usize> = (0..rings.len()).collect();
     for a in 0..rings.len() {
         for b in a + 1..rings.len() {
             work.charge(1)?;
             if root(&mut parent, a) != root(&mut parent, b)
-                && near(a, b)
-                && near(b, a)
-                && within(a, b, work)?
-                && within(b, a, work)?
+                && ring_near(rings, boxes, a, b)
+                && ring_near(rings, boxes, b, a)
+                && ring_within(rings, regions, a, b, work)?
+                && ring_within(rings, regions, b, a, work)?
             {
                 let (x, y) = (root(&mut parent, a), root(&mut parent, b));
                 parent[y] = x;
             }
         }
     }
+    Ok(parent)
+}
+
+fn assemble_ring_groups(
+    rings: Vec<(Vec<Pos>, bool)>,
+    parent: &mut [usize],
+) -> Result<Vec<Vec<Vec<Pos>>>, GeometryRefusal> {
     let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
     for k in 0..rings.len() {
-        let r = root(&mut parent, k);
+        let r = root(parent, k);
         match groups.iter_mut().find(|(group, _)| *group == r) {
             Some((_, members)) => members.push(k),
             None => groups.push((r, vec![k])),
@@ -488,10 +592,7 @@ fn group(
     groups
         .into_iter()
         .map(|(_, mut members)| {
-            if let Some(shell) = members
-                .iter()
-                .position(|&k| matches!(rings[k], Some((_, false))))
-            {
+            if let Some(shell) = members.iter().position(|&k| matches!(rings[k], Some((_, false)))) {
                 members.swap(0, shell);
             }
             members
@@ -512,58 +613,75 @@ pub fn to_planar(
     work: &mut GeometryWork,
 ) -> Result<Gv, GeometryRefusal> {
     validate_tolerance(tolerance)?;
-    if geometry.space.frame != CoordinateFrame::Wgs84 {
-        return Ok(Gv::from(geometry));
+    match planar_step::planar_space_action(
+        geometry.space.frame == CoordinateFrame::Wgs84,
+        geometry.heights.is_none(),
+    ) {
+        PlanarSpaceAction::PassThrough => return Ok(Gv::from(geometry)),
+        PlanarSpaceAction::Unsupported => {
+            return Err(crate::unsupported_space("Planar boundaries take WGS84 ground values"));
+        }
+        PlanarSpaceAction::Convert => {}
     }
-    if geometry.heights.is_some() {
-        return Err(crate::unsupported_space(
-            "Planar boundaries take WGS84 ground values",
-        ));
-    }
-    let polygons =
-        |parts: Vec<Vec<Vec<Pos>>>| Gv::Array(parts.iter().map(|part| rings_value(part)).collect());
     Ok(match (geometry.kind, &geometry.coords) {
-        (_, Coords::Collection(members)) => geojson(
-            Kind::GeometryCollection,
-            Gv::Array(
-                members
-                    .iter()
-                    .map(|member| to_planar(member, tolerance, work))
-                    .collect::<Result<_, _>>()?,
-            ),
-        ),
-        (Kind::LineString, Coords::Points(line)) => {
-            let parts = cut_line(line, tolerance, work)?;
-            if parts.len() == 1 {
-                geojson(Kind::LineString, array(&parts[0]))
-            } else {
-                geojson(Kind::MultiLineString, rings_value(&parts))
-            }
-        },
-        (Kind::MultiLineString, Coords::Lines(lines)) => {
-            let mut parts = Vec::new();
-            for line in lines {
-                parts.extend(cut_line(line, tolerance, work)?);
-            }
-            geojson(Kind::MultiLineString, rings_value(&parts))
-        },
-        (Kind::Polygon, Coords::Lines(rings)) => {
-            let parts = cut_polygon(rings, tolerance, work)?;
-            if parts.len() == 1 {
-                geojson(Kind::Polygon, rings_value(&parts[0]))
-            } else {
-                geojson(Kind::MultiPolygon, polygons(parts))
-            }
-        },
-        (Kind::MultiPolygon, Coords::Polygons(members)) => {
-            let mut parts = Vec::new();
-            for polygon in members {
-                parts.extend(cut_polygon(polygon, tolerance, work)?);
-            }
-            geojson(Kind::MultiPolygon, polygons(parts))
-        },
+        (_, Coords::Collection(members)) => export_collection(members, tolerance, work)?,
+        (Kind::LineString, Coords::Points(line)) => export_line_string(line, tolerance, work)?,
+        (Kind::MultiLineString, Coords::Lines(lines)) => export_multi_line(lines, tolerance, work)?,
+        (Kind::Polygon, Coords::Lines(rings)) => export_polygon(rings, tolerance, work)?,
+        (Kind::MultiPolygon, Coords::Polygons(members)) => export_multi_polygon(members, tolerance, work)?,
         _ => Gv::from(geometry),
     })
+}
+
+fn export_collection(members: &[Geometry], tolerance: f64, work: &mut GeometryWork) -> Result<Gv, GeometryRefusal> {
+    let items = members.iter().map(|m| to_planar(m, tolerance, work)).collect::<Result<Vec<_>, _>>()?;
+    Ok(geojson(Kind::GeometryCollection, Gv::Array(items)))
+}
+
+fn export_line_string(line: &[Pos], tolerance: f64, work: &mut GeometryWork) -> Result<Gv, GeometryRefusal> {
+    let parts = cut_line(line, tolerance, work)?;
+    if planar_step::exported_single_part(parts.len()) {
+        Ok(geojson(Kind::LineString, array(&parts[0])))
+    } else {
+        Ok(geojson(Kind::MultiLineString, rings_value(&parts)))
+    }
+}
+
+fn export_polygon(rings: &[Vec<Pos>], tolerance: f64, work: &mut GeometryWork) -> Result<Gv, GeometryRefusal> {
+    let parts = cut_polygon(rings, tolerance, work)?;
+    if planar_step::exported_single_part(parts.len()) {
+        Ok(geojson(Kind::Polygon, rings_value(&parts[0])))
+    } else {
+        Ok(geojson(Kind::MultiPolygon, polygons_value(&parts)))
+    }
+}
+
+fn polygons_value(parts: &[Vec<Vec<Pos>>]) -> Gv {
+    Gv::Array(parts.iter().map(|part| rings_value(part)).collect())
+}
+
+fn export_multi_line(
+    lines: &[Vec<Pos>],
+    tolerance: f64,
+    work: &mut GeometryWork,
+) -> Result<Gv, GeometryRefusal> {
+    let mut parts = Vec::new();
+    for line in lines {
+        parts.extend(cut_line(line, tolerance, work)?);
+    }
+    Ok(geojson(Kind::MultiLineString, rings_value(&parts)))
+}
+
+fn export_multi_polygon(
+    members: &[Vec<Vec<Pos>>],
+    tolerance: f64,
+    work: &mut GeometryWork,
+) -> Result<Gv, GeometryRefusal> {
+    let mut parts = Vec::new();
+    for polygon in members {
+        parts.extend(cut_polygon(polygon, tolerance, work)?);
+    }
+    Ok(geojson(Kind::MultiPolygon, polygons_value(&parts)))
 }
 
 /// `lon` shifted by whole turns to lie within half a turn of `near`.
@@ -582,42 +700,60 @@ fn unwrapped(points: &[Pos], tolerance: f64, work: &mut GeometryWork) -> Result<
     };
     out.push(*first);
     for pair in points.windows(2) {
-        let (p, q) = (pair[0], pair[1]);
         let Some(&at) = out.last() else {
             return Err(invalid("a line has no vertex"));
         };
-        let bounds = arcs::arc_bounds(p, q);
-        let pole = if bounds[3] >= 90.0 {
-            Some(90.0)
-        } else if bounds[1] <= -90.0 {
-            Some(-90.0)
-        } else {
-            None
-        };
-        match pole {
-            Some(lat) if p[1].abs() != 90.0 && q[1].abs() != 90.0 => {
-                // Over the pole: up p's meridian, along the pole's line,
-                // down q's meridian.
-                let leave = unwrap_near(q[0], at[0]);
-                out.extend([[at[0], lat], [leave, lat], [leave, q[1]]]);
-            },
-            _ if p[1].abs() == 90.0 => {
-                let leave = unwrap_near(q[0], at[0]);
-                if leave != at[0] {
-                    out.push([leave, p[1]]);
-                }
-                out.push([leave, q[1]]);
-            },
-            _ if q[1].abs() == 90.0 => out.push([at[0], q[1]]),
-            _ => {
-                let end = [unwrap_near(q[0], at[0]), q[1]];
-                split_arc(at, end, tolerance, 0, &mut out, work)?;
-            },
-        }
+        append_unwrapped_edge(at, pair[0], pair[1], tolerance, &mut out, work)?;
         work.charge(4)?;
         work.allocate(48)?;
     }
     Ok(out)
+}
+
+fn pole_crossing_lat(p: Pos, q: Pos) -> Option<f64> {
+    let bounds = arcs::arc_bounds(p, q);
+    if bounds[3] >= 90.0 {
+        Some(90.0)
+    } else if bounds[1] <= -90.0 {
+        Some(-90.0)
+    } else {
+        None
+    }
+}
+
+fn append_unwrapped_edge(
+    at: Pos,
+    p: Pos,
+    q: Pos,
+    tolerance: f64,
+    out: &mut Vec<Pos>,
+    work: &mut GeometryWork,
+) -> Result<(), GeometryRefusal> {
+    let pole = pole_crossing_lat(p, q);
+    match planar_step::pole_transition_mode(pole.is_some(), p[1].abs() == 90.0, q[1].abs() == 90.0) {
+        PoleTransition::OverPole => {
+            let lat = pole.unwrap_or(90.0);
+            let leave = unwrap_near(q[0], at[0]);
+            out.extend([[at[0], lat], [leave, lat], [leave, q[1]]]);
+            Ok(())
+        }
+        PoleTransition::LeavePole => {
+            let leave = unwrap_near(q[0], at[0]);
+            if leave != at[0] {
+                out.push([leave, p[1]]);
+            }
+            out.push([leave, q[1]]);
+            Ok(())
+        }
+        PoleTransition::ArrivePole => {
+            out.push([at[0], q[1]]);
+            Ok(())
+        }
+        PoleTransition::Standard => {
+            let end = [unwrap_near(q[0], at[0]), q[1]];
+            split_arc(at, end, tolerance, 0, out, work)
+        }
+    }
 }
 
 fn split_arc(
@@ -629,7 +765,7 @@ fn split_arc(
     work: &mut GeometryWork,
 ) -> Result<(), GeometryRefusal> {
     work.charge(4)?;
-    if depth >= MAX_DEPTH || fits(p, q, tolerance) {
+    if planar_step::planar_depth_reached(depth, MAX_DEPTH) || fits(p, q, tolerance) {
         work.allocate(16)?;
         out.push(q);
         return Ok(());
@@ -658,55 +794,64 @@ fn pieces(vertices: &[Pos], area: bool) -> Vec<Vec<Pos>> {
     let mut pieces: Vec<Vec<Pos>> = Vec::new();
     let mut current: Vec<Pos> = Vec::new();
     let mut current_sheet = None;
-    let push = |piece: &mut Vec<Pos>, point: Pos, turn: f64| {
-        let point = [point[0] - 360.0 * turn, point[1]];
-        if piece.last() != Some(&point) {
-            piece.push(point);
-        }
-    };
     for pair in vertices.windows(2) {
         let (p, q) = (pair[0], pair[1]);
         if p == q {
             continue;
         }
-        let (low, high) = (p[0].min(q[0]), p[0].max(q[0]));
-        let mut stops = vec![p];
-        let first = ((low - 180.0) / 360.0).ceil() as i64;
-        let last = ((high - 180.0) / 360.0).floor() as i64;
-        let mut cuts: Vec<Pos> = (first..=last)
-            .map(|k| 180.0 + 360.0 * k as f64)
-            .filter(|line| *line > low && *line < high)
-            .map(|line| [line, crossing_latitude(p, q, line)])
-            .collect();
-        if q[0] < p[0] {
-            cuts.reverse();
-        }
-        stops.extend(cuts);
-        stops.push(q);
-        for piece in stops.windows(2) {
+        for piece in edge_cut_stops(p, q).windows(2) {
             let (a, b) = (piece[0], piece[1]);
-            let along_the_cut = a[0] == b[0] && (a[0] - 180.0).rem_euclid(360.0) == 0.0;
-            let turn = match (along_the_cut, area) {
-                (false, _) => sheet((a[0] + b[0]) / 2.0),
-                (true, true) if b[1] > a[1] => sheet(a[0]) - 1.0,
-                (true, true) => sheet(a[0]),
-                (true, false) => current_sheet.unwrap_or(0.0),
-            };
+            let turn = piece_turn(a, b, area, current_sheet);
             if current_sheet != Some(turn) {
-                if current.len() >= 2 {
+                if planar_step::piece_has_segment(current.len()) {
                     pieces.push(std::mem::take(&mut current));
                 }
                 current.clear();
                 current_sheet = Some(turn);
-                push(&mut current, a, turn);
+                push_piece_point(&mut current, a, turn);
             }
-            push(&mut current, b, turn);
+            push_piece_point(&mut current, b, turn);
         }
     }
-    if current.len() >= 2 {
+    if planar_step::piece_has_segment(current.len()) {
         pieces.push(current);
     }
     pieces
+}
+
+fn push_piece_point(piece: &mut Vec<Pos>, point: Pos, turn: f64) {
+    let point = [point[0] - 360.0 * turn, point[1]];
+    if piece.last() != Some(&point) {
+        piece.push(point);
+    }
+}
+
+fn edge_cut_stops(p: Pos, q: Pos) -> Vec<Pos> {
+    let (low, high) = (p[0].min(q[0]), p[0].max(q[0]));
+    let mut stops = vec![p];
+    let first = ((low - 180.0) / 360.0).ceil() as i64;
+    let last = ((high - 180.0) / 360.0).floor() as i64;
+    let mut cuts: Vec<Pos> = (first..=last)
+        .map(|k| 180.0 + 360.0 * k as f64)
+        .filter(|line| *line > low && *line < high)
+        .map(|line| [line, crossing_latitude(p, q, line)])
+        .collect();
+    if q[0] < p[0] {
+        cuts.reverse();
+    }
+    stops.extend(cuts);
+    stops.push(q);
+    stops
+}
+
+fn piece_turn(a: Pos, b: Pos, area: bool, current_sheet: Option<f64>) -> f64 {
+    let along_cut = a[0] == b[0] && (a[0] - 180.0).rem_euclid(360.0) == 0.0;
+    match planar_step::cut_sheet_mode(along_cut, area, b[1] > a[1]) {
+        CutSheetMode::Midpoint => sheet((a[0] + b[0]) / 2.0),
+        CutSheetMode::WestSide => sheet(a[0]) - 1.0,
+        CutSheetMode::EastSide => sheet(a[0]),
+        CutSheetMode::KeepCurrent => current_sheet.unwrap_or(0.0),
+    }
 }
 
 /// The latitude where the arc p→q meets the meridian of the continuous
@@ -788,85 +933,129 @@ fn cut_polygon(
     tolerance: f64,
     work: &mut GeometryWork,
 ) -> Result<Vec<Vec<Vec<Pos>>>, GeometryRefusal> {
+    let (open, closed) = classify_polygon_rings(rings, tolerance, work)?;
+    work.allocate(planar_step::edge_alloc_bytes(open.len()))?;
+    let shells = close_open_pieces(&open, work)?;
+    Ok(attach_holes_to_shells(shells, closed))
+}
+
+fn classify_polygon_rings(
+    rings: &[Vec<Pos>],
+    tolerance: f64,
+    work: &mut GeometryWork,
+) -> Result<(Vec<Vec<Pos>>, Vec<Vec<Pos>>), GeometryRefusal> {
     let mut open: Vec<Vec<Pos>> = Vec::new();
     let mut closed: Vec<Vec<Pos>> = Vec::new();
     for ring in rings {
-        // A cut that the ring has already is drawn once, by the frame.
         let vertices = unwrapped(&off_the_poles(&arcs::without_seam_cuts(true, ring)), tolerance, work)?;
         let mut parts = pieces(&vertices, true);
-        if parts.len() == 1
-            && parts[0].first() == parts[0].last()
-            && sheet(vertices[0][0]) == sheet(vertices[vertices.len() - 1][0])
-        {
+        let single_closed = !parts.is_empty()
+            && !vertices.is_empty()
+            && planar_step::ring_wraps_single_closed(
+                parts.len(),
+                parts[0].first() == parts[0].last(),
+                sheet(vertices[0][0]) == sheet(vertices[vertices.len() - 1][0]),
+            );
+        if single_closed {
             closed.append(&mut parts);
             continue;
         }
-        // The ring's first and last pieces are one piece when the ring
-        // starts away from the cut.
-        if parts.len() >= 2 {
-            let first = &parts[0];
-            let last = &parts[parts.len() - 1];
-            if last.last() == first.first()
-                && first[0][0].abs() != 180.0
-                && let Some(mut joined) = parts.pop()
-            {
-                joined.extend_from_slice(&parts[0][1..]);
-                parts[0] = joined;
-            }
-        }
+        stitch_split_ring(&mut parts);
         open.extend(parts);
     }
-    work.allocate(open.len().saturating_mul(64))?;
+    Ok((open, closed))
+}
+
+fn stitch_split_ring(parts: &mut Vec<Vec<Pos>>) {
+    let len = parts.len();
+    if len < 2 {
+        return;
+    }
+    let endpoints_match = parts[len - 1].last() == parts[0].first();
+    let away_from_seam = parts[0].first().is_some_and(|p| p[0].abs() != 180.0);
+    if planar_step::piece_stitch_needed(len, endpoints_match, away_from_seam)
+        && let Some(mut joined) = parts.pop()
+    {
+        joined.extend_from_slice(&parts[0][1..]);
+        parts[0] = joined;
+    }
+}
+
+fn close_open_pieces(
+    open: &[Vec<Pos>],
+    work: &mut GeometryWork,
+) -> Result<Vec<Vec<Pos>>, GeometryRefusal> {
     let mut shells: Vec<Vec<Pos>> = Vec::new();
     let mut used = vec![false; open.len()];
     for first in 0..open.len() {
-        if used[first] {
-            continue;
+        if !used[first] {
+            shells.push(trace_closed_frame_ring(open, first, &mut used, work)?);
         }
-        let mut ring: Vec<Pos> = Vec::new();
-        let mut current = first;
-        loop {
-            work.charge(1)?;
-            used[current] = true;
-            for p in &open[current] {
-                if ring.last() != Some(p) {
-                    ring.push(*p);
-                }
-            }
-            let end = open[current].last().ok_or_else(|| invalid("a piece has no end"))?;
-            let end = frame_parameter(*end);
-            // The next piece to start counterclockwise along the frame.
-            let next = (0..open.len())
-                .filter(|&index| !used[index] || index == first)
-                .min_by(|&a, &b| {
-                    let gap =
-                        |index: usize| (frame_parameter(open[index][0]) - end).rem_euclid(1080.0);
-                    gap(a).total_cmp(&gap(b))
-                })
-                .ok_or_else(|| invalid("pieces do not close along the antimeridian"))?;
-            let gap = (frame_parameter(open[next][0]) - end).rem_euclid(1080.0);
-            let mut corners: Vec<(f64, Pos)> = CORNERS
-                .iter()
-                .map(|(at, point)| ((at - end).rem_euclid(1080.0), *point))
-                .filter(|(along, _)| *along > 0.0 && *along < gap)
-                .collect();
-            corners.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (_, point) in corners {
-                if ring.last() != Some(&point) {
-                    ring.push(point);
-                }
-            }
-            if next == first {
-                let start = ring[0];
-                if ring.last() != Some(&start) {
-                    ring.push(start);
-                }
-                break;
-            }
-            current = next;
-        }
-        shells.push(ring);
     }
+    Ok(shells)
+}
+
+fn trace_closed_frame_ring(
+    open: &[Vec<Pos>],
+    first: usize,
+    used: &mut [bool],
+    work: &mut GeometryWork,
+) -> Result<Vec<Pos>, GeometryRefusal> {
+    let mut ring: Vec<Pos> = Vec::new();
+    let mut current = first;
+    loop {
+        work.charge(1)?;
+        used[current] = true;
+        append_dedup_points(&mut ring, &open[current]);
+        let end = frame_parameter(*open[current].last().ok_or_else(|| invalid("a piece has no end"))?);
+        let next = next_frame_piece(open, used, first, end)?;
+        let gap = (frame_parameter(open[next][0]) - end).rem_euclid(1080.0);
+        append_frame_corners(&mut ring, end, gap);
+        if next == first {
+            append_dedup_points(&mut ring, &[ring[0]]);
+            break;
+        }
+        current = next;
+    }
+    Ok(ring)
+}
+
+fn append_dedup_points(ring: &mut Vec<Pos>, points: &[Pos]) {
+    for p in points {
+        if ring.last() != Some(p) {
+            ring.push(*p);
+        }
+    }
+}
+
+fn next_frame_piece(
+    open: &[Vec<Pos>],
+    used: &[bool],
+    first: usize,
+    end: f64,
+) -> Result<usize, GeometryRefusal> {
+    (0..open.len())
+        .filter(|&index| !used[index] || index == first)
+        .min_by(|&a, &b| {
+            let gap = |index: usize| (frame_parameter(open[index][0]) - end).rem_euclid(1080.0);
+            gap(a).total_cmp(&gap(b))
+        })
+        .ok_or_else(|| invalid("pieces do not close along the antimeridian"))
+}
+
+fn append_frame_corners(ring: &mut Vec<Pos>, end: f64, gap: f64) {
+    let mut corners: Vec<(f64, Pos)> = CORNERS
+        .iter()
+        .map(|(at, point)| ((at - end).rem_euclid(1080.0), *point))
+        .filter(|(along, _)| *along > 0.0 && *along < gap)
+        .collect();
+    corners.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, point) in corners {
+        append_dedup_points(ring, &[point]);
+    }
+}
+
+fn attach_holes_to_shells(mut shells: Vec<Vec<Pos>>, closed: Vec<Vec<Pos>>) -> Vec<Vec<Vec<Pos>>> {
     let mut holes = Vec::new();
     for ring in closed {
         if planar_area(&ring) >= 0.0 {
@@ -878,24 +1067,15 @@ fn cut_polygon(
     let mut polygons: Vec<Vec<Vec<Pos>>> = shells.into_iter().map(|shell| vec![shell]).collect();
     for hole in holes {
         let probe = lerp(hole[0], hole[1], 0.5);
-        match polygons
-            .iter_mut()
-            .find(|polygon| planar_contains(&polygon[0], probe))
-        {
+        match polygons.iter_mut().find(|polygon| planar_contains(&polygon[0], probe)) {
             Some(polygon) => polygon.push(hole),
             None => polygons.push(vec![
-                vec![
-                    [-180.0, -90.0],
-                    [180.0, -90.0],
-                    [180.0, 90.0],
-                    [-180.0, 90.0],
-                    [-180.0, -90.0],
-                ],
+                vec![[-180.0, -90.0], [180.0, -90.0], [180.0, 90.0], [-180.0, 90.0], [-180.0, -90.0]],
                 hole,
             ]),
         }
     }
-    Ok(polygons)
+    polygons
 }
 
 #[cfg(test)]

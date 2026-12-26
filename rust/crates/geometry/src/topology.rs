@@ -12,6 +12,8 @@ mod poles;
 pub(crate) mod regions;
 pub(crate) mod relation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod relation_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod sectors;
 
 use regions::{

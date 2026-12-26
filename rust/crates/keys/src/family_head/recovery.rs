@@ -31,6 +31,8 @@ mod destroyed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_step;
 mod opened;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recovery_step;
 mod shipped;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod succession_step;
@@ -113,9 +115,14 @@ impl Bucket {
         StorageDomain::new(self.domain.as_str())?;
         self.checked_generations()?;
         let term = self.term(policy)?;
-        if self.founder.is_nil() || self.class.is_empty() || self.expires_at.0 != term.expires_at
-            || at.0 < term.start || at.0 >= term.end
-        {
+        if !recovery_step::bucket_fields_valid(
+            self.founder.is_nil(),
+            self.class.is_empty(),
+            self.expires_at.0 == term.expires_at,
+            at.0,
+            term.start,
+            term.end,
+        ) {
             return Err(invalid_bucket());
         }
         Ok(())
@@ -143,7 +150,7 @@ pub struct ClosureLink {
 
 impl ClosureLink {
     pub fn after(self) -> Result<IssuerMark> {
-        if self.position <= self.before.position {
+        if !recovery_step::closure_advances_position(self.before.position, self.position) {
             return Err(fault("A recovery closure link does not advance its issuer"));
         }
         let mut digest = Sha256::new();
@@ -193,7 +200,12 @@ impl Object {
     /// Check opened plaintext against the signed inventory.
     pub fn verify(&self, plain: &[u8]) -> Result<()> {
         let digest: [u8; 32] = Sha256::digest(plain).into();
-        if u64::try_from(plain.len()).ok() != Some(self.size.get()) || digest != self.sha256 {
+        let len_u64 = u64::try_from(plain.len()).ok();
+        if !recovery_step::object_plaintext_matches(
+            len_u64.is_some(),
+            len_u64 == Some(self.size.get()),
+            digest == self.sha256,
+        ) {
             return Err(fault("Recovery object does not match the signed inventory"));
         }
         Ok(())
@@ -201,8 +213,11 @@ impl Object {
 
     /// The inventory entry for `plain` at `locator` over the inclusive position range.
     pub fn describe(locator: String, first: u64, last: u64, plain: &[u8]) -> Result<Self> {
-        let size = u64::try_from(plain.len()).ok().and_then(NonZeroU64::new)
-            .ok_or_else(|| fault("A recovery object is empty"))?;
+        let raw_len = u64::try_from(plain.len()).map_err(|_| fault("A recovery object is empty"))?;
+        if !recovery_step::object_size_nonzero(raw_len) {
+            return Err(fault("A recovery object is empty"));
+        }
+        let size = NonZeroU64::new(raw_len).ok_or_else(|| fault("A recovery object is empty"))?;
         Ok(Self { locator, sha256: Sha256::digest(plain).into(), size, first, last })
     }
 }
@@ -245,15 +260,7 @@ pub struct CertificateBody {
 impl CertificateBody {
     fn check(&self, window: Window, certificate_locator: &str) -> Result<()> {
         self.bucket.check(window, self.bucket_time)?;
-        if self.through_time > self.bucket_time {
-            return Err(fault("A recovery cut is later than its bucket admission time"));
-        }
-        if self.open_erase.is_some_and(|erase| erase == 0 || erase > self.through_version) {
-            return Err(fault("A recovery certificate names an open erase outside its cut"));
-        }
-        if self.base.first != self.base.last || self.certified.revision == 0 {
-            return Err(fault("Recovery certificate has an invalid base or family identity"));
-        }
+        self.check_body_header()?;
         let (prefix, _) = certificate_locator.rsplit_once('/')
             .ok_or_else(|| fault("Recovery certificate requires a scoped object prefix"))?;
         let prefix = ObjectKey::new(prefix).map_err(|_| fault("Recovery certificate has an invalid prefix"))?;
@@ -273,9 +280,30 @@ impl CertificateBody {
                 return Err(fault("Recovery certificate repeats an inventory object"));
             }
         }
+        self.check_suffix_continuity()
+    }
+
+    fn check_body_header(&self) -> Result<()> {
+        if !recovery_step::cut_time_within_bucket(self.through_time.0, self.bucket_time.0) {
+            return Err(fault("A recovery cut is later than its bucket admission time"));
+        }
+        if !recovery_step::open_erase_within_cut(
+            self.open_erase.is_some(),
+            self.open_erase.unwrap_or(0),
+            self.through_version,
+        ) {
+            return Err(fault("A recovery certificate names an open erase outside its cut"));
+        }
+        if !recovery_step::certificate_base_valid(self.base.first, self.base.last, self.certified.revision) {
+            return Err(fault("Recovery certificate has an invalid base or family identity"));
+        }
+        Ok(())
+    }
+
+    fn check_suffix_continuity(&self) -> Result<()> {
         let mut through = self.base.last;
         for extent in &self.suffix {
-            if !follows(extent.first, through) || extent.last < extent.first {
+            if !recovery_step::suffix_extent_contiguous(follows(extent.first, through), extent.first, extent.last) {
                 return Err(fault("Recovery certificate does not cover a contiguous suffix"));
             }
             through = extent.last;
@@ -313,8 +341,14 @@ pub struct Tenure {
 
 impl Tenure {
     fn covers(&self, body: &CertificateBody) -> bool {
-        self.domain.as_str() == body.bucket.domain.as_str() && self.database == body.bucket.database
-            && self.epoch == body.writer_epoch && self.start <= body.through && body.through < self.end
+        recovery_step::tenure_covers_cut(
+            self.domain.as_str() == body.bucket.domain.as_str(),
+            self.database == body.bucket.database,
+            self.epoch == body.writer_epoch,
+            self.start,
+            body.through,
+            self.end,
+        )
     }
 }
 
@@ -348,24 +382,42 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
         return Err(fault("The recovery signing key is outside its keeper tenure"));
     }
-    if objects.contains_key(locator) || objects.len() != body.suffix.len() + 1 {
+    let inventory = verify_shipment_inventory(&body, locator, objects)?;
+    register_and_ship_shipment(active, family, body, writer, custody, authority, locator, chain, inventory, builder).await
+}
+
+fn verify_shipment_inventory<'o>(
+    body: &CertificateBody,
+    locator: &str,
+    objects: &'o BTreeMap<String, Zeroizing<Vec<u8>>>,
+) -> Result<Vec<(Object, &'o [u8])>> {
+    if !recovery_step::shipment_inventory_count_ok(objects.contains_key(locator), objects.len(), body.suffix.len()) {
         return Err(fault("Recovery shipment has an invalid certificate locator or object count"));
     }
-    let inventory = std::iter::once(&body.base).chain(&body.suffix).map(|object| {
+    std::iter::once(&body.base).chain(&body.suffix).map(|object| {
         let plain = objects.get(&object.locator).ok_or_else(|| fault("Recovery shipment lacks a covered object"))?;
         object.verify(plain)?;
-        Ok((object, plain.as_slice()))
-    }).collect::<Result<Vec<_>>>()?;
+        Ok((object.clone(), plain.as_slice()))
+    }).collect()
+}
+
+fn bucket_has_region(bucket: &Bucket, region: &str) -> bool {
+    bucket.regional_keys.iter().any(|key| key.region == region)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn register_and_ship_shipment<'a, B: RecoveryImageBuilder>(
+    active: &RecoveryActivation, family: &FamilyHead, body: CertificateBody,
+    writer: &dyn Signer, custody: &'a dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
+    chain: Vec<FamilyHeader>, inventory: Vec<(Object, &[u8])>, builder: &B,
+) -> Result<CertifiedShipment<'a>> {
     let opened = inventory.iter().map(|(_, plain)| Zeroizing::new(plain.to_vec())).collect();
     drop(check_recovery_image(&body, &chain, opened, builder, authority).await?);
-
     authority.eligible_bucket(&body.bucket).await?.check_cut(&body.bucket, Version(body.through_version))?;
     custody.register_shipment(&body, locator).await?;
     let expected = custody::registration(&body, locator)?;
     for medium in [&family.serving, &family.recovery] {
-        if !body.bucket.regional_keys.iter().any(|key| key.region == medium.region())
-            || medium.read_registration(locator).await? != expected
-        {
+        if !bucket_has_region(&body.bucket, medium.region()) || medium.read_registration(locator).await? != expected {
             return Err(fault("Both family regions must hold the exact shipment before the first copy"));
         }
     }
@@ -378,9 +430,7 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, Version(body.through_version))?;
     body.check(live.window(), locator)?;
-    if body.bucket_time > live.witnessed_now() {
-        return Err(fault("Recovery bucket admission time is in the future"));
-    }
+    if body.bucket_time > live.witnessed_now() { return Err(fault("Recovery bucket admission time is in the future")); }
     drop(live);
     let certificate = Signed::sign(&body, writer)?;
     Ok(CertifiedShipment { custody, body, locator: locator.to_owned(), signed: certificate.as_bytes().to_vec() })
@@ -633,14 +683,20 @@ impl ReplicaSettlement {
 impl Window {
     /// The class bound while both regions are available. An outage gives no finite bound.
     pub fn available_region_settlement_bound(self, deletion_micros: NonZeroU64) -> Result<u64> {
-        self.window_micros.get().checked_add(self.width_micros.get())
-            .and_then(|bound| bound.checked_add(deletion_micros.get()))
-            .ok_or_else(invalid_bucket)
+        recovery_step::settlement_bound_micros(
+            self.window_micros.get(),
+            self.width_micros.get(),
+            deletion_micros.get(),
+        )
+        .ok_or_else(invalid_bucket)
     }
 }
 
 fn require_bucket_family(family: &FamilyAddress, bucket: &Bucket) -> Result<()> {
-    if family.domain.as_str() != bucket.domain.as_str() || family.founder != bucket.founder {
+    if !recovery_step::bucket_family_matches(
+        family.domain.as_str() == bucket.domain.as_str(),
+        family.founder == bucket.founder,
+    ) {
         return Err(fault("Recovery bucket belongs to another family or storage domain"));
     }
     Ok(())
@@ -663,7 +719,7 @@ impl RegionalFamilyRead {
         let head = self.witness.read_index(&self.family).await?
             .ok_or_else(|| fault("Recovery needs a fresh committed family head"))?;
         let tip = open_checked(self.material.as_ref(), &self.family, head).await?;
-        if certified.revision == 0 || certified.revision > tip.identity().revision {
+        if !recovery_step::certified_revision_valid(certified.revision, tip.identity().revision) {
             return Err(fault("Recovery certificate names an uncommitted family revision"));
         }
         let mut current = tip;
@@ -911,21 +967,15 @@ impl RegionalFamilyRead {
     pub async fn read_certificate<B: RecoveryImageBuilder>(
         &self, active: &RecoveryActivation, database: Uuid, expected_writer: NonZeroU64, ports: CertificateReadPorts<'_, B>,
     ) -> std::result::Result<Option<VerifiedCertificateRead>, CertificateReadRefusal> {
-        let Some(mut selected) = ports.newest(&self.family, database, expected_writer).await? else {
-            return Ok(None);
-        };
+        let Some(mut selected) = ports.newest(&self.family, database, expected_writer).await? else { return Ok(None); };
         for _ in 0..16 {
             let cut = &selected.cut;
             if cut.bucket.database != database || cut.writer_epoch != expected_writer {
                 return Err(CertificateReadRefusal::Integrity(fault("Recovery publication names a different database or writer")));
             }
             let checked = verify_certificate_read(active, self, cut, ports.reader, ports.authority, ports.builder).await;
-            let Some(current) = ports.newest(&self.family, database, expected_writer).await? else {
-                return Ok(None);
-            };
-            if current == selected {
-                return checked.map(|(read, _)| Some(read)).map_err(CertificateReadRefusal::from);
-            }
+            let Some(current) = ports.newest(&self.family, database, expected_writer).await? else { return Ok(None); };
+            if current == selected { return checked.map(|(read, _)| Some(read)).map_err(CertificateReadRefusal::from); }
             if current.revision == selected.revision {
                 return Err(CertificateReadRefusal::Integrity(fault("Recovery publication changed at its committed revision")));
             }
@@ -937,9 +987,14 @@ impl RegionalFamilyRead {
 
 impl From<Anomaly> for CertificateReadRefusal {
     fn from(error: Anomaly) -> Self {
-        match &error.kind {
-            Kind::Fault(_) | Kind::Incorrect(_) | Kind::NotFound(NotFoundKind::MissingObject) => Self::Integrity(error),
-            _ => Self::Unavailable(error),
+        if recovery_step::refusal_is_integrity(
+            matches!(error.kind, Kind::Fault(_)),
+            matches!(error.kind, Kind::Incorrect(_)),
+            matches!(error.kind, Kind::NotFound(NotFoundKind::MissingObject)),
+        ) {
+            Self::Integrity(error)
+        } else {
+            Self::Unavailable(error)
         }
     }
 }
@@ -982,7 +1037,9 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
         return Err(fault("Family material is outside the admitted recovery region"));
     }
     let regional = bucket.regional_keys.iter().find(|key| key.region == fence.loss.partner_region).ok_or_else(invalid_bucket)?;
-    if request.member.is_nil() || request.verified.manifest().names(request.member) { return Err(invalid_bucket()); }
+    if !recovery_step::restore_member_valid(request.member.is_nil(), request.verified.manifest().names(request.member)) {
+        return Err(invalid_bucket());
+    }
     for _ in 0..16 {
         let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
         let now = clock.round().await?;
@@ -1026,9 +1083,13 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     if <[u8; 32]>::from(Sha256::digest(&certificate)) != cut.certificate_digest {
         return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
     }
-    if body.writer_epoch != cut.writer_epoch || through != body.through || cut.covered_version != body.through_version
-        || cut.covered_time != body.through_time || cut.bucket_time != body.bucket_time
-    {
+    if !recovery_step::manifest_cut_matches(
+        body.writer_epoch == cut.writer_epoch,
+        through == body.through,
+        cut.covered_version == body.through_version,
+        cut.covered_time == body.through_time,
+        cut.bucket_time == body.bucket_time,
+    ) {
         return Err(fault("Database cut disagrees with the Cell recovery manifest"));
     }
     if family.material.read_registration(&cut.certificate_locator).await?
@@ -1039,13 +1100,7 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     let chain = family.recovery_chain(body.certified).await?;
     let mut objects = Vec::new();
     for object in std::iter::once(&body.base).chain(&body.suffix) {
-        let live = authority.open_regional_bucket(bucket, regional).await?;
-        live.check_cut(bucket, at)?;
-        drop(live);
-        let sealed = reader.get(&object.locator).await?;
-        let current = authority.open_regional_bucket(bucket, regional).await?;
-        current.check_cut(bucket, at)?;
-        objects.push(open_object(active, bucket, object, current.key(), &sealed)?);
+        objects.push(open_regional_object(active, bucket, regional, object, at, reader, authority).await?);
     }
     let image = check_recovery_image(&body, &chain, objects, builder, authority).await?;
     let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();
@@ -1053,6 +1108,25 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
         certificate, bucket: body.bucket, writer_epoch: body.writer_epoch,
         covered: Lsn(body.through), bucket_time: body.bucket_time, certified: body.certified, observed,
     }))
+}
+
+async fn open_regional_object(
+    active: &RecoveryActivation,
+    bucket: &Bucket,
+    regional: &RegionalKey,
+    object: &Object,
+    at: Version,
+    reader: &dyn RecoveryRead,
+    authority: &dyn RecoveryAuthority,
+) -> Result<Zeroizing<Vec<u8>>> {
+    {
+        let live = authority.open_regional_bucket(bucket, regional).await?;
+        live.check_cut(bucket, at)?;
+    }
+    let sealed = reader.get(&object.locator).await?;
+    let current = authority.open_regional_bucket(bucket, regional).await?;
+    current.check_cut(bucket, at)?;
+    open_object(active, bucket, object, current.key(), &sealed)
 }
 
 async fn check_recovery_image<B: RecoveryImageBuilder>(
@@ -1099,19 +1173,31 @@ async fn apply_closures(
             return Err(fault("The recovery issuer mark disagrees with its committed key"));
         }
         let base = marks.get(&issuer).copied().unwrap_or(IssuerMark { issuer, position: 0, chain: [0; 32] });
-        if base == target_mark { continue; }
-        let interval = authority.closure_interval(base, target_mark).await?;
-        let links = interval.iter().map(|record| record.link).collect::<Vec<_>>();
-        verify_issuer_interval(base, target_mark, &links)?;
-        for record in interval {
-            let effect: [u8; 32] = Sha256::digest(&record.effect).into();
-            if effect != record.link.effect {
-                return Err(fault("Recovery closure bytes disagree with the committed chain"));
-            }
-            image.apply_closure(issuer, record.link.position, &record.effect)?;
+        if base != target_mark {
+            apply_issuer_interval(authority, image, issuer, base, target_mark).await?;
         }
     }
     *marks = target;
+    Ok(())
+}
+
+async fn apply_issuer_interval(
+    authority: &dyn RecoveryAuthority,
+    image: &mut dyn RecoveryImage,
+    issuer: Uuid,
+    base: IssuerMark,
+    target_mark: IssuerMark,
+) -> Result<()> {
+    let interval = authority.closure_interval(base, target_mark).await?;
+    let links = interval.iter().map(|record| record.link).collect::<Vec<_>>();
+    verify_issuer_interval(base, target_mark, &links)?;
+    for record in interval {
+        let effect: [u8; 32] = Sha256::digest(&record.effect).into();
+        if effect != record.link.effect {
+            return Err(fault("Recovery closure bytes disagree with the committed chain"));
+        }
+        image.apply_closure(issuer, record.link.position, &record.effect)?;
+    }
     Ok(())
 }
 

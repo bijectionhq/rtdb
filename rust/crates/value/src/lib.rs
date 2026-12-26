@@ -189,6 +189,9 @@ pub mod near_list;
 pub mod numeric;
 #[cfg(feature = "arrow")]
 pub mod numeric_list;
+#[cfg(feature = "arrow")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod numeric_list_step;
 pub mod object;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod native_order;

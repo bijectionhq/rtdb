@@ -27,7 +27,7 @@ pub enum HeaderInput<'a> {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod restored;
+pub mod restored;
 pub use restored::RestoredControlFields;
 
 impl RestoredControlFields {

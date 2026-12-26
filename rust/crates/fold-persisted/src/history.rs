@@ -74,6 +74,8 @@ mod placement_values;
 pub use placement_values::PlacedRange;
 pub(crate) mod snapshots;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod snapshots_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness;
 mod staging;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

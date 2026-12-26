@@ -57,6 +57,8 @@ pub use snapshot::MaterializedSnapshot;
 
 mod ancestry;
 mod deadlines;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deadlines_step;
 mod decided;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decided_step;

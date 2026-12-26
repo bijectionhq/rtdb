@@ -2,6 +2,7 @@ use arrow_array::{Array, RecordBatch, StructArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, TimeUnit}, ordered::StructFields};
 
+use crate::cell_step;
 use crate::raw_cell::{self, Raw};
 use rtdb_value::{column_type::ColumnKind, scalar_table::{is_number, scalar_unit}};
 
@@ -40,7 +41,12 @@ impl<'a> ArrowCell<'a> {
     /// The value of a cell that is no null and whose column has no extension name.
     fn unannotated(self) -> Option<(ColumnKind, Raw<'a>)> {
         let Self { field, array, row } = self.physical().ok()?;
-        if field.metadata().contains_key(crate::EXTENSION_NAME_KEY) || array.is_null(row) { return None; }
+        if !cell_step::cell_is_unannotated_present(
+            field.metadata().contains_key(crate::EXTENSION_NAME_KEY),
+            array.is_null(row),
+        ) {
+            return None;
+        }
         raw_cell::read(array, row).ok()?
     }
 
@@ -63,7 +69,10 @@ impl<'a> ArrowCell<'a> {
     }
 
     pub fn signed_integer(self) -> Option<i64> {
-        if self.array.is_null(self.row) || !self.field.metadata().is_empty() {
+        if !cell_step::cell_is_plain_integer_readable(
+            self.array.is_null(self.row),
+            self.field.metadata().is_empty(),
+        ) {
             return None;
         }
         raw_cell::read(self.array, self.row).ok()??.1.signed()
@@ -72,7 +81,12 @@ impl<'a> ArrowCell<'a> {
     /// Reads an unannotated integer, preserving its physical signedness.
     /// Nulls and other layouts have no integer value.
     pub fn integer(self) -> Option<i128> {
-        if self.array.is_null(self.row) || !self.field.metadata().is_empty() { return None; }
+        if !cell_step::cell_is_plain_integer_readable(
+            self.array.is_null(self.row),
+            self.field.metadata().is_empty(),
+        ) {
+            return None;
+        }
         let (_, raw) = raw_cell::read(self.array, self.row).ok()??;
         raw.unsigned().map(i128::from).or_else(|| raw.signed().map(i128::from))
     }
@@ -89,12 +103,7 @@ impl<'a> ArrowCell<'a> {
         {
             return legs?.observed_type_bytes(cell.field.size());
         }
-        let bytes = cell
-            .field
-            .size()
-            .checked_mul(16)
-            .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(layout)?;
+        let bytes = cell_step::cell_type_overhead_bytes(cell.field.size()).ok_or_else(layout)?;
         if let Some(mut children) = cell.structure() {
             children.try_fold(bytes, add_child)
         } else if let Some(mut children) = cell.sequence() {
@@ -112,77 +121,51 @@ impl<'a> ArrowCell<'a> {
     /// Derives the type of this value using its selected children and union legs.
     pub fn observed_type(self) -> Result<LogicalType> {
         let cell = self.physical()?;
-        let logical = cell.logical_type()?;
-        Ok(match logical {
-            LogicalType::Struct(_) => {
-                let mut fields = StructFields::new();
-                for child in cell.structure().ok_or_else(layout)? {
-                    if fields
-                        .insert(child.field.name().clone(), child.observed_type()?)
-                        .is_some()
-                    {
-                        return Err(layout());
-                    }
-                }
-                LogicalType::Struct(fields)
+        match cell.logical_type()? {
+            LogicalType::Struct(_) => cell.observed_struct_type(),
+            LogicalType::List { kind: ListKind::TimestampTzRange, .. } => Ok(observed_tstz_range_type()),
+            LogicalType::List { kind: ListKind::Map { sorted }, .. } => cell.observed_map_type(sorted),
+            LogicalType::List { kind, .. } => cell.observed_list_type(kind),
+            logical => Ok(logical),
+        }
+    }
+
+    fn observed_struct_type(self) -> Result<LogicalType> {
+        let mut fields = StructFields::new();
+        for child in self.structure().ok_or_else(layout)? {
+            if fields.insert(child.field.name().clone(), child.observed_type()?).is_some() {
+                return Err(layout());
             }
-            LogicalType::List {
-                kind: ListKind::TimestampTzRange,
-                ..
-            } => {
-                let element = LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp {
-                    unit: rtdb_value::logical::TimeUnit::Microsecond,
-                    timezone: Some("UTC".into()),
-                });
-                LogicalType::List {
-                    kind: ListKind::TimestampTzRange,
-                    element: Box::new(element),
-                }
-            }
-            LogicalType::List {
-                kind: ListKind::Map { sorted },
-                ..
-            } => {
-                let mut keys = LogicalType::Nothing;
-                let mut values = LogicalType::Nothing;
-                for entry in cell.sequence().ok_or_else(layout)? {
-                    let mut fields = entry.structure().ok_or_else(layout)?;
-                    let key = fields.next().ok_or_else(layout)?;
-                    let value = fields.next().ok_or_else(layout)?;
-                    keys = keys.join(&key.observed_type()?);
-                    values = values.join(&value.observed_type()?);
-                }
-                let element = LogicalType::Struct(StructFields::from([
-                    ("key".into(), keys),
-                    ("value".into(), values),
-                ]));
-                LogicalType::List {
-                    kind: ListKind::Map { sorted },
-                    element: Box::new(element),
-                }
-            }
-            LogicalType::List { kind, .. } => {
-                if let Some(legs) = cell
-                    .sequence_range()
-                    .and_then(|(field, array, range)| LeafLegs::observe(field, array, range))
-                {
-                    return Ok(LogicalType::List {
-                        kind,
-                        element: Box::new(legs?.element_type()?),
-                    });
-                }
-                let types = cell
-                    .sequence()
-                    .ok_or_else(layout)?
-                    .map(Self::observed_type)
-                    .collect::<Result<Vec<_>>>()?;
-                LogicalType::List {
-                    kind,
-                    element: Box::new(LogicalType::join_all(&types)),
-                }
-            }
-            logical => logical,
-        })
+        }
+        Ok(LogicalType::Struct(fields))
+    }
+
+    fn observed_map_type(self, sorted: bool) -> Result<LogicalType> {
+        let mut keys = LogicalType::Nothing;
+        let mut values = LogicalType::Nothing;
+        for entry in self.sequence().ok_or_else(layout)? {
+            let mut fields = entry.structure().ok_or_else(layout)?;
+            let key = fields.next().ok_or_else(layout)?;
+            let value = fields.next().ok_or_else(layout)?;
+            keys = keys.join(&key.observed_type()?);
+            values = values.join(&value.observed_type()?);
+        }
+        let element = LogicalType::Struct(StructFields::from([
+            ("key".into(), keys),
+            ("value".into(), values),
+        ]));
+        Ok(LogicalType::List { kind: ListKind::Map { sorted }, element: Box::new(element) })
+    }
+
+    fn observed_list_type(self, kind: ListKind) -> Result<LogicalType> {
+        if let Some(legs) = self
+            .sequence_range()
+            .and_then(|(field, array, range)| LeafLegs::observe(field, array, range))
+        {
+            return Ok(LogicalType::List { kind, element: Box::new(legs?.element_type()?) });
+        }
+        let types = self.sequence().ok_or_else(layout)?.map(Self::observed_type).collect::<Result<Vec<_>>>()?;
+        Ok(LogicalType::List { kind, element: Box::new(LogicalType::join_all(&types)) })
     }
 
     pub fn physical(mut self) -> Result<Self> {
@@ -217,7 +200,7 @@ impl<'a> ArrowCell<'a> {
 
     fn held(self) -> Result<Option<crate::parts::Held<'a, 'a>>> {
         let Self { field, array, row } = self;
-        if field.data_type() != array.data_type() || row >= array.len() {
+        if !cell_step::cell_layout_valid(field.data_type() == array.data_type(), row, array.len()) {
             return Err(layout());
         }
         crate::parts::held(field, array, row).map_err(|_| layout())
@@ -258,7 +241,10 @@ impl<'a> ArrowCell<'a> {
 
     pub fn is_undefined(self) -> Result<bool> {
         let cell = self.physical()?;
-        Ok(cell.field.data_type() == &DataType::Null && !cell.field.is_nullable())
+        Ok(cell_step::cell_is_undefined(
+            cell.field.data_type() == &DataType::Null,
+            cell.field.is_nullable(),
+        ))
     }
 
     /// Borrows the selected children of a physical list, fixed-size list, or map.
@@ -287,9 +273,14 @@ impl<'a> ArrowCell<'a> {
     pub fn numeric_list_span_range(self, selection: std::ops::Range<usize>) -> Option<rtdb_value::numeric_list::NumericSpan<'a>> {
         if !matches!(self.sequence_kind()?, ListKind::List | ListKind::FixedSizeList(_)) { return None; }
         let (field, array, range) = self.sequence_range()?;
-        if selection.start > selection.end || selection.end > range.len() { return None; }
+        let (start, end) = cell_step::span_selection_bounds(
+            range.start,
+            range.len(),
+            selection.start,
+            selection.end,
+        )?;
         crate::from_field(field).ok()?;
-        rtdb_value::numeric_list::NumericSpan::selected(field, array, range.start + selection.start..range.start + selection.end)
+        rtdb_value::numeric_list::NumericSpan::selected(field, array, start..end)
     }
 
     /// Borrows a floating-point list's child array and the positions used by this cell.
@@ -317,34 +308,34 @@ impl<'a> ArrowCell<'a> {
             return Ok(0);
         }
         let Self { field, array, row } = cell;
-        let size = match field.data_type() {
-            DataType::Struct(_) => {
-                cell.structure()
-                    .ok_or_else(layout)?
-                    .try_fold(0usize, |total, child| {
-                        total
-                            .checked_add(child.field.name().len() + 64)
-                            .and_then(|size| size.checked_add(child.payload_bytes().ok()?))
-                            .ok_or_else(layout)
-                    })?
+        match field.data_type() {
+            DataType::Struct(_) => cell.struct_payload_bytes(),
+            DataType::List(_) | DataType::FixedSizeList(..) | DataType::Map(..) => cell.sequence_payload_bytes(),
+            DataType::Timestamp(_, timezone) => {
+                let tz_len = timezone.as_ref().map_or(0, |zone| zone.len());
+                cell_step::timestamp_payload_bytes(tz_len).ok_or_else(layout)
             }
-            DataType::List(_) | DataType::FixedSizeList(..) | DataType::Map(..) => cell
-                .sequence()
-                .ok_or_else(layout)?
-                .try_fold(0usize, |total, child| {
-                    total
-                        .checked_add(child.payload_bytes()?)
-                        .and_then(|size| size.checked_add(32))
-                        .ok_or_else(layout)
-                })?,
-            DataType::Timestamp(_, timezone) => 32 + timezone.as_ref().map_or(0, |zone| zone.len()),
-            _ => match raw_cell::read(array, row)? {
-                Some((_, Raw::Text(text))) => text.len(),
-                Some((_, Raw::Bytes(bytes) | Raw::Fixed(bytes))) => bytes.len(),
-                _ => 32,
-            },
-        };
-        Ok(size)
+            _ => scalar_payload_bytes(array, row),
+        }
+    }
+
+    fn struct_payload_bytes(self) -> Result<usize> {
+        self.structure()
+            .ok_or_else(layout)?
+            .try_fold(0usize, |total, child| {
+                let child_bytes = child.payload_bytes()?;
+                cell_step::struct_field_payload_bytes(total, child.field.name().len(), child_bytes)
+                    .ok_or_else(layout)
+            })
+    }
+
+    fn sequence_payload_bytes(self) -> Result<usize> {
+        self.sequence()
+            .ok_or_else(layout)?
+            .try_fold(0usize, |total, child| {
+                let child_bytes = child.payload_bytes()?;
+                cell_step::sequence_item_payload_bytes(total, child_bytes).ok_or_else(layout)
+            })
     }
 
     pub fn sequence_kind(self) -> Option<ListKind> {
@@ -361,7 +352,10 @@ impl<'a> ArrowCell<'a> {
         let DataType::Struct(fields) = field.data_type() else {
             return None;
         };
-        if field.metadata().contains_key(crate::EXTENSION_NAME_KEY) || array.is_null(row) {
+        if !cell_step::cell_is_unannotated_present(
+            field.metadata().contains_key(crate::EXTENSION_NAME_KEY),
+            array.is_null(row),
+        ) {
             return None;
         }
         let structure = array.as_any().downcast_ref::<StructArray>()?;
@@ -379,8 +373,27 @@ impl<'a> ArrowCell<'a> {
 
     pub fn is_null(self) -> Result<bool> {
         let Self { field, array, row } = self.physical()?;
-        Ok(field.data_type() == &DataType::Null || array.is_null(row))
+        Ok(cell_step::cell_is_null_value(
+            field.data_type() == &DataType::Null,
+            array.is_null(row),
+        ))
     }
+}
+
+fn observed_tstz_range_type() -> LogicalType {
+    let element = LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp {
+        unit: rtdb_value::logical::TimeUnit::Microsecond,
+        timezone: Some("UTC".into()),
+    });
+    LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(element) }
+}
+
+fn scalar_payload_bytes(array: &dyn Array, row: usize) -> Result<usize> {
+    Ok(match raw_cell::read(array, row)? {
+        Some((_, Raw::Text(text))) => text.len(),
+        Some((_, Raw::Bytes(bytes) | Raw::Fixed(bytes))) => bytes.len(),
+        _ => 32,
+    })
 }
 
 /// The legs a sequence of unannotated numeric or null elements selects, in the order its elements first select them.
@@ -401,36 +414,50 @@ impl<'a> LeafLegs<'a> {
         if field.data_type() != values.data_type() {
             return None;
         }
-        let mut legs = Self { seen: Vec::new() };
         match field.data_type() {
-            DataType::Union(fields, UnionMode::Dense) => {
-                if !fields.iter().all(|(_, field)| leaf(field)) {
-                    return None;
-                }
-                for row in range {
-                    let Ok(leg) = crate::parts::leg(fields, values, row) else { return Some(Err(layout())); };
-                    if leg.array.data_type() != leg.field.data_type() { return Some(Err(layout())); }
-                    legs.add(leg.field, leg.field.data_type() == &DataType::Null || leg.array.is_null(leg.row));
-                }
-            }
-            _ if leaf(field) => {
-                if field.data_type() == &DataType::Null {
-                    if !range.is_empty() {
-                        legs.seen.push(LeafLeg { field, null: true, count: range.len() });
-                    }
-                } else {
-                    for row in range {
-                        legs.add(field, values.is_null(row));
-                    }
-                }
-            }
-            _ => return None,
+            DataType::Union(fields, UnionMode::Dense) => Self::observe_dense_union(fields, values, range),
+            _ if leaf(field) => Some(Ok(Self::observe_scalar_leaf(field, values, range))),
+            _ => None,
+        }
+    }
+
+    fn observe_dense_union(
+        fields: &'a arrow_schema::UnionFields,
+        values: &'a dyn Array,
+        range: std::ops::Range<usize>,
+    ) -> Option<Result<Self>> {
+        if !fields.iter().all(|(_, field)| leaf(field)) {
+            return None;
+        }
+        let mut legs = Self { seen: Vec::new() };
+        for row in range {
+            let Ok(leg) = crate::parts::leg(fields, values, row) else { return Some(Err(layout())); };
+            if leg.array.data_type() != leg.field.data_type() { return Some(Err(layout())); }
+            let is_null = cell_step::cell_is_null_value(
+                leg.field.data_type() == &DataType::Null,
+                leg.array.is_null(leg.row),
+            );
+            legs.add(leg.field, is_null);
         }
         Some(Ok(legs))
     }
 
+    fn observe_scalar_leaf(field: &'a Field, values: &'a dyn Array, range: std::ops::Range<usize>) -> Self {
+        let mut legs = Self { seen: Vec::new() };
+        if field.data_type() == &DataType::Null {
+            if !range.is_empty() {
+                legs.seen.push(LeafLeg { field, null: true, count: range.len() });
+            }
+        } else {
+            for row in range {
+                legs.add(field, values.is_null(row));
+            }
+        }
+        legs
+    }
+
     fn add(&mut self, field: &'a Field, null: bool) {
-        match self.seen.iter_mut().find(|leg| std::ptr::eq(leg.field, field) && leg.null == null) {
+        match self.seen.iter_mut().find(|leg| cell_step::leaf_leg_matches(std::ptr::eq(leg.field, field), leg.null, null)) {
             Some(leg) => leg.count += 1,
             None => self.seen.push(LeafLeg { field, null, count: 1 }),
         }
@@ -442,22 +469,20 @@ impl<'a> LeafLegs<'a> {
     }
 
     fn observed_type_bytes(&self, parent: usize) -> Result<usize> {
-        let bytes = parent.checked_mul(16).and_then(|bytes| bytes.checked_add(256)).ok_or_else(layout)?;
+        let bytes = cell_step::cell_type_overhead_bytes(parent).ok_or_else(layout)?;
         self.seen.iter().try_fold(bytes, |bytes, leg| {
             if leg.undefined() {
                 return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
             }
-            leg.field.size().checked_mul(16)
-                .and_then(|child| child.checked_add(256))
-                .and_then(|child| child.checked_mul(leg.count))
-                .and_then(|child| bytes.checked_add(child))
-                .ok_or_else(layout)
+            cell_step::leaf_leg_type_bytes(leg.field.size(), leg.count, bytes).ok_or_else(layout)
         })
     }
 }
 
 impl LeafLeg<'_> {
-    fn undefined(self) -> bool { self.field.data_type() == &DataType::Null && !self.field.is_nullable() }
+    fn undefined(self) -> bool {
+        cell_step::cell_is_undefined(self.field.data_type() == &DataType::Null, self.field.is_nullable())
+    }
 
     fn observed_type(self) -> Result<LogicalType> {
         if self.undefined() {

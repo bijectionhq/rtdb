@@ -39,6 +39,7 @@ use crate::said_limits::{self, Ends, EndsTold};
 use super::folded_fields::{self, CapFields, CountFields, CountRow, EdgeFields, HoldFields, MarkFields, PinFields, RestoreFields, SettledFields};
 use super::erasure::open::{Entry as OpenEntry, Observation, OpenErases};
 use super::lineage::{Caps, EvictedRestore};
+use super::snapshots_step::{self, RaisedFloorState};
 use super::{DeclaredSchema, Definitions, Erasure, HeadWitness, HeldScope, Lineage, Restore, Retention, TableSchema};
 
 /// The cut of an index head: the last transaction it folded. A root image records it beside the register snapshots,
@@ -161,29 +162,13 @@ impl Schema for Lineage {
     fn encode(&self) -> Result<Vec<u8>> {
         let mut out = proto::LineageSnapshot {
             id: Some(self.id.0.to_vec()),
-            edge: self.edge.map(|edge| proto::ForkEdgeEntry {
-                predecessor: Some(edge.predecessor.0.to_vec()),
-                through: Some(edge.through.0),
-                frontier: Some(edge.frontier.0),
-                evidence: Some(edge.evidence.to_vec()),
-            }),
+            edge: self.edge.map(encode_fork_edge),
             depth: Some(self.depth),
             succeeds_loss: self.succeeds_loss.map(|lost| lost.to_vec()),
-            ancestors: self.ancestors.iter().map(|ancestor| proto::AncestorEntry {
-                database_id: Some(ancestor.database_id.to_vec()),
-                forked_at: Some(ancestor.forked_at),
-            }).collect(),
+            ancestors: encode_ancestors(&self.ancestors),
             restore_cap_count: Some(self.caps.restore_count() as u64),
-            caps: self.caps.all().iter().map(|cap| proto::ForkCapEntry {
-                at: Some(cap.at),
-                position: Some(cap.position),
-                system_time: Some(cap.system_time.0),
-            }).collect(),
-            fork_pins: self.fork_pins.fork_pins().map(|(child, pin)| proto::PinnedForkEntry {
-                child: Some(child.to_vec()),
-                at: Some(pin.at.0),
-                root: Some(pin.root.to_vec()),
-            }).collect(),
+            caps: encode_fork_caps(self.caps.all()),
+            fork_pins: encode_fork_pins(&self.fork_pins),
             restores: self.restores.iter().map(encode_restore).collect::<Result<_>>()?,
             evicted_restore: self.evicted_restore.iter().map(|EvictedRestore { link, previous_marker }| proto::RestoreMarkEntry {
                 previous_marker: *previous_marker,
@@ -192,15 +177,9 @@ impl Schema for Lineage {
                 at: Some(link.marker.0),
                 marker_commit_micros: link.marker_commit.map(|time| time.0),
             }).collect(),
-            kept_names: self.kept_names.iter().map(|(child, name)| proto::KeptNameEntry {
-                child: Some(child.to_vec()),
-                name: Some(name.clone()),
-            }).collect(),
-            inherited_undone: self.inherited_undone.iter().map(|span| proto::UndoneSpanEntry {
-                cap: Some(span.cap),
-                marker: Some(span.marker),
-            }).collect(),
-            inherited_restore: self.inherited_restore.map(|span| proto::UndoneSpanEntry { cap: Some(span.cap), marker: Some(span.marker) }),
+            kept_names: encode_kept_names(&self.kept_names),
+            inherited_undone: self.inherited_undone.iter().copied().map(encode_undone_span).collect(),
+            inherited_restore: self.inherited_restore.map(encode_undone_span),
             ancestors_count: Some(self.ancestors.len() as u64),
             caps_count: Some(self.caps.all().len() as u64),
             fork_pins_count: Some(self.fork_pins.fork_pins().count() as u64),
@@ -208,87 +187,27 @@ impl Schema for Lineage {
             evicted_restore_count: Some(self.evicted_restore.len() as u64),
             kept_names_count: Some(self.kept_names.len() as u64),
             inherited_undone_count: Some(self.inherited_undone.len() as u64),
-            cap_valid_times_count: Some(self.caps.all().iter().filter(|cap| cap.valid_time.is_some()).count() as u64),
+            cap_valid_times_count: Some(count_cap_valid_times(self.caps.all())),
         }.encode_to_vec();
-        let mut cap_valid_times = Vec::new();
-        for (index, cap) in self.caps.all().iter().enumerate() {
-            if let Some(time) = cap.valid_time {
-                let index = u32::try_from(index).map_err(|_| invalid("A lineage fork cap index exceeds u32"))?;
-                cap_valid_times.push(BitemporalCapValidTime { cap_index: Some(index), valid_time: Some(time.0) });
-            }
-        }
-        if !cap_valid_times.is_empty() {
-            out.extend_from_slice(&LineageSnapshotBitemporalExt { cap_valid_times }.encode_to_vec());
-        }
+        append_cap_valid_times(&mut out, self.caps.all())?;
         Ok(out)
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::LineageSnapshot::decode(bytes).map_err(malformed)?;
         let ext = LineageSnapshotBitemporalExt::decode(bytes).map_err(malformed)?;
-        let mut caps = listed(snapshot.caps_count, snapshot.caps, "caps")?.into_iter().map(|cap| {
-            let CapFields { at, position, system_time } = folded_fields::cap(cap);
-            Ok(ForkCap {
-                at: SNAPSHOT.required(at, "a fork cap's position")?,
-                position: SNAPSHOT.required(position, "a fork cap's cut")?,
-                system_time: Timestamp(SNAPSHOT.required(system_time, "a fork cap's time")?),
-                valid_time: None,
-            })
-        }).collect::<Result<Vec<_>>>()?;
-        for entry in listed(snapshot.cap_valid_times_count, ext.cap_valid_times, "cap_valid_times")? {
-            let index = SNAPSHOT.required(entry.cap_index, "a valid-time entry's fork cap index")?;
-            let time = Timestamp(SNAPSHOT.required(entry.valid_time, "a fork cap's valid time")?);
-            let cap = caps.get_mut(index as usize).ok_or_else(|| invalid("A valid-time entry names an absent fork cap"))?;
-            if cap.valid_time.replace(time).is_some() {
-                return Err(invalid("A lineage snapshot sets a fork cap's valid time twice"));
-            }
-        }
-        let restore_cap_count = usize::try_from(SNAPSHOT.required(snapshot.restore_cap_count, "the restore cap count")?)
-            .map_err(|_| invalid("The restore cap count exceeds the address space"))?;
-        if caps.iter().take(restore_cap_count).any(|cap| cap.valid_time.is_some()) {
-            return Err(invalid("The restore cap partition is invalid"));
-        }
-        let caps = Caps::split(caps, restore_cap_count).ok_or_else(|| invalid("The restore cap partition is invalid"))?;
-        let mut fork_pins = ForkPins::default();
-        for pin in listed(snapshot.fork_pins_count, snapshot.fork_pins, "fork_pins")? {
-            let child = SNAPSHOT.fixed::<16>(pin.child, "a pinned fork's child")?;
-            SNAPSHOT.once(fork_pins.fork_pin(&child).is_none(), "a pinned fork")?;
-            fork_pins.pin_fork(child, PinnedRoot { at: Lsn(SNAPSHOT.required(pin.at, "a pinned fork's position")?), root: SNAPSHOT.fixed::<32>(pin.root, "a pinned fork's root")? })?;
-        }
-        let mut kept_names = Map::new();
-        for kept in listed(snapshot.kept_names_count, snapshot.kept_names, "kept_names")? {
-            let child = SNAPSHOT.fixed::<16>(kept.child, "a kept fork")?;
-            SNAPSHOT.once(kept_names.insert(child, SNAPSHOT.required(kept.name, "a kept fork's name")?).is_none(), "a kept fork")?;
-        }
-        let undone_span = |span: proto::UndoneSpanEntry| {
-            let span = rtdb_history::basis::UndoneSpan {
-                cap: SNAPSHOT.required(span.cap, "an inherited restore's cap")?,
-                marker: SNAPSHOT.required(span.marker, "an inherited restore's marker")?,
-            };
-            if !span.valid() {
-                return Err(invalid("An inherited restore's cap must precede its marker"));
-            }
-            Ok(span)
-        };
-        let inherited_undone = listed(snapshot.inherited_undone_count, snapshot.inherited_undone, "inherited_undone")?.into_iter().map(undone_span).collect::<Result<Vec<_>>>()?;
-        let inherited_restore = snapshot.inherited_restore.map(undone_span).transpose()?;
+        let caps = decode_lineage_caps(snapshot.caps_count, snapshot.caps, snapshot.cap_valid_times_count, ext.cap_valid_times, snapshot.restore_cap_count)?;
+        let fork_pins = decode_fork_pins(snapshot.fork_pins_count, snapshot.fork_pins)?;
+        let kept_names = decode_kept_names(snapshot.kept_names_count, snapshot.kept_names)?;
+        let inherited_undone = listed(snapshot.inherited_undone_count, snapshot.inherited_undone, "inherited_undone")?
+            .into_iter().map(decode_undone_span).collect::<Result<Vec<_>>>()?;
+        let inherited_restore = snapshot.inherited_restore.map(decode_undone_span).transpose()?;
         let lineage = Self {
             id: LineageId(SNAPSHOT.fixed::<16>(snapshot.id, "the lineage id")?),
-            edge: snapshot.edge.map(|edge| {
-                let EdgeFields { predecessor, through, evidence, frontier } = folded_fields::edge(edge);
-                Ok::<_, Anomaly>(ForkEdge {
-                    predecessor: SpaceId(SNAPSHOT.fixed::<32>(predecessor, "a fork edge's predecessor")?),
-                    through: Lsn(SNAPSHOT.required(through, "a fork edge's position")?),
-                    frontier: Version(SNAPSHOT.required(frontier, "a fork edge's version")?),
-                    evidence: SNAPSHOT.fixed::<32>(evidence, "a fork edge's evidence")?,
-                })
-            }).transpose()?,
+            edge: snapshot.edge.map(decode_fork_edge).transpose()?,
             depth: SNAPSHOT.required(snapshot.depth, "the fork depth")?,
             succeeds_loss: snapshot.succeeds_loss.map(|lost| SNAPSHOT.fixed::<16>(Some(lost), "the lost predecessor")).transpose()?,
-            ancestors: listed(snapshot.ancestors_count, snapshot.ancestors, "ancestors")?.into_iter().map(|ancestor| Ok(Ancestor {
-                database_id: SNAPSHOT.fixed::<16>(ancestor.database_id, "an ancestor")?,
-                forked_at: SNAPSHOT.required(ancestor.forked_at, "an ancestor's fork position")?,
-            })).collect::<Result<_>>()?,
+            ancestors: decode_ancestors(snapshot.ancestors_count, snapshot.ancestors)?,
             caps,
             fork_pins,
             restores: listed(snapshot.restores_count, snapshot.restores, "restores")?.into_iter().map(decode_restore).collect::<Result<_>>()?,
@@ -311,6 +230,163 @@ impl Schema for Lineage {
         lineage.validate_restore_chain()?;
         Ok(lineage)
     }
+}
+
+fn encode_fork_edge(edge: ForkEdge) -> proto::ForkEdgeEntry {
+    proto::ForkEdgeEntry {
+        predecessor: Some(edge.predecessor.0.to_vec()),
+        through: Some(edge.through.0),
+        frontier: Some(edge.frontier.0),
+        evidence: Some(edge.evidence.to_vec()),
+    }
+}
+
+fn encode_ancestors(ancestors: &[Ancestor]) -> Vec<proto::AncestorEntry> {
+    ancestors.iter().map(|ancestor| proto::AncestorEntry {
+        database_id: Some(ancestor.database_id.to_vec()),
+        forked_at: Some(ancestor.forked_at),
+    }).collect()
+}
+
+fn encode_fork_caps(caps: &[ForkCap]) -> Vec<proto::ForkCapEntry> {
+    caps.iter().map(|cap| proto::ForkCapEntry {
+        at: Some(cap.at),
+        position: Some(cap.position),
+        system_time: Some(cap.system_time.0),
+    }).collect()
+}
+
+fn encode_fork_pins(fork_pins: &ForkPins) -> Vec<proto::PinnedForkEntry> {
+    fork_pins.fork_pins().map(|(child, pin)| proto::PinnedForkEntry {
+        child: Some(child.to_vec()),
+        at: Some(pin.at.0),
+        root: Some(pin.root.to_vec()),
+    }).collect()
+}
+
+fn encode_kept_names(kept_names: &Map<[u8; 16], String>) -> Vec<proto::KeptNameEntry> {
+    kept_names.iter().map(|(child, name)| proto::KeptNameEntry {
+        child: Some(child.to_vec()),
+        name: Some(name.clone()),
+    }).collect()
+}
+
+fn encode_undone_span(span: rtdb_history::basis::UndoneSpan) -> proto::UndoneSpanEntry {
+    proto::UndoneSpanEntry { cap: Some(span.cap), marker: Some(span.marker) }
+}
+
+fn count_cap_valid_times(caps: &[ForkCap]) -> u64 {
+    caps.iter().filter(|cap| cap.valid_time.is_some()).count() as u64
+}
+
+fn append_cap_valid_times(out: &mut Vec<u8>, caps: &[ForkCap]) -> Result<()> {
+    let cap_valid_times = encode_cap_valid_times(caps)?;
+    if !cap_valid_times.is_empty() {
+        out.extend_from_slice(&LineageSnapshotBitemporalExt { cap_valid_times }.encode_to_vec());
+    }
+    Ok(())
+}
+
+fn encode_cap_valid_times(caps: &[ForkCap]) -> Result<Vec<BitemporalCapValidTime>> {
+    let mut cap_valid_times = Vec::new();
+    for (index, cap) in caps.iter().enumerate() {
+        if let Some(time) = cap.valid_time {
+            let index = snapshots_step::cap_index_u32(index)
+                .ok_or_else(|| invalid("A lineage fork cap index exceeds u32"))?;
+            cap_valid_times.push(BitemporalCapValidTime { cap_index: Some(index), valid_time: Some(time.0) });
+        }
+    }
+    Ok(cap_valid_times)
+}
+
+fn decode_lineage_caps(
+    caps_count: Option<u64>,
+    raw_caps: Vec<proto::ForkCapEntry>,
+    valid_times_count: Option<u64>,
+    valid_times: Vec<BitemporalCapValidTime>,
+    restore_cap_count: Option<u64>,
+) -> Result<Caps> {
+    let mut caps = listed(caps_count, raw_caps, "caps")?.into_iter().map(decode_fork_cap).collect::<Result<Vec<_>>>()?;
+    apply_cap_valid_times(&mut caps, listed(valid_times_count, valid_times, "cap_valid_times")?)?;
+    let restore_count = usize::try_from(SNAPSHOT.required(restore_cap_count, "the restore cap count")?)
+        .map_err(|_| invalid("The restore cap count exceeds the address space"))?;
+    let restore_has_valid_time = caps.iter().take(restore_count).any(|cap| cap.valid_time.is_some());
+    if !snapshots_step::restore_cap_count_valid(restore_count, caps.len(), restore_has_valid_time) {
+        return Err(invalid("The restore cap partition is invalid"));
+    }
+    Caps::split(caps, restore_count).ok_or_else(|| invalid("The restore cap partition is invalid"))
+}
+
+fn decode_fork_cap(cap: proto::ForkCapEntry) -> Result<ForkCap> {
+    let CapFields { at, position, system_time } = folded_fields::cap(cap);
+    Ok(ForkCap {
+        at: SNAPSHOT.required(at, "a fork cap's position")?,
+        position: SNAPSHOT.required(position, "a fork cap's cut")?,
+        system_time: Timestamp(SNAPSHOT.required(system_time, "a fork cap's time")?),
+        valid_time: None,
+    })
+}
+
+fn apply_cap_valid_times(caps: &mut [ForkCap], entries: Vec<BitemporalCapValidTime>) -> Result<()> {
+    for entry in entries {
+        let index = SNAPSHOT.required(entry.cap_index, "a valid-time entry's fork cap index")?;
+        let time = Timestamp(SNAPSHOT.required(entry.valid_time, "a fork cap's valid time")?);
+        let cap = caps.get_mut(index as usize).ok_or_else(|| invalid("A valid-time entry names an absent fork cap"))?;
+        if cap.valid_time.replace(time).is_some() {
+            return Err(invalid("A lineage snapshot sets a fork cap's valid time twice"));
+        }
+    }
+    Ok(())
+}
+
+fn decode_fork_pins(count: Option<u64>, entries: Vec<proto::PinnedForkEntry>) -> Result<ForkPins> {
+    let mut fork_pins = ForkPins::default();
+    for pin in listed(count, entries, "fork_pins")? {
+        let child = SNAPSHOT.fixed::<16>(pin.child, "a pinned fork's child")?;
+        SNAPSHOT.once(fork_pins.fork_pin(&child).is_none(), "a pinned fork")?;
+        fork_pins.pin_fork(child, PinnedRoot {
+            at: Lsn(SNAPSHOT.required(pin.at, "a pinned fork's position")?),
+            root: SNAPSHOT.fixed::<32>(pin.root, "a pinned fork's root")?,
+        })?;
+    }
+    Ok(fork_pins)
+}
+
+fn decode_kept_names(count: Option<u64>, entries: Vec<proto::KeptNameEntry>) -> Result<Map<[u8; 16], String>> {
+    let mut kept_names = Map::new();
+    for kept in listed(count, entries, "kept_names")? {
+        let child = SNAPSHOT.fixed::<16>(kept.child, "a kept fork")?;
+        SNAPSHOT.once(kept_names.insert(child, SNAPSHOT.required(kept.name, "a kept fork's name")?).is_none(), "a kept fork")?;
+    }
+    Ok(kept_names)
+}
+
+fn decode_undone_span(span: proto::UndoneSpanEntry) -> Result<rtdb_history::basis::UndoneSpan> {
+    let span = rtdb_history::basis::UndoneSpan {
+        cap: SNAPSHOT.required(span.cap, "an inherited restore's cap")?,
+        marker: SNAPSHOT.required(span.marker, "an inherited restore's marker")?,
+    };
+    if !span.valid() {
+        return Err(invalid("An inherited restore's cap must precede its marker"));
+    }
+    Ok(span)
+}
+
+fn decode_fork_edge(edge: proto::ForkEdgeEntry) -> Result<ForkEdge> {
+    let EdgeFields { predecessor, through, evidence, frontier } = folded_fields::edge(edge);
+    Ok(ForkEdge {
+        predecessor: SpaceId(SNAPSHOT.fixed::<32>(predecessor, "a fork edge's predecessor")?),
+        through: Lsn(SNAPSHOT.required(through, "a fork edge's position")?),
+        frontier: Version(SNAPSHOT.required(frontier, "a fork edge's version")?),
+        evidence: SNAPSHOT.fixed::<32>(evidence, "a fork edge's evidence")?,
+    })
+}
+
+fn decode_ancestors(count: Option<u64>, entries: Vec<proto::AncestorEntry>) -> Result<Vec<Ancestor>> {
+    listed(count, entries, "ancestors")?.into_iter().map(|ancestor| Ok(Ancestor {
+        database_id: SNAPSHOT.fixed::<16>(ancestor.database_id, "an ancestor")?,
+        forked_at: SNAPSHOT.required(ancestor.forked_at, "an ancestor's fork position")?,
+    })).collect()
 }
 
 fn encode_restore(restore: &Restore) -> Result<proto::RestoreEntry> {
@@ -395,66 +471,107 @@ impl Schema for Retention {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::RetentionSnapshot::decode(bytes).map_err(malformed)?;
-        let mut scoped = Map::new();
-        for entry in listed(snapshot.scoped_count, snapshot.scoped, "scoped")? {
-            let HoldFields {
-                id, owner, basis: held_basis, valid_at, expires_at, publication, publication_written, floor,
-            } = folded_fields::scoped_hold(entry);
-            let publication = SNAPSHOT.required(publication, "a scoped hold's publication")?;
-            let hold = ScopedHold {
-                id: SNAPSHOT.fixed::<16>(id, "a scoped hold")?,
-                owner: SNAPSHOT.fixed::<32>(owner, "a scoped hold's owner")?,
-                basis: basis(held_basis)?,
-                valid_at: Timestamp(SNAPSHOT.required(valid_at, "a scoped hold's valid time")?),
-                expires_at: ExpiresAt(Timestamp(SNAPSHOT.required(expires_at, "a scoped hold's expiry")?)),
-                publication: PublicationAddress {
-                    table: SNAPSHOT.required(publication.table, "a scoped hold's publication table")?,
-                    iid: Iid(SNAPSHOT.fixed::<16>(publication.iid, "a scoped hold's publication row")?),
-                },
-                publication_written: WrittenAt(basis(publication_written)?),
-            };
-            let floor = HoldFloor(Timestamp(SNAPSHOT.required(floor, "a scoped hold's floor")?));
-            SNAPSHOT.once(scoped.insert((hold.owner, hold.id), HeldScope { hold, floor }).is_none(), "a scoped hold")?;
-        }
-        let mut pins = Map::new();
-        for pin in listed(snapshot.pins_count, snapshot.pins, "pins")? {
-            let PinFields {
-                name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
-                settling_fence, account, account_quota,
-            } = folded_fields::pin(pin);
-            let name = SNAPSHOT.required(name, "a pin's name")?;
-            let held = HistoryPinState {
-                time: Timestamp(SNAPSHOT.required(time, "a pin's time")?),
-                expires: Timestamp(SNAPSHOT.required(expires, "a pin's expiry")?),
-                at: original_at,
-                after,
-                cursor_started: cursor_started_at_micros.map(Timestamp),
-                class: rtdb_history::history_pin::PinClass::from_number(SNAPSHOT.required(pin_class, "a pin's class")?)?,
-                settling: crate::sections::settling_of(settling_request, settles_on, settling_fence)?,
-                account: crate::sections::account_of(account, account_quota)?,
-            };
-            SNAPSHOT.once(pins.insert(name, held).is_none(), "a pin")?;
-        }
-        let raised = match (snapshot.raised_position, snapshot.raised_time) {
-            (None, None) => None,
-            (Some(position), Some(time)) => Some(super::retention::RaisedFloor { position, time: Timestamp(time) }),
-            _ => return Err(invalid("A retention snapshot's raised floor needs both its position and its time")),
-        };
-        let mut refused = Map::new();
-        for fence in listed(snapshot.refused_pin_requests_count, snapshot.refused_pin_requests, "refused_pin_requests")? {
-            let request = SNAPSHOT.fixed::<32>(fence.request, "a refused pin request")?;
-            let until = Timestamp(SNAPSHOT.required(fence.until, "a refused pin request's fence")?);
-            SNAPSHOT.once(refused.insert(request, until).is_none(), "a refused pin request")?;
-        }
-        let mut closed = Map::new();
-        for entry in listed(snapshot.closed_pins_count, snapshot.closed_pins, "closed_pins")? {
-            let name = SNAPSHOT.required(entry.name, "a closed pin's name")?;
-            SNAPSHOT.once(closed.insert(name, entry.until.map(Timestamp)).is_none(), "a closed pin")?;
-        }
-        let closed = rtdb_history::history_pin::ClosedPins::restore(closed)
-            .ok_or_else(|| invalid("A retention snapshot exceeds the closed pin budget"))?;
+        let scoped = decode_scoped_holds(snapshot.scoped_count, snapshot.scoped)?;
+        let pins = decode_history_pins(snapshot.pins_count, snapshot.pins)?;
+        let raised = decode_raised_floor(snapshot.raised_position, snapshot.raised_time)?;
+        let refused = decode_refused_pins(snapshot.refused_pin_requests_count, snapshot.refused_pin_requests)?;
+        let closed = decode_closed_pins(snapshot.closed_pins_count, snapshot.closed_pins)?;
         Ok(Self { scoped, pins, window_micros: SNAPSHOT.required(snapshot.window_micros, "the history window")?, raised, refused, closed })
     }
+}
+
+fn decode_scoped_holds(
+    count: Option<u64>,
+    entries: Vec<proto::ScopedHoldEntry>,
+) -> Result<Map<([u8; 32], [u8; 16]), HeldScope>> {
+    let mut scoped = Map::new();
+    for entry in listed(count, entries, "scoped")? {
+        let HoldFields {
+            id, owner, basis: held_basis, valid_at, expires_at, publication, publication_written, floor,
+        } = folded_fields::scoped_hold(entry);
+        let publication = SNAPSHOT.required(publication, "a scoped hold's publication")?;
+        let hold = ScopedHold {
+            id: SNAPSHOT.fixed::<16>(id, "a scoped hold")?,
+            owner: SNAPSHOT.fixed::<32>(owner, "a scoped hold's owner")?,
+            basis: basis(held_basis)?,
+            valid_at: Timestamp(SNAPSHOT.required(valid_at, "a scoped hold's valid time")?),
+            expires_at: ExpiresAt(Timestamp(SNAPSHOT.required(expires_at, "a scoped hold's expiry")?)),
+            publication: PublicationAddress {
+                table: SNAPSHOT.required(publication.table, "a scoped hold's publication table")?,
+                iid: Iid(SNAPSHOT.fixed::<16>(publication.iid, "a scoped hold's publication row")?),
+            },
+            publication_written: WrittenAt(basis(publication_written)?),
+        };
+        let floor = HoldFloor(Timestamp(SNAPSHOT.required(floor, "a scoped hold's floor")?));
+        SNAPSHOT.once(scoped.insert((hold.owner, hold.id), HeldScope { hold, floor }).is_none(), "a scoped hold")?;
+    }
+    Ok(scoped)
+}
+
+fn decode_history_pins(
+    count: Option<u64>,
+    entries: Vec<proto::HistoryPin>,
+) -> Result<Map<String, HistoryPinState>> {
+    let mut pins = Map::new();
+    for pin in listed(count, entries, "pins")? {
+        let PinFields {
+            name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
+            settling_fence, account, account_quota,
+        } = folded_fields::pin(pin);
+        let name = SNAPSHOT.required(name, "a pin's name")?;
+        let held = HistoryPinState {
+            time: Timestamp(SNAPSHOT.required(time, "a pin's time")?),
+            expires: Timestamp(SNAPSHOT.required(expires, "a pin's expiry")?),
+            at: original_at,
+            after,
+            cursor_started: cursor_started_at_micros.map(Timestamp),
+            class: rtdb_history::history_pin::PinClass::from_number(SNAPSHOT.required(pin_class, "a pin's class")?)?,
+            settling: crate::sections::settling_of(settling_request, settles_on, settling_fence)?,
+            account: crate::sections::account_of(account, account_quota)?,
+        };
+        SNAPSHOT.once(pins.insert(name, held).is_none(), "a pin")?;
+    }
+    Ok(pins)
+}
+
+fn decode_raised_floor(
+    position: Option<u64>,
+    time: Option<i64>,
+) -> Result<Option<super::retention::RaisedFloor>> {
+    match snapshots_step::raised_floor_fields_state(position.is_some(), time.is_some()) {
+        RaisedFloorState::Absent => Ok(None),
+        RaisedFloorState::Complete => match (position, time) {
+            (Some(position), Some(time)) => Ok(Some(super::retention::RaisedFloor { position, time: Timestamp(time) })),
+            _ => Err(invalid("A retention snapshot's raised floor needs both its position and its time")),
+        },
+        RaisedFloorState::Partial => Err(invalid("A retention snapshot's raised floor needs both its position and its time")),
+    }
+}
+
+fn decode_refused_pins(
+    count: Option<u64>,
+    entries: Vec<proto::RefusedPinRequest>,
+) -> Result<Map<[u8; 32], Timestamp>> {
+    let mut refused = Map::new();
+    for fence in listed(count, entries, "refused_pin_requests")? {
+        let request = SNAPSHOT.fixed::<32>(fence.request, "a refused pin request")?;
+        let until = Timestamp(SNAPSHOT.required(fence.until, "a refused pin request's fence")?);
+        SNAPSHOT.once(refused.insert(request, until).is_none(), "a refused pin request")?;
+    }
+    Ok(refused)
+}
+
+fn decode_closed_pins(
+    count: Option<u64>,
+    entries: Vec<proto::ClosedPin>,
+) -> Result<rtdb_history::history_pin::ClosedPins> {
+    let mut closed = Map::new();
+    for entry in listed(count, entries, "closed_pins")? {
+        let name = SNAPSHOT.required(entry.name, "a closed pin's name")?;
+        SNAPSHOT.once(closed.insert(name, entry.until.map(Timestamp)).is_none(), "a closed pin")?;
+    }
+    rtdb_history::history_pin::ClosedPins::restore(closed)
+        .ok_or_else(|| invalid("A retention snapshot exceeds the closed pin budget"))
 }
 
 impl Schema for Erasure {
@@ -500,76 +617,116 @@ impl Schema for Erasure {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::ErasureSnapshot::decode(bytes).map_err(malformed)?;
-        let entries = listed(snapshot.deadlines_count, snapshot.deadlines, "deadlines")?.into_iter().map(|entry| Ok(OpenEntry {
-            start: SNAPSHOT.required(entry.at, "an erase's position")?,
-            deadline: SNAPSHOT.required(entry.deadline, "an erase's deadline")?,
-            observation: match SNAPSHOT.required(entry.observation, "an erase's observation")? {
-                proto::erase_deadline_entry::Observation::Admitted(time) => Observation::Admitted(time),
-                proto::erase_deadline_entry::Observation::CompactedThrough(end) => Observation::CompactedThrough(end),
-            },
-        })).collect::<Result<Vec<_>>>()?;
-        let open = OpenErases::restored(snapshot.closed_through, entries)
-            .ok_or_else(|| invalid("The open erases must advance without overlap, above the closed ones and within their cap"))?;
-        let applied = snapshot.applied_lineage_erases.into_iter().map(|entry| {
-            let issuer = SNAPSHOT.fixed::<16>(entry.database_id, "an applied ancestor erase's database")?;
-            let through = SNAPSHOT.required(entry.position, "an applied ancestor erase's position")?;
-            let reflected = Version(SNAPSHOT.required(entry.reflected_at, "the receiving version of an ancestor erase")?);
-            if reflected.0 == 0 { return Err(invalid("An ancestor erase is reflected at a version of its receiver")); }
-            Ok(((issuer, through), reflected))
-        }).collect::<Result<Vec<_>>>()?;
-        SNAPSHOT.ascending(&applied, |(earlier, at), (key, reflected)| {
-            earlier < key && (earlier.0 != key.0 || at <= reflected)
-        }, "the reflected erase prefixes")?;
-        let applied_lineage_erases = applied.into_iter().collect();
-        let mut kept_counts = Map::new();
-        for count in snapshot.kept_counts {
-            let key = rtdb_index::section::SectionKey {
-                table: TableRef::new(&SNAPSHOT.required(count.schema, "a kept count's schema")?, &SNAPSHOT.required(count.table, "a kept count's table")?),
-                generation: SNAPSHOT.required(count.generation, "a kept count's generation")?,
-                identity: SNAPSHOT.fixed::<32>(count.projection, "a kept count's projection")?,
-            };
-            let place = SNAPSHOT.required(count.place, "a kept count's place")?;
-            let at = (Timestamp(SNAPSHOT.required(count.time, "a kept count's time")?),
-                SNAPSHOT.required(count.admitted_version, "a kept count's admission version")?);
-            let rows = SNAPSHOT.required(count.rows, "a kept count's rows")?;
-            if count.origin_shard.is_some() || count.origin_version.is_some() {
-                return Err(rtdb_history::frame_header::extension_unsupported());
-            }
-            if rows == 0 || kept_counts.insert((key, place, at), rows).is_some() {
-                return Err(invalid("An erasure snapshot has an empty or repeated kept count"));
-            }
-        }
-        let mut settled_events = Map::new();
-        for settled in snapshot.settled_events {
-            let SettledFields { schema, table, generation, projection, place, event, time, admitted_version } = folded_fields::settled(settled);
-            let key = rtdb_index::section::SectionKey {
-                table: TableRef::new(&SNAPSHOT.required(schema, "a settled event's schema")?,
-                    &SNAPSHOT.required(table, "a settled event's table")?),
-                generation: SNAPSHOT.required(generation, "a settled event's generation")?,
-                identity: SNAPSHOT.fixed::<32>(projection, "a settled event's projection")?,
-            };
-            let place = SNAPSHOT.required(place, "a settled event's place")?;
-            let event = SNAPSHOT.fixed::<32>(event, "a settled event's identity")?;
-            let at = (Timestamp(SNAPSHOT.required(time, "the time of a settlement")?),
-                SNAPSHOT.required(admitted_version, "a settlement version")?);
-            if settled_events.insert((key, place, event), at).is_some() {
-                return Err(invalid("An erasure snapshot settles an event twice at one place"));
-            }
-        }
-        let mut settled_corrections = Map::new();
-        for settled in snapshot.settled_corrections {
-            let decision = (SNAPSHOT.required(settled.version, "the version of a settled correction")?,
-                SNAPSHOT.required(settled.owner, "the owner of a settled correction")?);
-            let time = Timestamp(SNAPSHOT.required(settled.time, "the time of a settled correction")?);
-            if settled_corrections.insert(decision, time).is_some() {
-                return Err(invalid("An erasure snapshot settles an owner's corrections twice at one decision"));
-            }
-        }
-        Ok(Self {
-            open: Arc::new(open), applied_lineage_erases, kept_counts, settled_events,
-            settled_corrections, held_copies: super::held_copies::HeldCopiesRegister::of_entries(listed(snapshot.held_copies_count, snapshot.held_copies, "held_copies")?)?,
-        })
+        let open = decode_open_erases(snapshot.closed_through, snapshot.deadlines_count, snapshot.deadlines)?;
+        let applied_lineage_erases = decode_applied_lineage_erases(snapshot.applied_lineage_erases)?;
+        let kept_counts = decode_kept_counts(snapshot.kept_counts)?;
+        let settled_events = decode_settled_events(snapshot.settled_events)?;
+        let settled_corrections = decode_settled_corrections(snapshot.settled_corrections)?;
+        let held_copies = super::held_copies::HeldCopiesRegister::of_entries(
+            listed(snapshot.held_copies_count, snapshot.held_copies, "held_copies")?,
+        )?;
+        Ok(Self { open: Arc::new(open), applied_lineage_erases, kept_counts, settled_events, settled_corrections, held_copies })
     }
+}
+
+fn decode_open_erases(
+    closed_through: Option<u64>,
+    count: Option<u64>,
+    deadlines: Vec<proto::EraseDeadlineEntry>,
+) -> Result<OpenErases> {
+    let entries = listed(count, deadlines, "deadlines")?.into_iter().map(|entry| Ok(OpenEntry {
+        start: SNAPSHOT.required(entry.at, "an erase's position")?,
+        deadline: SNAPSHOT.required(entry.deadline, "an erase's deadline")?,
+        observation: match SNAPSHOT.required(entry.observation, "an erase's observation")? {
+            proto::erase_deadline_entry::Observation::Admitted(time) => Observation::Admitted(time),
+            proto::erase_deadline_entry::Observation::CompactedThrough(end) => Observation::CompactedThrough(end),
+        },
+    })).collect::<Result<Vec<_>>>()?;
+    OpenErases::restored(closed_through, entries)
+        .ok_or_else(|| invalid("The open erases must advance without overlap, above the closed ones and within their cap"))
+}
+
+fn decode_applied_lineage_erases(
+    entries: Vec<proto::LineageMaskEntry>,
+) -> Result<Map<([u8; 16], u64), Version>> {
+    let applied = entries.into_iter().map(|entry| {
+        let issuer = SNAPSHOT.fixed::<16>(entry.database_id, "an applied ancestor erase's database")?;
+        let through = SNAPSHOT.required(entry.position, "an applied ancestor erase's position")?;
+        let reflected = Version(SNAPSHOT.required(entry.reflected_at, "the receiving version of an ancestor erase")?);
+        if !snapshots_step::reflected_version_valid(reflected.0) {
+            return Err(invalid("An ancestor erase is reflected at a version of its receiver"));
+        }
+        Ok(((issuer, through), reflected))
+    }).collect::<Result<Vec<_>>>()?;
+    SNAPSHOT.ascending(&applied, |(earlier, at), (key, reflected)| {
+        snapshots_step::applied_erase_ascending(earlier < key, earlier.0 == key.0, at.0, reflected.0)
+    }, "the reflected erase prefixes")?;
+    Ok(applied.into_iter().collect())
+}
+
+type KeptCountKey = (rtdb_index::section::SectionKey, Vec<u8>, (Timestamp, u64));
+
+fn decode_kept_counts(entries: Vec<proto::erasure_snapshot::KeptCount>) -> Result<Map<KeptCountKey, u64>> {
+    let mut kept_counts = Map::new();
+    for count in entries {
+        let key = rtdb_index::section::SectionKey {
+            table: TableRef::new(&SNAPSHOT.required(count.schema, "a kept count's schema")?, &SNAPSHOT.required(count.table, "a kept count's table")?),
+            generation: SNAPSHOT.required(count.generation, "a kept count's generation")?,
+            identity: SNAPSHOT.fixed::<32>(count.projection, "a kept count's projection")?,
+        };
+        let place = SNAPSHOT.required(count.place, "a kept count's place")?;
+        let at = (Timestamp(SNAPSHOT.required(count.time, "a kept count's time")?),
+            SNAPSHOT.required(count.admitted_version, "a kept count's admission version")?);
+        let rows = SNAPSHOT.required(count.rows, "a kept count's rows")?;
+        if snapshots_step::kept_count_has_unsupported_origin(count.origin_shard.is_some(), count.origin_version.is_some()) {
+            return Err(rtdb_history::frame_header::extension_unsupported());
+        }
+        let dup = kept_counts.insert((key, place, at), rows).is_some();
+        if !snapshots_step::kept_count_rows_valid(rows, dup) {
+            return Err(invalid("An erasure snapshot has an empty or repeated kept count"));
+        }
+    }
+    Ok(kept_counts)
+}
+
+type SettledEventKey = (rtdb_index::section::SectionKey, Vec<u8>, [u8; 32]);
+
+fn decode_settled_events(
+    entries: Vec<proto::erasure_snapshot::SettledEvent>,
+) -> Result<Map<SettledEventKey, (Timestamp, u64)>> {
+    let mut settled_events = Map::new();
+    for settled in entries {
+        let SettledFields { schema, table, generation, projection, place, event, time, admitted_version } = folded_fields::settled(settled);
+        let key = rtdb_index::section::SectionKey {
+            table: TableRef::new(&SNAPSHOT.required(schema, "a settled event's schema")?,
+                &SNAPSHOT.required(table, "a settled event's table")?),
+            generation: SNAPSHOT.required(generation, "a settled event's generation")?,
+            identity: SNAPSHOT.fixed::<32>(projection, "a settled event's projection")?,
+        };
+        let place = SNAPSHOT.required(place, "a settled event's place")?;
+        let event = SNAPSHOT.fixed::<32>(event, "a settled event's identity")?;
+        let at = (Timestamp(SNAPSHOT.required(time, "the time of a settlement")?),
+            SNAPSHOT.required(admitted_version, "a settlement version")?);
+        if settled_events.insert((key, place, event), at).is_some() {
+            return Err(invalid("An erasure snapshot settles an event twice at one place"));
+        }
+    }
+    Ok(settled_events)
+}
+
+fn decode_settled_corrections(
+    entries: Vec<proto::erasure_snapshot::SettledCorrection>,
+) -> Result<Map<(u64, u32), Timestamp>> {
+    let mut settled_corrections = Map::new();
+    for settled in entries {
+        let decision = (SNAPSHOT.required(settled.version, "the version of a settled correction")?,
+            SNAPSHOT.required(settled.owner, "the owner of a settled correction")?);
+        let time = Timestamp(SNAPSHOT.required(settled.time, "the time of a settled correction")?);
+        if settled_corrections.insert(decision, time).is_some() {
+            return Err(invalid("An erasure snapshot settles an owner's corrections twice at one decision"));
+        }
+    }
+    Ok(settled_corrections)
 }
 
 impl Schema for Definitions {
@@ -593,7 +750,8 @@ impl Schema for Definitions {
         for entry in snapshot.tables {
             let table = TableRef::new(SNAPSHOT.required(entry.table_schema, "a table's schema")?, SNAPSHOT.required(entry.table_name, "a table's name")?);
             let history = entry.history.into_iter().map(|defined| decode_defined(&table, defined)).collect::<Result<Vec<_>>>()?;
-            if history.is_empty() || !history.is_sorted_by(|left, right| left.basis.order(right.basis).is_some_and(|order| order.is_le())) {
+            let sorted = history.is_sorted_by(|left, right| left.basis.order(right.basis).is_some_and(|order| order.is_le()));
+            if !snapshots_step::definition_history_valid(history.is_empty(), sorted) {
                 return Err(invalid("A table's definitions must be nonempty and ordered by basis"));
             }
             SNAPSHOT.once(tables.insert(table, Arc::new(history)).is_none(), "a table")?;
@@ -704,7 +862,7 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
 
 fn decode_domain(domain: proto::DomainDeclEntry) -> Result<rtdb_value::domain::DomainDecl> {
     let partitioned = SNAPSHOT.required(domain.partitioned, "a domain's partitioning")?;
-    if !partitioned && !domain.partition_columns.is_empty() {
+    if !snapshots_step::domain_partition_valid(partitioned, domain.partition_columns.is_empty()) {
         return Err(invalid("A whole domain names no partition column"));
     }
     let decl = rtdb_value::domain::DomainDecl {
@@ -716,86 +874,12 @@ fn decode_domain(domain: proto::DomainDeclEntry) -> Result<rtdb_value::domain::D
 }
 
 pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTableEntry) -> Result<BranchTable> {
-    let mut indexes = BTreeMap::new();
-    for entry in table.indexes {
-        let index = IndexDefinition {
-            name: SNAPSHOT.required(entry.name, "an index's name")?,
-            column: SNAPSHOT.required(entry.column, "an index's column")?,
-            additional_columns: entry.additional_columns,
-        };
-        SNAPSHOT.once(indexes.insert(SNAPSHOT.required(entry.key, "an index's key")?, index).is_none(), "an index")?;
-    }
-    let decode_indexes = |entries: Vec<proto::SideIndexEntry>| {
-        let mut indexes = BTreeMap::new();
-        for entry in entries {
-            let key = SNAPSHOT.required(entry.key, "a side index's key")?;
-            let kind = SNAPSHOT.required(entry.kind, "a side index's kind")?
-                .parse::<rtdb_format::derived::KindId>()
-                .map_err(|_| invalid("A side index's kind is invalid"))?;
-            let declaration = rtdb_format::derived::IndexDeclaration {
-                table: table_ref.clone(),
-                name: key.clone(),
-                kind,
-                columns: entry.columns,
-                partition_columns: entry.partition_columns,
-                generation: SNAPSHOT.required(entry.generation, "a side index's generation")?,
-                spec: SNAPSHOT.required(entry.spec, "a side index's declaration")?,
-            };
-            SNAPSHOT.once(indexes.insert(key, declaration).is_none(), "a side index")?;
-        }
-        Ok::<_, rtdb_value::error::Anomaly>(indexes)
-    };
-    let side_indexes = decode_indexes(table.side_indexes)?;
-    let mut staged_side_indexes = BTreeMap::new();
-    for stage in table.side_index_stages {
-        let owner = SNAPSHOT.required(stage.owner, "a side index stage's owner")?;
-        if owner.len() > rtdb_index::lifecycle::StageLease::MAX_OWNER_BYTES {
-            return Err(invalid("A side index stage's owner is too long"));
-        }
-        let lease = rtdb_index::lifecycle::StageLease {
-            owner, expires_at_micros: SNAPSHOT.required(stage.expires_at_micros, "a side index stage's expiry")?,
-        };
-        let entries = decode_indexes(vec![SNAPSHOT.required(stage.declaration, "a side index stage's declaration")?])?;
-        for (key, declaration) in entries {
-            SNAPSHOT.once(staged_side_indexes.insert(key, crate::side_index_stage::SideIndexStage { declaration, lease: lease.clone() }).is_none(), "a side index stage")?;
-        }
-    }
-    if staged_side_indexes.keys().any(|name| side_indexes.contains_key(name) || indexes.contains_key(name)) {
-        return Err(invalid("A staged index collides with an active index"));
-    }
-    let mut constraints = BTreeMap::new();
-    for entry in listed(table.constraints_count, table.constraints, "constraints")? {
-        let CountFields { key, schema, table, index, ends: EndsTold { lower, upper, valid_at }, n } = folded_fields::count(entry);
-        let range = CountRange {
-            table: TableRef::new(SNAPSHOT.required(schema, "a count range's schema")?, SNAPSHOT.required(table, "a count range's table")?),
-            index: SNAPSHOT.required(index, "a count range's index")?,
-            lower: SNAPSHOT.required(lower, "a count range's lower end")?,
-            upper: SNAPSHOT.required(upper, "a count range's upper end")?,
-            valid_at: SNAPSHOT.required(valid_at, "a count range's valid time")?.map(Timestamp),
-            n: SNAPSHOT.required(n, "a count range's bound")?,
-        };
-        SNAPSHOT.once(constraints.insert(SNAPSHOT.required(key, "a count range's key")?, range).is_none(), "a count range")?;
-    }
-    let mut grouped_constraints = BTreeMap::new();
-    for entry in listed(table.grouped_constraints_count, table.grouped_constraints, "grouped_constraints")? {
-        let mut equals = BTreeMap::new();
-        for equal in entry.equals {
-            SNAPSHOT.once(equals.insert(SNAPSHOT.required(equal.column, "a group filter's column")?, SNAPSHOT.required(equal.value, "a group filter's value")?).is_none(), "a group filter")?;
-        }
-        let count = GroupedCount {
-            column: SNAPSHOT.required(entry.column, "a grouped count's column")?,
-            prefix_bytes: SNAPSHOT.required(said_limits::group_width(entry.width), "how much of a value names its group")?,
-            equals,
-            valid_at: SNAPSHOT.required(said_limits::valid_at(entry.valid_at), "a grouped count's valid time")?.map(Timestamp),
-            n: SNAPSHOT.required(entry.n, "a grouped count's bound")?,
-        };
-        SNAPSHOT.once(grouped_constraints.insert(SNAPSHOT.required(entry.key, "a grouped count's key")?, count).is_none(), "a grouped count")?;
-    }
-    let history = match proto::HistoryAccessKind::try_from(SNAPSHOT.required(table.history, "a table's history access")?) {
-        Ok(proto::HistoryAccessKind::HistoryAccessCurrent) => HistoryAccess::Current,
-        Ok(proto::HistoryAccessKind::HistoryAccessArchive) => HistoryAccess::Archive,
-        _ => return Err(invalid("A table's history access is unknown")),
-    };
+    let indexes = decode_table_indexes(table.indexes)?;
+    let side_indexes = decode_side_indexes(table_ref, table.side_indexes)?;
+    let staged_side_indexes = decode_staged_side_indexes(table_ref, table.side_index_stages, &side_indexes, &indexes)?;
+    let constraints = decode_constraints(table.constraints_count, table.constraints)?;
+    let grouped_constraints = decode_grouped_constraints(table.grouped_constraints_count, table.grouped_constraints)?;
+    let history = decode_history_access(SNAPSHOT.required(table.history, "a table's history access")?)?;
     Ok(BranchTable {
         schema: decode_table_schema(SNAPSHOT.required(table.schema, "a table's schema")?)?,
         indexes,
@@ -815,6 +899,119 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         history,
         domain: table.domain.map(decode_domain).transpose()?,
     })
+}
+
+fn decode_table_indexes(entries: Vec<proto::IndexDefinitionEntry>) -> Result<BTreeMap<String, IndexDefinition>> {
+    let mut indexes = BTreeMap::new();
+    for entry in entries {
+        let index = IndexDefinition {
+            name: SNAPSHOT.required(entry.name, "an index's name")?,
+            column: SNAPSHOT.required(entry.column, "an index's column")?,
+            additional_columns: entry.additional_columns,
+        };
+        SNAPSHOT.once(indexes.insert(SNAPSHOT.required(entry.key, "an index's key")?, index).is_none(), "an index")?;
+    }
+    Ok(indexes)
+}
+
+fn decode_side_indexes(
+    table_ref: &TableRef,
+    entries: Vec<proto::SideIndexEntry>,
+) -> Result<BTreeMap<String, rtdb_format::derived::IndexDeclaration>> {
+    let mut indexes = BTreeMap::new();
+    for entry in entries {
+        let key = SNAPSHOT.required(entry.key, "a side index's key")?;
+        let kind = SNAPSHOT.required(entry.kind, "a side index's kind")?
+            .parse::<rtdb_format::derived::KindId>()
+            .map_err(|_| invalid("A side index's kind is invalid"))?;
+        let declaration = rtdb_format::derived::IndexDeclaration {
+            table: table_ref.clone(),
+            name: key.clone(),
+            kind,
+            columns: entry.columns,
+            partition_columns: entry.partition_columns,
+            generation: SNAPSHOT.required(entry.generation, "a side index's generation")?,
+            spec: SNAPSHOT.required(entry.spec, "a side index's declaration")?,
+        };
+        SNAPSHOT.once(indexes.insert(key, declaration).is_none(), "a side index")?;
+    }
+    Ok(indexes)
+}
+
+fn decode_staged_side_indexes(
+    table_ref: &TableRef,
+    stages: Vec<proto::SideIndexStageEntry>,
+    side_indexes: &BTreeMap<String, rtdb_format::derived::IndexDeclaration>,
+    indexes: &BTreeMap<String, IndexDefinition>,
+) -> Result<BTreeMap<String, crate::side_index_stage::SideIndexStage>> {
+    let mut staged_side_indexes = BTreeMap::new();
+    for stage in stages {
+        let owner = SNAPSHOT.required(stage.owner, "a side index stage's owner")?;
+        if !snapshots_step::stage_owner_len_valid(owner.len(), rtdb_index::lifecycle::StageLease::MAX_OWNER_BYTES) {
+            return Err(invalid("A side index stage's owner is too long"));
+        }
+        let lease = rtdb_index::lifecycle::StageLease {
+            owner, expires_at_micros: SNAPSHOT.required(stage.expires_at_micros, "a side index stage's expiry")?,
+        };
+        let entries = decode_side_indexes(table_ref, vec![SNAPSHOT.required(stage.declaration, "a side index stage's declaration")?])?;
+        for (key, declaration) in entries {
+            SNAPSHOT.once(staged_side_indexes.insert(key, crate::side_index_stage::SideIndexStage { declaration, lease: lease.clone() }).is_none(), "a side index stage")?;
+        }
+    }
+    if staged_side_indexes.keys().any(|name| side_indexes.contains_key(name) || indexes.contains_key(name)) {
+        return Err(invalid("A staged index collides with an active index"));
+    }
+    Ok(staged_side_indexes)
+}
+
+fn decode_constraints(
+    count: Option<u64>,
+    entries: Vec<proto::CountRangeEntry>,
+) -> Result<BTreeMap<String, CountRange>> {
+    let mut constraints = BTreeMap::new();
+    for entry in listed(count, entries, "constraints")? {
+        let CountFields { key, schema, table, index, ends: EndsTold { lower, upper, valid_at }, n } = folded_fields::count(entry);
+        let range = CountRange {
+            table: TableRef::new(SNAPSHOT.required(schema, "a count range's schema")?, SNAPSHOT.required(table, "a count range's table")?),
+            index: SNAPSHOT.required(index, "a count range's index")?,
+            lower: SNAPSHOT.required(lower, "a count range's lower end")?,
+            upper: SNAPSHOT.required(upper, "a count range's upper end")?,
+            valid_at: SNAPSHOT.required(valid_at, "a count range's valid time")?.map(Timestamp),
+            n: SNAPSHOT.required(n, "a count range's bound")?,
+        };
+        SNAPSHOT.once(constraints.insert(SNAPSHOT.required(key, "a count range's key")?, range).is_none(), "a count range")?;
+    }
+    Ok(constraints)
+}
+
+fn decode_grouped_constraints(
+    count: Option<u64>,
+    entries: Vec<proto::GroupedCountEntry>,
+) -> Result<BTreeMap<String, GroupedCount>> {
+    let mut grouped_constraints = BTreeMap::new();
+    for entry in listed(count, entries, "grouped_constraints")? {
+        let mut equals = BTreeMap::new();
+        for equal in entry.equals {
+            SNAPSHOT.once(equals.insert(SNAPSHOT.required(equal.column, "a group filter's column")?, SNAPSHOT.required(equal.value, "a group filter's value")?).is_none(), "a group filter")?;
+        }
+        let count = GroupedCount {
+            column: SNAPSHOT.required(entry.column, "a grouped count's column")?,
+            prefix_bytes: SNAPSHOT.required(said_limits::group_width(entry.width), "how much of a value names its group")?,
+            equals,
+            valid_at: SNAPSHOT.required(said_limits::valid_at(entry.valid_at), "a grouped count's valid time")?.map(Timestamp),
+            n: SNAPSHOT.required(entry.n, "a grouped count's bound")?,
+        };
+        SNAPSHOT.once(grouped_constraints.insert(SNAPSHOT.required(entry.key, "a grouped count's key")?, count).is_none(), "a grouped count")?;
+    }
+    Ok(grouped_constraints)
+}
+
+fn decode_history_access(raw: i32) -> Result<HistoryAccess> {
+    match proto::HistoryAccessKind::try_from(raw) {
+        Ok(proto::HistoryAccessKind::HistoryAccessCurrent) => Ok(HistoryAccess::Current),
+        Ok(proto::HistoryAccessKind::HistoryAccessArchive) => Ok(HistoryAccess::Archive),
+        _ => Err(invalid("A table's history access is unknown")),
+    }
 }
 
 fn encode_table_schema(schema: &TableSchema) -> proto::TableSchemaEntry {
@@ -875,6 +1072,14 @@ fn encode_logical(ty: &LogicalType) -> proto::LogicalTypeEntry {
         LogicalType::Nothing => Kind::Nothing(proto::EmptyType {}),
         LogicalType::Null => Kind::Null(proto::EmptyType {}),
         LogicalType::Scalar(scalar) => Kind::Scalar(encode_scalar(scalar)),
+        other => encode_logical_compound(other),
+    };
+    proto::LogicalTypeEntry { kind: Some(kind) }
+}
+
+fn encode_logical_compound(ty: &LogicalType) -> proto::logical_type_entry::Kind {
+    use proto::logical_type_entry::Kind;
+    match ty {
         LogicalType::List { kind, element } => Kind::List(proto::ListType {
             kind: Some(encode_list_kind(kind)),
             element: Some(encode_logical(element).into()),
@@ -883,23 +1088,34 @@ fn encode_logical(ty: &LogicalType) -> proto::LogicalTypeEntry {
         LogicalType::Maybe(inner) => Kind::Maybe(encode_logical(inner).into()),
         LogicalType::Union(legs) => Kind::Union(proto::UnionType { legs: legs.iter().map(encode_logical).collect() }.into()),
         LogicalType::RunEndEncoded { width, value } => Kind::RunEndEncoded(proto::RunEndEncodedType {
-            width: Some((match width {
-                RunEndWidth::I16 => proto::RunEndWidthKind::RunEndWidthI16,
-                RunEndWidth::I32 => proto::RunEndWidthKind::RunEndWidthI32,
-                RunEndWidth::I64 => proto::RunEndWidthKind::RunEndWidthI64,
-            }) as i32),
+            width: Some(encode_run_end_width(*width)),
             value: Some(encode_logical(value).into()),
         }.into()),
-    };
-    proto::LogicalTypeEntry { kind: Some(kind) }
+        LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_) => Kind::Nothing(proto::EmptyType {}),
+    }
+}
+
+fn encode_run_end_width(width: RunEndWidth) -> i32 {
+    (match width {
+        RunEndWidth::I16 => proto::RunEndWidthKind::RunEndWidthI16,
+        RunEndWidth::I32 => proto::RunEndWidthKind::RunEndWidthI32,
+        RunEndWidth::I64 => proto::RunEndWidthKind::RunEndWidthI64,
+    }) as i32
 }
 
 fn decode_logical(ty: proto::LogicalTypeEntry) -> Result<LogicalType> {
     use proto::logical_type_entry::Kind;
-    Ok(match SNAPSHOT.required(ty.kind, "a logical type's kind")? {
-        Kind::Nothing(_) => LogicalType::Nothing,
-        Kind::Null(_) => LogicalType::Null,
-        Kind::Scalar(scalar) => LogicalType::Scalar(decode_scalar(scalar)?),
+    match SNAPSHOT.required(ty.kind, "a logical type's kind")? {
+        Kind::Nothing(_) => Ok(LogicalType::Nothing),
+        Kind::Null(_) => Ok(LogicalType::Null),
+        Kind::Scalar(scalar) => Ok(LogicalType::Scalar(decode_scalar(scalar)?)),
+        other => decode_logical_compound(other),
+    }
+}
+
+fn decode_logical_compound(kind: proto::logical_type_entry::Kind) -> Result<LogicalType> {
+    use proto::logical_type_entry::Kind;
+    Ok(match kind {
         Kind::List(list) => {
             let list = unboxed::<proto::ListType>(list);
             LogicalType::List {
@@ -909,23 +1125,32 @@ fn decode_logical(ty: proto::LogicalTypeEntry) -> Result<LogicalType> {
         }
         Kind::Struct(fields) => LogicalType::Struct(decode_fields(unboxed::<proto::LogicalFields>(fields))?),
         Kind::Maybe(inner) => LogicalType::Maybe(Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(inner))?)),
-        Kind::Union(union) => {
-            let mut legs = OrderedSet::new();
-            for leg in unboxed::<proto::UnionType>(union).legs {
-                SNAPSHOT.once(legs.insert(decode_logical(leg)?), "a leg of a union")?;
-            }
-            LogicalType::Union(legs)
-        }
-        Kind::RunEndEncoded(run) => {
-            let run = unboxed::<proto::RunEndEncodedType>(run);
-            let width = match proto::RunEndWidthKind::try_from(SNAPSHOT.required(run.width, "a run-end width")?) {
-                Ok(proto::RunEndWidthKind::RunEndWidthI16) => RunEndWidth::I16,
-                Ok(proto::RunEndWidthKind::RunEndWidthI32) => RunEndWidth::I32,
-                Ok(proto::RunEndWidthKind::RunEndWidthI64) => RunEndWidth::I64,
-                _ => return Err(invalid("A run-end width is unknown")),
-            };
-            LogicalType::RunEndEncoded { width, value: Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(SNAPSHOT.required(run.value, "a run-end value")?))?) }
-        }
+        Kind::Union(union) => decode_logical_union(unboxed::<proto::UnionType>(union))?,
+        Kind::RunEndEncoded(run) => decode_logical_run_end(unboxed::<proto::RunEndEncodedType>(run))?,
+        Kind::Nothing(_) => LogicalType::Nothing,
+        Kind::Null(_) => LogicalType::Null,
+        Kind::Scalar(scalar) => LogicalType::Scalar(decode_scalar(scalar)?),
+    })
+}
+
+fn decode_logical_union(union: proto::UnionType) -> Result<LogicalType> {
+    let mut legs = OrderedSet::new();
+    for leg in union.legs {
+        SNAPSHOT.once(legs.insert(decode_logical(leg)?), "a leg of a union")?;
+    }
+    Ok(LogicalType::Union(legs))
+}
+
+fn decode_logical_run_end(run: proto::RunEndEncodedType) -> Result<LogicalType> {
+    let width = match proto::RunEndWidthKind::try_from(SNAPSHOT.required(run.width, "a run-end width")?) {
+        Ok(proto::RunEndWidthKind::RunEndWidthI16) => RunEndWidth::I16,
+        Ok(proto::RunEndWidthKind::RunEndWidthI32) => RunEndWidth::I32,
+        Ok(proto::RunEndWidthKind::RunEndWidthI64) => RunEndWidth::I64,
+        _ => return Err(invalid("A run-end width is unknown")),
+    };
+    Ok(LogicalType::RunEndEncoded {
+        width,
+        value: Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(SNAPSHOT.required(run.value, "a run-end value")?))?),
     })
 }
 
@@ -954,14 +1179,31 @@ fn decode_list_kind(kind: proto::ListKindEntry) -> Result<ListKind> {
 }
 
 fn encode_scalar(scalar: &ScalarType) -> proto::ScalarTypeEntry {
+    let kind = encode_scalar_signed(scalar)
+        .or_else(|| encode_scalar_unsigned_or_float(scalar))
+        .or_else(|| encode_scalar_bytes_or_decimal(scalar))
+        .or_else(|| encode_scalar_temporal(scalar))
+        .or_else(|| encode_scalar_ids(scalar));
+    proto::ScalarTypeEntry { kind }
+}
+
+fn encode_scalar_signed(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
     use proto::scalar_type_entry::Kind;
     let empty = proto::EmptyType {};
-    let kind = match scalar {
+    Some(match scalar {
         ScalarType::Bool => Kind::Bool(empty),
         ScalarType::I8 => Kind::I8(empty),
         ScalarType::I16 => Kind::I16(empty),
         ScalarType::I32 => Kind::I32(empty),
         ScalarType::I64 => Kind::I64(empty),
+        _ => return None,
+    })
+}
+
+fn encode_scalar_unsigned_or_float(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
+    use proto::scalar_type_entry::Kind;
+    let empty = proto::EmptyType {};
+    Some(match scalar {
         ScalarType::U8 => Kind::U8(empty),
         ScalarType::U16 => Kind::U16(empty),
         ScalarType::U32 => Kind::U32(empty),
@@ -969,6 +1211,14 @@ fn encode_scalar(scalar: &ScalarType) -> proto::ScalarTypeEntry {
         ScalarType::F16 => Kind::F16(empty),
         ScalarType::F32 => Kind::F32(empty),
         ScalarType::F64 => Kind::F64(empty),
+        _ => return None,
+    })
+}
+
+fn encode_scalar_bytes_or_decimal(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
+    use proto::scalar_type_entry::Kind;
+    let empty = proto::EmptyType {};
+    Some(match scalar {
         ScalarType::Utf8 => Kind::Utf8(empty),
         ScalarType::Binary => Kind::Binary(empty),
         ScalarType::FixedSizeBinary(size) => Kind::FixedSizeBinary(*size),
@@ -977,6 +1227,14 @@ fn encode_scalar(scalar: &ScalarType) -> proto::ScalarTypeEntry {
             scale: Some(*scale),
             bit_width: Some(u32::from(*bit_width)),
         }),
+        _ => return None,
+    })
+}
+
+fn encode_scalar_temporal(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
+    use proto::scalar_type_entry::Kind;
+    let empty = proto::EmptyType {};
+    Some(match scalar {
         ScalarType::DateDay => Kind::DateDay(empty),
         ScalarType::DateMilli => Kind::DateMilli(empty),
         ScalarType::Time { unit, bit_width } => Kind::Time(proto::TimeType {
@@ -988,31 +1246,60 @@ fn encode_scalar(scalar: &ScalarType) -> proto::ScalarTypeEntry {
             timezone: timezone.clone(),
         }),
         ScalarType::Duration(unit) => Kind::Duration(encode_time_unit(*unit)),
-        ScalarType::Interval(unit) => Kind::Interval((match unit {
-            IntervalUnit::YearMonth => proto::IntervalUnitKind::IntervalUnitYearMonth,
-            IntervalUnit::DayTime => proto::IntervalUnitKind::IntervalUnitDayTime,
-            IntervalUnit::MonthDayNano => proto::IntervalUnitKind::IntervalUnitMonthDayNano,
-        }) as i32),
+        ScalarType::Interval(unit) => Kind::Interval(encode_interval_unit(*unit)),
         ScalarType::IntervalMonthDayMicro => Kind::IntervalMonthDayMicro(empty),
+        _ => return None,
+    })
+}
+
+fn encode_scalar_ids(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
+    use proto::scalar_type_entry::Kind;
+    let empty = proto::EmptyType {};
+    Some(match scalar {
         ScalarType::Keyword => Kind::Keyword(empty),
         ScalarType::Uuid => Kind::Uuid(empty),
         ScalarType::Uri => Kind::Uri(empty),
         ScalarType::Oid => Kind::Oid(empty),
         ScalarType::RegClass => Kind::RegClass(empty),
         ScalarType::RegProc => Kind::RegProc(empty),
-    };
-    proto::ScalarTypeEntry { kind: Some(kind) }
+        _ => return None,
+    })
+}
+
+fn encode_interval_unit(unit: IntervalUnit) -> i32 {
+    (match unit {
+        IntervalUnit::YearMonth => proto::IntervalUnitKind::IntervalUnitYearMonth,
+        IntervalUnit::DayTime => proto::IntervalUnitKind::IntervalUnitDayTime,
+        IntervalUnit::MonthDayNano => proto::IntervalUnitKind::IntervalUnitMonthDayNano,
+    }) as i32
 }
 
 fn decode_scalar(scalar: proto::ScalarTypeEntry) -> Result<ScalarType> {
+    let kind = SNAPSHOT.required(scalar.kind, "a scalar type's kind")?;
+    if let Some(decoded) = decode_scalar_numeric(&kind) { return Ok(decoded); }
+    if let Some(decoded) = decode_scalar_misc(&kind)? { return Ok(decoded); }
+    decode_scalar_temporal_or_decimal(kind)
+}
+
+fn decode_scalar_numeric(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
+    decode_scalar_signed(kind).or_else(|| decode_scalar_unsigned_or_float(kind))
+}
+
+fn decode_scalar_signed(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
     use proto::scalar_type_entry::Kind;
-    let width = |bits: Option<u32>, what: &str| -> Result<u32> { SNAPSHOT.required(bits, what) };
-    Ok(match SNAPSHOT.required(scalar.kind, "a scalar type's kind")? {
+    Some(match kind {
         Kind::Bool(_) => ScalarType::Bool,
         Kind::I8(_) => ScalarType::I8,
         Kind::I16(_) => ScalarType::I16,
         Kind::I32(_) => ScalarType::I32,
         Kind::I64(_) => ScalarType::I64,
+        _ => return None,
+    })
+}
+
+fn decode_scalar_unsigned_or_float(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
+    use proto::scalar_type_entry::Kind;
+    Some(match kind {
         Kind::U8(_) => ScalarType::U8,
         Kind::U16(_) => ScalarType::U16,
         Kind::U32(_) => ScalarType::U32,
@@ -1020,41 +1307,87 @@ fn decode_scalar(scalar: proto::ScalarTypeEntry) -> Result<ScalarType> {
         Kind::F16(_) => ScalarType::F16,
         Kind::F32(_) => ScalarType::F32,
         Kind::F64(_) => ScalarType::F64,
-        Kind::Utf8(_) => ScalarType::Utf8,
-        Kind::Binary(_) => ScalarType::Binary,
-        Kind::FixedSizeBinary(size) => ScalarType::FixedSizeBinary(size),
-        Kind::Decimal(decimal) => ScalarType::Decimal {
-            precision: SNAPSHOT.required(decimal.precision, "a decimal's precision")?,
-            scale: SNAPSHOT.required(decimal.scale, "a decimal's scale")?,
-            bit_width: u16::try_from(width(decimal.bit_width, "a decimal's width")?)
-                .map_err(|_| invalid("A decimal's width is out of range"))?,
-        },
+        _ => return None,
+    })
+}
+
+fn decode_scalar_misc(kind: &proto::scalar_type_entry::Kind) -> Result<Option<ScalarType>> {
+    use proto::scalar_type_entry::Kind;
+    if let Some(decoded) = decode_scalar_bytes_or_ids(kind) { return Ok(Some(decoded)); }
+    Ok(Some(match kind {
         Kind::DateDay(_) => ScalarType::DateDay,
         Kind::DateMilli(_) => ScalarType::DateMilli,
-        Kind::Time(time) => ScalarType::Time {
-            unit: decode_time_unit(SNAPSHOT.required(time.unit, "a time's unit")?)?,
-            bit_width: u8::try_from(width(time.bit_width, "a time's width")?)
-                .map_err(|_| invalid("A time's width is out of range"))?,
-        },
-        Kind::Timestamp(timestamp) => ScalarType::Timestamp {
-            unit: decode_time_unit(SNAPSHOT.required(timestamp.unit, "a timestamp's unit")?)?,
-            timezone: timestamp.timezone,
-        },
-        Kind::Duration(unit) => ScalarType::Duration(decode_time_unit(unit)?),
-        Kind::Interval(unit) => ScalarType::Interval(match proto::IntervalUnitKind::try_from(unit) {
-            Ok(proto::IntervalUnitKind::IntervalUnitYearMonth) => IntervalUnit::YearMonth,
-            Ok(proto::IntervalUnitKind::IntervalUnitDayTime) => IntervalUnit::DayTime,
-            Ok(proto::IntervalUnitKind::IntervalUnitMonthDayNano) => IntervalUnit::MonthDayNano,
-            _ => return Err(invalid("An interval unit is unknown")),
-        }),
+        Kind::Duration(unit) => ScalarType::Duration(decode_time_unit(*unit)?),
+        Kind::Interval(unit) => ScalarType::Interval(decode_interval_unit(*unit)?),
         Kind::IntervalMonthDayMicro(_) => ScalarType::IntervalMonthDayMicro,
+        _ => return Ok(None),
+    }))
+}
+
+fn decode_scalar_bytes_or_ids(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
+    decode_scalar_bytes(kind).or_else(|| decode_scalar_ids(kind))
+}
+
+fn decode_scalar_bytes(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
+    use proto::scalar_type_entry::Kind;
+    Some(match kind {
+        Kind::Utf8(_) => ScalarType::Utf8,
+        Kind::Binary(_) => ScalarType::Binary,
+        Kind::FixedSizeBinary(size) => ScalarType::FixedSizeBinary(*size),
+        _ => return None,
+    })
+}
+
+fn decode_scalar_ids(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
+    use proto::scalar_type_entry::Kind;
+    Some(match kind {
         Kind::Keyword(_) => ScalarType::Keyword,
         Kind::Uuid(_) => ScalarType::Uuid,
         Kind::Uri(_) => ScalarType::Uri,
         Kind::Oid(_) => ScalarType::Oid,
         Kind::RegClass(_) => ScalarType::RegClass,
         Kind::RegProc(_) => ScalarType::RegProc,
+        _ => return None,
     })
+}
+
+fn decode_interval_unit(unit: i32) -> Result<IntervalUnit> {
+    match proto::IntervalUnitKind::try_from(unit) {
+        Ok(proto::IntervalUnitKind::IntervalUnitYearMonth) => Ok(IntervalUnit::YearMonth),
+        Ok(proto::IntervalUnitKind::IntervalUnitDayTime) => Ok(IntervalUnit::DayTime),
+        Ok(proto::IntervalUnitKind::IntervalUnitMonthDayNano) => Ok(IntervalUnit::MonthDayNano),
+        _ => Err(invalid("An interval unit is unknown")),
+    }
+}
+
+fn decode_scalar_temporal_or_decimal(kind: proto::scalar_type_entry::Kind) -> Result<ScalarType> {
+    use proto::scalar_type_entry::Kind;
+    match kind {
+        Kind::Decimal(decimal) => {
+            let raw_width = SNAPSHOT.required(decimal.bit_width, "a decimal's width")?;
+            let bit_width = snapshots_step::decimal_bit_width_u16(raw_width)
+                .ok_or_else(|| invalid("A decimal's width is out of range"))?;
+            Ok(ScalarType::Decimal {
+                precision: SNAPSHOT.required(decimal.precision, "a decimal's precision")?,
+                scale: SNAPSHOT.required(decimal.scale, "a decimal's scale")?,
+                bit_width,
+            })
+        }
+        Kind::Time(time) => {
+            let raw_width = SNAPSHOT.required(time.bit_width, "a time's width")?;
+            let bit_width = snapshots_step::time_bit_width_u8(raw_width)
+                .ok_or_else(|| invalid("A time's width is out of range"))?;
+            Ok(ScalarType::Time {
+                unit: decode_time_unit(SNAPSHOT.required(time.unit, "a time's unit")?)?,
+                bit_width,
+            })
+        }
+        Kind::Timestamp(timestamp) => Ok(ScalarType::Timestamp {
+            unit: decode_time_unit(SNAPSHOT.required(timestamp.unit, "a timestamp's unit")?)?,
+            timezone: timestamp.timezone,
+        }),
+        _ => Err(invalid("A scalar type's kind is unknown")),
+    }
 }
 
 fn encode_time_unit(unit: TimeUnit) -> i32 {

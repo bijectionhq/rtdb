@@ -87,6 +87,8 @@ mod page_age;
 mod section_sizes;
 mod sketch_images;
 mod tables;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tables_step;
 
 
 use read::{PageCache, PageStore};

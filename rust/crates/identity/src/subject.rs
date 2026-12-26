@@ -7,7 +7,12 @@ use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
 use uuid::Uuid;
 
-use crate::{certificate::text, names_step::{self, Admits, Placement, Unread}, pool_role::{self, Access, PoolKind, PoolRole}};
+use crate::{
+    certificate::text,
+    names_step::{self, Admits, Placement, Unread},
+    pool_role::{self, Access, PoolKind, PoolRole},
+    subject_step::{self, AccessUriKind, HostnameMode, PlacementTag, PoolTag, RoleUriKind},
+};
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
 /// operator requests to a pool's nodes. No database lives in it.
@@ -27,6 +32,15 @@ pub enum NodePool {
 }
 
 impl NodePool {
+    fn tag(&self) -> PoolTag {
+        match self {
+            Self::Control => PoolTag::Control,
+            Self::Ingress => PoolTag::Ingress,
+            Self::Keeper => PoolTag::Keeper,
+            Self::Data(_) => PoolTag::Data,
+        }
+    }
+
     /// What the pool's processes are.
     pub(crate) const fn kind(&self) -> PoolKind {
         match self {
@@ -51,11 +65,15 @@ impl TryFrom<String> for NodePool {
     type Error = Anomaly;
 
     fn try_from(name: String) -> Result<Self> {
-        match name.as_str() {
-            CONTROL_POOL => Ok(Self::Control),
-            INGRESS_POOL => Ok(Self::Ingress),
-            KEEPERS_POOL => Ok(Self::Keeper),
-            _ => PoolName::try_from(name).map(Self::Data),
+        match subject_step::pool_tag_from_name(
+            name == CONTROL_POOL,
+            name == INGRESS_POOL,
+            name == KEEPERS_POOL,
+        ) {
+            PoolTag::Control => Ok(Self::Control),
+            PoolTag::Ingress => Ok(Self::Ingress),
+            PoolTag::Keeper => Ok(Self::Keeper),
+            PoolTag::Data => PoolName::try_from(name).map(Self::Data),
         }
     }
 }
@@ -101,9 +119,9 @@ impl PoolAddress {
 
     pub fn pool(&self) -> &str { self.pool.as_str() }
 
-    pub fn is_control(&self) -> bool { self.pool == NodePool::Control }
+    pub fn is_control(&self) -> bool { subject_step::pool_tag_is_control(self.pool.tag()) }
 
-    pub fn is_ingress(&self) -> bool { self.pool == NodePool::Ingress }
+    pub fn is_ingress(&self) -> bool { subject_step::pool_tag_is_ingress(self.pool.tag()) }
 
     pub fn is_data(&self) -> bool {
         matches!(&self.pool, NodePool::Data(_))
@@ -154,10 +172,10 @@ impl ClientDomain {
 
     /// The DNS name certified for this scope's client listener.
     pub fn hostname(&self, scope: &PoolAddress) -> Option<String> {
-        match &scope.pool {
-            NodePool::Control | NodePool::Keeper => None,
-            NodePool::Ingress => Some(format!("*.{}", self.0)),
-            NodePool::Data(pool) => Some(format!("{pool}.{}", self.0)),
+        match subject_step::client_hostname_mode(scope.pool.tag()) {
+            HostnameMode::None => None,
+            HostnameMode::Wildcard => Some(format!("*.{}", self.0)),
+            HostnameMode::PoolPrefixed => Some(format!("{}.{}", scope.pool.as_str(), self.0)),
         }
     }
 }
@@ -173,27 +191,31 @@ impl PoolRole {
     }
 
     /// The RTDB role URI this role's certificate carries. Only the two reading roles of a data pool have one.
-    const fn uri_value(self) -> Option<&'static str> {
-        match self {
-            Self::Follower => Some(FOLLOWER_ROLE),
-            Self::AnalyticalReader => Some(ANALYTICAL_READER_ROLE),
-            Self::Member | Self::Control | Self::Ingress | Self::Keeper => None,
+    fn uri_value(self) -> Option<&'static str> {
+        match subject_step::role_uri_kind(
+            matches!(self, Self::Follower),
+            matches!(self, Self::AnalyticalReader),
+        ) {
+            RoleUriKind::Follower => Some(FOLLOWER_ROLE),
+            RoleUriKind::AnalyticalReader => Some(ANALYTICAL_READER_ROLE),
+            RoleUriKind::None => None,
         }
     }
 }
 
 fn same_home(peer: (&PoolAddress, Option<&DomainName>), own: (&PoolAddress, Option<&DomainName>)) -> bool {
-    peer.0.same_pool(own.0) && names_step::both_or_neither(
+    let domains_agree = names_step::both_or_neither(
         peer.1.map(|domain| domain.as_str().as_bytes()), own.1.map(|domain| domain.as_str().as_bytes()),
-    )
+    );
+    subject_step::same_home_admitted(peer.0.same_pool(own.0), domains_agree)
 }
 
 impl Access {
     /// The value of the Logkeeper role URI that states this access.
-    const fn uri_value(self) -> &'static str {
-        match self {
-            Self::Writer => "writer",
-            Self::Reader => "reader",
+    fn uri_value(self) -> &'static str {
+        match subject_step::access_uri_kind(matches!(self, Self::Writer)) {
+            AccessUriKind::Writer => "writer",
+            AccessUriKind::Reader => "reader",
         }
     }
 }
@@ -211,7 +233,17 @@ pub enum CertificatePlacement {
 }
 
 impl CertificatePlacement {
+    fn tag(&self) -> PlacementTag {
+        match self {
+            Self::StorageDomain(_) => PlacementTag::StorageDomain,
+            Self::KeeperZone(_) => PlacementTag::KeeperZone,
+        }
+    }
+
     fn domain(&self) -> Option<&DomainName> {
+        if !subject_step::placement_is_domain(self.tag()) {
+            return None;
+        }
         match self {
             Self::StorageDomain(domain) => Some(domain),
             Self::KeeperZone(_) => None,
@@ -219,6 +251,9 @@ impl CertificatePlacement {
     }
 
     fn zone(&self) -> Option<&AvailabilityZoneId> {
+        if !subject_step::placement_is_zone(self.tag()) {
+            return None;
+        }
         match self {
             Self::KeeperZone(zone) => Some(zone),
             Self::StorageDomain(_) => None,
@@ -267,7 +302,7 @@ impl NodeSubject {
     }
 
     pub fn with_domain(mut self, domain: DomainName) -> Result<Self> {
-        if !self.scope.is_data() {
+        if !subject_step::subject_domain_admitted(self.scope.is_data()) {
             return Err(invalid("Only a data-pool certificate names a storage domain"));
         }
         self.placement = Some(CertificatePlacement::StorageDomain(domain));
@@ -333,15 +368,13 @@ impl SubjectCodec for UrnSubjectCodec {
             Unread::Repeated => "The certificate repeats a URI kind",
             Unread::Unknown | Unread::NotGranted => "The certificate carries a URI that names nothing of a process",
         }))?;
+        if !subject_step::decoded_core_uris_present(read.node.is_some(), read.cell.is_some(), read.pool.is_some()) {
+            return Err(invalid("The certificate lacks a node, cell or pool URI"));
+        }
         let (Some(node), Some(cell), Some(pool)) = (read.node, read.cell, read.pool) else {
             return Err(invalid("The certificate lacks a node, cell or pool URI"));
         };
-        let node = text(node)?;
-        let node = Uuid::parse_str(node)
-            .ok()
-            .filter(|id| id.hyphenated().to_string() == node)
-            .and_then(|id| NodeId::new(id).ok())
-            .ok_or_else(|| invalid("A node URI needs a canonical nonzero UUID"))?;
+        let node = decode_node_id(node)?;
         let cell = text(cell)?;
         let scope = PoolAddress::new(cell, text(pool)?)?;
         let named = read.role.map(|value| names_step::reading_role(value)
@@ -350,19 +383,42 @@ impl SubjectCodec for UrnSubjectCodec {
             .ok_or_else(|| invalid("The certificate must state its Logkeeper access exactly as its pool role has it"))?;
         let placement = names_step::placement(scope.pool.kind(), read.domain.is_some(), read.zone.is_some())
             .ok_or_else(|| invalid("A keeper names its zone alone, a data pool's process a domain at most, and any other neither"))?;
-        match placement {
-            Placement::Zone => {
-                let zone = read.zone.map(text).transpose()?.and_then(AvailabilityZoneId::parse)
-                    .ok_or_else(|| invalid("A keeper certificate needs exactly one AWS Availability Zone ID"))?;
-                NodeSubject::keeper(node, cell, zone)
-            }
-            Placement::Domain => {
-                let domain = read.domain.map(text).transpose()?.and_then(|domain| DomainName::try_from(domain.to_owned()).ok())
-                    .ok_or_else(|| invalid("The certificate names an invalid storage domain"))?;
-                NodeSubject::of_role(node, scope, role)?.with_domain(domain)
-            }
-            Placement::Nothing => NodeSubject::of_role(node, scope, role),
+        finish_decoded_subject(node, cell, scope, role, placement, read.domain, read.zone)
+    }
+}
+
+fn decode_node_id(raw: &[u8]) -> Result<NodeId> {
+    let node = text(raw)?;
+    let parsed = Uuid::parse_str(node).ok();
+    let canonical = parsed.is_some_and(|id| id.hyphenated().to_string() == node);
+    let id = parsed.and_then(|id| NodeId::new(id).ok());
+    if !subject_step::canonical_node_uuid_valid(parsed.is_some(), canonical, id.is_some()) {
+        return Err(invalid("A node URI needs a canonical nonzero UUID"));
+    }
+    id.ok_or_else(|| invalid("A node URI needs a canonical nonzero UUID"))
+}
+
+fn finish_decoded_subject(
+    node: NodeId,
+    cell: &str,
+    scope: PoolAddress,
+    role: PoolRole,
+    placement: Placement,
+    domain: Option<&[u8]>,
+    zone: Option<&[u8]>,
+) -> Result<NodeSubject> {
+    match placement {
+        Placement::Zone => {
+            let zone = zone.map(text).transpose()?.and_then(AvailabilityZoneId::parse)
+                .ok_or_else(|| invalid("A keeper certificate needs exactly one AWS Availability Zone ID"))?;
+            NodeSubject::keeper(node, cell, zone)
         }
+        Placement::Domain => {
+            let domain = domain.map(text).transpose()?.and_then(|domain| DomainName::try_from(domain.to_owned()).ok())
+                .ok_or_else(|| invalid("The certificate names an invalid storage domain"))?;
+            NodeSubject::of_role(node, scope, role)?.with_domain(domain)
+        }
+        Placement::Nothing => NodeSubject::of_role(node, scope, role),
     }
 }
 

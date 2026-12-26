@@ -51,6 +51,8 @@ pub mod operations;
 mod overlay;
 #[allow(clippy::indexing_slicing, reason = "Edges, rings and pieces are named by positions in the lists that they index, and a kept piece has two or more vertices.")]
 pub mod planar;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod planar_step;
 use bounds_generated as bounds;
 pub use boxes::{boxes_meet, edge_box};
 pub use operations::GeometryOperation;

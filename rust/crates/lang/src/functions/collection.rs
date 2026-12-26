@@ -11,6 +11,7 @@ use rtdb_value::{
 };
 
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
+use crate::collection_step;
 use crate::context::EvalContext;
 use crate::kernel::{Kernel, RowFn};
 use crate::places::{self, Untrimmed};
@@ -24,33 +25,58 @@ fn col_err(msg: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
 }
 
+fn unwrap_maybe(ty: &LogicalType) -> &LogicalType {
+    match ty {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        other => other,
+    }
+}
+
+fn classify_nth_source(ty: &LogicalType) -> (collection_step::NthSourceTag, Option<&LogicalType>) {
+    match ty {
+        LogicalType::Null => (collection_step::NthSourceTag::Null, None),
+        LogicalType::Nothing => (collection_step::NthSourceTag::Nothing, None),
+        other => match unwrap_maybe(other) {
+            LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_), .. } => {
+                (collection_step::NthSourceTag::FixedSizeList, None)
+            }
+            LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
+                (collection_step::NthSourceTag::List, Some(element.as_ref()))
+            }
+            _ => (collection_step::NthSourceTag::Other, None),
+        },
+    }
+}
+
+fn classify_nth_index(ty: &LogicalType) -> collection_step::NthIndexTag {
+    match ty {
+        LogicalType::Null => collection_step::NthIndexTag::Null,
+        LogicalType::Nothing => collection_step::NthIndexTag::Nothing,
+        other => match unwrap_maybe(other) {
+            LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => {
+                collection_step::NthIndexTag::SignedInt
+            }
+            _ => collection_step::NthIndexTag::Other,
+        },
+    }
+}
+
 fn nth_type(args: &[LogicalType]) -> Result<LogicalType> {
     let (source, index) = (super::operand(args, 0)?, super::operand(args, 1)?);
-    if *source == LogicalType::Null || *index == LogicalType::Null {
-        return Ok(LogicalType::Null);
-    }
-    if *source == LogicalType::Nothing || *index == LogicalType::Nothing {
-        return Ok(LogicalType::Nothing);
-    }
-    let idx_inner = match index {
-        LogicalType::Maybe(inner) => inner.as_ref(),
-        other => other,
-    };
-    if !matches!(idx_inner, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)) {
-        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH index must be a signed integer"));
-    }
-    let src_inner = match source {
-        LogicalType::Maybe(inner) => inner.as_ref(),
-        other => other,
-    };
-    match src_inner {
-        LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_), .. } => {
+    let (src_tag, element) = classify_nth_source(source);
+    let idx_tag = classify_nth_index(index);
+    match collection_step::nth_type_decision(src_tag, idx_tag) {
+        collection_step::NthTypeDecision::ReturnNull => Ok(LogicalType::Null),
+        collection_step::NthTypeDecision::ReturnNothing => Ok(LogicalType::Nothing),
+        collection_step::NthTypeDecision::RejectNonIntIndex => {
+            Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH index must be a signed integer"))
+        }
+        collection_step::NthTypeDecision::RejectFixedSizeList => {
             Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH does not accept fixed-size lists"))
         }
-        LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
-            Ok(element.as_ref().clone().maybe())
+        collection_step::NthTypeDecision::ReturnElementMaybe => {
+            Ok(element.cloned().unwrap_or(LogicalType::Null).maybe())
         }
-        _ => Ok(LogicalType::Null),
     }
 }
 
@@ -62,28 +88,34 @@ fn eval_nth(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(places::element_index(idx, 0, view.len()).and_then(|index| view.get(index)).map_or(Value::Null, |v| v.into_owned()))
 }
 
+fn lookup_map_field(entries: &[(Value, Value)], name: &str) -> Value {
+    for (k, v) in entries {
+        if matches!(k, Value::Utf8(s) if s == name) {
+            return v.clone();
+        }
+    }
+    Value::Null
+}
+
 fn eval_get_field(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [record, field] = args else { return Err(col_err("GET_FIELD expects 2 arguments")); };
     if is_null(record) || is_null(field) { return Ok(Value::Null); }
     let Value::Utf8(name) = field else { return Err(col_err("GET_FIELD field name must be text")); };
     match record {
         Value::Struct(fields) => Ok(fields.get(name).cloned().unwrap_or(Value::Null)),
-        Value::Map { entries, .. } => {
-            for (k, v) in entries {
-                if matches!(k, Value::Utf8(s) if s == name) {
-                    return Ok(v.clone());
-                }
-            }
-            Ok(Value::Null)
-        }
+        Value::Map { entries, .. } => Ok(lookup_map_field(entries, name)),
         _ => Ok(Value::Null),
     }
 }
 
 /// A set of `args` in the declared integer types, so that two members which the answer cannot tell apart are counted once.
 fn eval_set(args: &[Value], declared: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
-    if !crate::has_short_integer(declared) { return Ok(Value::set(args.to_vec())); }
-    crate::with_declared_integers(Value::Set(args.to_vec()), declared, &mut |bytes| ctx.reserve(bytes))
+    match collection_step::eval_set_strategy(crate::has_short_integer(declared)) {
+        collection_step::EvalSetStrategy::DirectSet => Ok(Value::set(args.to_vec())),
+        collection_step::EvalSetStrategy::WithDeclaredIntegers => {
+            crate::with_declared_integers(Value::Set(args.to_vec()), declared, &mut |bytes| ctx.reserve(bytes))
+        }
+    }
 }
 
 fn eval_cardinality(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -101,21 +133,30 @@ fn eval_cardinality(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 
 /// Returns an array bound using only the ordinary array's logical length.
 pub fn array_bound_value(length: Option<usize>, dimension: &Value, lower: bool) -> Result<Value> {
-    let Some(length) = length.filter(|_| !is_null(dimension)) else { return Ok(Value::Null); };
-    let Value::I64(dimension) = dimension else {
-        return Err(col_err("An array bound requires a signed 64-bit dimension"));
+    let dim_present = !is_null(dimension);
+    let dim_value = if dim_present && length.is_some() {
+        let Value::I64(d) = dimension else {
+            return Err(col_err("An array bound requires a signed 64-bit dimension"));
+        };
+        *d
+    } else {
+        0
     };
-    if *dimension != 1 {
-        return Err(Anomaly::from_code(crate::errors::ARRAY_DIMENSION_ERROR, "The array dimension must be 1"));
+    match collection_step::array_bound_action(length, dim_present, dim_value, lower) {
+        collection_step::ArrayBoundAction::Null => Ok(Value::Null),
+        collection_step::ArrayBoundAction::InvalidDimension => {
+            Err(Anomaly::from_code(crate::errors::ARRAY_DIMENSION_ERROR, "The array dimension must be 1"))
+        }
+        collection_step::ArrayBoundAction::LowerOne => Ok(Value::I32(1)),
+        collection_step::ArrayBoundAction::UpperLength(n) => Ok(Value::I32(n)),
+        collection_step::ArrayBoundAction::Overflow => Err(crate::errors::overflow()),
     }
-    if lower { return Ok(Value::I32(1)); }
-    i32::try_from(length).map(Value::I32).map_err(|_| crate::errors::overflow())
 }
 
 /// A bound of an array in SQL. An empty array has none, so its bounds and its length are null.
 pub fn sql_array_bound_value(length: Option<usize>, dimension: &Value, lower: bool) -> Result<Value> {
     let bound = array_bound_value(length, dimension, lower)?;
-    Ok(if length == Some(0) { Value::Null } else { bound })
+    Ok(if collection_step::sql_array_bound_is_empty(length) { Value::Null } else { bound })
 }
 
 fn array_bound(args: &[Value], lower: bool, bound: fn(Option<usize>, &Value, bool) -> Result<Value>) -> Result<Value> {
@@ -152,7 +193,7 @@ pub fn trim_array_length(length: usize, count: &Value) -> Result<usize> {
 
 /// The length that SQL keeps. A negative count would make the array longer, so it is refused as a count past the end is.
 pub fn sql_trim_array_length(length: usize, count: &Value) -> Result<usize> {
-    if integer(count).is_some_and(|count| count < 0) {
+    if integer(count).is_some_and(|count| !collection_step::sql_trim_count_valid(count)) {
         return Err(Anomaly::from_code(crate::errors::ARRAY_ELEMENT_ERROR, "TRIM_ARRAY count must not be negative"));
     }
     trim_array_length(length, count)
@@ -171,10 +212,12 @@ fn trimmed_array(args: &[Value], ctx: &EvalContext<'_>, kept: fn(usize, &Value) 
     if is_null(arr) || is_null(count) { return Ok(Value::Null); }
     let Some(view) = arr.list_view() else { return Err(col_err("TRIM_ARRAY requires array operand")); };
     let keep = kept(view.len(), count)?;
-    if i32::try_from(keep).is_err() {
+    if !collection_step::trim_keep_fits_i32(keep) {
         return Err(crate::errors::overflow());
     }
-    ctx.allocation.reserve(rtdb_budget::allocation::checked_mul(keep, std::mem::size_of::<Value>())?)?;
+    let reserve = collection_step::trim_reservation_bytes(keep, std::mem::size_of::<Value>())
+        .ok_or_else(crate::errors::overflow)?;
+    ctx.allocation.reserve(reserve)?;
     let mut items: Vec<Value> = view.iter().take(keep).map(|v| v.into_owned()).collect();
     items.resize(keep, Value::Null);
     Ok(Value::list(items))
@@ -191,37 +234,48 @@ fn eval_coalesce(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_nullif(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else { return Err(col_err("NULLIF expects 2 arguments")); };
-    if is_null(a) { return Ok(Value::Null); }
-    if is_null(b) { return Ok(a.clone()); }
-    let ka = OrderKey::from_value(a, ctx.timezone)?;
-    let kb = OrderKey::from_value(b, ctx.timezone)?;
-    if ka.sql_eq(&kb) == Some(true) {
-        Ok(Value::Null)
+    let (left_null, right_null) = (is_null(a), is_null(b));
+    let eq_true = if !left_null && !right_null {
+        OrderKey::from_value(a, ctx.timezone)?.sql_eq(&OrderKey::from_value(b, ctx.timezone)?) == Some(true)
     } else {
-        Ok(a.clone())
+        false
+    };
+    match collection_step::nullif_action(left_null, right_null, eq_true) {
+        collection_step::NullifAction::ReturnNull => Ok(Value::Null),
+        collection_step::NullifAction::ReturnLeft => Ok(a.clone()),
+    }
+}
+
+fn eval_keyword_unary(a: &Value) -> Result<Value> {
+    if is_null(a) { return Ok(Value::Null); }
+    match a {
+        Value::Keyword(k) => Ok(Value::Keyword(k.clone())),
+        Value::Utf8(s) => Keyword::parse(s).map(Value::Keyword),
+        _ => Err(col_err("KEYWORD requires text or keyword")),
+    }
+}
+
+fn eval_keyword_binary(ns: &Value, name: &Value) -> Result<Value> {
+    if is_null(name) { return Ok(Value::Null); }
+    let Value::Utf8(n) = name else { return Err(col_err("KEYWORD name must be text")); };
+    match ns {
+        Value::Null | Value::Undefined => Keyword::parse(n).map(Value::Keyword),
+        Value::Utf8(s) => Keyword::parse(format!("{s}/{n}")).map(Value::Keyword),
+        _ => Err(col_err("KEYWORD namespace must be text or null")),
     }
 }
 
 fn eval_keyword(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    match args {
-        [a] => {
-            if is_null(a) { return Ok(Value::Null); }
-            match a {
-                Value::Keyword(k) => Ok(Value::Keyword(k.clone())),
-                Value::Utf8(s) => Keyword::parse(s).map(Value::Keyword),
-                _ => Err(col_err("KEYWORD requires text or keyword")),
-            }
+    match collection_step::keyword_arity_action(args.len()) {
+        collection_step::KeywordArityAction::Unary => {
+            let [a] = args else { return Err(col_err("KEYWORD expects 1 or 2 arguments")); };
+            eval_keyword_unary(a)
         }
-        [ns, name] => {
-            if is_null(name) { return Ok(Value::Null); }
-            let Value::Utf8(n) = name else { return Err(col_err("KEYWORD name must be text")); };
-            match ns {
-                Value::Null | Value::Undefined => Keyword::parse(n).map(Value::Keyword),
-                Value::Utf8(s) => Keyword::parse(format!("{s}/{n}")).map(Value::Keyword),
-                _ => Err(col_err("KEYWORD namespace must be text or null")),
-            }
+        collection_step::KeywordArityAction::Binary => {
+            let [ns, name] = args else { return Err(col_err("KEYWORD expects 1 or 2 arguments")); };
+            eval_keyword_binary(ns, name)
         }
-        _ => Err(col_err("KEYWORD expects 1 or 2 arguments")),
+        collection_step::KeywordArityAction::Invalid => Err(col_err("KEYWORD expects 1 or 2 arguments")),
     }
 }
 
@@ -279,15 +333,19 @@ fn eval_uri_fragment(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_patch(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [base, patch] = args else { return Err(col_err("PATCH expects 2 arguments")); };
-    if is_null(base) { return Ok(patch.clone()); }
-    if is_null(patch) { return Ok(base.clone()); }
-    let (Value::Struct(mut fields), Value::Struct(updates)) = (base.clone(), patch) else {
-        return Err(col_err("PATCH requires struct operands"));
-    };
-    for (k, v) in updates {
-        fields.insert(k.clone(), v.clone());
+    match collection_step::patch_action(is_null(base), is_null(patch)) {
+        collection_step::PatchAction::ReturnPatch => Ok(patch.clone()),
+        collection_step::PatchAction::ReturnBase => Ok(base.clone()),
+        collection_step::PatchAction::MergeStructs => {
+            let (Value::Struct(mut fields), Value::Struct(updates)) = (base.clone(), patch) else {
+                return Err(col_err("PATCH requires struct operands"));
+            };
+            for (k, v) in updates {
+                fields.insert(k.clone(), v.clone());
+            }
+            Ok(Value::Struct(fields))
+        }
     }
-    Ok(Value::Struct(fields))
 }
 
 fn eval_entity_sort_key(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -349,7 +407,29 @@ fn trim_array_def(id: ScalarId, names: Nameable, kernel: RowFn) -> FunctionDef {
     }
 }
 
-pub fn defs() -> Vec<FunctionDef> {
+fn nullif_result_type(args: &[LogicalType]) -> Result<LogicalType> {
+    let (left, right) = (super::operand(args, 0)?, super::operand(args, 1)?);
+    crate::validate_equality_types(left, right)?;
+    match collection_step::nullif_type_rule(*left == LogicalType::Null) {
+        collection_step::NullifTypeRule::ReturnNull => Ok(LogicalType::Null),
+        collection_step::NullifTypeRule::ReturnLeftMaybe => Ok(left.clone().maybe()),
+    }
+}
+
+fn set_result_type(args: &[LogicalType]) -> Result<LogicalType> {
+    let elem = match collection_step::set_element_rule(args.len()) {
+        collection_step::SetElementRule::EmptyNothing => LogicalType::Nothing,
+        collection_step::SetElementRule::JoinArgs => LogicalType::join_all(args),
+    };
+    Ok(LogicalType::List { kind: rtdb_value::logical::ListKind::Set, element: Box::new(elem) })
+}
+
+fn series_nth_result_type(args: &[LogicalType]) -> Result<LogicalType> {
+    let (index, series) = args.split_last().ok_or_else(|| col_err("NTH expects 2 arguments"))?;
+    nth_type(&[crate::series::result_type(series)?, index.clone()])
+}
+
+fn collection_access_defs() -> Vec<FunctionDef> {
     vec![
         FunctionDef {
             id: ScalarId::Nth,
@@ -404,19 +484,16 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("nullif"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(|args| {
-                    let (left, right) = (super::operand(args, 0)?, super::operand(args, 1)?);
-                    crate::validate_equality_types(left, right)?;
-                    if *left == LogicalType::Null {
-                        Ok(LogicalType::Null)
-                    } else {
-                        Ok(left.clone().maybe())
-                    }
-                }),
+                result: ResultRule::Derived(nullif_result_type),
                 kernel: Kernel::Elementwise(eval_nullif),
                 volatility: Volatility::Immutable,
             }]),
         },
+    ]
+}
+
+fn keyword_and_uri_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::Keyword,
             names: Nameable::named("keyword"),
@@ -462,6 +539,11 @@ pub fn defs() -> Vec<FunctionDef> {
         uri_def(ScalarId::UriPath, "uri_path", ScalarType::Utf8, eval_uri_path),
         uri_def(ScalarId::UriQuery, "uri_query", ScalarType::Utf8, eval_uri_query),
         uri_def(ScalarId::UriFragment, "uri_fragment", ScalarType::Utf8, eval_uri_fragment),
+    ]
+}
+
+fn series_and_misc_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::Patch,
             names: Nameable::with_aliases("_patch", &["patch"]),
@@ -477,10 +559,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("set"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 0, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| {
-                    let elem = if args.is_empty() { LogicalType::Nothing } else { LogicalType::join_all(args) };
-                    Ok(LogicalType::List { kind: rtdb_value::logical::ListKind::Set, element: Box::new(elem) })
-                }),
+                result: ResultRule::Derived(set_result_type),
                 kernel: Kernel::Typed(eval_set),
                 volatility: Volatility::Immutable,
             }]),
@@ -510,10 +589,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::SyntaxOnly,
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Optional { min: 3, max: 5, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| {
-                    let (index, series) = args.split_last().ok_or_else(|| col_err("NTH expects 2 arguments"))?;
-                    nth_type(&[crate::series::result_type(series)?, index.clone()])
-                }),
+                result: ResultRule::Derived(series_nth_result_type),
                 kernel: Kernel::Elementwise(crate::series::nth),
                 volatility: Volatility::Immutable,
             }]),
@@ -549,4 +625,11 @@ pub fn defs() -> Vec<FunctionDef> {
             }]),
         },
     ]
+}
+
+pub fn defs() -> Vec<FunctionDef> {
+    let mut out = collection_access_defs();
+    out.extend(keyword_and_uri_defs());
+    out.extend(series_and_misc_defs());
+    out
 }

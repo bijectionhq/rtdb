@@ -44,6 +44,10 @@ mod interval_cast;
 mod interval_fields;
 pub mod catalog;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod catalog_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collection_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod common_type;
 pub mod context;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -96,6 +100,8 @@ pub mod types;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod types_step;
 pub mod value_ops;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod value_ops_step;
 pub mod volatility;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

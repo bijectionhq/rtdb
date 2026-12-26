@@ -27,6 +27,34 @@ pub(super) type Columns = Arc<Vec<String>>;
 pub(super) type Values = Arc<JoinKey>;
 pub(super) type By = Arc<Vec<OrderKey>>;
 
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[verifier::external]
+mod believed {
+    use std::cmp::Ordering;
+    use super::{By, Columns, JoinKey, Stored, Values};
+    use super::super::{interval_tree::Ranked, posting_step::{Alike, Row}};
+
+    vstd::prelude::verus! {
+        #[verifier::external]
+        impl Alike for Columns {
+            open spec fn alike(&self, _other: &Self) -> bool { false }
+        }
+        #[verifier::external]
+        impl Alike for By {
+            open spec fn alike(&self, _other: &Self) -> bool { false }
+        }
+        #[verifier::external]
+        impl Ranked<JoinKey> for By {
+            open spec fn rank(&self, _a: JoinKey, _b: JoinKey) -> Ordering { Ordering::Equal }
+        }
+        #[verifier::external]
+        impl Row<Columns, Values, By, JoinKey> for &Stored {
+            open spec fn tells(&self, _columns: Columns, _read: Option<Values>) -> bool { false }
+            open spec fn stands_at(&self, _order: By, _read: Option<JoinKey>) -> bool { false }
+        }
+    }
+}
+
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 

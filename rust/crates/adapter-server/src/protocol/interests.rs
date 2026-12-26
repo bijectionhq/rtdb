@@ -13,12 +13,16 @@ mod held_keys;
 mod interests_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval_tree;
 mod place;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod posting_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recheck_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_step;
 mod witnesses;
 

@@ -15,6 +15,8 @@ pub mod derive;
 mod paged;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod section_status;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod section_step;
 pub mod sql;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -83,7 +85,9 @@ impl IndexSections {
     /// The first signed key in a range at this cut, including retracted keys needed for historical reads.
     fn first_signed(&self, range: &KeyRange) -> Option<&SignedEntry> {
         self.sections.iter().filter_map(|section| {
-            section.in_range(range).iter().find(|entry| entry.at <= self.cut && !self.mask.hides(&entry.version))
+            section.in_range(range).iter().find(|entry| {
+                section_step::signed_entry_visible_at_cut(entry.at, self.cut, self.mask.hides(&entry.version))
+            })
         }).min_by(|left, right| left.key.cmp(&right.key))
     }
 
@@ -194,7 +198,7 @@ impl SectionFiles<'_> {
 pub async fn section_files<'a>(
     snapshot: &'a Snapshot, storage: &BufferPool, key: &SectionKey, memory: &Arc<MemoryBudget>, uncovered: impl FnOnce() -> Anomaly,
 ) -> Result<SectionFiles<'a>> {
-    if cold_unsectioned(snapshot, key) != 0 { return Err(uncovered()); }
+    if section_step::cold_coverage_uncovered(cold_unsectioned(snapshot, key)) { return Err(uncovered()); }
     let cold = crate::persisted::cold_section_tries(snapshot, storage, memory, key).await?;
     Ok(SectionFiles { hot: snapshot.trie_entries(&key.table)?, cold })
 }
@@ -246,11 +250,7 @@ pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> Sect
             FileSection::Advertised(_) => held += 1,
             FileSection::Missing => {
                 missing += 1;
-                if let Some(failure) = trie.index_sections().failure(key)
-                    && stalled.as_ref().is_none_or(|held: &SectionBuildFailure| held.row.is_none() && failure.row.is_some())
-                {
-                    stalled = Some(SectionBuildFailure { trie: trie.key.clone(), code: Arc::clone(&failure.code), row: failure.row });
-                }
+                update_stalled(&mut stalled, trie, key);
             }
         }
     }
@@ -260,6 +260,15 @@ pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> Sect
     // A speculative overlay with rows of the generation that did not derive the projection owes the section too.
     let overlay = u64::from(!snapshot.covers_overlay_sections(key));
     SectionCoverage { held: held + live_held, missing: missing + live_missing + overlay, owners: 1, stalled }
+}
+
+fn update_stalled(stalled: &mut Option<SectionBuildFailure>, trie: &CatalogTrie, key: &SectionKey) {
+    let Some(failure) = trie.index_sections().failure(key) else { return };
+    let has_stalled = stalled.is_some();
+    let stalled_has_row = stalled.as_ref().is_some_and(|held| held.row.is_some());
+    if section_step::failure_replaces_stalled(has_stalled, stalled_has_row, failure.row.is_some()) {
+        *stalled = Some(SectionBuildFailure { trie: trie.key.clone(), code: Arc::clone(&failure.code), row: failure.row });
+    }
 }
 
 /// A catalog file's section status for one projection and generation.
@@ -301,9 +310,9 @@ pub fn cold_sectioned(snapshot: &Snapshot, key: &SectionKey) -> u64 {
 
 fn cold_runs(snapshot: &Snapshot, key: &SectionKey, covered: bool) -> u64 {
     snapshot.cold_archive(&key.table).map_or(0, |archive| archive.manifests.iter()
-        .filter(|summary| summary.reaches(key.generation) && summary.covers(key) == covered)
+        .filter(|summary| section_step::cold_manifest_counts(summary.reaches(key.generation), summary.covers(key), covered))
         .map(|summary| u64::from(summary.run_count))
-        .fold(0, u64::saturating_add))
+        .fold(0, |acc, count| section_step::saturating_add_u64(acc, count)))
 }
 
 /// Immutable decoded persisted index section cached inside [`BufferPool`]'s sharded `DecodedBatchCache`.
@@ -408,19 +417,31 @@ async fn run_fronts(
     let fronts = |section: &Section| ranges.iter().map(|range| section.front(range, cut, reading)).collect();
     let identity = section_cache_fingerprint(key, &expected.sha256, cap);
     if let Some((cached, _credit)) = cached_run(storage, object, expected.sha256, identity) { return Ok(Some(fronts(&cached.section))); }
-    if let Some(length) = expected.length.filter(|_| cap.is_none_or(|cap| cap.valid_time.is_none())) {
-        let run = paged::StoredRun { storage, key: &object.key, digest: expected.sha256, length, memory };
-        let shows = |entry: &SignedEntry| cap.is_none_or(|cap| cap.includes(Timestamp(entry.time), Some(entry.at)));
-        match run.fronts(ranges, cut, reading, shows).await {
-            Ok(Some(fronts)) => return Ok(Some(fronts)),
-            Ok(None) => {}
-            Err(paged::Stop::Repair) => return Ok(None),
-            Err(paged::Stop::Failed(error)) => return Err(failed_read(storage, object, error)),
+    if section_step::paged_fronts_allowed(expected.length.is_some(), cap.is_some_and(|cap| cap.valid_time.is_some())) {
+        if let Some(length) = expected.length {
+            if let Some(found) = try_paged_run_fronts(storage, object, expected.sha256, length, cap, memory, ranges, cut, reading).await? {
+                return Ok(found);
+            }
         }
     }
     let selected = KeyRanges::of(ranges);
     let run = read_section_cached(storage, object, key, cap, memory, Some(&selected)).await?;
     Ok(run.map(|run| fronts(&run.section)))
+}
+
+#[expect(clippy::too_many_arguments, reason = "paged run fronts require storage, object, cap, budget, ranges, and reading")]
+async fn try_paged_run_fronts(
+    storage: &BufferPool, object: &PublishedObject, digest: [u8; 32], length: u64, cap: Option<ForkCap>,
+    memory: &Arc<MemoryBudget>, ranges: &[KeyRange], cut: u64, reading: Reading,
+) -> Result<Option<Option<Vec<RangeFront<Section>>>>> {
+    let run = paged::StoredRun { storage, key: &object.key, digest, length, memory };
+    let shows = |entry: &SignedEntry| cap.is_none_or(|cap| cap.includes(Timestamp(entry.time), Some(entry.at)));
+    match run.fronts(ranges, cut, reading, shows).await {
+        Ok(Some(fronts)) => Ok(Some(Some(fronts))),
+        Ok(None) => Ok(None),
+        Err(paged::Stop::Repair) => Ok(Some(None)),
+        Err(paged::Stop::Failed(error)) => Err(failed_read(storage, object, error)),
+    }
 }
 
 /// Opens a run's entries in `ranges` through `storage`'s `DecodedBatchCache`. A large run is read by the pages that hold them
@@ -439,25 +460,25 @@ async fn read_section_cached(
     if let Some((cached, resident)) = cached_run(storage, object, expected.sha256, identity) {
         return Ok(Some(OpenedRun::viewing(&cached.section, ranges, resident)));
     }
-
-    let size = match expected.length {
-        Some(size) => size,
-        None => match storage.object_store().head(&object.key).await {
-            Ok(head) => head.size,
-            Err(error) if repairable(&error) => return Ok(None),
-            Err(error) => return Err(failed_read(storage, object, error.into())),
-        },
-    };
-    // A capped run can hold clipped keys, so its ranges are chosen after it is decoded.
-    if let Some(ranges) = ranges.filter(|_| cap.is_none()) {
-        let run = paged::StoredRun { storage, key: &object.key, digest: expected.sha256, length: size, memory };
-        match run.read(ranges).await {
-            Ok(Some(section)) => return Ok(Some(OpenedRun { section, resident: None })),
-            Ok(None) => {}
-            Err(paged::Stop::Repair) => return Ok(None),
-            Err(paged::Stop::Failed(error)) => return Err(failed_read(storage, object, error)),
-        }
+    let Some(size) = resolve_cached_object_size(storage, object, expected.length).await? else { return Ok(None); };
+    if let Some(outcome) = try_paged_section_read(storage, object, expected.sha256, size, cap, memory, ranges).await? {
+        return Ok(outcome);
     }
+    read_and_decode_cached_section(storage, object, expected, identity, key, cap, size, memory, ranges).await
+}
+
+#[expect(clippy::too_many_arguments, reason = "sealed read and decode requires storage, object, digest, identity, key, cap, size, budget, and ranges")]
+async fn read_and_decode_cached_section(
+    storage: &BufferPool,
+    object: &PublishedObject,
+    expected: &rtdb_blob::object::ExpectedObject,
+    identity: [u8; 32],
+    key: &SectionKey,
+    cap: Option<ForkCap>,
+    size: u64,
+    memory: &Arc<MemoryBudget>,
+    ranges: Option<&KeyRanges>,
+) -> Result<Option<OpenedRun>> {
     let mut admission = Admission::read(memory)?;
     admission.charge(size)?;
     let bytes = match storage.object_store().read_object(&object.key, ObjectRead::Sealed(expected)).await {
@@ -465,61 +486,139 @@ async fn read_section_cached(
         Err(error) if repairable(&error) => return Ok(None),
         Err(error) => return Err(failed_read(storage, object, error.into())),
     };
-
-    let cache_limit = storage.budget().decoded_cache().max_bytes();
-    let try_full_cache = cache_limit > 0 && bytes.len() <= cache_limit;
-    if try_full_cache {
-        let mut full_admission = Admission::read(memory)?;
-        let full_decoded = match full_admission.charge(size) {
-            Ok(()) => Section::decode_charging(&bytes, |extra| full_admission.charge(extra)),
-            Err(err) => Err(err),
-        };
-        match full_decoded {
-            Ok(raw_section) => {
-                let section = cap_run(raw_section, key, cap)?;
-                storage.budget().record_section_decode();
-                let size_bytes = usize::try_from(section.read_bytes())
-                    .unwrap_or(usize::MAX)
-                    .max(1)
-                    .saturating_add(std::mem::size_of::<ResidentSection>());
-                let mut resident = None;
-                if size_bytes <= cache_limit && !bytes.is_empty() {
-                    let probe_len = bytes.len() as u64;
-                    if let Ok(probe) = storage.scan_known_range(&object.key, probe_len, 0..1, memory).await {
-                        if let Some(lease) = probe.decoded_lease().cloned() {
-                            drop(probe);
-                            lease.publish(storage, &object.key, || {
-                                let cached = Arc::new(ResidentSection {
-                                    section: section.clone(),
-                                    lease: lease.clone(),
-                                    fingerprint: identity,
-                                    object_digest: expected.sha256,
-                                });
-                                resident = storage.insert_decoded_held(object.key.clone(), 0, cache_slot(&identity), cached, size_bytes);
-                            });
-                        }
-                    }
-                }
-                return Ok(Some(match resident {
-                    Some(resident) => OpenedRun::viewing(&section, ranges, resident),
-                    None => OpenedRun::owning(section, ranges),
-                }));
-            }
-            Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => return Ok(None),
-            Err(error)
-                if error.is(&rtdb_value::error::Kind::Busy(
-                    rtdb_value::error::BusyKind::ResourceExhausted,
-                )) =>
-            {
-                // The budget cannot hold the stored run and a whole decoded copy: decode below for this read alone.
-            }
-            Err(error) => return Err(error),
-        }
+    if let Some(outcome) = try_cache_full_section(storage, object, expected.sha256, identity, key, cap, size, &bytes, memory, ranges).await? {
+        return Ok(outcome);
     }
+    decode_uncached_section(storage, key, cap, &bytes, ranges, &mut admission)
+}
 
-    let decoded = match ranges.filter(|_| cap.is_none()) {
-        Some(ranges) => Section::decode_ranges(&bytes, ranges, |extra| admission.charge(extra)),
-        None => Section::decode_charging(&bytes, |extra| admission.charge(extra)),
+async fn resolve_cached_object_size(
+    storage: &BufferPool,
+    object: &PublishedObject,
+    expected_len: Option<u64>,
+) -> Result<Option<u64>> {
+    match expected_len {
+        Some(size) => Ok(Some(size)),
+        None => match storage.object_store().head(&object.key).await {
+            Ok(head) => Ok(Some(head.size)),
+            Err(error) if repairable(&error) => Ok(None),
+            Err(error) => Err(failed_read(storage, object, error.into())),
+        },
+    }
+}
+
+async fn try_paged_section_read(
+    storage: &BufferPool,
+    object: &PublishedObject,
+    digest: [u8; 32],
+    size: u64,
+    cap: Option<ForkCap>,
+    memory: &Arc<MemoryBudget>,
+    ranges: Option<&KeyRanges>,
+) -> Result<Option<Option<OpenedRun>>> {
+    let Some(ranges) = ranges.filter(|_| cap.is_none()) else { return Ok(None); };
+    let run = paged::StoredRun { storage, key: &object.key, digest, length: size, memory };
+    match run.read(ranges).await {
+        Ok(Some(section)) => Ok(Some(Some(OpenedRun { section, resident: None }))),
+        Ok(None) => Ok(None),
+        Err(paged::Stop::Repair) => Ok(Some(None)),
+        Err(paged::Stop::Failed(error)) => Err(failed_read(storage, object, error)),
+    }
+}
+
+#[expect(clippy::too_many_arguments, reason = "full-section cache admission needs object digest, identity, key, cap, and bytes")]
+async fn try_cache_full_section(
+    storage: &BufferPool,
+    object: &PublishedObject,
+    digest: [u8; 32],
+    identity: [u8; 32],
+    key: &SectionKey,
+    cap: Option<ForkCap>,
+    size: u64,
+    bytes: &bytes::Bytes,
+    memory: &Arc<MemoryBudget>,
+    ranges: Option<&KeyRanges>,
+) -> Result<Option<Option<OpenedRun>>> {
+    let cache_limit = storage.budget().decoded_cache().max_bytes();
+    if !section_step::try_full_cache_allowed(cache_limit, bytes.len()) {
+        return Ok(None);
+    }
+    let mut full_admission = Admission::read(memory)?;
+    let full_decoded = match full_admission.charge(size) {
+        Ok(()) => Section::decode_charging(&bytes, |extra| full_admission.charge(extra)),
+        Err(err) => Err(err),
+    };
+    let Some(raw_section) = classify_full_decode_result(full_decoded)? else {
+        return Ok(None);
+    };
+    let Some(raw_section) = raw_section else {
+        return Ok(Some(None));
+    };
+    let section = cap_run(raw_section, key, cap)?;
+    storage.budget().record_section_decode();
+    let resident = publish_cached_section(storage, object, digest, identity, &section, bytes.len(), cache_limit, memory).await;
+    Ok(Some(Some(match resident {
+        Some(resident) => OpenedRun::viewing(&section, ranges, resident),
+        None => OpenedRun::owning(section, ranges),
+    })))
+}
+
+fn classify_full_decode_result(decoded: Result<Section>) -> Result<Option<Option<Section>>> {
+    match decoded {
+        Ok(section) => Ok(Some(Some(section))),
+        Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => Ok(Some(None)),
+        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[expect(clippy::too_many_arguments, reason = "publishing into decoded cache requires lease probe, digest, identity, and limit")]
+async fn publish_cached_section(
+    storage: &BufferPool,
+    object: &PublishedObject,
+    digest: [u8; 32],
+    identity: [u8; 32],
+    section: &Section,
+    bytes_len: usize,
+    cache_limit: usize,
+    memory: &Arc<MemoryBudget>,
+) -> Option<Arc<MemoryReservation>> {
+    let base_bytes = usize::try_from(section.read_bytes()).unwrap_or(usize::MAX);
+    let size_bytes = section_step::resident_section_bytes(base_bytes, std::mem::size_of::<ResidentSection>());
+    if !section_step::cache_insert_eligible(size_bytes, cache_limit, bytes_len != 0) {
+        return None;
+    }
+    let probe = storage.scan_known_range(&object.key, bytes_len as u64, 0..1, memory).await.ok()?;
+    let lease = probe.decoded_lease().cloned()?;
+    drop(probe);
+    let mut resident = None;
+    lease.publish(storage, &object.key, || {
+        let cached = Arc::new(ResidentSection {
+            section: section.clone(),
+            lease: lease.clone(),
+            fingerprint: identity,
+            object_digest: digest,
+        });
+        resident = storage.insert_decoded_held(object.key.clone(), 0, cache_slot(&identity), cached, size_bytes);
+    });
+    resident
+}
+
+fn decode_uncached_section(
+    storage: &BufferPool,
+    key: &SectionKey,
+    cap: Option<ForkCap>,
+    bytes: &[u8],
+    ranges: Option<&KeyRanges>,
+    admission: &mut Admission,
+) -> Result<Option<OpenedRun>> {
+    let decoded = if section_step::use_ranged_decode(ranges.is_some(), cap.is_some()) {
+        match ranges {
+            Some(ranges) => Section::decode_ranges(bytes, ranges, |extra| admission.charge(extra)),
+            None => Section::decode_charging(bytes, |extra| admission.charge(extra)),
+        }
+    } else {
+        Section::decode_charging(bytes, |extra| admission.charge(extra))
     };
     match decoded {
         Ok(section) => {
@@ -532,12 +631,12 @@ async fn read_section_cached(
     }
 }
 
-/// Opens a run after the unit store verifies its catalog digest over the sealed object.
-pub async fn read_section(
-    store: &UnitStore, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>, memory: &Arc<MemoryBudget>,
-) -> Result<Option<Section>> {
-    let Some(expected) = object.expected.as_ref() else { return Ok(None); };
-    let size = match expected.length {
+async fn read_section_size(
+    store: &UnitStore,
+    object: &PublishedObject,
+    expected_len: Option<u64>,
+) -> Result<Option<u64>> {
+    let size = match expected_len {
         Some(size) => size,
         None => match store.head(&object.key).await {
             Ok(head) => head.size,
@@ -545,8 +644,28 @@ pub async fn read_section(
             Err(error) => return Err(error.into()),
         },
     };
+    Ok(Some(size))
+}
+
+/// Opens a run after the unit store verifies its catalog digest over the sealed object.
+pub async fn read_section(
+    store: &UnitStore, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<Section>> {
+    let Some(expected) = object.expected.as_ref() else { return Ok(None); };
+    let Some(size) = read_section_size(store, object, expected.length).await? else { return Ok(None); };
     let mut admission = Admission::read(memory)?;
     admission.charge(size)?;
+    read_section_sealed(store, object, expected, key, cap, &mut admission).await
+}
+
+async fn read_section_sealed(
+    store: &UnitStore,
+    object: &PublishedObject,
+    expected: &rtdb_blob::object::ExpectedObject,
+    key: &SectionKey,
+    cap: Option<ForkCap>,
+    admission: &mut Admission,
+) -> Result<Option<Section>> {
     match store.read_object(&object.key, ObjectRead::Sealed(expected)).await {
         Ok(bytes) => match Section::decode_charging(&bytes, |extra| admission.charge(extra)) {
             Ok(section) => cap_run(section, key, cap).map(Some),
@@ -567,7 +686,12 @@ fn cap_run(section: Section, key: &SectionKey, cap: Option<ForkCap>) -> Result<S
     let mut kept = Vec::new();
     for entry in section.into_entries() {
         if !cut.includes(Timestamp(entry.time), Some(entry.at)) { continue; }
-        if let Some(limit) = cut.valid_time && occupancy::valid_from(&entry)? > limit.0 { continue; }
+        if section_step::occupancy_entry_exceeds_valid_limit(
+            occupancy::valid_from(&entry)?,
+            cut.valid_time.map(|limit| limit.0),
+        ) {
+            continue;
+        }
         kept.push(entry);
     }
     Ok(Section::new(kept))
@@ -628,6 +752,48 @@ pub async fn occupancy_sections_at(
     })
 }
 
+fn occupancy_entry_admitted(
+    snapshot: &Snapshot,
+    erased: &LineageErasures,
+    table: &TableRef,
+    cut: u64,
+    entry: &SignedEntry,
+) -> Result<bool> {
+    use rtdb_index::occupancy;
+    Ok(entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
+                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes_in_memory(unit))?)
+}
+
+fn visit_occupancy_entries<'a>(
+    entries: impl Iterator<Item = &'a SignedEntry>,
+    admitted: impl Fn(&SignedEntry) -> Result<bool>,
+    visit: &mut impl FnMut(&mut dyn Iterator<Item = Result<&'a SignedEntry>>) -> Result<()>,
+) -> Result<()> {
+    visit(&mut entries.filter_map(|entry| admitted(entry).map(|keep| keep.then_some(entry)).transpose()))
+}
+
+fn visit_live_and_overlay_occupancy(
+    snapshot: &Snapshot,
+    key: &SectionKey,
+    range: &KeyRange,
+    cut: u64,
+    uncovered: &impl Fn() -> Anomaly,
+    admitted: &impl Fn(&SignedEntry) -> Result<bool>,
+    visit: &mut impl for<'a> FnMut(&mut dyn Iterator<Item = Result<&'a SignedEntry>>) -> Result<()>,
+) -> Result<()> {
+    for source in snapshot.live().sections_at(key, cut) {
+        match source {
+            LiveSectionRead::Held(head) => visit_occupancy_entries(head.entries_in(range), admitted, visit)?,
+            LiveSectionRead::Missing(_) => return Err(uncovered()),
+        }
+    }
+    for overlay in snapshot.index_overlays(key) {
+        let section = Section::new(overlay.ok_or_else(uncovered)?.to_vec());
+        visit_occupancy_entries(section.in_range(range).iter(), admitted, visit)?;
+    }
+    Ok(())
+}
+
 /// Visits admitted postings in sorted runs, opening at most one persisted run at a time.
 /// A visitor can stop consuming a run at its frontier. The next run still has to answer coverage.
 pub async fn visit_occupancy_runs(
@@ -641,27 +807,8 @@ pub async fn visit_occupancy_runs(
     let uncovered = || Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
         format!("Retained occupancy of {table} is awaiting complete index coverage"));
     let files = section_files(snapshot, storage, &key, budget, &uncovered).await?;
-    let admitted = |entry: &SignedEntry| -> Result<bool> {
-        Ok(entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
-                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes_in_memory(unit))?)
-    };
-    fn run<'a>(
-        entries: impl Iterator<Item = &'a SignedEntry>,
-        admitted: impl Fn(&SignedEntry) -> Result<bool>,
-        visit: &mut impl FnMut(&mut dyn Iterator<Item = Result<&'a SignedEntry>>) -> Result<()>,
-    ) -> Result<()> {
-        visit(&mut entries.filter_map(|entry| admitted(entry).map(|keep| keep.then_some(entry)).transpose()))
-    }
-    for source in snapshot.live().sections_at(&key, cut) {
-        match source {
-            LiveSectionRead::Held(head) => run(head.entries_in(range), admitted, &mut visit)?,
-            LiveSectionRead::Missing(_) => return Err(uncovered()),
-        }
-    }
-    for overlay in snapshot.index_overlays(&key) {
-        let section = Section::new(overlay.ok_or_else(uncovered)?.to_vec());
-        run(section.in_range(range).iter(), admitted, &mut visit)?;
-    }
+    let admitted = |entry: &SignedEntry| occupancy_entry_admitted(snapshot, erased, table, cut, entry);
+    visit_live_and_overlay_occupancy(snapshot, &key, range, cut, &uncovered, &admitted, &mut visit)?;
     for trie in files.iter() {
         match file_section(trie, &key) {
             FileSection::Predates => {}
@@ -671,7 +818,7 @@ pub async fn visit_occupancy_runs(
                     .ok_or_else(uncovered)?;
                 let mut memory = Admission::read(budget)?;
                 memory.charge(section.read_bytes())?;
-                run(section.in_range(range).iter(), admitted, &mut visit)?;
+                visit_occupancy_entries(section.in_range(range).iter(), admitted, &mut visit)?;
             },
         }
     }
@@ -757,10 +904,12 @@ impl HeldFronts {
             self.memory.charge(front.held.read_bytes())?;
             sections.push(front.held);
             let Some(stop) = front.stop else { continue };
-            let nearer = nearest.as_ref().is_none_or(|nearest| match self.reading.direction {
-                ScanDirection::Forward => stop < *nearest,
-                ScanDirection::Reverse => stop > *nearest,
-            });
+            let nearer = section_step::stop_is_nearer(
+                nearest.is_some(),
+                matches!(self.reading.direction, ScanDirection::Forward),
+                nearest.as_ref().is_some_and(|held| stop < *held),
+                nearest.as_ref().is_some_and(|held| stop > *held),
+            );
             if nearer { *nearest = Some(stop); }
         }
         Ok(())
@@ -776,23 +925,7 @@ async fn file_fronts(
     match file_section(trie, key) {
         FileSection::Predates => return Ok(()),
         FileSection::Advertised(objects) => {
-            let mut stored = Admission::read(repair.memory)?;
-            let mut runs = Vec::new();
-            let mut intact = true;
-            for object in objects {
-                let fronts = run_fronts(
-                    storage, object, key, trie.fork_cap, repair.memory, ranges, cut, reading,
-                ).await?;
-                let Some(fronts) = fronts else {
-                    intact = false;
-                    break;
-                };
-                for front in &fronts { stored.charge(front.held.read_bytes())?; }
-                runs.push(fronts);
-            }
-            if intact {
-                drop(stored);
-                for fronts in runs { held.add(fronts)?; }
+            if try_advertised_file_fronts(storage, trie, key, repair, objects, (ranges, cut), held).await? {
                 return Ok(());
             }
         }
@@ -805,6 +938,31 @@ async fn file_fronts(
         held.add(ranges.iter().map(|range| section.front(range, cut, reading)))?;
     }
     Ok(())
+}
+
+#[expect(clippy::too_many_arguments, reason = "advertised file front scan needs objects, key, cap, ranges, cut, and held fronts")]
+async fn try_advertised_file_fronts<'a>(
+    storage: &Arc<BufferPool>,
+    trie: &CatalogTrie,
+    key: &SectionKey,
+    repair: Repair<'_>,
+    objects: impl Iterator<Item = &'a PublishedObject>,
+    (ranges, cut): (&[KeyRange], u64),
+    held: &mut HeldFronts,
+) -> Result<bool> {
+    let reading = held.reading;
+    let mut stored = Admission::read(repair.memory)?;
+    let mut runs = Vec::new();
+    for object in objects {
+        let Some(fronts) = run_fronts(storage, object, key, trie.fork_cap, repair.memory, ranges, cut, reading).await? else {
+            return Ok(false);
+        };
+        for front in &fronts { stored.charge(front.held.read_bytes())?; }
+        runs.push(fronts);
+    }
+    drop(stored);
+    for fronts in runs { held.add(fronts)?; }
+    Ok(true)
 }
 
 /// Shows `visit` each section that [`repaired_sections_at`] reads for the whole of `key`, one live segment or file at a time.
@@ -849,67 +1007,114 @@ async fn section_mask(
     budget: &Arc<MemoryBudget>, memory: &mut Admission,
 ) -> Result<EraseMask> {
     let erased = snapshot.lineage_erasures();
-    let mut mask = if let Some(table_erased) = erased.table(table).filter(|entries| !entries.is_empty()) {
-        EraseMask::new(
-            sections
-                .iter()
-                .flat_map(Section::entries)
-                .map(|entry| entry.version)
-                .filter(|version| {
-                    table_erased
-                        .slot(Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal)
-                        .is_some()
-                }),
-        )
-    } else {
-        EraseMask::default()
-    };
+    let mut mask = initial_table_erase_mask(erased, table, sections);
     let columns = unit_mask_columns(erased, table);
     if columns.is_empty() { return Ok(mask); }
     let mut scratch = Admission::read(budget)?;
+    let versions = collect_unit_mask_versions(sections, cut, &mask, &mut scratch)?;
+    if versions.is_empty() { return Ok(mask); }
+    let iids = collect_unit_mask_iids(&versions, &mut scratch)?;
+    let selected = crate::persisted::EventSelection::Selected(&iids);
+    let columns: Vec<_> = columns.iter().map(|column| (*column).to_owned()).collect();
+    let mut observe = |event: StoredEvent| observe_unit_mask_event(erased, table, &versions, memory, &mut mask, event);
+    scan_live_unit_mask(snapshot, table, selected, &columns, &mut observe)?;
+    scan_file_unit_mask(snapshot, storage, table, files, erased, budget, selected, &columns, &mut observe).await?;
+    Ok(mask)
+}
+
+fn initial_table_erase_mask(erased: &LineageErasures, table: &TableRef, sections: &[Section]) -> EraseMask {
+    let Some(table_erased) = erased.table(table).filter(|entries| !entries.is_empty()) else {
+        return EraseMask::default();
+    };
+    EraseMask::new(
+        sections.iter().flat_map(Section::entries).map(|entry| entry.version).filter(|version| {
+            table_erased.slot(Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some()
+        }),
+    )
+}
+
+fn collect_unit_mask_versions(
+    sections: &[Section],
+    cut: u64,
+    mask: &EraseMask,
+    scratch: &mut Admission,
+) -> Result<BTreeSet<VersionId>> {
     let mut versions = BTreeSet::new();
     for entry in sections.iter().flat_map(Section::entries) {
         if entry.at <= cut && !mask.hides(&entry.version) && versions.insert(entry.version) {
             scratch.charge(96)?;
         }
     }
-    if versions.is_empty() { return Ok(mask) }
+    Ok(versions)
+}
+
+fn collect_unit_mask_iids(versions: &BTreeSet<VersionId>, scratch: &mut Admission) -> Result<Vec<Iid>> {
     let mut iids = Vec::new();
-    for version in &versions {
+    for version in versions {
         let iid = Iid(version.iid);
         if iids.last() != Some(&iid) {
             scratch.charge(2 * std::mem::size_of::<Iid>() as u64)?;
             iids.push(iid);
         }
     }
-    let selected = crate::persisted::EventSelection::Selected(&iids);
-    let columns: Vec<_> = columns.iter().map(|column| (*column).to_owned()).collect();
-    let mut observe = |event: StoredEvent| {
-        let version = derive::version_of(&event);
-        if versions.contains(&version) && !mask.hides(&version) && stored_event_slot(erased, table, &event).is_some() {
-            memory.charge(2 * std::mem::size_of::<VersionId>() as u64)?;
-            mask.extend([version]);
-        }
-        Ok(())
-    };
+    Ok(iids)
+}
+
+fn observe_unit_mask_event(
+    erased: &LineageErasures,
+    table: &TableRef,
+    versions: &BTreeSet<VersionId>,
+    memory: &mut Admission,
+    mask: &mut EraseMask,
+    event: StoredEvent,
+) -> Result<()> {
+    let version = derive::version_of(&event);
+    if versions.contains(&version) && !mask.hides(&version) && stored_event_slot(erased, table, &event).is_some() {
+        memory.charge(2 * std::mem::size_of::<VersionId>() as u64)?;
+        mask.extend([version]);
+    }
+    Ok(())
+}
+
+fn scan_live_unit_mask(
+    snapshot: &Snapshot,
+    table: &TableRef,
+    selected: crate::persisted::EventSelection<'_>,
+    columns: &[String],
+    observe: &mut impl FnMut(StoredEvent) -> Result<()>,
+) -> Result<()> {
     for segment in snapshot.iter_segments(table) {
         for row in segment.ordered_events()? {
             if selected.meets(row.header.iid, row.header.iid) {
                 let source = row.source;
-                observe(source.batch.view().read_event_with_put_columns(source.row, Some(&columns))?)?;
+                observe(source.batch.view().read_event_with_put_columns(source.row, Some(columns))?)?;
             }
         }
     }
-    if let Some(entry) = snapshot.table_entry(table) {
-        let cancellation = CancellationToken::new();
-        for trie in files.iter() {
-            if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }
-            crate::persisted::trie_events_in(storage, budget, &cancellation, &entry.slug, trie, selected, Some(&columns), |event| {
-                if trie.hides(&event.header()) { Ok(()) } else { observe(event) }
-            }).await?;
-        }
+    Ok(())
+}
+
+#[expect(clippy::too_many_arguments, reason = "file unit-mask scan requires snapshot, storage, table, files, erasures, budget, selection, and columns")]
+async fn scan_file_unit_mask(
+    snapshot: &Snapshot,
+    storage: &Arc<BufferPool>,
+    table: &TableRef,
+    files: &SectionFiles<'_>,
+    erased: &LineageErasures,
+    budget: &Arc<MemoryBudget>,
+    selected: crate::persisted::EventSelection<'_>,
+    columns: &[String],
+    observe: &mut impl FnMut(StoredEvent) -> Result<()>,
+) -> Result<()> {
+    let Some(entry) = snapshot.table_entry(table) else { return Ok(()); };
+    let cancellation = CancellationToken::new();
+    for trie in files.iter() {
+        if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }
+        crate::persisted::trie_events_in(storage, budget, &cancellation, &entry.slug, trie, selected, Some(columns), |event| {
+            if trie.hides(&event.header()) { Ok(()) } else { observe(event) }
+        }).await?;
     }
-    Ok(mask)
+    Ok(())
 }
 
 /// Reads a complete set of runs, or derives all of them again if one is missing or damaged.

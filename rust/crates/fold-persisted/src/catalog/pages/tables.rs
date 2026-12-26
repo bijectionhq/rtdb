@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     BoundedCatalog, BoundedCatalogDecision, CatalogRefusal, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
-    PageStore, TableTries, corrupt, encode, encode_table, kept_page::kept_or_named,
+    PageStore, TableTries, corrupt, encode, encode_table, kept_page::kept_or_named, tables_step,
 };
 use rtdb_catalog::{TableCatalog, publish::LiveFile};
 use rtdb_keys::names::UnitSeal;
@@ -92,25 +92,33 @@ impl TableBody {
     }
 
     /// Share the previous index and visit only changed live entries, including backfills.
-    #[allow(clippy::expect_used, reason = "The index counts every object name of each live descriptor, and only a descriptor of the previous body is removed.")]
     pub(super) fn indexed(
         cat: TableCat, leaves: OrdMap<Vec<u8>, PageRef>, previous: Option<&Self>,
     ) -> Self {
         let mut objects = previous.map(|body| body.objects.clone()).unwrap_or_default();
         let empty = TableCat::default();
         changed_files(previous.map_or(&empty, |body| &body.cat), &cat, |removed, added| {
-            if let Some(file) = removed {
-                for name in file.descriptor().object_names() {
-                    let count = objects.get_mut(&name).expect("a live descriptor was indexed");
-                    *count -= 1;
-                    if *count == 0 { objects.remove(&name); }
-                }
-            }
-            if let Some(file) = added {
-                for name in file.descriptor().object_names() { *objects.entry(name).or_default() += 1; }
-            }
+            apply_object_delta(&mut objects, removed, added);
         });
         Self { counts: LeafCounts::of(&cat), cat, objects, leaves }
+    }
+}
+
+#[allow(clippy::expect_used, reason = "The index counts every object name of each live descriptor, and only a descriptor of the previous body is removed.")]
+fn apply_object_delta(
+    objects: &mut OrdMap<ObjectName, usize>,
+    removed: Option<&LiveFile>,
+    added: Option<&LiveFile>,
+) {
+    if let Some(file) = removed {
+        for name in file.descriptor().object_names() {
+            let count = objects.get_mut(&name).expect("a live descriptor was indexed");
+            *count = tables_step::refcount_decrement(*count);
+            if tables_step::refcount_is_zero(*count) { objects.remove(&name); }
+        }
+    }
+    if let Some(file) = added {
+        for name in file.descriptor().object_names() { *objects.entry(name).or_default() += 1; }
     }
 }
 
@@ -125,7 +133,7 @@ pub(super) struct TableSlot {
 // stored page and top-level scalars, even when its body has been evicted.
 impl PartialEq for TableSlot {
     fn eq(&self, other: &Self) -> bool {
-        self.scalars == other.scalars && self.page == other.page
+        tables_step::table_slot_equal(self.scalars == other.scalars, self.page == other.page)
     }
 }
 
@@ -150,7 +158,7 @@ impl TopTables {
         self.slots.diff(&next.slots).filter_map(|change| match change {
             DiffItem::Add(table, _) | DiffItem::Remove(table, _) => Some(table),
             DiffItem::Update { old: (_, old), new: (table, new) } =>
-                (old.page != new.page).then_some(table),
+                tables_step::table_page_changed(old.page == new.page).then_some(table),
         })
     }
 
@@ -326,7 +334,11 @@ impl TopTables {
             let old = previous.as_ref().and_then(|body| Some((body, body.cat.leaves.by_prefix().get(prefix)?)));
             // A leaf whose files and lifetimes are the ones stored keeps its page.
             let same = old.is_some_and(|(_, old)| {
-                Arc::ptr_eq(old, leaf) || (old.live.ptr_eq(&leaf.live) && old.life.ptr_eq(&leaf.life))
+                tables_step::leaf_unchanged(
+                    Arc::ptr_eq(old, leaf),
+                    old.live.ptr_eq(&leaf.live),
+                    old.life.ptr_eq(&leaf.life),
+                )
             });
             let stored = old.and_then(|(body, _)| body.leaves.get(prefix).copied());
             leaves.insert(prefix.clone(), kept_or_named(same, stored, || root.name_page(&LeafPage::of(leaf)))?);
@@ -363,8 +375,10 @@ impl PublicationPages {
     /// The ordering point still compares its authenticated identity with the actual slot.
     pub fn hold_replacement(&mut self, catalog: &BoundedCatalog) {
         let Some(entry) = &self.entry else { return };
-        if catalog.database_id() == self.database && catalog.schema.entry(&entry.table) == Some(entry)
-            && let Some(body) = catalog.publication_body(&entry.table)
+        if tables_step::replacement_matches_catalog(
+            catalog.database_id() == self.database,
+            catalog.schema.entry(&entry.table) == Some(entry),
+        ) && let Some(body) = catalog.publication_body(&entry.table)
         {
             self.body = Some(body);
         }
@@ -392,11 +406,15 @@ impl BoundedCatalog {
     /// Certifies the live files of the complete local image, including a table that has no retained files to prune.
     /// It is no evidence that an older version is gone where the head names an archived run.
     pub async fn history_pruned_through(&self, horizon: Timestamp) -> Result<bool> {
-        if self.fold().read_floor() < horizon || !self.image_complete(self.frontier()) {
+        if !tables_step::history_floor_covers_horizon(
+            self.fold().read_floor().0,
+            horizon.0,
+            self.image_complete(self.frontier()),
+        ) {
             return Ok(false);
         }
         for table in self.tables() {
-            if self.pruned_through(table).is_none_or(|pruned| pruned < horizon)
+            if tables_step::table_needs_pruning_check(self.pruned_through(table).map(|t| t.0), horizon.0)
                 && !self.tries(table).await?.files().is_empty()
             {
                 return Ok(false);
@@ -437,29 +455,42 @@ impl BoundedCatalog {
     /// The current scalars, registry, successors and allocation sequence always win.
     pub fn publication_resident(&self, record: &rtdb_catalog::PublishRecord, pages: &PublicationPages) -> Option<Self> {
         let table = self.schema.table_of(record.publication().table_oid);
-        if self.database_id() != pages.database || table.and_then(|table| self.schema.entry(table)) != pages.entry.as_ref() {
+        if !tables_step::replacement_matches_catalog(
+            self.database_id() == pages.database,
+            table.and_then(|table| self.schema.entry(table)) == pages.entry.as_ref(),
+        ) {
             return None;
         }
         let mut next = self.clone();
         let Some(table) = table else { return Some(next) };
         if let Some(slot) = self.tables.get(table) && slot.body.is_none() {
-            let body = match self.tables.lookup_resident(table, &self.store, &self.cache) {
-                ResidentTable::Hit(body) => body,
-                ResidentTable::Absent | ResidentTable::Miss(_) => {
-                    let held = pages.body.as_ref()?;
-                    if held.key != self.store.cache_key(slot.page)
-                        || held.body.counts != slot.scalars.counts
-                    {
-                        return None;
-                    }
-                    Arc::clone(&held.body)
-                }
-            };
+            let body = self.resolve_publication_body(table, slot, pages)?;
             next.tables.clear_prepared();
             next.tables.prepared.insert(table.clone(), body);
         }
         if record.absorbs_erase_rewrite() { next.absorbed = pages.absorbed.clone(); }
         Some(next)
+    }
+
+    fn resolve_publication_body(
+        &self,
+        table: &TableRef,
+        slot: &TableSlot,
+        pages: &PublicationPages,
+    ) -> Option<Arc<TableBody>> {
+        match self.tables.lookup_resident(table, &self.store, &self.cache) {
+            ResidentTable::Hit(body) => Some(body),
+            ResidentTable::Absent | ResidentTable::Miss(_) => {
+                let held = pages.body.as_ref()?;
+                if !tables_step::publication_pin_matches(
+                    held.key == self.store.cache_key(slot.page),
+                    held.body.counts == slot.scalars.counts,
+                ) {
+                    return None;
+                }
+                Some(Arc::clone(&held.body))
+            }
+        }
     }
 
     pub(crate) async fn prepare_tables(&self, tables: &[TableRef]) -> Result<Self> {
@@ -479,7 +510,7 @@ impl BoundedCatalog {
     /// published root covers `covered`. The rest waits for the next root.
     pub async fn forgettable(&self, covered: Version) -> Result<Vec<(u32, Vec<ObjectName>)>> {
         let mut full: Vec<_> = self.tables.slots.iter()
-            .filter(|(_, slot)| slot.scalars.counts.retiring >= FORGOTTEN_FROM)
+            .filter(|(_, slot)| tables_step::table_retiring_eligible(slot.scalars.counts.retiring, FORGOTTEN_FROM))
             .map(|(table, slot)| (std::cmp::Reverse(slot.scalars.counts.retiring), table)).collect();
         full.sort_unstable();
         let mut found = Vec::new();
@@ -518,31 +549,45 @@ impl BoundedCatalog {
         let Some(archive) = head.cold_archive(table) else { return Ok(hot) };
         let mut all = Arc::try_unwrap(hot).map_err(|_| corrupt("Unexpected shared table projection"))?;
         for summary in &archive.manifests {
-            let manifest = rtdb_catalog::read_cold_manifest(&self.store.objects, &summary.manifest_key, &self.cache.reads).await?;
-            if manifest.summary(summary.manifest_key.clone())? != *summary {
-                return Err(corrupt("Cold erasure source differs from root"));
-            }
-            for entry in manifest.entries {
-                let source = entry.source.ok_or_else(|| corrupt("Missing cold erasure source"))?;
-                let original = Arc::new(source.file()?);
-                let rtdb_catalog::FollowedFile { file: followed, patched_by } = self.successors.follow(&original).await?;
-                let descriptor = source.read_through(followed)?;
-                descriptor.require_held_unit_evidence(table)?;
-                all.files.push(super::CatalogFile {
-                    meta: rtdb_catalog::file_meta(&original)?,
-                    metadata_followed: descriptor.metadata != original.metadata,
-                    patched_by,
-                    descriptor,
-                    first: entry.first.ok_or_else(|| corrupt("Missing cold first version"))?,
-                    admitted: if source.producer == self.root.database_id { source.admitted } else { Version(0) },
-                    producer: source.producer,
-                    source_catalog: source.source_catalog,
-                    capped_at: entry.trie_key.through(),
-                    tainted: true,
-                });
-            }
+            self.append_cold_manifest_entries(table, summary, &mut all).await?;
         }
         Ok(Arc::new(all))
+    }
+
+    async fn append_cold_manifest_entries(
+        &self,
+        table: &TableRef,
+        summary: &rtdb_catalog::ColdManifestSummary,
+        all: &mut TableTries,
+    ) -> Result<()> {
+        let manifest = rtdb_catalog::read_cold_manifest(&self.store.objects, &summary.manifest_key, &self.cache.reads).await?;
+        if manifest.summary(summary.manifest_key.clone())? != *summary {
+            return Err(corrupt("Cold erasure source differs from root"));
+        }
+        for entry in manifest.entries {
+            let source = entry.source.ok_or_else(|| corrupt("Missing cold erasure source"))?;
+            let original = Arc::new(source.file()?);
+            let rtdb_catalog::FollowedFile { file: followed, patched_by } = self.successors.follow(&original).await?;
+            let descriptor = source.read_through(followed)?;
+            descriptor.require_held_unit_evidence(table)?;
+            let admitted = Version(tables_step::cold_admitted_version(
+                source.producer == self.root.database_id,
+                source.admitted.0,
+            ));
+            all.files.push(super::CatalogFile {
+                meta: rtdb_catalog::file_meta(&original)?,
+                metadata_followed: descriptor.metadata != original.metadata,
+                patched_by,
+                descriptor,
+                first: entry.first.ok_or_else(|| corrupt("Missing cold first version"))?,
+                admitted,
+                producer: source.producer,
+                source_catalog: source.source_catalog,
+                capped_at: entry.trie_key.through(),
+                tainted: true,
+            });
+        }
+        Ok(())
     }
 
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
@@ -563,7 +608,9 @@ impl BoundedCatalog {
     /// only for a table it does not hold: every other view goes through [`Self::tries`], and no sync path ever shows a
     /// descriptor an erase replaced.
     pub fn resident_tries(&self, table: &TableRef) -> Option<Arc<TableTries>> {
-        if self.tables.get(table).is_some() && !self.successors.none_apply() { return None; }
+        if !tables_step::resident_tries_allowed(self.tables.get(table).is_some(), self.successors.none_apply()) {
+            return None;
+        }
         self.tries_as_published(table)
     }
 

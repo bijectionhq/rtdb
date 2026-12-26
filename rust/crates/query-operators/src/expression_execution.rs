@@ -19,7 +19,7 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{RuntimeSchema, invalid};
+use crate::{RuntimeSchema, expression_execution_step, invalid};
 
 pub trait ExpressionContext: BatchWork + Send {
     fn session_env(&self) -> &SessionEnv;
@@ -54,7 +54,10 @@ pub struct TokenCancellation<'a> {
 
 impl rtdb_lang::Cancellation for TokenCancellation<'_> {
     fn is_cancelled(&self) -> bool {
-        self.query.is_cancelled() || self.owner.is_cancelled()
+        expression_execution_step::token_cancellation_active(
+            self.query.is_cancelled(),
+            self.owner.is_cancelled(),
+        )
     }
 }
 
@@ -82,23 +85,36 @@ fn eval_context<'a>(
 pub fn constants_have_values(
     context: &dyn ExpressionContext, parameters: rtdb_eval::Parameters<'_>, constants: &[Expr],
 ) -> Result<bool> {
+    if !expression_execution_step::constants_have_work(constants.len()) {
+        return Ok(true);
+    }
     let schema = Schema::default();
     for constant in constants {
         context.check_cancelled()?;
-        let value = (|| {
-            let scope = rtdb_budget::allocation::AllocationScope::new(context.memory())?;
-            let cancellation = TokenCancellation { query: context.cancellation(), owner: context.owner_cancellation() };
-            let names = CatalogNamesAdapter { catalog: context.catalog(), scope: &scope };
-            let ctx = eval_context(context, &scope, &cancellation, &names);
-            let program = Program::bind_builtin(constant, &schema)?;
-            ProgramRun::new(&program, context.functions(), &parameters).eval_row(ExpressionRow::Values(&[]), &ctx)
-        })();
+        let value = eval_one_constant(context, &parameters, constant, &schema);
         if let Err(error) = value {
             context.check_cancelled()?;
-            return if rtdb_lang::is_of_a_row(&error) { Ok(false) } else { Err(error) };
+            return match expression_execution_step::constant_error_action(rtdb_lang::is_of_a_row(&error)) {
+                expression_execution_step::ConstantErrorAction::ReturnFalse => Ok(false),
+                expression_execution_step::ConstantErrorAction::PropagateError => Err(error),
+            };
         }
     }
     Ok(true)
+}
+
+fn eval_one_constant(
+    context: &dyn ExpressionContext,
+    parameters: &rtdb_eval::Parameters<'_>,
+    constant: &Expr,
+    schema: &Schema,
+) -> Result<Value> {
+    let scope = rtdb_budget::allocation::AllocationScope::new(context.memory())?;
+    let cancellation = TokenCancellation { query: context.cancellation(), owner: context.owner_cancellation() };
+    let names = CatalogNamesAdapter { catalog: context.catalog(), scope: &scope };
+    let ctx = eval_context(context, &scope, &cancellation, &names);
+    let program = Program::bind_builtin(constant, schema)?;
+    ProgramRun::new(&program, context.functions(), parameters).eval_row(ExpressionRow::Values(&[]), &ctx)
 }
 
 impl ExpressionExecution {
@@ -167,12 +183,18 @@ impl ExpressionExecution {
         batch: &ColumnBatch,
         config: crate::morsel::MorselConfig,
     ) -> Result<Vec<Option<bool>>> {
-        if let Some(truth) = crate::vectorized_filter::try_eval_truth_with_config(
+        let vectorized = crate::vectorized_filter::try_eval_truth_with_config(
             program, batch, self, config,
-        )? {
-            return Ok(truth);
+        )?;
+        match expression_execution_step::vector_eval_outcome(vectorized.is_some()) {
+            expression_execution_step::VectorEvalOutcome::UseVectorized => {
+                if let Some(truth) = vectorized { return Ok(truth); }
+                self.eval_program_truth_fallback(program, batch)
+            }
+            expression_execution_step::VectorEvalOutcome::FallbackRow => {
+                self.eval_program_truth_fallback(program, batch)
+            }
         }
-        self.eval_program_truth_fallback(program, batch)
     }
 
     pub fn eval_program_truth_fallback(
@@ -326,14 +348,19 @@ impl ExpressionExecution {
         builder: &mut rtdb_value::list_value::ListBuilder,
     ) -> Result<()> {
         let value = self.evaluate_invocation_row(scope, program, row).await?;
-        match value {
-            Value::List(list) | Value::FixedSizeList(list) => {
-                for item in list.view().iter() {
-                    builder.push(item.into_owned());
+        let is_list = matches!(value, Value::List(_) | Value::FixedSizeList(_));
+        match expression_execution_step::numeric_list_item_action(is_list) {
+            expression_execution_step::NumericListItemAction::AppendItems => {
+                if let Value::List(list) | Value::FixedSizeList(list) = value {
+                    for item in list.view().iter() {
+                        builder.push(item.into_owned());
+                    }
                 }
                 Ok(())
             }
-            _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Numeric list constructor requires a list result")),
+            expression_execution_step::NumericListItemAction::RejectNonList => {
+                Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Numeric list constructor requires a list result"))
+            }
         }
     }
 }
@@ -349,6 +376,9 @@ impl RowInput for OuterInput {
         index: usize,
         scope: Option<&rtdb_budget::allocation::AllocationScope>,
     ) -> Result<Option<Value>> {
+        if !expression_execution_step::outer_column_in_bounds(index, self.batch.columns.len()) {
+            return Ok(None);
+        }
         self.batch
             .columns
             .get(index)
@@ -357,10 +387,16 @@ impl RowInput for OuterInput {
     }
 
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
+        if !expression_execution_step::outer_column_in_bounds(index, self.batch.columns.len()) {
+            return None;
+        }
         self.batch.columns.get(index)?.expression_cell(self.row)
     }
 
     fn arrow_backing(&self, index: usize) -> Option<&Arc<MemoryReservation>> {
+        if !expression_execution_step::outer_column_in_bounds(index, self.batch.columns.len()) {
+            return None;
+        }
         let column = self.batch.columns.get(index)?;
         Some(column.funded_arrow_cell(self.row, self.batch.column_reservation(index))??.owner)
     }
@@ -388,7 +424,9 @@ impl OuterRows {
     }
 
     pub fn empty(memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let reservation = memory.reserve(256)?;
+        let bytes = expression_execution_step::outer_rows_reservation_bytes(1)
+            .ok_or_else(outer_bindings_size)?;
+        let reservation = memory.reserve(bytes)?;
         Ok(Arc::new(Self {
             frame: None,
             len: 0,
@@ -402,10 +440,12 @@ impl OuterRows {
         input: OuterInput,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
-        let len = self.len.checked_add(1).ok_or_else(|| {
+        let len = expression_execution_step::outer_rows_next_len(self.len).ok_or_else(|| {
             invalid(crate::errors::OUTER_SIZE, "Outer row bindings exceed addressable memory")
         })?;
-        let reservation = memory.reserve(256)?;
+        let bytes = expression_execution_step::outer_rows_reservation_bytes(1)
+            .ok_or_else(outer_bindings_size)?;
+        let reservation = memory.reserve(bytes)?;
         let frame = OuterFrame {
             schema: Arc::clone(schema),
             input,
@@ -438,13 +478,18 @@ impl ParameterValues for ExpressionInputs<'_> {
     }
 
     fn correlated_value(&self, depth: usize, id: ColumnId) -> Result<Option<Value>> {
-        let Some(frame) = self.outer.frames().nth(depth) else {
+        if !expression_execution_step::correlated_depth_in_bounds(depth, self.outer.len) {
             return Ok(None);
-        };
-        let Some(position) = frame.schema.schema().position(id) else {
-            return Ok(None);
-        };
-        RowInput::value(&frame.input, position, None)
+        }
+        let frame = self.outer.frames().nth(depth);
+        let position = frame.and_then(|f| f.schema.schema().position(id));
+        match expression_execution_step::correlated_lookup_step(frame.is_some(), position) {
+            expression_execution_step::CorrelatedLookupStep::Missing => Ok(None),
+            expression_execution_step::CorrelatedLookupStep::ReadColumn(pos) => match frame {
+                Some(f) => RowInput::value(&f.input, pos, None),
+                None => Ok(None),
+            },
+        }
     }
 }
 

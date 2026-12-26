@@ -11,6 +11,9 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use rtdb_blob::ScopedKey;
 use rtdb_read_tiers::{PoolId, cache::CacheBudget, cache_step::{Found, serves}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cache_step;
+
 #[derive(Clone)]
 pub struct CacheLease {
     allocation: Arc<RetainedBytes>,
@@ -34,16 +37,23 @@ pub struct DecodedLease {
 
 impl DecodedLease {
     pub fn admits(&self, pool: &BufferPool, key: &ObjectKey) -> bool {
+        let here = cache_step::decoded_lease_here(
+            self.pool == pool.id,
+            self.unit == *key,
+            self.budget.ptr_eq(&Arc::downgrade(&pool.budget)),
+        );
         serves(Found {
             live: self.lease.live(),
-            here: self.pool == pool.id && self.unit == *key && self.budget.ptr_eq(&Arc::downgrade(&pool.budget)),
+            here,
             // A caller asks for no digest here, and `publish` compares the count of erases.
             asked: true, unrevoked: true,
         })
     }
 
     pub fn publish(&self, pool: &BufferPool, key: &ObjectKey, insert: impl FnOnce()) {
-        if self.admits(pool, key) && self.lease.on_expiry(&self.evict) {
+        let admitted = self.admits(pool, key);
+        let armed = admitted && self.lease.on_expiry(&self.evict);
+        if cache_step::decoded_lease_should_publish(admitted, armed) {
             pool.budget.publish_if_current(self.generation, || self.lease.live(), insert);
         }
     }
@@ -60,23 +70,22 @@ impl CacheLease {
 
     #[allow(clippy::indexing_slicing, reason = "A lease begins as its whole allocation, and `slice` checks each narrower range.")]
     pub fn as_slice(&self) -> &[u8] { &self.allocation.as_slice()[self.range.clone()] }
-    pub fn is_partial_allocation(&self) -> bool { self.range.len() != self.allocation.len() }
+    pub fn is_partial_allocation(&self) -> bool { cache_step::is_partial_slice(self.range.len(), self.allocation.len()) }
 
     /// The slice retains the entire allocation and its byte reservation.
     pub fn slice(&self, range: Range<usize>) -> Result<Self> {
-        if range.start > range.end || range.end > self.range.len() {
+        let Some((start, end)) = cache_step::subslice_bounds(self.range.start, self.range.len(), range.start, range.end) else {
             return Err(Error::InvalidRange {
                 key: "cache lease".into(), start: range.start as u64,
                 end: range.end as u64, length: self.range.len() as u64,
             });
-        }
-        Ok(Self { allocation: self.allocation.clone(), decoded: self.decoded.clone(), range: self.range.start + range.start..self.range.start + range.end })
+        };
+        Ok(Self { allocation: self.allocation.clone(), decoded: self.decoded.clone(), range: start..end })
     }
 }
 
 fn range_length(key: &ObjectKey, range: &Range<u64>, length: u64) -> Result<usize> {
-    range.end.checked_sub(range.start).filter(|_| range.end <= length)
-        .and_then(|bytes| usize::try_from(bytes).ok())
+    cache_step::checked_range_length(range.start, range.end, length)
         .ok_or_else(|| Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length })
 }
 
@@ -144,17 +153,16 @@ impl Default for ScanTiming {
 
 impl ScanTiming {
     fn observe(&self, len: usize, elapsed: std::time::Duration) {
-        let micros = u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX).max(1);
-        let (estimate, sample) = if len <= 64 * 1024 {
-            (&self.latency_micros, micros.clamp(50, 200_000))
+        let micros = cache_step::scan_micros_floor(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX));
+        let (estimate, sample) = if cache_step::is_small_scan_sample(len) {
+            (&self.latency_micros, cache_step::clamp_latency_sample(micros))
         } else {
             let latency = self.latency_micros.load(Ordering::Relaxed);
-            let rate = (len as u64).saturating_mul(1000) / micros.saturating_sub(latency).max(100);
-            (&self.bytes_per_millisecond, rate.clamp(1024, 512 * 1024))
+            (&self.bytes_per_millisecond, cache_step::scan_rate_sample(len as u64, micros, latency))
         };
         let mut old = estimate.load(Ordering::Relaxed);
         loop {
-            let next = (old * 7 + sample) / 8;
+            let next = cache_step::ewma_step(old, sample);
             match estimate.compare_exchange_weak(old, next, Ordering::Relaxed, Ordering::Relaxed) {
                 Ok(_) => break,
                 Err(current) => old = current,
@@ -168,7 +176,7 @@ impl ScanTiming {
         }
         let latency = self.latency_micros.load(Ordering::Relaxed);
         let rate = self.bytes_per_millisecond.load(Ordering::Relaxed);
-        (latency * rate / 2000).clamp(8192, 256 * 1024)
+        cache_step::merge_gap_bytes(latency, rate)
     }
 }
 
@@ -302,7 +310,7 @@ impl BufferPool {
 
     /// Whether `other` is the same logical buffer pool (including context-bound views of it).
     pub fn same_pool(&self, other: &Self) -> bool {
-        self.id == other.id && Arc::ptr_eq(&self.budget, &other.budget)
+        cache_step::same_logical_pool(self.id == other.id, Arc::ptr_eq(&self.budget, &other.budget))
     }
 
     pub fn retained_bytes(&self) -> usize { self.budget.retained_bytes() }
@@ -389,7 +397,7 @@ impl BufferPool {
     }
 
     pub async fn scan_known_range(&self, key: &ObjectKey, length: u64, range: Range<u64>, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        if range.start > range.end || range.end > length {
+        if !cache_step::scan_known_range_valid(range.start, range.end, length) {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
         let started = self.budget.monotonic().now();

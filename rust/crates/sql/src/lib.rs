@@ -5,6 +5,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod bind;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bind_step;
 mod column_bindings;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scoping;

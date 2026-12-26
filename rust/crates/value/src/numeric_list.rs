@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, Decimal32Array, Decimal64Array, Decimal128Arr
 use arrow_buffer::{ScalarBuffer, i256};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 
-use crate::{column_scalar::column_scalar, decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value, decimal_arrow::*};
+use crate::{column_scalar::column_scalar, decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, numeric_list_step, value::Value, decimal_arrow::*};
 
 #[derive(Clone, Debug)]
 pub struct NumericList {
@@ -43,46 +43,58 @@ impl NumericList {
     }
 }
 
-#[allow(clippy::expect_used, reason = "Only the element types change, to ones of the same width; keeping the unsigned layout would be a wrong answer.")]
 pub(crate) fn signed_layout(field: &Field, array: &ArrayRef) -> Option<(Field, ArrayRef)> {
     macro_rules! reinterpret {
-        ($source:ty, $target:ty) => {
-            {
+        ($source:ty, $target:ty) => {{
             let source = array.as_any().downcast_ref::<$source>()?;
             let values = ScalarBuffer::from(source.values().inner().clone());
             Arc::new(<$target>::new(values, source.nulls().cloned()))
-        }
-        };
+        }};
     }
     let signed: ArrayRef = match field.data_type() {
         DataType::UInt8 => reinterpret!(UInt8Array, Int8Array),
         DataType::UInt16 => reinterpret!(UInt16Array, Int16Array),
         DataType::UInt32 => reinterpret!(UInt32Array, Int32Array),
         DataType::UInt64 => reinterpret!(UInt64Array, Int64Array),
-        DataType::Union(fields, UnionMode::Dense) => {
-            if !fields.iter().any(|(_, field)| matches!(field.data_type(),
-                DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64)) {
-                return None;
-            }
-            let union = array.as_any().downcast_ref::<UnionArray>()?;
-            let mut ids = Vec::with_capacity(fields.len());
-            let mut signed_fields = Vec::with_capacity(fields.len());
-            let mut children = Vec::with_capacity(fields.len());
-            for (id, field) in fields.iter() {
-                let child = union.child(id);
-                let (field, child) = signed_layout(field, child)
-                    .unwrap_or_else(|| (field.as_ref().clone(), Arc::clone(child)));
-                ids.push(id);
-                signed_fields.push(field);
-                children.push(child);
-            }
-            let fields = UnionFields::try_new(ids, signed_fields).expect("valid union fields retain their tags");
-            Arc::new(UnionArray::try_new(fields, union.type_ids().clone(), union.offsets().cloned(), children)
-                .expect("integer reinterpretation preserves child lengths"))
-        }
+        DataType::Union(fields, UnionMode::Dense) => signed_union_layout(fields, array)?,
         _ => return None,
     };
     Some((field.clone().with_data_type(signed.data_type().clone()), signed))
+}
+
+#[allow(clippy::expect_used, reason = "Only the element types change, to ones of the same width; keeping the unsigned layout would be a wrong answer.")]
+fn signed_union_layout(fields: &UnionFields, array: &ArrayRef) -> Option<ArrayRef> {
+    if !fields.iter().any(|(_, field)| is_unsigned_int_type(field.data_type())) {
+        return None;
+    }
+    let union = array.as_any().downcast_ref::<UnionArray>()?;
+    let mut ids = Vec::with_capacity(fields.len());
+    let mut signed_fields = Vec::with_capacity(fields.len());
+    let mut children = Vec::with_capacity(fields.len());
+    for (id, field) in fields.iter() {
+        let child = union.child(id);
+        let (field, child) = match signed_layout(field, child) {
+            Some(pair) => pair,
+            None => (field.as_ref().clone(), Arc::clone(child)),
+        };
+        ids.push(id);
+        signed_fields.push(field);
+        children.push(child);
+    }
+    let fields = UnionFields::try_new(ids, signed_fields).expect("valid union fields retain their tags");
+    Some(Arc::new(UnionArray::try_new(fields, union.type_ids().clone(), union.offsets().cloned(), children)
+        .expect("integer reinterpretation preserves child lengths")))
+}
+
+fn is_unsigned_int_type(ty: &DataType) -> bool {
+    matches!(ty, DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64)
+}
+
+fn is_numeric_primitive_type(ty: &DataType) -> bool {
+    matches!(ty,
+        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
+        | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
+        | DataType::Float16 | DataType::Float32 | DataType::Float64)
 }
 
 pub(crate) fn supported(field: &Field) -> bool {
@@ -92,17 +104,18 @@ pub(crate) fn supported(field: &Field) -> bool {
     supported_scalar(field, false)
 }
 
+fn supported_decimal_metadata(field: &Field, allow_annotations: bool) -> bool {
+    !matches!(field.data_type(), DataType::Dictionary(_, _))
+        && (allow_annotations || field.metadata().keys().all(|key| matches!(key.as_str(), INTERNAL_DECIMAL_SCALE_KEY | INTERNAL_DECIMAL_PRECISION_KEY)))
+}
+
 fn supported_scalar(field: &Field, allow_annotations: bool) -> bool {
     if !inert_metadata(field) { return false; }
     if decimal_parameters(field.data_type()).is_some() {
-        return !matches!(field.data_type(), DataType::Dictionary(_, _))
-            && (allow_annotations || field.metadata().keys().all(|key| matches!(key.as_str(), INTERNAL_DECIMAL_SCALE_KEY | INTERNAL_DECIMAL_PRECISION_KEY)));
+        return supported_decimal_metadata(field, allow_annotations);
     }
     if field.data_type() == &DataType::Null { return field.is_nullable(); }
-    (allow_annotations || field.metadata().is_empty()) && matches!(field.data_type(),
-        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
-        | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
-        | DataType::Float16 | DataType::Float32 | DataType::Float64)
+    (allow_annotations || field.metadata().is_empty()) && is_numeric_primitive_type(field.data_type())
 }
 
 pub(crate) fn numeric_input(field: &Field) -> bool {
@@ -129,8 +142,9 @@ pub(crate) fn observed_numeric_type(field: &Field, array: &dyn Array) -> Logical
         return observed_union_type(fields, array.as_union(), scalar_type);
     } else if !array.is_empty() {
         let nulls = if array.data_type() == &DataType::Null { array.len() } else { array.null_count() };
-        if nulls < array.len() { types.push(scalar_type(field)); }
-        if nulls > 0 { types.push(LogicalType::Null); }
+        let (has_non_null, has_null) = numeric_list_step::scalar_observed_flags(array.len(), nulls);
+        if has_non_null { types.push(scalar_type(field)); }
+        if has_null { types.push(LogicalType::Null); }
     }
     LogicalType::join_all(&types)
 }
@@ -144,19 +158,35 @@ pub(crate) fn observed_union_type(
     let mut absent = false;
     let mut remaining = fields.iter().filter(|(_, field)| field.data_type() != &DataType::Null).count();
     for (&tag, &offset) in array.type_ids().iter().zip(array.offsets().expect("dense offsets").iter()) {
-        let id = tag as usize;
-        if present[id] && absent { continue; }
-        let child = array.child(tag);
-        if child.data_type() == &DataType::Null || child.is_null(offset as usize) {
-            if !std::mem::replace(&mut absent, true) { types.push(LogicalType::Null); }
-        } else if !std::mem::replace(&mut present[id], true) {
-            let (_, field) = fields.iter().find(|(id, _)| *id == tag).expect("union tag");
-            types.push(leg_type(field));
-            remaining -= 1;
-        }
-        if remaining == 0 && absent { break; }
+        record_union_leg(fields, array, &leg_type, tag, offset, &mut present, &mut absent, &mut remaining, &mut types);
+        if numeric_list_step::union_scan_done(remaining, absent) { break; }
     }
     LogicalType::join_all(&types)
+}
+
+#[allow(clippy::expect_used, clippy::indexing_slicing, reason = "The array is a dense union of these fields, and Arrow allows no negative tag.")]
+#[expect(clippy::too_many_arguments, reason = "Per-row dense union leg observer updating scan state")]
+fn record_union_leg(
+    fields: &UnionFields,
+    array: &UnionArray,
+    leg_type: &impl Fn(&Field) -> LogicalType,
+    tag: i8,
+    offset: i32,
+    present: &mut [bool; 128],
+    absent: &mut bool,
+    remaining: &mut usize,
+    types: &mut Vec<LogicalType>,
+) {
+    let id = tag as usize;
+    if present[id] && *absent { return; }
+    let child = array.child(tag);
+    if child.data_type() == &DataType::Null || child.is_null(offset as usize) {
+        if !std::mem::replace(absent, true) { types.push(LogicalType::Null); }
+    } else if !std::mem::replace(&mut present[id], true) {
+        let (_, field) = fields.iter().find(|(id, _)| *id == tag).expect("union tag");
+        types.push(leg_type(field));
+        *remaining -= 1;
+    }
 }
 
 /// A numeric component read directly from a primitive buffer or an active dense union leg.
@@ -171,33 +201,88 @@ pub enum NumericCell {
 
 impl NumericCell {
     pub fn from_value(value: &Value) -> Option<Self> {
+        Self::from_signed_value(value)
+            .or_else(|| Self::from_unsigned_value(value))
+            .or_else(|| Self::from_float_or_decimal_value(value))
+    }
+
+    fn from_signed_value(value: &Value) -> Option<Self> {
         Some(match value {
             Value::Null => Self::Null,
-            Value::I8(v) => Self::I8(*v), Value::I16(v) => Self::I16(*v),
-            Value::I32(v) => Self::I32(*v), Value::I64(v) => Self::I64(*v),
-            Value::U8(v) => Self::U8(*v), Value::U16(v) => Self::U16(*v),
-            Value::U32(v) => Self::U32(*v), Value::U64(v) => Self::U64(*v),
-            Value::F16(v) => Self::F16(*v), Value::F32(v) => Self::F32(*v), Value::F64(v) => Self::F64(*v),
+            Value::I8(v) => Self::I8(*v),
+            Value::I16(v) => Self::I16(*v),
+            Value::I32(v) => Self::I32(*v),
+            Value::I64(v) => Self::I64(*v),
+            _ => return None,
+        })
+    }
+
+    fn from_unsigned_value(value: &Value) -> Option<Self> {
+        Some(match value {
+            Value::U8(v) => Self::U8(*v),
+            Value::U16(v) => Self::U16(*v),
+            Value::U32(v) => Self::U32(*v),
+            Value::U64(v) => Self::U64(*v),
+            _ => return None,
+        })
+    }
+
+    fn from_float_or_decimal_value(value: &Value) -> Option<Self> {
+        Some(match value {
+            Value::F16(v) => Self::F16(*v),
+            Value::F32(v) => Self::F32(*v),
+            Value::F64(v) => Self::F64(*v),
             Value::Decimal(v) => {
-                if !matches!(v.bit_width, 32 | 64 | 128 | 256) || v.unscaled.len() != usize::from(v.bit_width / 8) { return None; }
+                if !numeric_list_step::decimal_unscaled_len_valid(v.bit_width, v.unscaled.len()) { return None; }
                 Self::Decimal(extend_coefficient(&v.unscaled), DecimalParameters { precision: v.precision, scale: v.scale, bit_width: v.bit_width })
             }
             _ => return None,
         })
     }
 
-    #[allow(clippy::indexing_slicing, reason = "A decimal cell is 32, 64, 128 or 256 bits wide.")]
     pub fn into_value(self) -> Value {
-        match self {
+        if let Some(value) = self.into_signed_value() { return value; }
+        if let Some(value) = self.into_unsigned_value() { return value; }
+        self.into_float_or_decimal_value()
+    }
+
+    fn into_signed_value(self) -> Option<Value> {
+        Some(match self {
             Self::Null => Value::Null,
-            Self::I8(v) => Value::I8(v), Self::I16(v) => Value::I16(v),
-            Self::I32(v) => Value::I32(v), Self::I64(v) => Value::I64(v),
-            Self::U8(v) => Value::U8(v), Self::U16(v) => Value::U16(v),
-            Self::U32(v) => Value::U32(v), Self::U64(v) => Value::U64(v),
-            Self::F16(v) => Value::F16(v), Self::F32(v) => Value::F32(v), Self::F64(v) => Value::F64(v),
-            Self::Decimal(bytes, p) => Value::Decimal(DecimalValue {
-                unscaled: bytes[32 - usize::from(p.bit_width / 8)..].to_vec(), precision: p.precision, scale: p.scale, bit_width: p.bit_width,
-            }),
+            Self::I8(v) => Value::I8(v),
+            Self::I16(v) => Value::I16(v),
+            Self::I32(v) => Value::I32(v),
+            Self::I64(v) => Value::I64(v),
+            _ => return None,
+        })
+    }
+
+    fn into_unsigned_value(self) -> Option<Value> {
+        Some(match self {
+            Self::U8(v) => Value::U8(v),
+            Self::U16(v) => Value::U16(v),
+            Self::U32(v) => Value::U32(v),
+            Self::U64(v) => Value::U64(v),
+            _ => return None,
+        })
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "A decimal cell is 32, 64, 128 or 256 bits wide.")]
+    fn into_float_or_decimal_value(self) -> Value {
+        match self {
+            Self::F16(v) => Value::F16(v),
+            Self::F32(v) => Value::F32(v),
+            Self::F64(v) => Value::F64(v),
+            Self::Decimal(bytes, p) => {
+                let start = match numeric_list_step::decimal_suffix_start(p.bit_width) {
+                    Some(s) => s,
+                    None => 0,
+                };
+                Value::Decimal(DecimalValue {
+                    unscaled: bytes[start..].to_vec(), precision: p.precision, scale: p.scale, bit_width: p.bit_width,
+                })
+            }
+            _ => Value::Null,
         }
     }
 
@@ -229,21 +314,33 @@ impl NumericCell {
     }
 
     pub fn scalar_type(self) -> Option<ScalarType> {
+        self.int_scalar_type().or_else(|| self.float_or_decimal_scalar_type())
+    }
+
+    fn int_scalar_type(self) -> Option<ScalarType> {
         Some(match self {
-            Self::Null => return None,
             Self::I8(..) => ScalarType::I8, Self::I16(..) => ScalarType::I16,
             Self::I32(..) => ScalarType::I32, Self::I64(..) => ScalarType::I64,
             Self::U8(..) => ScalarType::U8, Self::U16(..) => ScalarType::U16,
             Self::U32(..) => ScalarType::U32, Self::U64(..) => ScalarType::U64,
-            Self::F16(..) => ScalarType::F16, Self::F32(..) => ScalarType::F32, Self::F64(..) => ScalarType::F64,
+            _ => return None,
+        })
+    }
+
+    fn float_or_decimal_scalar_type(self) -> Option<ScalarType> {
+        Some(match self {
+            Self::F16(..) => ScalarType::F16,
+            Self::F32(..) => ScalarType::F32,
+            Self::F64(..) => ScalarType::F64,
             Self::Decimal(_, p) => ScalarType::Decimal { precision: p.precision, scale: p.scale, bit_width: p.bit_width },
+            _ => return None,
         })
     }
 }
 
 #[allow(clippy::indexing_slicing, reason = "Every caller passes 4, 8, 16 or 32 bytes.")]
 fn extend_coefficient(bytes: &[u8]) -> [u8; 32] {
-    let mut extended = [if bytes[0] & 128 == 0 { 0 } else { 255 }; 32];
+    let mut extended = [numeric_list_step::extend_sign_fill_byte(bytes[0]); 32];
     extended[32 - bytes.len()..].copy_from_slice(bytes);
     extended
 }
@@ -257,19 +354,19 @@ pub struct NumericSpan<'a> {
 
 impl<'a> NumericSpan<'a> {
     pub fn new(field: &'a Field, array: &'a dyn Array, range: Range<usize>) -> Option<Self> {
-        (field.data_type() == array.data_type() && numeric_input(field) && range.start <= range.end && range.end <= array.len())
-            .then_some(Self { field, array, range })
+        numeric_list_step::span_bounds_valid(
+            field.data_type() == array.data_type(),
+            numeric_input(field),
+            range.start,
+            range.end,
+            array.len(),
+        ).then_some(Self { field, array, range })
     }
 
     /// Opens the selected numeric positions of a child that also has other logical legs.
     pub fn selected(field: &'a Field, array: &'a dyn Array, range: Range<usize>) -> Option<Self> {
         if let Some(span) = Self::new(field, array, range.clone()) { return Some(span); }
-        if field.data_type() != array.data_type() || range.start > range.end || range.end > array.len()
-            || !matches!(field.data_type(), DataType::Union(_, UnionMode::Dense) | DataType::RunEndEncoded(..))
-            || !inert_metadata(field)
-        {
-            return None;
-        }
+        if !selected_composite_header_valid(field, array, &range) { return None; }
         range.clone().all(|index| {
             let (field, _, _) = numeric_position(field, array, index);
             supported_scalar(field, true)
@@ -281,19 +378,30 @@ impl<'a> NumericSpan<'a> {
     pub fn is_empty(&self) -> bool { self.range.is_empty() }
 
     pub fn slice(mut self, offset: usize, count: usize) -> Option<Self> {
-        if offset.checked_add(count)? > self.len() { return None; }
-        self.range.start += offset;
-        self.range.end = self.range.start + count;
+        let (start, end) = numeric_list_step::span_slice_range(self.range.start, self.len(), offset, count)?;
+        self.range = start..end;
         Some(self)
     }
 
     pub fn get(&self, index: usize) -> Option<NumericCell> {
-        (index < self.range.len()).then(|| read_number(self.field, self.array, self.range.start + index))
+        numeric_list_step::span_index_in_bounds(index, self.range.len())
+            .then(|| read_number(self.field, self.array, self.range.start + index))
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = NumericCell> + '_ {
         self.range.clone().map(|index| read_number(self.field, self.array, index))
     }
+}
+
+fn selected_composite_header_valid(field: &Field, array: &dyn Array, range: &Range<usize>) -> bool {
+    let composite = matches!(field.data_type(), DataType::Union(_, UnionMode::Dense) | DataType::RunEndEncoded(..));
+    numeric_list_step::span_bounds_valid(
+        field.data_type() == array.data_type(),
+        composite && inert_metadata(field),
+        range.start,
+        range.end,
+        array.len(),
+    )
 }
 
 #[allow(clippy::expect_used, reason = "Callers pass a field that `supported_scalar` took, whose other types are decimals with checked parameters.")]
@@ -332,27 +440,51 @@ fn numeric_position<'a>(mut field: &'a Field, mut array: &'a dyn Array, mut inde
     }
 }
 
-#[allow(clippy::expect_used, clippy::unreachable, reason = "`supported` or `numeric_input` took the field, and the array has its type.")]
 fn read_number(field: &Field, array: &dyn Array, index: usize) -> NumericCell {
-    use NumericCell as N;
     let (field, array, index) = numeric_position(field, array, index);
-    if array.is_null(index) { return N::Null; }
+    if array.is_null(index) || field.data_type() == &DataType::Null { return NumericCell::Null; }
+    if let Some(cell) = read_signed_int(field.data_type(), array, index) { return cell; }
+    if let Some(cell) = read_unsigned_int(field.data_type(), array, index) { return cell; }
+    read_float_or_decimal(field, array, index)
+}
+
+#[allow(clippy::expect_used, reason = "`supported` or `numeric_input` took the field, and the array has its type.")]
+fn read_signed_int(ty: &DataType, array: &dyn Array, index: usize) -> Option<NumericCell> {
+    macro_rules! cell {
+        ($array:ty) => { array.as_any().downcast_ref::<$array>().expect("validated numeric storage").value(index) };
+    }
+    Some(match ty {
+        DataType::Int8 => NumericCell::I8(cell!(Int8Array)),
+        DataType::Int16 => NumericCell::I16(cell!(Int16Array)),
+        DataType::Int32 => NumericCell::I32(cell!(Int32Array)),
+        DataType::Int64 => NumericCell::I64(cell!(Int64Array)),
+        _ => return None,
+    })
+}
+
+#[allow(clippy::expect_used, reason = "`supported` or `numeric_input` took the field, and the array has its type.")]
+fn read_unsigned_int(ty: &DataType, array: &dyn Array, index: usize) -> Option<NumericCell> {
+    macro_rules! cell {
+        ($array:ty) => { array.as_any().downcast_ref::<$array>().expect("validated numeric storage").value(index) };
+    }
+    Some(match ty {
+        DataType::UInt8 => NumericCell::U8(cell!(UInt8Array)),
+        DataType::UInt16 => NumericCell::U16(cell!(UInt16Array)),
+        DataType::UInt32 => NumericCell::U32(cell!(UInt32Array)),
+        DataType::UInt64 => NumericCell::U64(cell!(UInt64Array)),
+        _ => return None,
+    })
+}
+
+#[allow(clippy::expect_used, clippy::unreachable, reason = "`supported` or `numeric_input` took the field, and the array has its type.")]
+fn read_float_or_decimal(field: &Field, array: &dyn Array, index: usize) -> NumericCell {
     macro_rules! cell {
         ($array:ty) => { array.as_any().downcast_ref::<$array>().expect("validated numeric storage").value(index) };
     }
     match field.data_type() {
-        DataType::Null => N::Null,
-        DataType::Int8 => N::I8(cell!(Int8Array)),
-        DataType::UInt8 => N::U8(cell!(UInt8Array)),
-        DataType::Int16 => N::I16(cell!(Int16Array)),
-        DataType::UInt16 => N::U16(cell!(UInt16Array)),
-        DataType::Int32 => N::I32(cell!(Int32Array)),
-        DataType::UInt32 => N::U32(cell!(UInt32Array)),
-        DataType::Int64 => N::I64(cell!(Int64Array)),
-        DataType::UInt64 => N::U64(cell!(UInt64Array)),
-        DataType::Float16 => N::F16(cell!(Float16Array).to_bits()),
-        DataType::Float32 => N::F32(cell!(Float32Array)),
-        DataType::Float64 => N::F64(cell!(Float64Array)),
+        DataType::Float16 => NumericCell::F16(cell!(Float16Array).to_bits()),
+        DataType::Float32 => NumericCell::F32(cell!(Float32Array)),
+        DataType::Float64 => NumericCell::F64(cell!(Float64Array)),
         ty => {
             let params = decimal_field_parameters(field).expect("validated numeric decimal").expect("numeric decimal");
             let unscaled = match ty {
@@ -362,7 +494,7 @@ fn read_number(field: &Field, array: &dyn Array, index: usize) -> NumericCell {
                 DataType::Decimal256(..) => cell!(Decimal256Array).to_be_bytes(),
                 _ => unreachable!(),
             };
-            N::Decimal(unscaled, params)
+            NumericCell::Decimal(unscaled, params)
         }
     }
 }
@@ -382,38 +514,115 @@ fn decimal_field(params: DecimalParameters) -> Option<Field> {
 }
 
 fn primitive_type(value: NumericCell) -> Option<(&'static str, DataType)> {
-    use NumericCell::*;
+    primitive_signed_type(value)
+        .or_else(|| primitive_unsigned_type(value))
+        .or_else(|| primitive_float_type(value))
+}
+
+fn primitive_signed_type(value: NumericCell) -> Option<(&'static str, DataType)> {
     Some(match value {
-        Null => ("null", DataType::Null),
-        I8(_) => ("i8", DataType::Int8), U8(_) => ("u8", DataType::UInt8),
-        I16(_) => ("i16", DataType::Int16), U16(_) => ("u16", DataType::UInt16),
-        I32(_) => ("i32", DataType::Int32), U32(_) => ("u32", DataType::UInt32),
-        I64(_) => ("i64", DataType::Int64), U64(_) => ("u64", DataType::UInt64),
-        F16(_) => ("f16", DataType::Float16), F32(_) => ("f32", DataType::Float32), F64(_) => ("f64", DataType::Float64),
-        Decimal(..) => return None,
+        NumericCell::Null => ("null", DataType::Null),
+        NumericCell::I8(_) => ("i8", DataType::Int8),
+        NumericCell::I16(_) => ("i16", DataType::Int16),
+        NumericCell::I32(_) => ("i32", DataType::Int32),
+        NumericCell::I64(_) => ("i64", DataType::Int64),
+        _ => return None,
+    })
+}
+
+fn primitive_unsigned_type(value: NumericCell) -> Option<(&'static str, DataType)> {
+    Some(match value {
+        NumericCell::U8(_) => ("u8", DataType::UInt8),
+        NumericCell::U16(_) => ("u16", DataType::UInt16),
+        NumericCell::U32(_) => ("u32", DataType::UInt32),
+        NumericCell::U64(_) => ("u64", DataType::UInt64),
+        _ => return None,
+    })
+}
+
+fn primitive_float_type(value: NumericCell) -> Option<(&'static str, DataType)> {
+    Some(match value {
+        NumericCell::F16(_) => ("f16", DataType::Float16),
+        NumericCell::F32(_) => ("f32", DataType::Float32),
+        NumericCell::F64(_) => ("f64", DataType::Float64),
+        _ => return None,
     })
 }
 
 fn append(builder: &mut dyn ArrayBuilder, value: NumericCell) -> Option<()> {
-    use NumericCell::*;
+    match value {
+        NumericCell::Null | NumericCell::I8(_) | NumericCell::I16(_) | NumericCell::I32(_) | NumericCell::I64(_) => {
+            append_signed_int(builder, value)
+        }
+        NumericCell::U8(_) | NumericCell::U16(_) | NumericCell::U32(_) | NumericCell::U64(_) => {
+            append_unsigned_int(builder, value)
+        }
+        NumericCell::F16(_) | NumericCell::F32(_) | NumericCell::F64(_) => append_float(builder, value),
+        NumericCell::Decimal(bytes, params) => append_decimal(builder, bytes, params),
+    }
+}
+
+fn append_signed_int(builder: &mut dyn ArrayBuilder, value: NumericCell) -> Option<()> {
     macro_rules! push {
         ($builder:ty,$value:expr) => { builder.as_any_mut().downcast_mut::<$builder>()?.append_value($value) };
     }
     match value {
-        Null => builder.as_any_mut().downcast_mut::<NullBuilder>()?.append_null(),
-        I8(value) => push!(Int8Builder,value), U8(value) => push!(UInt8Builder,value),
-        I16(value) => push!(Int16Builder,value), U16(value) => push!(UInt16Builder,value),
-        I32(value) => push!(Int32Builder,value), U32(value) => push!(UInt32Builder,value),
-        I64(value) => push!(Int64Builder,value), U64(value) => push!(UInt64Builder,value),
-        F16(value) => push!(Float16Builder,half::f16::from_bits(value)),
-        F32(value) => push!(Float32Builder,value), F64(value) => push!(Float64Builder,value),
-        Decimal(bytes, params) => match params.bit_width {
-            32 => push!(Decimal32Builder,i32::from_be_bytes(bytes[28..].try_into().ok()?)),
-            64 => push!(Decimal64Builder,i64::from_be_bytes(bytes[24..].try_into().ok()?)),
-            128 => push!(Decimal128Builder,i128::from_be_bytes(bytes[16..].try_into().ok()?)),
-            256 => push!(Decimal256Builder,i256::from_be_bytes(bytes)),
-            _ => return None,
-        },
+        NumericCell::Null => builder.as_any_mut().downcast_mut::<NullBuilder>()?.append_null(),
+        NumericCell::I8(v) => push!(Int8Builder, v),
+        NumericCell::I16(v) => push!(Int16Builder, v),
+        NumericCell::I32(v) => push!(Int32Builder, v),
+        NumericCell::I64(v) => push!(Int64Builder, v),
+        _ => return None,
+    }
+    Some(())
+}
+
+fn append_unsigned_int(builder: &mut dyn ArrayBuilder, value: NumericCell) -> Option<()> {
+    macro_rules! push {
+        ($builder:ty,$value:expr) => { builder.as_any_mut().downcast_mut::<$builder>()?.append_value($value) };
+    }
+    match value {
+        NumericCell::U8(v) => push!(UInt8Builder, v),
+        NumericCell::U16(v) => push!(UInt16Builder, v),
+        NumericCell::U32(v) => push!(UInt32Builder, v),
+        NumericCell::U64(v) => push!(UInt64Builder, v),
+        _ => return None,
+    }
+    Some(())
+}
+
+fn append_float(builder: &mut dyn ArrayBuilder, value: NumericCell) -> Option<()> {
+    macro_rules! push {
+        ($builder:ty,$value:expr) => { builder.as_any_mut().downcast_mut::<$builder>()?.append_value($value) };
+    }
+    match value {
+        NumericCell::F16(v) => push!(Float16Builder, half::f16::from_bits(v)),
+        NumericCell::F32(v) => push!(Float32Builder, v),
+        NumericCell::F64(v) => push!(Float64Builder, v),
+        _ => return None,
+    }
+    Some(())
+}
+
+fn append_decimal(builder: &mut dyn ArrayBuilder, bytes: [u8; 32], params: DecimalParameters) -> Option<()> {
+    macro_rules! push {
+        ($builder:ty,$value:expr) => { builder.as_any_mut().downcast_mut::<$builder>()?.append_value($value) };
+    }
+    match params.bit_width {
+        32 => {
+            let [.., b0, b1, b2, b3] = bytes;
+            push!(Decimal32Builder, i32::from_be_bytes([b0, b1, b2, b3]));
+        }
+        64 => {
+            let [.., b0, b1, b2, b3, b4, b5, b6, b7] = bytes;
+            push!(Decimal64Builder, i64::from_be_bytes([b0, b1, b2, b3, b4, b5, b6, b7]));
+        }
+        128 => {
+            let [.., b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] = bytes;
+            push!(Decimal128Builder, i128::from_be_bytes([b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15]));
+        }
+        256 => push!(Decimal256Builder, i256::from_be_bytes(bytes)),
+        _ => return None,
     }
     Some(())
 }
@@ -458,8 +667,8 @@ impl NumericListBuilder {
 
     fn append_leg(&mut self, leg: usize, value: NumericCell) -> Option<()> {
         let builder = self.builders.get_mut(leg)?;
-        let id = i8::try_from(leg).ok()?;
-        let offset = i32::try_from(builder.len()).ok()?;
+        let id = numeric_list_step::leg_tag_i8(leg)?;
+        let offset = numeric_list_step::builder_offset_i32(builder.len())?;
         append(builder.as_mut(), value)?;
         self.ids.push(id);
         self.offsets.push(offset);
@@ -468,7 +677,7 @@ impl NumericListBuilder {
 
     fn add_leg(&mut self, field: Field) -> Option<usize> {
         let leg = self.fields.len();
-        if leg >= i8::MAX as usize { return None; }
+        if !numeric_list_step::leg_can_be_added(leg) { return None; }
         self.builders.push(make_builder(field.data_type(), 0));
         self.fields.push(field);
         Some(leg)
@@ -484,19 +693,34 @@ impl NumericListBuilder {
         if self.fields.len() == 2
             && let Some(null) = self.fields.iter().position(|field| field.data_type() == &DataType::Null)
         {
-            let data = 1 - null;
-            let finished = self.builders.get_mut(data)?.finish();
-            let child: &dyn arrow_array::Array = finished.as_ref();
-            let data_type = child.data_type().clone();
-            let array: ArrayRef = arrow_array::downcast_primitive_array! {
-                child => Arc::new(select_cells(child, &self.ids, &self.offsets, data).with_data_type(data_type)),
-                _ => return None,
-            };
-            return NumericList::new(Arc::new(self.fields.swap_remove(data).with_nullable(true)), array);
+            return self.finish_nullable_pair(null);
         }
+        self.finish_union()
+    }
+
+    fn finish_nullable_pair(mut self, null_leg: usize) -> Option<NumericList> {
+        let data = numeric_list_step::nullable_pair_data_leg(null_leg);
+        let finished = self.builders.get_mut(data)?.finish();
+        let child: &dyn arrow_array::Array = finished.as_ref();
+        let data_type = child.data_type().clone();
+        let array: ArrayRef = arrow_array::downcast_primitive_array! {
+            child => Arc::new(select_cells(child, &self.ids, &self.offsets, data).with_data_type(data_type)),
+            _ => return None,
+        };
+        NumericList::new(Arc::new(self.fields.swap_remove(data).with_nullable(true)), array)
+    }
+
+    fn finish_union(mut self) -> Option<NumericList> {
         let children = self.builders.iter_mut().map(|builder| builder.finish()).collect();
-        let fields = UnionFields::try_new(0..i8::try_from(self.fields.len()).ok()?, self.fields).ok()?;
-        let array = Arc::new(UnionArray::try_new(fields, self.ids.into(), Some(self.offsets.into()), children).ok()?);
+        let end_tag = numeric_list_step::leg_tag_i8(self.fields.len())?;
+        let fields = match UnionFields::try_new(0..end_tag, self.fields) {
+            Ok(fields) => fields,
+            Err(_) => return None,
+        };
+        let array = match UnionArray::try_new(fields, self.ids.into(), Some(self.offsets.into()), children) {
+            Ok(union) => Arc::new(union),
+            Err(_) => return None,
+        };
         NumericList::new(Arc::new(Field::new("$data$", array.data_type().clone(), false)), array)
     }
 }

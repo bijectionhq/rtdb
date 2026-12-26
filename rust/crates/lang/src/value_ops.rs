@@ -42,6 +42,7 @@ use crate::{
     decimal_row::{self, DecimalFault, Exact, Parts, Toward},
     decimal_shape::DecimalShape,
     operator_type::Arithmetic,
+    value_ops_step,
     wide::Wide,
 };
 
@@ -134,44 +135,47 @@ pub fn cast_bound_timestamp(
         return Ok(None);
     }
     let DataType::Timestamp(source_unit, zone) = cell.field.data_type() else {
-        return cell
-            .utf8()
-            .map(|text| {
-                let zone = zoned.then(|| parse_zone(timezone)).transpose()?;
-                crate::cast::text_timestamp_ticks(text, unit, zone.as_ref())
-            })
-            .transpose();
+        return cast_bound_utf8_timestamp(cell, unit, zoned, timezone);
     };
-    let (raw, source) = match source_unit {
-        ArrowUnit::Second => (
-            cell.array
-                .as_primitive::<TimestampSecondType>()
-                .value(cell.row),
-            TimeUnit::Second,
-        ),
-        ArrowUnit::Millisecond => (
-            cell.array
-                .as_primitive::<TimestampMillisecondType>()
-                .value(cell.row),
-            TimeUnit::Millisecond,
-        ),
-        ArrowUnit::Microsecond => (
-            cell.array
-                .as_primitive::<TimestampMicrosecondType>()
-                .value(cell.row),
-            TimeUnit::Microsecond,
-        ),
-        ArrowUnit::Nanosecond => (
-            cell.array
-                .as_primitive::<TimestampNanosecondType>()
-                .value(cell.row),
-            TimeUnit::Nanosecond,
-        ),
-    };
-    if zone.is_some() == zoned {
+    let (raw, source) = extract_arrow_timestamp(source_unit, cell.array, cell.row);
+    if value_ops_step::timestamp_direct_cast_eligible(zone.is_some(), zoned) {
         return crate::cast::timestamp_ticks(raw, source, unit).map(Some);
     }
-    let value = Value::timestamp(raw, source, zone.as_ref().map(|z| z.to_string()))?;
+    cast_rezone_timestamp(raw, source, zone.as_deref(), unit, zoned, timezone)
+}
+
+fn cast_bound_utf8_timestamp(
+    cell: ArrowCell<'_>,
+    unit: TimeUnit,
+    zoned: bool,
+    timezone: &str,
+) -> Result<Option<i64>> {
+    cell.utf8()
+        .map(|text| {
+            let zone = zoned.then(|| parse_zone(timezone)).transpose()?;
+            crate::cast::text_timestamp_ticks(text, unit, zone.as_ref())
+        })
+        .transpose()
+}
+
+fn extract_arrow_timestamp(source_unit: &ArrowUnit, array: &dyn Array, row: usize) -> (i64, TimeUnit) {
+    match source_unit {
+        ArrowUnit::Second => (array.as_primitive::<TimestampSecondType>().value(row), TimeUnit::Second),
+        ArrowUnit::Millisecond => (array.as_primitive::<TimestampMillisecondType>().value(row), TimeUnit::Millisecond),
+        ArrowUnit::Microsecond => (array.as_primitive::<TimestampMicrosecondType>().value(row), TimeUnit::Microsecond),
+        ArrowUnit::Nanosecond => (array.as_primitive::<TimestampNanosecondType>().value(row), TimeUnit::Nanosecond),
+    }
+}
+
+fn cast_rezone_timestamp(
+    raw: i64,
+    source: TimeUnit,
+    source_zone: Option<&str>,
+    unit: TimeUnit,
+    zoned: bool,
+    timezone: &str,
+) -> Result<Option<i64>> {
+    let value = Value::timestamp(raw, source, source_zone.map(str::to_owned))?;
     let target = LogicalType::Scalar(ScalarType::Timestamp {
         unit,
         timezone: zoned.then(|| timezone.to_owned()),
@@ -235,85 +239,83 @@ pub fn cast_bound_float_list(
     allocation: &AllocationScope,
     backing: Option<&Arc<MemoryReservation>>,
 ) -> Result<Option<(LogicalType, ArrayRef, bool)>> {
+    let Some(target_scalar) = float_list_target_scalar(target) else { return Ok(None); };
+    let Some(values) = bound_float_list_values(cell)? else { return Ok(None); };
+    let is_f32 = target_scalar == ScalarType::F32;
+    let width = value_ops_step::float_target_byte_width(is_f32);
+    let data_type = if is_f32 { DataType::Float32 } else { DataType::Float64 };
+    let visible = value_ops_step::float_list_visible_bytes(values.len(), width, values.null_count())
+        .ok_or_else(overflow)?;
+    let lease_bytes = backing.map_or(0, |lease| lease.bytes().max(values.get_buffer_memory_size()));
+    let shared = value_ops_step::float_list_can_share_backing(
+        values.data_type() == &data_type, backing.is_some(), lease_bytes, visible,
+    );
+    let array = build_float_list_array(values.as_ref(), &target_scalar, width, shared, allocation)?;
+    let element_ty = LogicalType::Scalar(target_scalar);
+    let element_ty = if value_ops_step::float_list_element_nullable(array.null_count()) {
+        element_ty.maybe()
+    } else {
+        element_ty
+    };
+    Ok(Some((element_ty, array, shared)))
+}
+
+fn float_list_target_scalar(target: &LogicalType) -> Option<ScalarType> {
     let target = match target {
         LogicalType::Maybe(target) => target.as_ref(),
         target => target,
     };
-    let LogicalType::List {
-        kind: ListKind::List,
-        element,
-    } = target
-    else {
-        return Ok(None);
-    };
-    let target_scalar = match plain_type(element.as_ref()) {
-        LogicalType::Scalar(scalar @ (ScalarType::F32 | ScalarType::F64)) => scalar.clone(),
-        _ => return Ok(None),
-    };
-    if !matches!(
-        cell.sequence_kind(),
-        Some(ListKind::List | ListKind::FixedSizeList(_))
-    ) || cell.is_null()?
-    {
+    let LogicalType::List { kind: ListKind::List, element } = target else { return None; };
+    match plain_type(element.as_ref()) {
+        LogicalType::Scalar(scalar @ (ScalarType::F32 | ScalarType::F64)) => Some(scalar.clone()),
+        _ => None,
+    }
+}
+
+fn bound_float_list_values(cell: ArrowCell<'_>) -> Result<Option<ArrayRef>> {
+    if !matches!(cell.sequence_kind(), Some(ListKind::List | ListKind::FixedSizeList(_))) || cell.is_null()? {
         return Ok(None);
     }
-    let Some((field, values, range)) = cell.sequence_range() else {
-        return Ok(None);
-    };
+    let Some((field, values, range)) = cell.sequence_range() else { return Ok(None); };
     let values = values.slice(range.start, range.len());
-    let Some(source) = source_float_scalar(field, values.as_ref()) else {
-        return Ok(None);
-    };
-    if source.is_empty() {
-        return Ok(None);
-    }
-    let (data_type, width) = if target_scalar == ScalarType::F32 {
-        (DataType::Float32, 4usize)
-    } else {
-        (DataType::Float64, 8usize)
-    };
-    let payload = values.len().checked_mul(width).ok_or_else(overflow)?;
-    let validity = values.len().div_ceil(8);
-    let visible = if values.null_count() == 0 {
-        payload
-    } else {
-        payload.checked_add(validity).ok_or_else(overflow)?
-    };
-    let shared = values.data_type() == &data_type
-        && backing.is_some_and(|lease| {
-            lease.bytes().max(values.get_buffer_memory_size())
-                <= visible.saturating_mul(2).saturating_add(4096)
-        });
-    let array: ArrayRef = if shared {
+    let Some(source) = source_float_scalar(field, values.as_ref()) else { return Ok(None); };
+    if source.is_empty() { return Ok(None); }
+    Ok(Some(values))
+}
+
+fn build_float_list_array(
+    values: &dyn Array,
+    target_scalar: &ScalarType,
+    width: usize,
+    shared: bool,
+    allocation: &AllocationScope,
+) -> Result<ArrayRef> {
+    if shared {
         allocation.reserve(256)?;
-        match target_scalar {
-            ScalarType::F32 => Arc::new(primitive_view::<Float32Type>(values.as_ref())),
-            _ => Arc::new(primitive_view::<Float64Type>(values.as_ref())),
-        }
-    } else {
-        allocation.reserve(payload.checked_add(validity + 256).ok_or_else(overflow)?)?;
-        match target_scalar {
-            ScalarType::F32 => {
-                let lost = std::cell::Cell::new(false);
-                let real = |number: f64| {
-                    let real = number as f32;
-                    if rtdb_value::numeric::real_is_lost(number, real) { lost.set(true); }
-                    real
-                };
-                let array = convert_float::<Float32Type>(values.as_ref(), real, |n| n as f32)?;
-                if lost.get() { return Err(rtdb_value::numeric::past_real()); }
-                Arc::new(array)
-            }
-            _ => Arc::new(convert_float::<Float64Type>(values.as_ref(), |n| n, |n| n as f64)?),
-        }
+        return Ok(match target_scalar {
+            ScalarType::F32 => Arc::new(primitive_view::<Float32Type>(values)),
+            _ => Arc::new(primitive_view::<Float64Type>(values)),
+        });
+    }
+    let reserve = value_ops_step::float_list_copy_reservation_bytes(values.len(), width)
+        .ok_or_else(overflow)?;
+    allocation.reserve(reserve)?;
+    match target_scalar {
+        ScalarType::F32 => convert_f32_array(values),
+        _ => Ok(Arc::new(convert_float::<Float64Type>(values, |n| n, |n| n as f64)?)),
+    }
+}
+
+fn convert_f32_array(values: &dyn Array) -> Result<ArrayRef> {
+    let lost = std::cell::Cell::new(false);
+    let real = |number: f64| {
+        let real = number as f32;
+        if rtdb_value::numeric::real_is_lost(number, real) { lost.set(true); }
+        real
     };
-    let element_ty = LogicalType::Scalar(target_scalar);
-    let element_ty = if array.null_count() == 0 {
-        element_ty
-    } else {
-        element_ty.maybe()
-    };
-    Ok(Some((element_ty, array, shared)))
+    let array = convert_float::<Float32Type>(values, real, |n| n as f32)?;
+    if lost.get() { return Err(rtdb_value::numeric::past_real()); }
+    Ok(Arc::new(array))
 }
 
 fn plain_type(ty: &LogicalType) -> &LogicalType {
@@ -327,47 +329,48 @@ fn absent_child(child: &dyn Array, row: usize) -> bool {
     child.data_type() == &DataType::Null || child.is_null(row)
 }
 
+fn arrow_float_scalar_type(ty: &DataType) -> Option<ScalarType> {
+    Some(match ty {
+        DataType::Int8 => ScalarType::I8,
+        DataType::Int16 => ScalarType::I16,
+        DataType::Int32 => ScalarType::I32,
+        DataType::Int64 => ScalarType::I64,
+        DataType::Float16 => ScalarType::F16,
+        DataType::Float32 => ScalarType::F32,
+        DataType::Float64 => ScalarType::F64,
+        _ => return None,
+    })
+}
+
+fn scan_float_union_scalars(union: &UnionArray) -> Option<Vec<ScalarType>> {
+    let mut seen = Vec::with_capacity(2);
+    for row in 0..union.len() {
+        let child = union.child(union.type_id(row));
+        if absent_child(child.as_ref(), union.value_offset(row)) {
+            continue;
+        }
+        let ty = arrow_float_scalar_type(child.data_type())?;
+        if !seen.contains(&ty) {
+            seen.push(ty);
+        }
+    }
+    Some(seen)
+}
+
 fn source_float_scalar(field: &Field, values: &dyn Array) -> Option<Vec<ScalarType>> {
     if !field.metadata().is_empty() {
         return None;
     }
-    let scalar = |ty: &DataType| {
-        Some(match ty {
-            DataType::Int8 => ScalarType::I8,
-            DataType::Int16 => ScalarType::I16,
-            DataType::Int32 => ScalarType::I32,
-            DataType::Int64 => ScalarType::I64,
-            DataType::Float16 => ScalarType::F16,
-            DataType::Float32 => ScalarType::F32,
-            DataType::Float64 => ScalarType::F64,
-            _ => return None,
-        })
-    };
-    match values.data_type() {
-        _ if ListValue::supports_float_union(values.data_type()) => {
-            let union = values.as_any().downcast_ref::<UnionArray>()?;
-            let mut seen = Vec::with_capacity(2);
-            for row in 0..union.len() {
-                let child = union.child(union.type_id(row));
-                if absent_child(child.as_ref(), union.value_offset(row)) {
-                    continue;
-                }
-                let ty = scalar(child.data_type())?;
-                if !seen.contains(&ty) {
-                    seen.push(ty);
-                }
-            }
-            Some(seen)
-        }
-        ty => {
-            let scalar = scalar(ty)?;
-            Some(if values.null_count() == values.len() {
-                Vec::new()
-            } else {
-                vec![scalar]
-            })
-        }
+    if ListValue::supports_float_union(values.data_type()) {
+        let union = values.as_any().downcast_ref::<UnionArray>()?;
+        return scan_float_union_scalars(union);
     }
+    let scalar = arrow_float_scalar_type(values.data_type())?;
+    Some(if value_ops_step::source_scalar_all_null(values.null_count(), values.len()) {
+        Vec::new()
+    } else {
+        vec![scalar]
+    })
 }
 
 fn primitive_view<T: ArrowPrimitiveType>(values: &dyn Array) -> PrimitiveArray<T> {
@@ -376,52 +379,64 @@ fn primitive_view<T: ArrowPrimitiveType>(values: &dyn Array) -> PrimitiveArray<T
     PrimitiveArray::new(values.values().clone(), nulls)
 }
 
+fn convert_each_primitive<S: ArrowPrimitiveType, T: ArrowPrimitiveType>(
+    values: &dyn Array,
+    cast: impl Fn(S::Native) -> T::Native,
+) -> PrimitiveArray<T> {
+    values.as_primitive::<S>().iter().map(|value| value.map(&cast)).collect()
+}
+
+fn convert_float_union<T: ArrowPrimitiveType>(
+    values: &dyn Array,
+    through: impl Fn(f64) -> T::Native,
+) -> Result<PrimitiveArray<T>> {
+    let union = values.as_any().downcast_ref::<UnionArray>().ok_or_else(|| {
+        Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A list of floats has another layout")
+    })?;
+    let view = ListView::Union(union);
+    let same = |child: &dyn Array, row: usize| {
+        (child.data_type() == &T::DATA_TYPE).then(|| child.as_primitive::<T>().value(row))
+    };
+    Ok((0..union.len())
+        .map(|row| {
+            let child = union.child(union.type_id(row));
+            let offset = union.value_offset(row);
+            if absent_child(child.as_ref(), offset) { return None; }
+            same(child.as_ref(), offset).or_else(|| view.float_component(row).map(&through))
+        })
+        .collect())
+}
+
 fn convert_float<T: ArrowPrimitiveType>(
     values: &dyn Array,
     through: impl Fn(f64) -> T::Native,
     whole: impl Fn(i64) -> T::Native,
 ) -> Result<PrimitiveArray<T>> {
-    fn each<S: ArrowPrimitiveType, T: ArrowPrimitiveType>(
-        values: &dyn Array,
-        cast: impl Fn(S::Native) -> T::Native,
-    ) -> PrimitiveArray<T> {
-        values
-            .as_primitive::<S>()
-            .iter()
-            .map(|value| value.map(&cast))
-            .collect()
+    if *values.data_type() == T::DATA_TYPE {
+        return Ok(convert_each_primitive::<T, T>(values, |number| number));
     }
-    let same = |child: &dyn Array, row: usize| {
-        (child.data_type() == &T::DATA_TYPE).then(|| child.as_primitive::<T>().value(row))
-    };
-    Ok(match values.data_type() {
-        ty if *ty == T::DATA_TYPE => each::<T, T>(values, |number| number),
-        DataType::Int8 => each::<Int8Type, T>(values, |number| through(f64::from(number))),
-        DataType::Int16 => each::<Int16Type, T>(values, |number| through(f64::from(number))),
-        DataType::Int32 => each::<Int32Type, T>(values, |number| through(f64::from(number))),
-        DataType::Int64 => each::<Int64Type, T>(values, &whole),
-        DataType::Float16 => each::<Float16Type, T>(values, |number| through(number.to_f64())),
-        DataType::Float32 => each::<Float32Type, T>(values, |number| through(f64::from(number))),
-        DataType::Float64 => each::<Float64Type, T>(values, &through),
-        _ => {
-            let union = values
-                .as_any()
-                .downcast_ref::<UnionArray>()
-                .ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A list of floats has another layout")
-                })?;
-            let view = ListView::Union(union);
-            (0..union.len())
-                .map(|row| {
-                    let child = union.child(union.type_id(row));
-                    let offset = union.value_offset(row);
-                    if absent_child(child.as_ref(), offset) {
-                        return None;
-                    }
-                    same(child.as_ref(), offset).or_else(|| view.float_component(row).map(&through))
-                })
-                .collect()
-        }
+    if let Some(converted) = convert_primitive_int_to_float::<T>(values, &through, &whole) {
+        return Ok(converted);
+    }
+    match values.data_type() {
+        DataType::Float16 => Ok(convert_each_primitive::<Float16Type, T>(values, |n| through(n.to_f64()))),
+        DataType::Float32 => Ok(convert_each_primitive::<Float32Type, T>(values, |n| through(f64::from(n)))),
+        DataType::Float64 => Ok(convert_each_primitive::<Float64Type, T>(values, &through)),
+        _ => convert_float_union::<T>(values, through),
+    }
+}
+
+fn convert_primitive_int_to_float<T: ArrowPrimitiveType>(
+    values: &dyn Array,
+    through: &impl Fn(f64) -> T::Native,
+    whole: &impl Fn(i64) -> T::Native,
+) -> Option<PrimitiveArray<T>> {
+    Some(match values.data_type() {
+        DataType::Int8 => convert_each_primitive::<Int8Type, T>(values, |n| through(f64::from(n))),
+        DataType::Int16 => convert_each_primitive::<Int16Type, T>(values, |n| through(f64::from(n))),
+        DataType::Int32 => convert_each_primitive::<Int32Type, T>(values, |n| through(f64::from(n))),
+        DataType::Int64 => convert_each_primitive::<Int64Type, T>(values, whole),
+        _ => return None,
     })
 }
 
@@ -453,21 +468,30 @@ pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone:
     }
     // A list and a fixed-size list hold their elements alike. A set has no element order, so it never equals a list.
     if let (Value::List(left) | Value::FixedSizeList(left), Value::List(right) | Value::FixedSizeList(right)) = (left, right) {
-        let (left, right) = (left.view(), right.view());
-        if left.len() != right.len() { return Ok(Some(false)); }
-        let mut equal = Some(true);
-        for (left, right) in left.iter().zip(right.iter()) {
-            equal = rtdb_value::truth::and(equal, sql_eq_values(left.as_ref(), right.as_ref(), zone)?);
-            // A false element decides the conjunction (verified `truth::absorbs`), so the rest is not read.
-            if rtdb_value::truth::absorbs(true, equal) {
-                break;
-            }
-        }
-        return Ok(equal);
+        return sql_eq_list_views(left.view(), right.view(), zone);
     }
     let ka = OrderKey::from_value(left, zone)?;
     let kb = OrderKey::from_value(right, zone)?;
     Ok(ka.sql_eq(&kb))
+}
+
+fn sql_eq_list_views(
+    left: ListView<'_>,
+    right: ListView<'_>,
+    zone: rtdb_value::zone::ZoneId,
+) -> Result<Option<bool>> {
+    if !value_ops_step::sql_list_lengths_equal(left.len(), right.len()) {
+        return Ok(Some(false));
+    }
+    let mut equal = Some(true);
+    for (left, right) in left.iter().zip(right.iter()) {
+        equal = rtdb_value::truth::and(equal, sql_eq_values(left.as_ref(), right.as_ref(), zone)?);
+        // A false element decides the conjunction (verified `truth::absorbs`), so the rest is not read.
+        if rtdb_value::truth::absorbs(true, equal) {
+            break;
+        }
+    }
+    Ok(equal)
 }
 
 /// Whether GROUP BY, DISTINCT and set operations put two values together, in `timezone` ([`OrderKey::same_sql_group`]).
@@ -570,10 +594,11 @@ fn decimal_of(limbs: [u64; 4], shape: DecimalShape) -> Result<DecimalValue> {
 /// What a decimal adds to a sum at `scale`: its coefficient there, in 256 bits of two's complement, the lowest limb
 /// first. One that needs more bits is an overflow by itself, whatever stands beside it.
 pub fn decimal_term(input: &DecimalValue, scale: i32) -> Result<[u64; 4]> {
-    if input.unscaled.len() != usize::from(input.bit_width / 8) || input.scale > scale {
+    if !value_ops_step::decimal_term_valid(input.unscaled.len(), input.bit_width, input.scale, scale) {
         return Err(overflow());
     }
-    decimal_row::at_more_places(limbs(&input.unscaled)?, i64::from(scale) - i64::from(input.scale)).ok_or_else(overflow)
+    let delta = value_ops_step::decimal_term_scale_delta(input.scale, scale);
+    decimal_row::at_more_places(limbs(&input.unscaled)?, delta).ok_or_else(overflow)
 }
 
 /// The total of a sum as a decimal of this type, or an overflow where its width does not hold the total.
@@ -591,40 +616,33 @@ pub fn decimal_to_f64(value: &DecimalValue) -> f64 {
 /// Formats an ordinary Arrow string or floating-point list with SQL `str` semantics.
 pub fn arrow_text(cell: ArrowCell<'_>, allocation: &AllocationScope) -> Result<Option<String>> {
     if let Some(text) = cell.utf8() {
-        allocation.reserve(
-            text.len()
-                .checked_mul(4)
-                .and_then(|bytes| bytes.checked_add(4096))
-                .ok_or_else(overflow)?,
-        )?;
+        let bytes = value_ops_step::arrow_utf8_reservation_bytes(text.len()).ok_or_else(overflow)?;
+        allocation.reserve(bytes)?;
         return Ok(Some(text.to_owned()));
     }
-    let Some((view, range)) = cell.float_list_span() else {
-        return Ok(None);
-    };
-    let width = match view {
-        ListView::F32(_) => 4usize,
-        ListView::F64(_) => 8usize,
-        ListView::Union(array)
-            if matches!(
-                array.data_type(),
-                DataType::Union(fields, UnionMode::Dense)
-                    if fields
-                        .iter()
-                        .all(|(_, field)| field.data_type() != &DataType::Null || field.is_nullable())
-            ) =>
-        {
-            16usize
-        }
-        _ => return Ok(None),
-    };
-    let bytes = range
-        .len()
-        .checked_mul(4096 + 64 * (std::mem::size_of::<Value>() + width))
-        .and_then(|bytes| bytes.checked_add(8192))
+    let Some((view, range)) = cell.float_list_span() else { return Ok(None); };
+    let Some(width) = float_list_view_width(view) else { return Ok(None); };
+    let bytes = value_ops_step::arrow_float_list_reservation_bytes(range.len(), std::mem::size_of::<Value>(), width)
         .ok_or_else(overflow)?;
     allocation.reserve(bytes)?;
     Ok(float_list_text(view, range))
+}
+
+fn float_list_view_width(view: ListView<'_>) -> Option<usize> {
+    match view {
+        ListView::F32(_) => Some(4),
+        ListView::F64(_) => Some(8),
+        ListView::Union(array) if dense_float_union_nullable(array.data_type()) => Some(16),
+        _ => None,
+    }
+}
+
+fn dense_float_union_nullable(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Union(fields, UnionMode::Dense)
+            if fields.iter().all(|(_, field)| field.data_type() != &DataType::Null || field.is_nullable())
+    )
 }
 
 pub(crate) fn float_list_text(view: ListView<'_>, range: Range<usize>) -> Option<String> {

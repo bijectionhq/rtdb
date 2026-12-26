@@ -1,0 +1,251 @@
+//! Pure verified decision steps and state machines for `rtdb-cell::head_access`.
+//!
+//! Covers pool-feed standing decoding, observed-line source routing, fence-enrollment
+//! disposal classification, judged-binding head outcomes, owner-feed name matching,
+//! route-change wait gating, sealed-binding terminal selection, quarantine end excuses,
+//! archive floor raising, unnamed-database ownership checks, signed-binding verification
+//! gating, route-confirmation validation, and pool-feed selection.
+//!
+//! `verification/verus/w12_csde_steps` mounts this file and `rust/crates/cell` verifies it in place.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Input category for `decode_feed_standing`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum StandingFeedInput {
+    Ended,
+    Quarantined,
+    Serving,
+    SuspendingOrSuspended,
+    Resuming,
+}
+
+/// Output category for `decode_feed_standing`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum FeedStandingTag {
+    Quarantined,
+    Serving,
+    Suspended,
+    Resuming,
+}
+
+/// Pure tag mirroring `Head` variants for `observed_line`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum HeadLineKind {
+    Hot,
+    Cold,
+    EndWithRoot,
+    EndWithoutRoot,
+}
+
+/// Source chosen by `observed_line` to compute `FrameCoordinates`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ObservedLineSource {
+    SignedBirth,
+    FirstFrame,
+    DecodeRoot,
+    None,
+}
+
+/// Outcome of inspecting `LogEnded::read` in `fence_enrollments`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum EnrollmentHeadVerdict {
+    Disposed,
+    NotDisposed,
+    PropagateError,
+}
+
+/// Outcome of reading a head in `HeadAccess::judged`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum JudgedHeadOutcome {
+    ReadEnded,
+    Unknown,
+    KeepTold,
+    PropagateError,
+}
+
+/// Maps a decoded `Standing` category to `FeedStandingTag`, rejecting `Ended` on a non-End head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (input is Ended) ==> (out is None),
+        (input is Quarantined) ==> (out matches Some(FeedStandingTag::Quarantined)),
+        (input is Serving) ==> (out matches Some(FeedStandingTag::Serving)),
+        (input is SuspendingOrSuspended) ==> (out matches Some(FeedStandingTag::Suspended)),
+        (input is Resuming) ==> (out matches Some(FeedStandingTag::Resuming)),
+))]
+pub fn feed_standing_kind(input: StandingFeedInput) -> Option<FeedStandingTag> {
+    match input {
+        StandingFeedInput::Ended => None,
+        StandingFeedInput::Quarantined => Some(FeedStandingTag::Quarantined),
+        StandingFeedInput::Serving => Some(FeedStandingTag::Serving),
+        StandingFeedInput::SuspendingOrSuspended => Some(FeedStandingTag::Suspended),
+        StandingFeedInput::Resuming => Some(FeedStandingTag::Resuming),
+    }
+}
+
+/// Decides which source `observed_line` uses to derive `FrameCoordinates`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        has_birth ==> (out is SignedBirth),
+        (!has_birth && head_kind is Hot) ==> (out is FirstFrame),
+        (!has_birth && (head_kind is Cold || head_kind is EndWithRoot)) ==> (out is DecodeRoot),
+        (!has_birth && head_kind is EndWithoutRoot) ==> (out is None),
+))]
+pub fn observed_line_source(has_birth: bool, head_kind: HeadLineKind) -> ObservedLineSource {
+    if has_birth {
+        return ObservedLineSource::SignedBirth;
+    }
+    match head_kind {
+        HeadLineKind::Hot => ObservedLineSource::FirstFrame,
+        HeadLineKind::Cold | HeadLineKind::EndWithRoot => ObservedLineSource::DecodeRoot,
+        HeadLineKind::EndWithoutRoot => ObservedLineSource::None,
+    }
+}
+
+/// Classifies the `LogEnded::read` result for a routed fence enrollment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        is_ok ==> (out is Disposed),
+        (!is_ok && is_not_ended) ==> (out is NotDisposed),
+        (!is_ok && !is_not_ended) ==> (out is PropagateError),
+))]
+pub fn enrollment_head_verdict(is_ok: bool, is_not_ended: bool) -> EnrollmentHeadVerdict {
+    if is_ok {
+        EnrollmentHeadVerdict::Disposed
+    } else if is_not_ended {
+        EnrollmentHeadVerdict::NotDisposed
+    } else {
+        EnrollmentHeadVerdict::PropagateError
+    }
+}
+
+/// Classifies a head read inside `HeadAccess::judged`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (is_ok && is_end_head) ==> (out is ReadEnded),
+        (is_ok && !is_end_head) ==> (out is KeepTold),
+        (!is_ok && is_retired_unborn) ==> (out is Unknown),
+        (!is_ok && !is_retired_unborn && is_not_found) ==> (out is KeepTold),
+        (!is_ok && !is_retired_unborn && !is_not_found) ==> (out is PropagateError),
+))]
+pub fn judged_head_outcome(
+    is_ok: bool,
+    is_end_head: bool,
+    is_retired_unborn: bool,
+    is_not_found: bool,
+) -> JudgedHeadOutcome {
+    if is_ok {
+        if is_end_head {
+            JudgedHeadOutcome::ReadEnded
+        } else {
+            JudgedHeadOutcome::KeepTold
+        }
+    } else if is_retired_unborn {
+        JudgedHeadOutcome::Unknown
+    } else if is_not_found {
+        JudgedHeadOutcome::KeepTold
+    } else {
+        JudgedHeadOutcome::PropagateError
+    }
+}
+
+/// Whether `owner_feed_binding` accepts a bound name against an optional requested filter name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_bound && (!has_expected_name || name_eq)),
+))]
+pub fn owner_feed_name_matches(
+    has_bound: bool,
+    has_expected_name: bool,
+    name_eq: bool,
+) -> bool {
+    has_bound && (!has_expected_name || name_eq)
+}
+
+/// Whether `route_changes` parks on the shared route view (deadline remaining and page empty).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (before_deadline && is_empty_page),
+))]
+pub fn route_changes_should_hold(before_deadline: bool, is_empty_page: bool) -> bool {
+    before_deadline && is_empty_page
+}
+
+/// Whether `sealed_binding` answers from the recorded terminal decision rather than routed binding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_terminal && has_replay),
+))]
+pub fn sealed_binding_uses_terminal(has_terminal: bool, has_replay: bool) -> bool {
+    has_terminal && has_replay
+}
+
+/// Whether a head's `End` excuses a lingering quarantine record (declared loss or empty-memo drop).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (is_lost_end || is_empty_memo_terminal),
+))]
+pub fn quarantine_end_excuses(is_lost_end: bool, is_empty_memo_terminal: bool) -> bool {
+    is_lost_end || is_empty_memo_terminal
+}
+
+/// Whether the floor in force on a cut view strictly raises the current archive floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> in_force > current_floor,
+))]
+pub fn archive_floor_raises(in_force: u64, current_floor: u64) -> bool {
+    in_force > current_floor
+}
+
+/// Whether `unnamed` may disclose status for `database` (either published under `name` or current state names `db`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (published_matches || state_matches_db),
+))]
+pub fn unnamed_belongs_to_database(published_matches: bool, state_matches_db: bool) -> bool {
+    published_matches || state_matches_db
+}
+
+/// Whether a signed birth matches the recorded class, terms, and kept writer binding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (class_eq && terms_eq && writer_binding_ok),
+))]
+pub fn signed_binding_terms_valid(
+    class_eq: bool,
+    terms_eq: bool,
+    writer_binding_ok: bool,
+) -> bool {
+    class_eq && terms_eq && writer_binding_ok
+}
+
+/// Whether `confirm_database_route` finds the head and route register still agreeing with `route`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (head_in_pool && has_current_route && pool_eq && gen_eq),
+))]
+pub fn route_confirmation_matches(
+    head_in_pool: bool,
+    has_current_route: bool,
+    pool_eq: bool,
+    gen_eq: bool,
+) -> bool {
+    head_in_pool && has_current_route && pool_eq && gen_eq
+}
+
+/// Whether `pool_feed` returns the installed feed for `pool`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_feed && same_pool),
+))]
+pub fn pool_feed_matches_pool(has_feed: bool, same_pool: bool) -> bool {
+    has_feed && same_pool
+}

@@ -33,7 +33,11 @@ pub mod lifecycle;
 pub mod moved_entry;
 pub mod occupancy;
 pub mod projection;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod projection_step;
 pub mod router;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod router_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod router_rules;

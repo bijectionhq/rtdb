@@ -1,4 +1,6 @@
 mod admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod context_step;
 mod held_judgement;
 mod snapshot;
 
@@ -147,7 +149,7 @@ impl QueryTracing {
 }
 
 pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
-    context.tracing.parent.is_some() && context.tracing.query_tracer().is_some()
+    context_step::operator_evidence_active(context.tracing.parent.is_some(), context.tracing.query_tracer().is_some())
 }
 
 #[derive(Clone)]
@@ -182,7 +184,10 @@ pub struct QueryContext {
 
 fn session_env(timezone: &str, database: &str, asker: rtdb_lang::Asker) -> Result<Arc<rtdb_lang::SessionEnv>> {
     let zone = rtdb_value::zone::ZoneId::parse(timezone)?;
-    let session_memory = MemoryBudget::new(32 << 20);
+    let Some(bytes) = context_step::session_budget_bytes(32) else {
+        return Err(invalid(rtdb_value::errors::OVERFLOW_ERROR, "Session memory budget overflow"));
+    };
+    let session_memory = MemoryBudget::new(bytes);
     rtdb_lang::SessionEnv::new(
         zone,
         rtdb_lang::DeclaredLocale::root(),
@@ -194,10 +199,9 @@ fn session_env(timezone: &str, database: &str, asker: rtdb_lang::Asker) -> Resul
 }
 
 fn statement_instant(current_time: rtdb_value::instant_text::Instant, pinned: bool) -> rtdb_lang::StatementInstant {
-    if pinned {
-        rtdb_lang::StatementInstant::pinned(current_time)
-    } else {
-        rtdb_lang::StatementInstant::observed_instant(current_time, None)
+    match context_step::statement_instant_mode(pinned) {
+        context_step::InstantMode::Pinned => rtdb_lang::StatementInstant::pinned(current_time),
+        context_step::InstantMode::Observed => rtdb_lang::StatementInstant::observed_instant(current_time, None),
     }
 }
 
@@ -342,11 +346,8 @@ impl QueryContext {
         let delivery = QueryDelivery { plaintext, guard: delivery_guard, held };
         let Observation { observer, tracer, parent, application_name, cpu } = observation;
         let mut tracing = QueryTracing { observer, tracer, parent, application_name: None };
-        if tracing.query_tracer().is_some() {
-            tracing.application_name = application_name.and_then(|name| {
-                let reservation = memory.reserve(name.len().checked_add(64)?).ok()?;
-                Some((name, reservation))
-            });
+        if context_step::should_reserve_application_name(tracing.query_tracer().is_some(), application_name.is_some()) {
+            tracing.application_name = reserve_application_name(application_name, &memory);
         }
         Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, one_read: false, delivery, visibility, read_ctx, traffic_lane, deadline }))
     }
@@ -354,7 +355,9 @@ impl QueryContext {
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it
     /// states, every captured partition lowered to its cap, and a cleared snapshot token.
     pub fn settled(mut self: Arc<Self>, settings: StatementSettings) -> Result<Arc<Self>> {
-        if settings == StatementSettings::default() { return Ok(self); }
+        if context_step::statement_settings_noop(settings.clock.is_some(), settings.system_time_cap.is_some(), settings.clears_snapshot_token) {
+            return Ok(self);
+        }
         let StatementSettings { clock, system_time_cap, clears_snapshot_token } = settings;
         let context = Arc::make_mut(&mut self);
         if clears_snapshot_token { context.snapshot_token = None; }
@@ -377,9 +380,11 @@ impl QueryContext {
 
     /// `error` as the end of this context's query ([`rtdb_budget::memory::end_of_read`]).
     pub fn ended_by(&self, error: Anomaly) -> Anomaly {
-        if !self.one_read { return error; }
-        let sees_every_row = matches!(self.visibility, rtdb_value::labels::ReadVisibility::Query(rtdb_value::labels::ReaderScope::Unrestricted));
-        rtdb_budget::memory::end_of_read(error, sees_every_row)
+        let unrestricted = matches!(self.visibility, rtdb_value::labels::ReadVisibility::Query(rtdb_value::labels::ReaderScope::Unrestricted));
+        match context_step::ended_by_action(self.one_read, unrestricted) {
+            context_step::EndedByAction::PassThrough => error,
+            context_step::EndedByAction::EndRead { sees_every_row } => rtdb_budget::memory::end_of_read(error, sees_every_row),
+        }
     }
 
     pub fn side_indexes(&self) -> &Arc<crate::SideIndexes> { &self.host.side_indexes }
@@ -477,19 +482,13 @@ impl QueryContext {
     /// This context with each admitted database opened over exactly the stored tables in `scans` (Pass J §3.1: bind,
     /// then open the bound plan's footprint); a database opened before the context was built keeps its partitions.
     pub(crate) async fn open_statement(mut self: Arc<Self>, scans: &[&TableBinding]) -> Result<Arc<Self>> {
-        if self.text_bindings.is_some() {
-            Arc::make_mut(&mut self).text_bindings = None;
-        }
+        clear_text_bindings(&mut self);
         let mut tables: BTreeMap<&str, Vec<TableRef>> = BTreeMap::new();
         for scan in scans {
-            let name = &scan.name;
-            if !scan.source().is_stored()
-                || self.catalog.databases.get(&name.database).is_none_or(|database| database.is_opened()) {
-                continue;
-            }
-            tables.entry(name.database.as_str()).or_default().push(name.table.clone());
+            if !scan.source().is_stored() { continue; }
+            self.queue_unopened_table(&mut tables, &scan.name);
         }
-        if tables.is_empty() { return Ok(self); }
+        if !context_step::has_tables_to_open(tables.len()) { return Ok(self); }
         let mut opened = Vec::with_capacity(tables.len());
         for (database, tables) in tables {
             self.check_cancelled()?;
@@ -497,11 +496,16 @@ impl QueryContext {
             opened.push((database.to_owned(), snapshot));
         }
         let catalog = &mut Arc::make_mut(&mut self).catalog;
-        for (database, snapshot) in opened {
-            if let Some(held) = catalog.database_mut(&database) { *held = snapshot; }
-        }
+        install_opened_snapshots(catalog, opened);
         catalog.read_view = Arc::default();
         Ok(self)
+    }
+
+    fn queue_unopened_table<'a>(&self, tables: &mut BTreeMap<&'a str, Vec<TableRef>>, name: &'a rtdb_plan::QualifiedTable) {
+        let db = self.catalog.databases.get(&name.database);
+        if context_step::database_needs_open(db.is_some(), db.is_some_and(DatabaseSnapshot::is_opened)) {
+            tables.entry(name.database.as_str()).or_default().push(name.table.clone());
+        }
     }
 
     /// Dynamic read-context source bound to this query's active [`Self::reading`] scope (Pass G §3.2).
@@ -536,7 +540,10 @@ impl QueryContext {
 
     /// When an idle transport must judge the read it holds again ([`Self::judge_held`]).
     pub fn judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
-        matches!(self.delivery.guard, DeliveryGuard::Judged(_)).then(|| self.delivery.held.next())
+        match context_step::delivery_step(matches!(self.delivery.guard, DeliveryGuard::Judged(_))) {
+            context_step::DeliveryStep::ServeWithGuard => Some(self.delivery.held.next()),
+            context_step::DeliveryStep::ServeDirect => None,
+        }
     }
 
     /// Whether the read may still be held; an error says that its rows must go now.
@@ -563,7 +570,7 @@ impl QueryContext {
     }
     /// Checks for cancellation at the first of every 1024 indices: reading a token takes its lock, which per row adds up.
     pub fn check_cancelled_at(&self, index: usize) -> Result<()> {
-        if index % 1024 == 0 { self.check_cancelled() } else { Ok(()) }
+        if context_step::check_cancelled_due_at(index) { self.check_cancelled() } else { Ok(()) }
     }
     pub(crate) async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> {
         file.reader(Arc::clone(&self.memory), [self.cancellation.clone(), self.owner_cancellation.clone()]).await
@@ -598,8 +605,34 @@ impl rtdb_query_operators::keys::KeyWork for QueryContext {
     fn timezone(&self) -> &str { &self.timezone }
 }
 
+fn reserve_application_name(
+    application_name: Option<Arc<str>>,
+    memory: &Arc<MemoryBudget>,
+) -> Option<(Arc<str>, Arc<MemoryReservation>)> {
+    let name = application_name?;
+    let bytes = context_step::application_name_reservation_bytes(name.len())?;
+    let reservation = memory.reserve(bytes).ok()?;
+    Some((name, reservation))
+}
+
+fn clear_text_bindings(context: &mut Arc<QueryContext>) {
+    if context.text_bindings.is_some() {
+        Arc::make_mut(context).text_bindings = None;
+    }
+}
+
+fn install_opened_snapshots(catalog: &mut CatalogSnapshot, opened: Vec<(String, DatabaseSnapshot)>) {
+    for (database, snapshot) in opened {
+        if let Some(held) = catalog.database_mut(&database) {
+            *held = snapshot;
+        }
+    }
+}
+
 fn check_cancellation(cancellation: &CancellationToken, owner: &CancellationToken) -> Result<()> {
-    if cancellation.is_cancelled() || owner.is_cancelled() { return Err(cancelled()); }
+    if context_step::cancellation_triggered(cancellation.is_cancelled(), owner.is_cancelled()) {
+        return Err(cancelled());
+    }
     Ok(())
 }
 

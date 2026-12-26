@@ -24,7 +24,10 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use crate::{carried::{self, RegionLossForm}, cell::v1 as wire};
-use super::observation::{Asked, Stale};
+use super::{
+    observation::{Asked, Stale},
+    recovery_certificate_step::{self, HeldRowsTag, StaleCause},
+};
 
 /// The head is signed as it must be, and it answers another request or is too old. The caller asks again.
 pub const REGIONAL_HEAD_NOT_CURRENT: Code =
@@ -54,7 +57,7 @@ impl Signable for RegionalHead {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Reader::new(bytes);
-        if input.array()? != 2 { return None; }
+        if !recovery_certificate_step::regional_head_cbor_arity_ok(input.array()?) { return None; }
         let activation = input.u64()?;
         let digest = input.bytes()?.try_into().ok()?;
         input.finished().then_some(Self { activation, digest })
@@ -92,20 +95,33 @@ pub fn verify_regional_head(
     head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, asked: &Asked,
 ) -> Result<()> {
     let scope = head.scope.as_ref().ok_or_else(invalid)?;
-    if scope.cell != cell || scope.pool != pool { return Err(invalid()); }
+    if !recovery_certificate_step::regional_head_scope_matches(scope.cell == cell, scope.pool == pool) {
+        return Err(invalid());
+    }
     let observed = RegionalHead::observed(head, slot.version());
     Signed::<RegionalHead>::attach(&observed, &head.regional_seal)?.verify(slot.key())?;
     asked.judge(head.challenge.as_deref(), head.observed_at_micros.map(Timestamp)).map_err(not_current)
 }
 
+fn stale_cause(stale: Stale) -> StaleCause {
+    match stale {
+        Stale::Unanswered => StaleCause::Unanswered,
+        Stale::OtherChallenge => StaleCause::OtherChallenge,
+        Stale::Undated => StaleCause::Undated,
+        Stale::TooOld => StaleCause::TooOld,
+        Stale::Ahead => StaleCause::Ahead,
+    }
+}
+
 fn not_current(stale: Stale) -> Anomaly {
-    Anomaly::from_code(REGIONAL_HEAD_NOT_CURRENT, match stale {
-        Stale::Unanswered => "The regional head carries no challenge, so it may be an old one",
-        Stale::OtherChallenge => "The regional head answers another request",
-        Stale::Undated => "The regional head states no time of its observation",
-        Stale::TooOld => "The regional head was observed too long ago",
-        Stale::Ahead => "The regional head was observed at a time too far ahead of this clock",
-    })
+    let message = match recovery_certificate_step::stale_cause_ordinal(stale_cause(stale)) {
+        0 => "The regional head carries no challenge, so it may be an old one",
+        1 => "The regional head answers another request",
+        2 => "The regional head states no time of its observation",
+        3 => "The regional head was observed too long ago",
+        _ => "The regional head was observed at a time too far ahead of this clock",
+    };
+    Anomaly::from_code(REGIONAL_HEAD_NOT_CURRENT, message)
 }
 
 pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
@@ -179,12 +195,13 @@ pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
 pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<u64> {
     let cut = coverage.cut();
     let expected = recoverable(cut, database)?;
-    if wire.manifest_digest.as_ref() != cut.digest()
-        || wire.covered_position != expected.covered_position
-        || wire.covered_version != expected.covered_version
-        || wire.database_certificate_digest.as_ref() != expected.certificate_digest
-        || wire.census_micros != census_micros(cut, database)?
-    {
+    if !recovery_certificate_step::covered_cut_matches(
+        wire.manifest_digest.as_ref() == cut.digest(),
+        wire.covered_position == expected.covered_position,
+        wire.covered_version == expected.covered_version,
+        wire.database_certificate_digest.as_ref() == expected.certificate_digest,
+        wire.census_micros == census_micros(cut, database)?,
+    ) {
         return Err(invalid());
     }
     Ok(expected.covered_position)
@@ -281,7 +298,7 @@ pub fn verify_writer_fence(
     view: &CellRecoveryView,
 ) -> Result<ReaderGrant> {
     let fence = decode_fence(wire)?;
-    if fence.loss != *expected {
+    if !recovery_certificate_step::writer_fence_loss_matches(fence.loss == *expected) {
         return Err(invalid());
     }
     let cut = verify_cell_cut(certificate, &expected.source_cell, view)?;
@@ -328,7 +345,10 @@ pub fn verify_declared_loss_birth(
     expected: BirthExpectation<'_>,
 ) -> Result<DeclaredLossBirth> {
     let birth = decode_birth(wire)?;
-    if birth.binding.fence.loss != *expected.loss || birth.binding.source_database != expected.source_database {
+    if !recovery_certificate_step::declared_loss_birth_matches(
+        birth.binding.fence.loss == *expected.loss,
+        birth.binding.source_database == expected.source_database,
+    ) {
         return Err(invalid());
     }
     let cut = verify_cell_cut(certificate, &expected.loss.source_cell, view)?;
@@ -372,6 +392,9 @@ fn database_cut(wire: &wire::RecoveryDatabaseCut) -> Result<DatabaseCut> {
 
 fn decode_bucket(bucket: &wire::RecoveryBucket) -> Result<Bucket> {
     let database = uuid(&bucket.database_id)?;
+    if !recovery_certificate_step::bucket_regional_key_count_ok(bucket.regional_keys.len()) {
+        return Err(invalid());
+    }
     let [first, second] = bucket.regional_keys.as_slice() else {
         return Err(invalid());
     };
@@ -398,11 +421,18 @@ fn encode_database_cut(cut: &DatabaseCut) -> wire::RecoveryDatabaseCut {
         covered_position: cut.covered_position,
         covered_version: cut.covered_version,
         open_erase: cut.open_erase,
-        held_rows: match cut.held_rows {
-            HeldRows::NotKnown => wire::RecoveryHeldRows::NotKnown,
-            HeldRows::None => wire::RecoveryHeldRows::None,
-            HeldRows::Some => wire::RecoveryHeldRows::Some,
-        } as i32,
+        held_rows: {
+            let tag = match cut.held_rows {
+                HeldRows::NotKnown => HeldRowsTag::NotKnown,
+                HeldRows::None => HeldRowsTag::None,
+                HeldRows::Some => HeldRowsTag::Some,
+            };
+            match recovery_certificate_step::held_rows_tag_ordinal(tag) {
+                0 => wire::RecoveryHeldRows::NotKnown,
+                1 => wire::RecoveryHeldRows::None,
+                _ => wire::RecoveryHeldRows::Some,
+            } as i32
+        },
         covered_time_micros: cut.covered_time.0,
         bucket_time_micros: cut.bucket_time.0,
         certificate_locator: cut.certificate_locator.clone(),
@@ -517,18 +547,28 @@ fn required<T>(field: &Option<T>) -> Result<&T> {
     field.as_ref().ok_or_else(invalid)
 }
 fn digest(bytes: &[u8]) -> Result<[u8; 32]> {
+    if !recovery_certificate_step::digest_len_valid(bytes.len()) {
+        return Err(invalid());
+    }
     bytes.try_into().map_err(|_| invalid())
 }
 /// A witnessed time or an expiry, which lies after 1970. One that was left out would say that every reader is gone, or that no
 /// bucket has expired.
 fn moment(micros: i64) -> Result<Timestamp> {
-    if micros > 0 { Ok(Timestamp(micros)) } else { Err(invalid()) }
+    if recovery_certificate_step::witnessed_moment_valid(micros) { Ok(Timestamp(micros)) } else { Err(invalid()) }
 }
 fn nonzero(number: u64) -> Result<NonZeroU64> {
+    if !recovery_certificate_step::nonzero_u64_valid(number) {
+        return Err(invalid());
+    }
     NonZeroU64::new(number).ok_or_else(invalid)
 }
 fn uuid(bytes: &[u8]) -> Result<Uuid> {
-    Uuid::from_slice(bytes).ok().filter(|uuid| !uuid.is_nil()).ok_or_else(invalid)
+    let parsed = Uuid::from_slice(bytes).map_err(|_| invalid())?;
+    if !recovery_certificate_step::uuid_bytes_valid(bytes.len(), parsed.is_nil()) {
+        return Err(invalid());
+    }
+    Ok(parsed)
 }
 fn bytes(value: &[u8]) -> Bytes {
     Bytes::copy_from_slice(value)

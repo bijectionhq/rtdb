@@ -23,6 +23,7 @@ use crate::{
     error::{Error, Result},
     io_region::ReadContext,
     key::{ObjectKey, StorageRoot},
+    memory_step::{self, AbortAction, CompleteAction, DeleteAction, ForkCancelAction, ForkTransferAction},
     namespace::NamespaceId,
     object::{
         AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
@@ -85,16 +86,39 @@ impl State {
         &'a self, prefix: Option<&ObjectKey>, after: Option<&str>, include_exact: bool,
     ) -> impl Iterator<Item = (&'a ObjectKey, &'a StoredEntry)> + use<'a> {
         let directory = prefix.map(|prefix| format!("{}/", prefix.as_str()));
-        let lower = match after {
-            Some(after) if directory.as_deref().is_none_or(|directory| after >= directory) => Bound::Excluded(after),
-            _ => directory.as_deref().map_or(Bound::Unbounded, Bound::Included),
-        };
-        let exact = prefix.filter(|prefix| include_exact && after.is_none_or(|after| prefix.as_str() > after))
-            .and_then(|prefix| self.objects.get_key_value(prefix));
+        let lower = listing_lower_bound(directory.as_deref(), after);
+        let exact = listing_exact_entry(&self.objects, prefix, after, include_exact);
         let descendants = self.objects.range::<str, _>((lower, Bound::Unbounded))
             .take_while(move |(key, _)| directory.as_deref().is_none_or(|dir| key.as_str().starts_with(dir)));
         exact.into_iter().chain(descendants)
     }
+}
+
+fn listing_lower_bound<'a>(directory: Option<&'a str>, after: Option<&'a str>) -> Bound<&'a str> {
+    let after_ge_dir = match (after, directory) {
+        (Some(after), Some(dir)) => after >= dir,
+        _ => false,
+    };
+    if memory_step::listing_use_after_bound(after.is_some(), directory.is_some(), after_ge_dir) {
+        if let Some(after) = after {
+            return Bound::Excluded(after);
+        }
+    }
+    directory.map_or(Bound::Unbounded, Bound::Included)
+}
+
+fn listing_exact_entry<'a>(
+    objects: &'a BTreeMap<ObjectKey, StoredEntry>,
+    prefix: Option<&ObjectKey>,
+    after: Option<&str>,
+    include_exact: bool,
+) -> Option<(&'a ObjectKey, &'a StoredEntry)> {
+    let prefix = prefix?;
+    let prefix_gt_after = after.is_some_and(|after| prefix.as_str() > after);
+    if !memory_step::listing_exact_admitted(include_exact, after.is_some(), prefix_gt_after) {
+        return None;
+    }
+    objects.get_key_value(prefix)
 }
 
 #[derive(Clone, Copy)]
@@ -266,6 +290,24 @@ impl MemoryBlobStore {
             .and_then(|body| Uuid::from_slice(body).ok())
             .ok_or_else(|| Error::Unsent("invalid memory fork handle".into()))
     }
+
+    fn create_staged_object(
+        &self,
+        objects: &mut BTreeMap<ObjectKey, StoredEntry>,
+        staged: &mut HashMap<Uuid, StagedEntry>,
+        id: Uuid,
+        token: &UploadToken,
+    ) -> Result<CreateOutcome> {
+        let Some(staged_entry) = staged.get_mut(&id) else {
+            return Err(Error::MissingObject(token.key().to_string()));
+        };
+        staged_entry.completed = true;
+        let op = Creator::Staged(UploadOperationId::from_uuid(id));
+        let entry = self.mint_entry(staged_entry.bytes.clone(), Some(op), OnceCell::new());
+        let tag = entry.tag.clone();
+        objects.insert(staged_entry.key.clone(), entry);
+        Ok(CreateOutcome::Created(tag))
+    }
 }
 
 #[async_trait]
@@ -276,7 +318,7 @@ impl BlobStore for MemoryBlobStore {
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         let mut state = self.state.lock();
-        if state.objects.contains_key(key) {
+        if !memory_step::create_admitted(state.objects.contains_key(key)) {
             return Ok(CreateOutcome::Occupied);
         }
         let entry = self.mint_entry(bytes, None, OnceCell::new());
@@ -287,12 +329,13 @@ impl BlobStore for MemoryBlobStore {
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
         let mut state = self.state.lock();
+        let matches = state.objects.get(key).map(|existing| &existing.tag == tag);
+        if !memory_step::replace_tag_matches(matches.is_some(), matches.unwrap_or(false)) {
+            return Ok(ReplaceOutcome::Conflict);
+        }
         let Some(existing) = state.objects.get_mut(key) else {
             return Ok(ReplaceOutcome::Conflict);
         };
-        if &existing.tag != tag {
-            return Ok(ReplaceOutcome::Conflict);
-        }
         let mut replacement = self.mint_entry(bytes, None, OnceCell::new());
         replacement.hold_until = existing.hold_until;
         *existing = replacement;
@@ -301,13 +344,14 @@ impl BlobStore for MemoryBlobStore {
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let mut state = self.state.lock();
-        match state.objects.get(key) {
-            None => Ok(DeleteOutcome::Missing),
-            Some(existing) if &existing.tag == tag => {
+        let existing = state.objects.get(key);
+        match memory_step::delete_tagged_action(existing.is_some(), existing.is_some_and(|e| &e.tag == tag)) {
+            DeleteAction::Missing => Ok(DeleteOutcome::Missing),
+            DeleteAction::Delete => {
                 state.objects.remove(key);
                 Ok(DeleteOutcome::Deleted)
             }
-            Some(_) => Ok(DeleteOutcome::Conflict),
+            DeleteAction::Conflict => Ok(DeleteOutcome::Conflict),
         }
     }
 
@@ -325,21 +369,7 @@ impl BlobStore for MemoryBlobStore {
             .objects
             .get(key)
             .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        match range {
-            None => Ok(entry.bytes.clone()),
-            Some(range) => {
-                let len = entry.bytes.len() as u64;
-                if range.start > range.end || range.end > len {
-                    return Err(Error::InvalidRange {
-                        key: key.to_string(),
-                        start: range.start,
-                        end: range.end,
-                        length: len,
-                    });
-                }
-                Ok(entry.bytes.slice(range.start as usize..range.end as usize))
-            }
-        }
+        slice_entry_bytes(key, &entry.bytes, range)
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
@@ -396,46 +426,19 @@ impl BlobStore for MemoryBlobStore {
         let (limit, continuation) = request.provider_page(max, prefix)?;
         let directory = format!("{prefix}/");
         let state = self.state.lock();
-        let lower_bound = |cursor: Option<&ListContinuation>| match cursor {
-            Some(cursor) if cursor.as_str().starts_with(&directory) => {
-                let name = cursor.as_str();
-                if let Some(base) = name.strip_suffix('/') {
-                    // The byte after '/' in key order skips the entire collapsed subtree.
-                    Bound::Included(format!("{base}0"))
-                } else {
-                    Bound::Excluded(name.to_owned())
-                }
-            }
-            _ => Bound::Included(directory.clone()),
-        };
-        let mut lower = lower_bound(continuation.as_ref());
+        let mut lower = child_lower_bound(&directory, continuation.as_ref());
         let mut keys = Vec::new();
         let mut child_prefixes = Vec::new();
         let mut last = None;
         for index in 0..=limit.get() {
-            let bound = match &lower {
-                Bound::Included(name) => Bound::Included(name.as_str()),
-                Bound::Excluded(name) => Bound::Excluded(name.as_str()),
-                Bound::Unbounded => Bound::Unbounded,
-            };
-            let Some((key, _)) = state.objects.range::<str, _>((bound, Bound::Unbounded)).next() else { break };
-            let Some(name) = key.as_str().strip_prefix(&directory) else { break };
-            if index == limit.get() {
+            let Some((key, name)) = next_child_entry(&state.objects, &lower, &directory) else { break };
+            if memory_step::child_page_reached_limit(index, limit.get()) {
                 let last = last.ok_or_else(|| Error::Task("a full page of children holds none".into()))?;
                 let tail = ChildTail::More(ChildCursor::Provider(last));
                 return Ok(ChildPage { keys, child_prefixes, unreadable: 0, missing_names: false, tail });
             }
-            let cursor = match name.split_once('/') {
-                Some((child, _)) => {
-                    child_prefixes.push(child.to_owned());
-                    ListContinuation::new(format!("{directory}{child}/"))
-                }
-                None => {
-                    keys.push(key.clone());
-                    ListContinuation::new(key.as_str())
-                }
-            };
-            lower = lower_bound(Some(&cursor));
+            let cursor = push_child_entry(&directory, key, name, &mut keys, &mut child_prefixes);
+            lower = child_lower_bound(&directory, Some(&cursor));
             last = Some(cursor);
         }
         Ok(ChildPage { keys, child_prefixes, unreadable: 0, missing_names: false, tail: ChildTail::End })
@@ -463,59 +466,46 @@ impl BlobStore for MemoryBlobStore {
         let id = self.parse_token(token)?;
         let mut state = self.state.lock();
         let State { objects, staged, .. } = &mut *state;
-        let Some(staged) = staged.get_mut(&id) else {
-            return Err(Error::MissingObject(token.key().to_string()));
+        let action = match staged.get(&id) {
+            None => memory_step::staged_complete_action(false, false, false, false),
+            Some(entry) => memory_step::staged_complete_action(
+                true, entry.aborted, entry.completed, objects.contains_key(&entry.key),
+            ),
         };
-        if staged.aborted {
-            return Err(Error::Closed("staged upload was aborted".into()));
+        match action {
+            CompleteAction::Missing => Err(Error::MissingObject(token.key().to_string())),
+            CompleteAction::Aborted => Err(Error::Closed("staged upload was aborted".into())),
+            CompleteAction::AlreadyCompleted => settle_completed_by_id(objects, staged, id, token),
+            CompleteAction::Occupied => Ok(CreateOutcome::Occupied),
+            CompleteAction::Create => self.create_staged_object(objects, staged, id, token),
         }
-        let key = staged.key.clone();
-        let bytes = staged.bytes.clone();
-        let op = Creator::Staged(UploadOperationId::from_uuid(id));
-        if staged.completed {
-            let observation = match objects.get(&key) {
-                Some(entry) => crate::publish::EndedUploadObservation::Present {
-                    tag: entry.tag.clone(),
-                    content_matches: entry.bytes == bytes,
-                    operation_matches: entry.creator == Some(op),
-                },
-                None => crate::publish::EndedUploadObservation::Absent,
-            };
-            return crate::publish::settle_ended_upload_observation(
-                &key,
-                observation,
-                "staged upload ended without creating the occupying object",
-                "staged upload already completed and key is absent",
-            );
-        }
-        if objects.contains_key(&key) {
-            return Ok(CreateOutcome::Occupied);
-        }
-        staged.completed = true;
-        let entry = self.mint_entry(bytes, Some(op), OnceCell::new());
-        let tag = entry.tag.clone();
-        objects.insert(key, entry);
-        Ok(CreateOutcome::Created(tag))
     }
 
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let id = self.parse_token(token)?;
         let mut state = self.state.lock();
         let State { objects, staged, .. } = &mut *state;
-        match staged.get_mut(&id) {
-            Some(entry) if !entry.aborted && !entry.completed => {
-                entry.aborted = true;
+        let action = match staged.get(&id) {
+            None => memory_step::staged_abort_action(false, false, false),
+            Some(entry) => memory_step::staged_abort_action(true, entry.aborted, entry.completed),
+        };
+        match action {
+            AbortAction::Revoke => {
+                if let Some(entry) = staged.get_mut(&id) {
+                    entry.aborted = true;
+                }
                 Ok(AbortOutcome::Revoked)
             }
-            Some(entry) if entry.completed => {
-                let op = Creator::Staged(UploadOperationId::from_uuid(id));
-                let completed = objects
-                    .get(&entry.key)
-                    .filter(|stored| stored.creator == Some(op) && stored.bytes == entry.bytes)
-                    .map(|stored| self.meta_of(&entry.key, stored));
+            AbortAction::CheckCompleted => {
+                let completed = staged.get(&id).and_then(|entry| {
+                    let op = Creator::Staged(UploadOperationId::from_uuid(id));
+                    objects.get(&entry.key)
+                        .filter(|stored| memory_step::staged_completed_matches(true, entry.completed, stored.creator == Some(op.clone()), stored.bytes == entry.bytes))
+                        .map(|stored| self.meta_of(&entry.key, stored))
+                });
                 Ok(AbortOutcome::AlreadyEnded { completed })
             }
-            _ => Ok(AbortOutcome::AlreadyEnded { completed: None }),
+            AbortAction::AlreadyEnded => Ok(AbortOutcome::AlreadyEnded { completed: None }),
         }
     }
 
@@ -525,14 +515,9 @@ impl BlobStore for MemoryBlobStore {
         let Some(staged) = state.staged.get(&id) else {
             return Ok(None);
         };
-        if !staged.completed {
-            return Ok(None);
-        }
         let op = Creator::Staged(UploadOperationId::from_uuid(id));
-        Ok(state
-            .objects
-            .get(&staged.key)
-            .filter(|entry| entry.creator == Some(op) && entry.bytes == staged.bytes)
+        Ok(state.objects.get(&staged.key)
+            .filter(|entry| memory_step::staged_completed_matches(true, staged.completed, entry.creator == Some(op.clone()), entry.bytes == staged.bytes))
             .map(|entry| self.meta_of(&staged.key, entry)))
     }
 
@@ -553,25 +538,31 @@ impl BlobStore for MemoryBlobStore {
         let key = token.key();
         let bytes = payload.into_verified_bytes(key, expected).await?;
         let mut state = self.state.lock();
-        if state.fork_allocations.get(&allocation) != Some(token) {
-            return Err(Error::Closed("fork upload was cancelled or consumed".into()));
+        let matches = state.fork_allocations.get(&allocation) == Some(token);
+        match memory_step::fork_transfer_action(matches, state.objects.contains_key(key)) {
+            ForkTransferAction::Closed => Err(Error::Closed("fork upload was cancelled or consumed".into())),
+            ForkTransferAction::Occupied => {
+                state.fork_allocations.remove(&allocation);
+                Ok(token.reply(expected, CreateOutcome::Occupied))
+            }
+            ForkTransferAction::Create => {
+                state.fork_allocations.remove(&allocation);
+                let entry = self.mint_entry(bytes, Some(Creator::Fork(token.clone())), OnceCell::from(expected.sha256));
+                let tag = entry.tag.clone();
+                state.objects.insert(key.clone(), entry);
+                Ok(token.reply(expected, CreateOutcome::Created(tag)))
+            }
         }
-        state.fork_allocations.remove(&allocation);
-        if state.objects.contains_key(key) {
-            return Ok(token.reply(expected, CreateOutcome::Occupied));
-        }
-        let entry = self.mint_entry(bytes, Some(Creator::Fork(token.clone())), OnceCell::from(expected.sha256));
-        let tag = entry.tag.clone();
-        state.objects.insert(key.clone(), entry);
-        Ok(token.reply(expected, CreateOutcome::Created(tag)))
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         let allocation = self.fork_allocation(token)?;
         let mut state = self.state.lock();
-        if let Some(recorded) = state.fork_allocations.get(&allocation) {
-            if recorded != token { return Err(Error::InvalidKey(token.key().to_string())); }
-            state.fork_allocations.remove(&allocation);
+        let recorded = state.fork_allocations.get(&allocation);
+        match memory_step::fork_cancel_action(recorded.is_some(), recorded == Some(token)) {
+            ForkCancelAction::InvalidKey => return Err(Error::InvalidKey(token.key().to_string())),
+            ForkCancelAction::RemoveAndFence => { state.fork_allocations.remove(&allocation); }
+            ForkCancelAction::AlreadyGone => {}
         }
         Ok(token.reply((), ForkCancellation::Fenced))
     }
@@ -588,8 +579,10 @@ impl BlobStore for MemoryBlobStore {
             .objects
             .get(token.key())
             .filter(|entry| {
-                entry.creator == Some(op)
-                    && expected.check(token.key(), entry.sha256(), entry.bytes.len() as u64).is_ok()
+                memory_step::fork_completed_matches(
+                    entry.creator == Some(op.clone()),
+                    expected.check(token.key(), entry.sha256(), entry.bytes.len() as u64).is_ok(),
+                )
             })
             .map(|entry| self.meta_of(token.key(), entry));
         Ok(token.reply(expected, observed))
@@ -606,11 +599,16 @@ impl BlobRetirement for MemoryBlobStore {
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
         let mut state = self.state.lock();
         let now = state.now;
-        if let Some(entry) = state.objects.get(key)
-            && let Some(until) = entry.hold_until
-            && until.0 > now
-        {
-            return Ok(EraseOutcome::Held { until });
+        let hold = state.objects.get(key).and_then(|entry| entry.hold_until);
+        if memory_step::hold_blocks_erase(
+            state.objects.contains_key(key),
+            hold.is_some(),
+            hold.map_or(0, |t| t.0),
+            now,
+        ) {
+            if let Some(until) = hold {
+                return Ok(EraseOutcome::Held { until });
+            }
         }
         state.objects.remove(key);
         Ok(EraseOutcome::Settled)
@@ -637,21 +635,7 @@ impl VersionInventory for MemoryBlobStore {
             .objects
             .get(key)
             .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        let bytes = match range {
-            None => entry.bytes.clone(),
-            Some(range) => {
-                let len = entry.bytes.len() as u64;
-                if range.start > range.end || range.end > len {
-                    return Err(Error::InvalidRange {
-                        key: key.to_string(),
-                        start: range.start,
-                        end: range.end,
-                        length: len,
-                    });
-                }
-                entry.bytes.slice(range.start as usize..range.end as usize)
-            }
-        };
+        let bytes = slice_entry_bytes(key, &entry.bytes, range)?;
         Ok((bytes, Some(self.physical_version(key, &entry.version_id))))
     }
 
@@ -692,12 +676,107 @@ impl RetentionHolds for MemoryBlobStore {
             .objects
             .get_mut(key)
             .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        if self.physical_version(key, &entry.version_id) != *version {
+        if !memory_step::hold_version_matches(self.physical_version(key, &entry.version_id) == *version) {
             return Err(Error::ConflictingObject(key.to_string()));
         }
         entry.hold_until = Some(retain_until);
         Ok(())
     }
+}
+
+fn slice_entry_bytes(key: &ObjectKey, bytes: &Bytes, range: Option<Range<u64>>) -> Result<Bytes> {
+    let Some(range) = range else { return Ok(bytes.clone()); };
+    let len = bytes.len() as u64;
+    if !memory_step::read_range_valid(range.start, range.end, len) {
+        return Err(Error::InvalidRange {
+            key: key.to_string(),
+            start: range.start,
+            end: range.end,
+            length: len,
+        });
+    }
+    Ok(bytes.slice(range.start as usize..range.end as usize))
+}
+
+fn child_lower_bound(directory: &str, cursor: Option<&ListContinuation>) -> Bound<String> {
+    let Some(cursor) = cursor.filter(|cursor| cursor.as_str().starts_with(directory)) else {
+        return Bound::Included(directory.to_owned());
+    };
+    let name = cursor.as_str();
+    if let Some(base) = name.strip_suffix('/') {
+        // The byte after '/' in key order skips the entire collapsed subtree.
+        Bound::Included(format!("{base}0"))
+    } else {
+        Bound::Excluded(name.to_owned())
+    }
+}
+
+fn next_child_entry<'a>(
+    objects: &'a BTreeMap<ObjectKey, StoredEntry>,
+    lower: &Bound<String>,
+    directory: &str,
+) -> Option<(&'a ObjectKey, &'a str)> {
+    let bound = match lower {
+        Bound::Included(name) => Bound::Included(name.as_str()),
+        Bound::Excluded(name) => Bound::Excluded(name.as_str()),
+        Bound::Unbounded => Bound::Unbounded,
+    };
+    let (key, _) = objects.range::<str, _>((bound, Bound::Unbounded)).next()?;
+    let name = key.as_str().strip_prefix(directory)?;
+    Some((key, name))
+}
+
+fn push_child_entry(
+    directory: &str,
+    key: &ObjectKey,
+    name: &str,
+    keys: &mut Vec<ObjectKey>,
+    child_prefixes: &mut Vec<String>,
+) -> ListContinuation {
+    match name.split_once('/') {
+        Some((child, _)) => {
+            child_prefixes.push(child.to_owned());
+            ListContinuation::new(format!("{directory}{child}/"))
+        }
+        None => {
+            keys.push(key.clone());
+            ListContinuation::new(key.as_str())
+        }
+    }
+}
+
+fn settle_completed_by_id(
+    objects: &BTreeMap<ObjectKey, StoredEntry>,
+    staged: &HashMap<Uuid, StagedEntry>,
+    id: Uuid,
+    token: &UploadToken,
+) -> Result<CreateOutcome> {
+    let Some(entry) = staged.get(&id) else {
+        return Err(Error::MissingObject(token.key().to_string()));
+    };
+    settle_completed_staged(objects, id, entry)
+}
+
+fn settle_completed_staged(
+    objects: &BTreeMap<ObjectKey, StoredEntry>,
+    id: Uuid,
+    staged: &StagedEntry,
+) -> Result<CreateOutcome> {
+    let op = Creator::Staged(UploadOperationId::from_uuid(id));
+    let observation = match objects.get(&staged.key) {
+        Some(entry) => crate::publish::EndedUploadObservation::Present {
+            tag: entry.tag.clone(),
+            content_matches: entry.bytes == staged.bytes,
+            operation_matches: entry.creator == Some(op),
+        },
+        None => crate::publish::EndedUploadObservation::Absent,
+    };
+    crate::publish::settle_ended_upload_observation(
+        &staged.key,
+        observation,
+        "staged upload ended without creating the occupying object",
+        "staged upload already completed and key is absent",
+    )
 }
 
 #[cfg(test)]

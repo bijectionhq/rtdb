@@ -51,7 +51,12 @@ use rtdb_typed::model::typed_table;
 use rtdb_value::{error::{Anomaly, Kind, Result}, id::TableRef};
 
 use rtdb_cell_records::records::ControlFamily;
-use crate::{listing_step::{AfterRefusal, Refused, after_refusal}, selected_move::SelectedMove, stray_keys::StrayKeys};
+use crate::{
+    fired_dues_step,
+    listing_step::{AfterRefusal, Refused, after_refusal},
+    selected_move::SelectedMove,
+    stray_keys::StrayKeys,
+};
 
 const FIRED_FORMAT: u32 = 2;
 
@@ -91,11 +96,17 @@ impl FiredSelection<'_> {
     /// Whether an entry is of the selected tables and purpose.
     pub fn admits(&self, due: &FiredDue) -> bool {
         let table = &due.timer.table;
-        let included = match self.table {
-            FiredTables::Exact(exact) => exact == table,
-            FiredTables::Prefix(prefix) => table.schema == prefix.schema && table.table.starts_with(&prefix.table),
+        let (is_exact, exact_matches, schema_matches, prefix_matches) = match self.table {
+            FiredTables::Exact(exact) => (true, exact == table, false, false),
+            FiredTables::Prefix(prefix) => (false, false, table.schema == prefix.schema, table.table.starts_with(&prefix.table)),
         };
-        included && due.timer.role == self.purpose
+        fired_dues_step::selection_admits_entry(
+            is_exact,
+            exact_matches,
+            schema_matches,
+            prefix_matches,
+            due.timer.role == self.purpose,
+        )
     }
 }
 
@@ -114,13 +125,17 @@ impl FiredDuePosition {
         let entry = match name.strip_prefix('t') {
             Some(family) => {
                 let (table, entry) = family.split_once('.')?;
-                if table.is_empty() || table.len() % 2 != 0 || !table.bytes().all(|byte| byte.is_ascii_hexdigit()) { return None; }
+                let all_hex = table.bytes().all(|byte| byte.is_ascii_hexdigit());
+                if !fired_dues_step::family_hex_prefix_valid(table.len(), all_hex) { return None; }
                 entry
             }
             None => &name,
         };
-        let (db, _) = parse_entry(entry)?;
-        check_component(&name).is_ok().then_some((Self { after: name }, db))
+        let parsed = parse_entry(entry);
+        if !fired_dues_step::entry_component_valid(parsed.is_some(), check_component(&name).is_ok()) {
+            return None;
+        }
+        parsed.map(|(db, _)| (Self { after: name }, db))
     }
 
     pub fn name(&self) -> &str { &self.after }
@@ -140,7 +155,9 @@ impl FiredDatabasePosition {
     pub fn at(db: Db) -> Self { Self::Within(db, TimerId::first()) }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        if !name.contains('.') { return parse_db(name).map(Self::Past); }
+        if fired_dues_step::database_position_is_past(name.contains('.')) {
+            return parse_db(name).map(Self::Past);
+        }
         let (db, timer) = parse_entry(name)?;
         Some(Self::Within(db, timer))
     }
@@ -203,7 +220,7 @@ pub struct ListedFired {
 }
 
 impl ListedFired {
-    pub fn is_stored(&self) -> bool { !self.writes.is_empty() }
+    pub fn is_stored(&self) -> bool { fired_dues_step::listed_has_writes(self.writes.len()) }
 }
 
 pub struct FiredDues<'a> {
@@ -275,23 +292,11 @@ impl FiredDues<'_> {
     pub async fn row_page(
         &self, pool: &Pool, selection: &FiredSelection<'_>, after: Option<&str>, limit: usize,
     ) -> Result<FiredNames<FiredEntry>> {
-        let (directory, start) = match selection.table {
-            FiredTables::Exact(table) => {
-                let directory = ControlFamily::FiredRowDues
-                    .prefix(pool.as_str(), &["row", &table_digest(table), selection.purpose])?
-                    .into_string();
-                (directory, String::new())
-            }
-            FiredTables::Prefix(table) => {
-                let directory = ControlFamily::FiredRowDues
-                    .prefix(pool.as_str(), &["family", selection.purpose, &table.schema])?
-                    .into_string();
-                (directory, format!("t{}", hex(table_head(table))))
-            }
-        };
+        let (directory, start) = selection_directory(pool, selection)?;
         let prefix = format!("{directory}{start}");
         let after = after.map(|after| format!("{directory}{after}"));
-        let page = self.store.list(&prefix, after.as_deref(), limit.min(LIST_PAGE)).await?;
+        let effective = fired_dues_step::row_page_effective_limit(limit, LIST_PAGE);
+        let page = self.store.list(&prefix, after.as_deref(), effective).await?;
         let through = page.resume().map(|key| key.strip_prefix(directory.as_str()).unwrap_or(key).to_owned());
         let keys = page.into_items();
         let mut names = Vec::with_capacity(keys.len());
@@ -301,13 +306,17 @@ impl FiredDues<'_> {
                 names.push(None);
                 continue;
             };
-            let body = match self.store.get_tagged(&key).await? {
-                Some((bytes, _)) => decode_envelope(FIRED_FORMAT, &bytes).map_or_else(FiredBody::Unread, FiredBody::Read),
-                None => FiredBody::Gone,
-            };
+            let body = self.read_fired_body(&key).await?;
             names.push(Some(FiredEntry { at, db, body }));
         }
         Ok(FiredNames { names, through })
+    }
+
+    async fn read_fired_body(&self, key: &str) -> Result<FiredBody> {
+        Ok(match self.store.get_tagged(key).await? {
+            Some((bytes, _)) => decode_envelope(FIRED_FORMAT, &bytes).map_or_else(FiredBody::Unread, FiredBody::Read),
+            None => FiredBody::Gone,
+        })
     }
 
     /// What `key` names, and an operator is told where it names nothing.
@@ -345,8 +354,9 @@ impl FiredDues<'_> {
         let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["db", &db.to_string()])?.into_string();
         let mut dues = Vec::new();
         let mut after: Option<String> = None;
-        while dues.len() < limit {
-            let page = self.store.list(&prefix, after.as_deref(), (limit - dues.len()).min(LIST_PAGE)).await?;
+        while fired_dues_step::of_database_more_needed(dues.len(), limit) {
+            let ask = fired_dues_step::of_database_page_limit(limit, dues.len(), LIST_PAGE);
+            let page = self.store.list(&prefix, after.as_deref(), ask).await?;
             for key in page.as_slice() {
                 if let Some((bytes, _)) = self.store.get_tagged(key).await? {
                     dues.push(decode_envelope(FIRED_FORMAT, &bytes)?);
@@ -386,7 +396,7 @@ impl FiredDues<'_> {
             self.record(guard.destination(), &FiredDue { db, timer: timer.clone() }).await?;
         }
         for indexed in self.of_database(guard.destination(), db, usize::MAX).await? {
-            if !pending.iter().any(|timer| timer.id == indexed.timer.id) {
+            if fired_dues_step::move_entry_needs_forget(pending.iter().any(|timer| timer.id == indexed.timer.id)) {
                 self.forget_at_move(guard, guard.destination(), &indexed).await?;
             }
         }
@@ -425,6 +435,23 @@ impl FiredDues<'_> {
     }
 }
 
+fn selection_directory(pool: &Pool, selection: &FiredSelection<'_>) -> Result<(String, String)> {
+    match selection.table {
+        FiredTables::Exact(table) => {
+            let directory = ControlFamily::FiredRowDues
+                .prefix(pool.as_str(), &["row", &table_digest(table), selection.purpose])?
+                .into_string();
+            Ok((directory, String::new()))
+        }
+        FiredTables::Prefix(table) => {
+            let directory = ControlFamily::FiredRowDues
+                .prefix(pool.as_str(), &["family", selection.purpose, &table.schema])?
+                .into_string();
+            Ok((directory, format!("t{}", hex(table_head(table)))))
+        }
+    }
+}
+
 fn entry_name(due: &FiredDue) -> String { format!("{}.{}", due.db, due.timer.id) }
 
 fn parse_entry(name: &str) -> Option<(Db, TimerId)> {
@@ -432,7 +459,14 @@ fn parse_entry(name: &str) -> Option<(Db, TimerId)> {
     Some((parse_db(db)?, TimerId::parse(timer)?))
 }
 
-fn parse_db(name: &str) -> Option<Db> { Uuid::try_parse(name).ok().map(Db).filter(|db| db.to_string() == name) }
+fn parse_db(name: &str) -> Option<Db> {
+    let parsed = Uuid::try_parse(name).ok().map(Db);
+    let canonical = parsed.is_some_and(|db| db.to_string() == name);
+    if !fired_dues_step::canonical_db_name_valid(parsed.is_some(), canonical) {
+        return None;
+    }
+    parsed
+}
 
 const REMOVABLE: RemovableFamily = removable_family!(ControlFamily::FiredRowDues.declaration());
 
@@ -445,7 +479,7 @@ fn row_key(pool: &Pool, due: &FiredDue) -> Result<String> {
 
 fn family_key(pool: &Pool, due: &FiredDue) -> Result<Option<String>> {
     let table = &due.timer.table;
-    if !typed_table(&table.schema, &table.table) {
+    if !fired_dues_step::family_projection_needed(typed_table(&table.schema, &table.table)) {
         return Ok(None);
     }
     let name = format!("t{}.{}", hex(table_head(table)), entry_name(due));
@@ -455,7 +489,8 @@ fn family_key(pool: &Pool, due: &FiredDue) -> Result<Option<String>> {
 /// The first [`TABLE_HEAD_BYTES`] of the table's name, or all of a shorter one.
 fn table_head(table: &TableRef) -> &[u8] {
     let name = table.table.as_bytes();
-    name.get(..TABLE_HEAD_BYTES).unwrap_or(name)
+    let len = fired_dues_step::table_head_len(name.len(), TABLE_HEAD_BYTES);
+    name.get(..len).unwrap_or(name)
 }
 
 fn db_key(pool: &Pool, db: Db, timer: TimerId) -> Result<String> {

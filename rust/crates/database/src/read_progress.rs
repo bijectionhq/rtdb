@@ -1,4 +1,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_progress_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod wake_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod watch_step;
@@ -73,7 +75,10 @@ impl AppliedProgress {
     pub async fn local_changed(&mut self) -> Result<()> {
         match &mut self.0 {
             Applied::Seat(applied) => applied.local_changed().await,
-            Applied::Replica { applied, seen } => applied.wait_for(|head| published(head) != *seen).await
+            Applied::Replica { applied, seen } => applied.wait_for(|head| {
+                let (pos, ended) = published(head);
+                read_progress_step::replica_progress_changed(pos.0, ended, seen.0.0, seen.1)
+            }).await
                 .map(drop).map_err(|_| crate::replica::replica_closed()),
         }
     }
@@ -88,6 +93,33 @@ pub(crate) enum ReadCutProgress {
 }
 
 impl ReadCutProgress {
+    fn prepare_cut_attempt(&mut self) -> bool {
+        match self {
+            Self::Replica(applied) => {
+                let state = applied.borrow_and_update();
+                let _ = read_progress_step::replica_can_advance(state.ended, state.fault.is_some());
+                read_progress_step::cut_progress_can_advance(
+                    read_progress_step::CutProgressKind::Replica,
+                    state.ended,
+                    state.fault.is_some(),
+                )
+            }
+            Self::Attachment(applied) => {
+                applied.mark_seen();
+                read_progress_step::cut_progress_can_advance(
+                    read_progress_step::CutProgressKind::Attachment,
+                    false,
+                    false,
+                )
+            }
+            Self::Fixed => read_progress_step::cut_progress_can_advance(
+                read_progress_step::CutProgressKind::Fixed,
+                false,
+                false,
+            ),
+        }
+    }
+
     pub(crate) async fn admit<T, F>(
         &mut self, clock: &dyn Monotonic, wait: Duration, mut try_cut: impl FnMut() -> F,
     ) -> Result<T>
@@ -97,27 +129,17 @@ impl ReadCutProgress {
         let deadline = clock.now().saturating_add(wait);
         loop {
             // Mark before capture so an advance racing with the cut check can wake it.
-            let can_advance = match self {
-                Self::Replica(applied) => {
-                    let state = applied.borrow_and_update();
-                    !state.ended && state.fault.is_none()
-                }
-                Self::Attachment(applied) => {
-                    applied.mark_seen();
-                    true
-                }
-                Self::Fixed => false,
-            };
+            let can_advance = self.prepare_cut_attempt();
             if rtdb_effects::buggify!("database::stall_after_progress_mark") {
                 rtdb_effects::yield_now().await;
             }
             let result = try_cut().await;
-            match &result {
-                Err(error) if error.is(&Kind::Busy(BusyKind::BasisAhead)) && can_advance && clock.now() < deadline => {
-                    self.changed(clock, deadline).await?;
-                }
-                _ => return result,
+            let basis_ahead = result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::BasisAhead)));
+            if read_progress_step::cut_admit_should_wait(basis_ahead, can_advance, clock.now() < deadline) {
+                self.changed(clock, deadline).await?;
+                continue;
             }
+            return result;
         }
     }
 
@@ -204,14 +226,16 @@ impl Address<Vec<u8>, Iid> for ChangePlaces {
 
 impl WatchedPlaces {
     fn observes(&self, keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, place: Option<Iid>) -> bool {
-        match (wakes(&self.posted, place.as_ref()), place) {
-            (Wake::Yes, _) | (Wake::AskNames, None) => true,
-            (Wake::AskNames, Some(place)) => named(&self.translated.get_or_init(|| {
+        let wake_is_yes = matches!(wakes(&self.posted, place.as_ref()), Wake::Yes);
+        let named_matches = match (wake_is_yes, place) {
+            (false, Some(place)) => named(&self.translated.get_or_init(|| {
                 let by = ChangePlaces { keys: keys.clone(), table: table.clone() };
                 let names = translated(&self.posted.names.keys().cloned().collect(), &by);
                 Translated { by, names }
             }).names, &place),
-        }
+            _ => false,
+        };
+        read_progress_step::observes_watched_place(wake_is_yes, place.is_some(), named_matches)
     }
 }
 
@@ -253,7 +277,7 @@ impl FeedWatch {
 
     pub fn control(&mut self, change: WatchChange) { change.count(&mut self.control); }
 
-    pub(crate) fn control_progress(&self) -> bool { self.control != 0 }
+    pub(crate) fn control_progress(&self) -> bool { read_progress_step::control_has_progress(self.control) }
 
     pub fn watches_router_table(&self, table: &TableRef) -> bool {
         self.router_tables.contains_key(table)
@@ -274,7 +298,9 @@ impl AppliedFeedWatch<'_> {
     pub(crate) fn watches_router(&self) -> bool { !self.watch.router_tables.is_empty() }
 
     pub(crate) fn observes_router(&self, table: &TableRef, place: Iid) -> bool {
-        self.watch.watches_router_table(table) && self.observes(table, Some(place))
+        let watches = self.watch.watches_router_table(table);
+        let observes = watches && self.observes(table, Some(place));
+        read_progress_step::router_place_observed(watches, observes)
     }
 
     pub(crate) fn observes(&self, table: &rtdb_value::id::TableRef, place: Option<rtdb_value::id::Iid>) -> bool {
@@ -284,7 +310,9 @@ impl AppliedFeedWatch<'_> {
     /// Whether a touch of this newly applied window wakes the feed.
     pub(crate) fn touched(&self, head: &HeadState, after: u64, through: u64) -> bool {
         woken(gaps(head, after).look(after, through), applied_touches(head, self.keys, after, through), |(table, place)| {
-            self.observes(table, *place) || place.is_none() && self.watch.witness_tables.contains_key(table.as_ref())
+            let obs = self.observes(table, *place);
+            let witness = place.is_none() && self.watch.witness_tables.contains_key(table.as_ref());
+            read_progress_step::applied_touch_wakes(obs, place.is_some(), witness)
         })
     }
 
@@ -334,7 +362,7 @@ fn gaps(head: &HeadState, after: u64) -> Gaps {
         erased: head.has_erase_above(after),
         restored: head.meta.restored_after(after),
         // The read floor takes the edits of a series without an ordered raise.
-        floor: head.meta.floor_version().max(head.meta.instant_series().retained_floor()).0,
+        floor: read_progress_step::gaps_floor_version(head.meta.floor_version().0, head.meta.instant_series().retained_floor().0),
         signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) == AddressCoverage::Whole,
     }
 }
@@ -397,37 +425,14 @@ pub use rtdb_fold_core::errors::ERASED_SINCE_BASIS;
 /// An error that came over gRPC has the code of its kind and keeps the name of this one beside it, so the name decides.
 pub fn erased_since_basis(error: &Anomaly) -> bool { error.busy_code() == Some(ERASED_SINCE_BASIS.name) }
 
-/// What `error` says of the state behind a page that a reader wants to continue, if it says something of it. Every kind is
-/// listed, so a new one is judged where it is added.
-fn page_loss(error: &Anomaly) -> Option<PageLoss> {
-    if erased_since_basis(error) { return Some(PageLoss::Erased); }
-    match &error.kind {
+fn conflict_loss_tag(kind: &ConflictKind) -> read_progress_step::PageLossKindTag {
+    use read_progress_step::PageLossKindTag;
+    match kind {
         // An entry retires only after its erase, so a page that needs one is older than an erase.
-        Kind::Conflict(ConflictKind::EraseRetired) => Some(PageLoss::Erased),
-        Kind::NotFound(NotFoundKind::CutRetired | NotFoundKind::NotRetained)
-        | Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Some(PageLoss::Retired),
-        Kind::Conflict(ConflictKind::CutUndone | ConflictKind::IncarnationChanged) => Some(PageLoss::Restored),
-        Kind::Conflict(ConflictKind::RankedContinuationStale) => Some(PageLoss::Differs),
-        Kind::Incorrect(IncorrectKind::Invalid | IncorrectKind::ProtocolViolation
-            | IncorrectKind::TransactionCharacteristicsFixed | IncorrectKind::NumericValueOutOfRange
-            | IncorrectKind::InputOutOfOrder | IncorrectKind::InvalidEntityId | IncorrectKind::UnindexedTx
-            | IncorrectKind::InvalidArgText | IncorrectKind::InvalidArgBinary | IncorrectKind::UnknownBasis
-            | IncorrectKind::LimitExceeded(_) | IncorrectKind::InvalidPredicate | IncorrectKind::ErasedAggregateField
-            | IncorrectKind::PinConflict | IncorrectKind::OutOfWindow | IncorrectKind::NotDisposed | IncorrectKind::NotEnded
-            | IncorrectKind::UnitIdTooShort | IncorrectKind::MemberIpv4 | IncorrectKind::KeyColumnChanged
-            | IncorrectKind::ReservedColumn | IncorrectKind::PublicationWrongDatabase | IncorrectKind::StaleWorkBoundLowered
-            | IncorrectKind::FounderAuthorityIntegrity | IncorrectKind::NotAFounder
-            | IncorrectKind::ClientAdmissionTagInvalid | IncorrectKind::ClientAdmissionTagTooLarge) => None,
-        Kind::Unsupported(UnsupportedKind::Unsupported | UnsupportedKind::BehindSchema | UnsupportedKind::ReservationDisabled) => None,
-        Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::FounderUndeclared | NotFoundKind::FenceRebuildUnknown
-            | NotFoundKind::Database | NotFoundKind::Table | NotFoundKind::MissingObject | NotFoundKind::KeyExpired
-            | NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory | NotFoundKind::NoHead) => None,
-        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule
-            | ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
-            | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
-            | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::ReactionAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift) => None,
-        Kind::Conflict(ConflictKind::Conflict | ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure
+        ConflictKind::EraseRetired => PageLossKindTag::EraseRetired,
+        ConflictKind::CutUndone | ConflictKind::IncarnationChanged => PageLossKindTag::Restored,
+        ConflictKind::RankedContinuationStale => PageLossKindTag::RankedStale,
+        ConflictKind::Conflict | ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure
             | ConflictKind::AssertFailed | ConflictKind::PreparedQueryOutOfDate | ConflictKind::FusionImageConflict
             | ConflictKind::ReadExpired | ConflictKind::KeyConflict | ConflictKind::PublicationMoved { .. }
             | ConflictKind::PublicationAbandoned { .. } | ConflictKind::StagedErased { .. }
@@ -445,25 +450,75 @@ fn page_loss(error: &Anomaly) -> Option<PageLoss> {
             | ConflictKind::GrantRootRotationStale | ConflictKind::ShardLate | ConflictKind::FenceValueChanged
             | ConflictKind::FencesUnconfirmed | ConflictKind::FenceLineageSuperseded | ConflictKind::GlobalChanged
             | ConflictKind::ReactionFiringNotPending | ConflictKind::ReactionSourcesRetired
-            | ConflictKind::LayoutGenerationStale | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict) => None,
+            | ConflictKind::LayoutGenerationStale | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => PageLossKindTag::Other,
+    }
+}
+
+fn non_conflict_loss_tag(kind: &Kind) -> read_progress_step::PageLossKindTag {
+    use read_progress_step::PageLossKindTag;
+    match kind {
+        Kind::NotFound(NotFoundKind::CutRetired | NotFoundKind::NotRetained)
+        | Kind::Incorrect(IncorrectKind::InvalidReadWitness) => PageLossKindTag::RetiredOrWitness,
+        Kind::Incorrect(IncorrectKind::Invalid | IncorrectKind::ProtocolViolation
+            | IncorrectKind::TransactionCharacteristicsFixed | IncorrectKind::NumericValueOutOfRange
+            | IncorrectKind::InputOutOfOrder | IncorrectKind::InvalidEntityId | IncorrectKind::UnindexedTx
+            | IncorrectKind::InvalidArgText | IncorrectKind::InvalidArgBinary | IncorrectKind::UnknownBasis
+            | IncorrectKind::LimitExceeded(_) | IncorrectKind::InvalidPredicate | IncorrectKind::ErasedAggregateField
+            | IncorrectKind::PinConflict | IncorrectKind::OutOfWindow | IncorrectKind::NotDisposed | IncorrectKind::NotEnded
+            | IncorrectKind::UnitIdTooShort | IncorrectKind::MemberIpv4 | IncorrectKind::KeyColumnChanged
+            | IncorrectKind::ReservedColumn | IncorrectKind::PublicationWrongDatabase | IncorrectKind::StaleWorkBoundLowered
+            | IncorrectKind::FounderAuthorityIntegrity | IncorrectKind::NotAFounder
+            | IncorrectKind::ClientAdmissionTagInvalid | IncorrectKind::ClientAdmissionTagTooLarge) => PageLossKindTag::Other,
+        Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::FounderUndeclared | NotFoundKind::FenceRebuildUnknown
+            | NotFoundKind::Database | NotFoundKind::Table | NotFoundKind::MissingObject | NotFoundKind::KeyExpired
+            | NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory | NotFoundKind::NoHead) => PageLossKindTag::Other,
+        Kind::Unsupported(UnsupportedKind::Unsupported | UnsupportedKind::BehindSchema | UnsupportedKind::ReservationDisabled)
+        | Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule
+            | ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
+            | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
+            | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
+            | ForbiddenKind::ReactionAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift) => PageLossKindTag::Other,
+        _ => transient_or_fault_loss_tag(kind),
+    }
+}
+
+fn transient_or_fault_loss_tag(kind: &Kind) -> read_progress_step::PageLossKindTag {
+    use read_progress_step::PageLossKindTag;
+    match kind {
         Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::StagingExhausted
             | BusyKind::BasisAhead | BusyKind::ErasurePending | BusyKind::ErasureBehind | BusyKind::EraseStagingHeld
             | BusyKind::ErasureFenced | BusyKind::FlushPressure | BusyKind::LogFull | BusyKind::NeedReads
             | BusyKind::UncertifiedCoverage | BusyKind::ParkUnsettled | BusyKind::FencesUnenrolled
             | BusyKind::FenceRegistersUnavailable | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt
-            | BusyKind::FenceCensusUnsettled | BusyKind::SpanBusy | BusyKind::NoBirthPool) => None,
-        Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::Stopping | UnavailableKind::PeerIo
+            | BusyKind::FenceCensusUnsettled | BusyKind::SpanBusy | BusyKind::NoBirthPool)
+        | Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::Stopping | UnavailableKind::PeerIo
             | UnavailableKind::TerminalUnsealed | UnavailableKind::ReadRestartsExhausted
             | UnavailableKind::VectorUncalibrated | UnavailableKind::KeyMissing | UnavailableKind::OutcomeUnknown
-            | UnavailableKind::LogUnavailable | UnavailableKind::SegmentExpired | UnavailableKind::ReplicationDiffers) => None,
-        Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded
-            | InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) => None,
-        Kind::Fault(FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed
+            | UnavailableKind::LogUnavailable | UnavailableKind::SegmentExpired | UnavailableKind::ReplicationDiffers)
+        | Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded
+            | InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated)
+        | Kind::Fault(FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed
             | FaultKind::PlainCommitment | FaultKind::NonEraseRecord | FaultKind::DisposedMarkLost
-            | FaultKind::ErasureIncident | FaultKind::UnrecordableDecision) => None,
-        Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. } | RouteRefusal::NotHere { .. }
-            | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat) => None,
+            | FaultKind::ErasureIncident | FaultKind::UnrecordableDecision)
+        | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. } | RouteRefusal::NotHere { .. }
+            | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat)
+        | Kind::Conflict(_) | Kind::Incorrect(_) | Kind::NotFound(_) | Kind::Unsupported(_) | Kind::Forbidden(_) => PageLossKindTag::Other,
     }
+}
+
+/// What `error` says of the state behind a page that a reader wants to continue, if it says something of it. Every kind is
+/// listed, so a new one is judged where it is added.
+fn page_loss(error: &Anomaly) -> Option<PageLoss> {
+    let tag = match &error.kind {
+        Kind::Conflict(conflict) => conflict_loss_tag(conflict),
+        other => non_conflict_loss_tag(other),
+    };
+    read_progress_step::page_loss_from_tag(erased_since_basis(error), tag).map(|loss| match loss {
+        read_progress_step::PageLossTag::Erased => PageLoss::Erased,
+        read_progress_step::PageLossTag::Retired => PageLoss::Retired,
+        read_progress_step::PageLossTag::Restored => PageLoss::Restored,
+        read_progress_step::PageLossTag::Differs => PageLoss::Differs,
+    })
 }
 
 /// The error that a read hears for `error`. One that goes on from an earlier page (`continues`) hears one refusal for each event
@@ -485,13 +540,12 @@ pub(crate) async fn read_past_erase<T, F: Future<Output = Result<T>>>(
     report: Option<&rtdb_typed::read::ReadReport>, read: impl Fn() -> F,
 ) -> Result<T> {
     let first = read().await;
-    match first {
-        Err(error) if erased_since_basis(&error) => {
-            if let Some(report) = report { report.discard(); }
-            read().await
-        }
-        answered => answered,
+    let is_erased = first.as_ref().is_err_and(erased_since_basis);
+    if read_progress_step::read_past_erase_retries(first.is_err(), is_erased) {
+        if let Some(report) = report { report.discard(); }
+        return read().await;
     }
+    first
 }
 
 impl InflightBasis {
@@ -530,7 +584,7 @@ pub(crate) async fn check_erased_since(
     for ancestor in meta.ancestors() {
         let database = uuid::Uuid::from_bytes(ancestor.database_id);
         let retired = retirement::frontier(&site.store, &site.domain, database).await?.map(|record| record.through);
-        if retired > basis.masks.ancestor_read_through_entry(ancestor.database_id) {
+        if read_progress_step::ancestor_retired_past_read(retired, basis.masks.ancestor_read_through_entry(ancestor.database_id)) {
             return Err(retirement::erase_retired());
         }
     }

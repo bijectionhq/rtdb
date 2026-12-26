@@ -28,6 +28,8 @@ use crate::key_births::{KeyOrigin, settle_origin};
 use placement_step::{Absent, absent, takes};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod attached_connection_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement_step;
 
 /// What a commit submits under: its transaction's client key, if it declared one, and the statement timeout bounding
@@ -95,8 +97,10 @@ impl Node {
 
     /// Whether `principal` could open a write transaction on `database` here now. An erase needs more.
     pub(crate) fn may_write(&self, database: &Database, principal: &Principal) -> bool {
-        self.require_writable().is_ok() && database.require_writable().is_ok()
-            && self.authorize_attachment(database, open_session_rights(), principal).is_ok()
+        let node_ok = self.require_writable().is_ok();
+        let db_ok = node_ok && database.require_writable().is_ok();
+        let auth_ok = db_ok && self.authorize_attachment(database, open_session_rights(), principal).is_ok();
+        attached_connection_step::may_write_admitted(node_ok, db_ok, auth_ok)
     }
 
     pub(crate) fn attached_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
@@ -170,6 +174,130 @@ impl Node {
         self.build_query_admission(database, &held, snapshot, settings, principal, None, None, cancellation).map(crate::StatementAdmission::over)
     }
 
+    fn restore_resume_token(
+        &self,
+        basis: &QueryBasis<QueryCapture<Database>>,
+        authority: &DatabaseAdmission,
+        held: &Database,
+        principal_binding: &str,
+    ) -> Result<Option<crate::snapshot_token::SnapshotToken>> {
+        let Some(token) = basis.resume_token.as_deref() else { return Ok(None); };
+        rtdb_auth::require_unrestricted_read(authority.reader_scope())?;
+        let keyring = self.session_keyring().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SQL snapshot tokens are unavailable on this node")
+        })?;
+        crate::snapshot_token::authenticated_snapshot(token, held.database_id(), principal_binding, keyring).map(Some)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn issue_captured_token(
+        database: &str,
+        basis: &QueryBasis<QueryCapture<Database>>,
+        held: &Database,
+        read: &HeldRead,
+        history: [u8; 32],
+        principal_binding: &str,
+        keyring: &crate::snapshot_token::SessionStateKeyring,
+    ) -> Result<Arc<str>> {
+        let capture = read.catalog_capture(held.storage())?.with_system_time_cap(basis.snapshot_time)?;
+        let capture = rtdb_query::CommittedCapture::single(database, capture);
+        Ok(Arc::from(crate::snapshot_token::issue(&capture, database, principal_binding, history, keyring, None)?))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finalize_captured_admission(
+        &self,
+        database: &str,
+        basis: &QueryBasis<QueryCapture<Database>>,
+        held: &Arc<Database>,
+        authority: &DatabaseAdmission,
+        principal: &Principal,
+        system_reader: Option<&Arc<Principal>>,
+        snapshot: DatabaseSnapshot,
+        snapshot_token: Option<Arc<str>>,
+        guard: rtdb_query::DeliveryGuard,
+        application_name: Option<&str>,
+        cancellation: &CancellationToken,
+    ) -> Result<QueryAdmission> {
+        if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
+            let settings = basis.read_settings(principal, principal.decision_visibility(database), guard);
+            self.build_query_admission(database, held, snapshot, settings, principal, system_reader, application_name, cancellation)
+                .map(QueryAdmission::for_decisions)
+        } else {
+            let settings = basis.read_settings(principal, authority.reader_scope().clone(), guard);
+            let settings = ReadSettings { snapshot_token, ..settings };
+            self.build_query_admission(database, held, snapshot, settings, principal, system_reader, application_name, cancellation)
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_captured_admission(
+        &self,
+        database: &str,
+        basis: &QueryBasis<QueryCapture<Database>>,
+        held: &Arc<Database>,
+        authority: &DatabaseAdmission,
+        principal: &Principal,
+        system_reader: Option<&Arc<Principal>>,
+        principal_binding: &str,
+        restored: Option<crate::snapshot_token::SnapshotToken>,
+        snapshot: DatabaseSnapshot,
+        read: Option<&HeldRead>,
+        guard: rtdb_query::DeliveryGuard,
+        application_name: Option<&str>,
+        cancellation: &CancellationToken,
+    ) -> Result<QueryAdmission> {
+        let unrestricted = *authority.reader_scope() == rtdb_value::labels::ReaderScope::Unrestricted;
+        let keyring = self.session_keyring();
+        let [partition] = snapshot.partitions() else {
+            return Err(Anomaly::from_code(rtdb_query::errors::NO_PARTITION, "A session capture requires one Home partition"));
+        };
+        basis.require_applied(database, partition.snapshot().tx_basis())?;
+        let history = read.map(crate::snapshot_token::history_identity);
+        let admitted = read.map(|read| read.cut().basis).zip(history);
+        let token_matches = restored.as_ref().is_some_and(|token| token.names(admitted));
+        if attached_connection_step::restored_token_rejected(restored.is_some(), token_matches) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SQL snapshot token does not match the admitted database cut"));
+        }
+        if let Some(floor) = basis.await_floor {
+            partition.read().require_floor(floor)?;
+        }
+        let snapshot_token = match (read.zip(history), keyring) {
+            (Some((read, history)), Some(keyring))
+                if attached_connection_step::caller_issues_snapshot_token(
+                    system_reader.is_some(), unrestricted, true, true,
+                ) =>
+            {
+                Some(Self::issue_captured_token(database, basis, held, read, history, principal_binding, keyring)?)
+            }
+            _ => None,
+        };
+        self.finalize_captured_admission(
+            database, basis, held, authority, principal, system_reader, snapshot, snapshot_token, guard, application_name, cancellation,
+        )
+    }
+
+    fn select_log_read_at(
+        basis: &QueryBasis<QueryCapture<Database>>,
+        restored: Option<crate::snapshot_token::SnapshotToken>,
+        selector: Option<ReadSelector>,
+        time: Timestamp,
+    ) -> ReadSelector {
+        match (
+            attached_connection_step::selector_source_kind(restored.is_some(), selector.is_some()),
+            restored,
+            selector,
+        ) {
+            (attached_connection_step::SelectorSourceKind::RestoredToken, Some(token), _) => {
+                token.to_selector(basis.await_floor, basis.snapshot_time)
+            }
+            (attached_connection_step::SelectorSourceKind::ExplicitSelector, _, Some(selector)) => {
+                selector.with_floor(basis.await_floor)
+            }
+            _ => ReadSelector::as_of(time).with_floor(basis.await_floor),
+        }
+    }
+
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
     /// opens at the selector derived from `basis` and `linearizable`.
     #[allow(clippy::too_many_arguments)]
@@ -179,45 +307,13 @@ impl Node {
             QueryCaller::Wire(principal) => (principal, None),
         };
         let (held, authority) = self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
-        let unrestricted = *authority.reader_scope() == rtdb_value::labels::ReaderScope::Unrestricted;
         let principal_binding = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(principal.receipt_namespace().as_bytes());
-        let keyring = self.session_keyring();
-        let invalid = |message| Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, message);
-        let restored = basis.resume_token.as_deref().map(|token| {
-            rtdb_auth::require_unrestricted_read(authority.reader_scope())?;
-            let keyring = keyring.ok_or_else(|| invalid("SQL snapshot tokens are unavailable on this node"))?;
-            crate::snapshot_token::authenticated_snapshot(token, held.database_id(), &principal_binding, keyring)
-        }).transpose()?;
+        let restored = self.restore_resume_token(basis, &authority, &held, &principal_binding)?;
         let build = |snapshot: DatabaseSnapshot, read: Option<&HeldRead>, guard| {
-            let [partition] = snapshot.partitions() else {
-                return Err(Anomaly::from_code(rtdb_query::errors::NO_PARTITION, "A session capture requires one Home partition"));
-            };
-            basis.require_applied(database, partition.snapshot().tx_basis())?;
-            let history = read.map(crate::snapshot_token::history_identity);
-            let admitted = read.map(|read| read.cut().basis).zip(history);
-            if restored.is_some_and(|token| !token.names(admitted)) {
-                return Err(invalid("SQL snapshot token does not match the admitted database cut"));
-            }
-            if let Some(floor) = basis.await_floor {
-                partition.read().require_floor(floor)?;
-            }
-            let snapshot_token = match (read.zip(history), keyring) {
-                (Some((read, history)), Some(keyring)) if unrestricted && system_reader.is_some() => {
-                    let capture = read.catalog_capture(held.storage())?.with_system_time_cap(basis.snapshot_time)?;
-                    let capture = rtdb_query::CommittedCapture::single(database, capture);
-                    Some(Arc::from(crate::snapshot_token::issue(&capture, database, &principal_binding, history, keyring, None)?))
-                }
-                _ => None,
-            };
-            if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
-                let settings = basis.read_settings(principal, principal.decision_visibility(database), guard);
-                self.build_query_admission(database, &held, snapshot, settings, principal, system_reader, application_name, cancellation)
-                    .map(QueryAdmission::for_decisions)
-            } else {
-                let settings = basis.read_settings(principal, authority.reader_scope().clone(), guard);
-                let settings = ReadSettings { snapshot_token, ..settings };
-                self.build_query_admission(database, &held, snapshot, settings, principal, system_reader, application_name, cancellation)
-            }
+            self.build_captured_admission(
+                database, basis, &held, &authority, principal, system_reader, &principal_binding,
+                restored, snapshot, read, guard, application_name, cancellation,
+            )
         };
         let delivery = |inflight| {
             Arc::new(crate::serving::HeldQueryDelivery::new(
@@ -228,10 +324,7 @@ impl Node {
             &held, held.storage(), basis.capture.as_ref(),
             || async {
                 let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-                let at = match restored {
-                    Some(token) => token.to_selector(basis.await_floor, basis.snapshot_time),
-                    None => selector.unwrap_or_else(|| ReadSelector::as_of(time)).with_floor(basis.await_floor),
-                };
+                let at = Self::select_log_read_at(basis, restored, selector, time);
                 open_log_sql(&held, at, time, cancellation).await
             },
             build, delivery, || lost_placement(database),
@@ -314,9 +407,9 @@ impl Node {
             }
             None => None,
         };
-        let receipt = match elsewhere {
-            Some(receipt) => Some(receipt),
-            None => rtdb_tx::transact::optional_receipt(own().await).map_err(|error| key.unasked(error))?,
+        let receipt = match (attached_connection_step::lookup_receipt_source(elsewhere.is_some()), elsewhere) {
+            (attached_connection_step::LookupReceiptSource::Elsewhere, Some(receipt)) => Some(receipt),
+            _ => rtdb_tx::transact::optional_receipt(own().await).map_err(|error| key.unasked(error))?,
         };
         Ok(receipt.map(|receipt| crate::connection::receipt_result(receipt, self.memory())).transpose()?)
     }
@@ -427,8 +520,9 @@ impl SessionPlacement {
             tokio::time::Instant::from_std(self.node.monotonic().now().into_std()), read,
             |deadline| self.wait_for_admitted_reopen(database, deadline),
             |token| self.node.catalog().database(database).is_ok_and(|current| {
-                current.attachment_generation().continues(token)
-                    && self.node.authorize_attachment(&current, Right::Read, &self.identity).is_ok()
+                let continues = current.attachment_generation().continues(token);
+                let authorized = continues && self.node.authorize_attachment(&current, Right::Read, &self.identity).is_ok();
+                attached_connection_step::reopen_continues_admitted(continues, authorized)
             }),
         ).await
     }
@@ -492,7 +586,7 @@ impl SessionPlacement {
     pub(crate) fn shared_plans(&self) -> &Arc<crate::SharedPlans> { self.node.shared_plans() }
 
     pub(crate) async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        let linearizable = basis.capture.is_none() && basis.resume_token.is_none();
+        let linearizable = attached_connection_step::inspection_is_linearizable(basis.capture.is_some(), basis.resume_token.is_some());
         self.query_admission_at_cut(database, basis, linearizable.then(ReadSelector::linearizable), application_name, cancellation).await?.open(Default::default())
     }
 
@@ -504,6 +598,20 @@ impl SessionPlacement {
         rtdb_auth::require_unrestricted_read(&self.identity.reader_scope(&self.database))
     }
 
+    fn classify_await_database(&self, name: &str) -> (Option<Arc<Database>>, Named) {
+        let database = self.node.catalog().database(name).ok();
+        let same_session = name == self.database;
+        let read_auth = database.as_ref().is_some_and(|held| {
+            !same_session && self.node.authorize_attachment(held, Right::Read, &self.identity).is_ok()
+        });
+        let named = match attached_connection_step::await_token_db_visibility(database.is_some(), same_session, read_auth) {
+            attached_connection_step::AwaitDbVisibility::Absent => Named::Absent,
+            attached_connection_step::AwaitDbVisibility::Readable => Named::Readable,
+            attached_connection_step::AwaitDbVisibility::Hidden => Named::Hidden,
+        };
+        (database, named)
+    }
+
     /// The read floor an await token names, keyed by database identity (Pass N §3.4): each database the node holds,
     /// at the highest transaction the token awaits in it. A database that the node does not hold carries no floor, and nor
     /// does one that the principal may not read: `SHOW AWAIT_TOKEN` would tell them that it is here.
@@ -511,12 +619,7 @@ impl SessionPlacement {
         self.require_progress_authority()?;
         let mut floor = ReadFloor::default();
         for (name, ids) in decode_tx_basis(token)?.databases {
-            let database = self.node.catalog().database(&name).ok();
-            let named = match &database {
-                None => Named::Absent,
-                Some(held) if name == self.database || self.node.authorize_attachment(held, Right::Read, &self.identity).is_ok() => Named::Readable,
-                Some(_) => Named::Hidden,
-            };
+            let (database, named) = self.classify_await_database(&name);
             match (floor_named(named, ids.iter().max().map(|id| id.0)), database) {
                 (FloorNamed::Skipped, _) | (_, None) => {}
                 (FloorNamed::BeforeLog, _) => return Err(Anomaly::from_code(crate::errors::INVALID_AWAIT_TOKEN, "An await token names a transaction before the log")),
@@ -529,7 +632,8 @@ impl SessionPlacement {
     /// The await token a restored read floor names: each floor under the name its database is attached by here.
     pub(crate) fn encode_await_token(&self, floor: &ReadFloor) -> Result<Option<String>> {
         self.require_progress_authority()?;
-        if floor.is_empty() { return Ok(None) }
+        let empty = floor.is_empty();
+        if empty { return Ok(None) }
         let attached = self.node.catalog().open_database_map();
         let mut basis = TxBasis::default();
         for (name, database) in attached.iter() {
@@ -538,7 +642,7 @@ impl SessionPlacement {
                 basis.databases.insert(name.clone(), vec![id]);
             }
         }
-        Ok((!basis.databases.is_empty()).then(|| encode_tx_basis(&basis)))
+        Ok(attached_connection_step::encoded_await_token_present(empty, basis.databases.len()).then(|| encode_tx_basis(&basis)))
     }
 
 }
@@ -554,10 +658,13 @@ impl SessionPlacement {
         self.node.ensure_open()?;
         // A reopen of the session's own placement leaves it open only while the slot is vacant for that reopen:
         // once any non-continuing attachment occupies `self.database`, the earlier tenure has ended.
-        match self.database() {
-            Err(_) if self.node.catalog().database(&self.database).is_err()
-                && self.node.catalog().reopens(&self.database, self.placement.token()) => Ok(()),
-            attached => attached.map(drop),
+        let attached = self.database();
+        let catalog_absent = attached.is_err() && self.node.catalog().database(&self.database).is_err();
+        let reopens = catalog_absent && self.node.catalog().reopens(&self.database, self.placement.token());
+        if attached_connection_step::check_open_vacant_reopen(attached.is_ok(), catalog_absent, reopens) {
+            Ok(())
+        } else {
+            attached.map(drop)
         }
     }
     pub(crate) async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
@@ -617,18 +724,19 @@ impl SessionPlacement {
         Ok(())
     }
     pub(crate) fn check_submission_basis(&self, database: &str, floor: Option<&ReadFloor>) -> Result<()> {
-        if floor.is_some() && database == self.database {
+        if attached_connection_step::submission_basis_checks_attachment(floor.is_some(), database == self.database) {
             self.node.attached_database(database, Some(&self.placement()))?;
         }
         Ok(())
     }
     pub(crate) async fn submit_scheduled(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> std::result::Result<SubmittedTx, WriteEnd> {
-        let placement = if database == self.database {
-            self.placement()
-        } else {
-            let (target, _) = self.node.admit_attached(database, Right::Write, &self.identity, None, cancellation).await
-                .map_err(|error| WriteEnd::before(error, unasked(commit.key.is_some())))?;
-            Arc::downgrade(&target)
+        let placement = match attached_connection_step::scheduled_placement_mode(database == self.database) {
+            attached_connection_step::ScheduledPlacementMode::SessionOwn => self.placement(),
+            attached_connection_step::ScheduledPlacementMode::AdmitTarget => {
+                let (target, _) = self.node.admit_attached(database, Right::Write, &self.identity, None, cancellation).await
+                    .map_err(|error| WriteEnd::before(error, unasked(commit.key.is_some())))?;
+                Arc::downgrade(&target)
+            }
         };
         self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&placement), cancellation).await
     }
@@ -655,7 +763,10 @@ async fn open_log_sql(
     attachment: &Arc<Database>, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<LogQueryCapture<Database>> {
     let read = attachment.serving().query().admit(at, now, cancellation).await.map_err(|error| {
-        if at.is_linearizable() && error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter)) {
+        if attached_connection_step::log_sql_lost_placement(
+            at.is_linearizable(),
+            error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter)),
+        ) {
             lost_placement(attachment.name())
         } else {
             error

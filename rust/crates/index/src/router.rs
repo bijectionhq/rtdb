@@ -9,6 +9,7 @@ use super::{
     generation::RouterGeneration,
     projection::{MAX_DIMENSIONS, VectorRouting},
     router_rules,
+    router_step::{self, SampleStatus},
     section::SectionKey,
 };
 
@@ -47,8 +48,8 @@ impl RouterModel {
     /// Learn deterministic cosine splits from the supplied population of one place.
     /// A tie across a split is kept together, even if this prevents creating two minimum-size clusters.
     pub fn train(dimensions: usize, population: &[&[f32]]) -> Result<Option<Self>> {
-        if !(1..=usize::from(MAX_DIMENSIONS)).contains(&dimensions) { return Err(invalid_model()); }
-        if population.len() <= FLAT_POPULATION { return Ok(None); }
+        if !router_step::dimensions_valid(dimensions, usize::from(MAX_DIMENSIONS)) { return Err(invalid_model()); }
+        if !router_step::population_trains_router(population.len(), FLAT_POPULATION) { return Ok(None); }
         let mut points = population.iter().map(|point| {
             if point.len() != dimensions { return Err(invalid_model()); }
             normalized(point).ok_or_else(invalid_model)
@@ -80,9 +81,9 @@ impl RouterModel {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut bytes = bytes.strip_prefix(MAGIC).ok_or_else(invalid_model)?;
         let dimensions = usize::from(u16::from_be_bytes(take(&mut bytes).ok_or_else(invalid_model)?));
-        if !(1..=usize::from(MAX_DIMENSIONS)).contains(&dimensions) { return Err(invalid_model()); }
+        if !router_step::dimensions_valid(dimensions, usize::from(MAX_DIMENSIONS)) { return Err(invalid_model()); }
         let (root, count) = Node::decode(&mut bytes, dimensions, MAX_DEPTH).ok_or_else(invalid_model)?;
-        if count <= FLAT_POPULATION as u64 || matches!(root, Node::Leaf { .. }) {
+        if !router_step::decoded_router_valid(count, FLAT_POPULATION as u64, matches!(root, Node::Leaf { .. })) {
             return Err(invalid_model());
         }
         // A model written before activation-cut calibration may carry training-time trials.
@@ -116,13 +117,16 @@ impl RouterCalibration {
     pub fn activated_at(&self) -> Version { self.activated_at }
 
     pub fn measure(model: &RouterModel, activated_at: Version, vectors: &[&[f32]]) -> Result<Self> {
-        if vectors.len() > MAX_CALIBRATION_SAMPLE { return Err(invalid_model()); }
-        if vectors.len() < 2 { return Ok(Self { activated_at, trials: Vec::new() }); }
+        match router_step::calibration_sample_status(vectors.len(), MAX_CALIBRATION_SAMPLE) {
+            SampleStatus::TooLarge => return Err(invalid_model()),
+            SampleStatus::Trivial => return Ok(Self { activated_at, trials: Vec::new() }),
+            SampleStatus::Measure => {}
+        }
         let placement = vectors.iter().map(|vector| {
             if vector.len() != model.dimensions { return Err(invalid_model()); }
             normalized(vector).map(|point| model.root.route(&point)).ok_or_else(invalid_model)
         }).collect::<Result<Vec<_>>>()?;
-        let stride = vectors.len().div_ceil(MAX_CALIBRATION_PROBES);
+        let stride = router_step::calibration_probe_stride(vectors.len(), MAX_CALIBRATION_PROBES);
         let trials = vectors.iter().enumerate().step_by(stride).map(|(test, &probe)| {
             let order: BTreeMap<_, _> = model.probe(probe)?.into_iter().enumerate()
                 .map(|(index, cell)| (cell.path, (index + 1) as u16)).collect();
@@ -171,13 +175,13 @@ impl RouterCalibration {
 
 fn decode_trials(bytes: &mut &[u8], leaves: usize) -> Result<Vec<Vec<u16>>> {
     let [probes] = take(bytes).ok_or_else(invalid_model)?;
-    if usize::from(probes) > MAX_CALIBRATION_PROBES { return Err(invalid_model()); }
+    if !router_step::trial_probes_valid(usize::from(probes), MAX_CALIBRATION_PROBES) { return Err(invalid_model()); }
     (0..probes).map(|_| {
         let [neighbours] = take(bytes).ok_or_else(invalid_model)?;
-        if !(1..=MAX_CALIBRATION_NEIGHBOURS).contains(&usize::from(neighbours)) { return Err(invalid_model()); }
+        if !router_step::trial_neighbours_valid(usize::from(neighbours), MAX_CALIBRATION_NEIGHBOURS) { return Err(invalid_model()); }
         (0..neighbours).map(|_| {
             let cells = u16::from_be_bytes(take(bytes).ok_or_else(invalid_model)?);
-            if cells == 0 || usize::from(cells) > leaves { return Err(invalid_model()); }
+            if !router_step::trial_cell_position_valid(cells, leaves) { return Err(invalid_model()); }
             Ok(cells)
         }).collect()
     }).collect()
@@ -338,27 +342,11 @@ impl Node {
 
     fn train(points: Vec<Vec<f64>>, depth: usize) -> Self {
         let leaf = Self::Leaf { count: points.len() as u64 };
-        if depth == 0 || points.len() < 2 * MIN_LEAF { return leaf; }
-        let farthest = |pivot: &[f64]| {
-            points.iter().min_by(|left, right| dot(pivot, left).total_cmp(&dot(pivot, right))
-                .then_with(|| compare_vector(left, right)))
-        };
-        let Some(left) = points.first().and_then(|first| farthest(first)) else { return leaf };
-        let Some(right) = farthest(left) else { return leaf };
-        let direction: Vec<_> = left.iter().zip(right).map(|(left, right)| right - left).collect();
-        let count = points.len();
-        let mut ordered: Vec<_> = points.into_iter().enumerate().map(|(index, point)| (dot(&point, &direction), index, point)).collect();
-        ordered.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
-        let middle = count / 2;
-        let Some((split, boundary)) = ordered.iter().zip(ordered.iter().skip(1)).enumerate()
-            .filter(|(last, (below, above))| (MIN_LEAF..=count - MIN_LEAF).contains(&(last + 1)) && below.0 < above.0)
-            .map(|(last, (below, _))| (last + 1, below.0)).min_by_key(|&(at, _)| (at.abs_diff(middle), at))
-        else { return leaf };
-        let mut left = Vec::with_capacity(split);
-        let mut right = Vec::with_capacity(count - split);
-        for (index, (_, _, point)) in ordered.into_iter().enumerate() {
-            if index < split { left.push(point); } else { right.push(point); }
-        }
+        if !router_step::node_can_split(depth, points.len(), MIN_LEAF) { return leaf; }
+        let Some(direction) = split_direction(&points) else { return leaf };
+        let ordered = order_by_projection(points, &direction);
+        let Some((split, boundary)) = select_split(&ordered) else { return leaf };
+        let (left, right) = partition_ordered(ordered, split);
         Self::Branch {
             direction, boundary,
             left: Box::new(Self::train(left, depth - 1)), right: Box::new(Self::train(right, depth - 1)),
@@ -395,7 +383,7 @@ impl Node {
                 if norm == 0.0 || norm > 2.0 + BOUND_SLACK || boundary.abs() > norm + BOUND_SLACK { return None; }
                 let (left, left_count) = Self::decode(bytes, dimensions, depth - 1)?;
                 let (right, right_count) = Self::decode(bytes, dimensions, depth - 1)?;
-                let count = left_count.checked_add(right_count)?;
+                let count = router_step::branch_count_sum(left_count, right_count)?;
                 Some((Self::Branch { direction, boundary, left: Box::new(left), right: Box::new(right) }, count))
             }
             _ => None,
@@ -417,6 +405,40 @@ impl VectorRouting for LearnedRouting<'_> {
         let point = normalized(vector).expect("index projection admits a finite nonzero vector before routing");
         self.model.root.route(&point)
     }
+}
+
+fn split_direction(points: &[Vec<f64>]) -> Option<Vec<f64>> {
+    let farthest = |pivot: &[f64]| {
+        points.iter().min_by(|left, right| dot(pivot, left).total_cmp(&dot(pivot, right))
+            .then_with(|| compare_vector(left, right)))
+    };
+    let left = farthest(points.first()?)?;
+    let right = farthest(left)?;
+    Some(left.iter().zip(right).map(|(left, right)| right - left).collect())
+}
+
+fn order_by_projection(points: Vec<Vec<f64>>, direction: &[f64]) -> Vec<(f64, usize, Vec<f64>)> {
+    let mut ordered: Vec<_> = points.into_iter().enumerate().map(|(index, point)| (dot(&point, direction), index, point)).collect();
+    ordered.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
+    ordered
+}
+
+fn select_split(ordered: &[(f64, usize, Vec<f64>)]) -> Option<(usize, f64)> {
+    let count = ordered.len();
+    let middle = count / 2;
+    ordered.iter().zip(ordered.iter().skip(1)).enumerate()
+        .filter(|(last, (below, above))| router_step::split_position_valid(last + 1, count, MIN_LEAF, below.0 < above.0))
+        .map(|(last, (below, _))| (last + 1, below.0))
+        .min_by_key(|&(at, _)| (at.abs_diff(middle), at))
+}
+
+fn partition_ordered(ordered: Vec<(f64, usize, Vec<f64>)>, split: usize) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
+    let mut left = Vec::with_capacity(split);
+    let mut right = Vec::with_capacity(ordered.len() - split);
+    for (index, (_, _, point)) in ordered.into_iter().enumerate() {
+        if index < split { left.push(point); } else { right.push(point); }
+    }
+    (left, right)
 }
 
 fn compare_vector(left: &[f64], right: &[f64]) -> Ordering {
@@ -459,7 +481,11 @@ impl CommittedRouter {
     /// Whether this router's calibration is the one `database` measured itself: what its owner's maintenance looks for before
     /// it measures, and what a seeded copy is not.
     pub fn calibrated_by(&self, database: [u8; 16]) -> bool {
-        self.calibration.is_some() && self.calibrated_in.is_none_or(|measured| measured == database)
+        router_step::calibrated_by_owner(
+            self.calibration.is_some(),
+            self.calibrated_in.is_some(),
+            self.calibrated_in == Some(database),
+        )
     }
 
     pub fn activation(&self) -> Option<Version> { router_rules::activation(self.generation.state()) }

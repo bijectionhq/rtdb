@@ -37,6 +37,8 @@ mod follow_step;
 mod quorum_proof;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replica_step;
 
 use std::sync::{
     Arc,
@@ -159,25 +161,21 @@ pub struct PushBatchNotification {
 impl PushBatchNotification {
     /// Constructs a validated push notification bound to `database_id`, `lsn`, `cut`, and `proof`.
     pub fn new(database_id: DatabaseId, lsn: Lsn, cut: Basis, proof: QuorumProofRef) -> Result<Self> {
-        if lsn.0 == 0 {
-            return Err(Anomaly::from_code(
+        match replica_step::push_batch_validation(lsn.0, cut.database_id() == database_id.0, proof.is_well_formed()) {
+            replica_step::PushBuildVerdict::Valid => Ok(Self { database_id, lsn, cut, proof }),
+            replica_step::PushBuildVerdict::ZeroLsn => Err(Anomaly::from_code(
                 crate::errors::FOLLOWER_PROGRESS_UNAVAILABLE,
                 "A committed push notification must carry a positive LSN",
-            ));
-        }
-        if cut.database_id() != database_id.0 {
-            return Err(Anomaly::from_code(
+            )),
+            replica_step::PushBuildVerdict::ForeignCut => Err(Anomaly::from_code(
                 crate::errors::FOREIGN_BASIS,
                 "The push notification's cut names a different database",
-            ));
-        }
-        if !proof.is_well_formed() {
-            return Err(Anomaly::from_code(
+            )),
+            replica_step::PushBuildVerdict::InvalidProof => Err(Anomaly::from_code(
                 crate::errors::FOLLOWER_PROGRESS_UNAVAILABLE,
                 "The push notification carries an invalid quorum proof",
-            ));
+            )),
         }
-        Ok(Self { database_id, lsn, cut, proof })
     }
 
     /// Constructs a push notification directly from a cryptographically verified Logkeeper [`SealedFrame`].
@@ -207,17 +205,12 @@ impl PushBatchNotification {
         current_segment: Option<SegmentId>,
         applied: Lsn,
     ) -> PushVerdict {
-        let rejection = if self.database_id != expected_db {
-            Some(PushRejection::DatabaseMismatch)
-        } else if self.cut.database_id() != expected_db.0 {
-            Some(PushRejection::CutDatabaseMismatch)
-        } else if self.lsn.0 == 0 {
-            Some(PushRejection::ZeroLsn)
-        } else if !self.proof.is_well_formed() {
-            Some(PushRejection::InvalidQuorumProof)
-        } else {
-            None
-        };
+        let rejection = replica_step::push_rejection_check(
+            self.database_id == expected_db,
+            self.cut.database_id() == expected_db.0,
+            self.lsn.0,
+            self.proof.is_well_formed(),
+        ).map(push_rejection_from_tag);
         let same_segment = current_segment.map(|segment| segment == self.proof.segment_id());
         match notice(rejection.is_none(), same_segment, self.lsn.0, applied.0) {
             Notice::Ignored => PushVerdict::Rejected(rejection.unwrap_or(PushRejection::InvalidQuorumProof)),
@@ -228,6 +221,15 @@ impl PushBatchNotification {
             Notice::Applied => PushVerdict::AlreadyApplied,
             Notice::Fetch => PushVerdict::TargetFetch { lsn: self.lsn },
         }
+    }
+}
+
+fn push_rejection_from_tag(tag: replica_step::PushRejectionTag) -> PushRejection {
+    match tag {
+        replica_step::PushRejectionTag::DatabaseMismatch => PushRejection::DatabaseMismatch,
+        replica_step::PushRejectionTag::CutDatabaseMismatch => PushRejection::CutDatabaseMismatch,
+        replica_step::PushRejectionTag::ZeroLsn => PushRejection::ZeroLsn,
+        replica_step::PushRejectionTag::InvalidQuorumProof => PushRejection::InvalidQuorumProof,
     }
 }
 
@@ -271,7 +273,7 @@ impl Default for ReplicaPushFeed {
 impl ReplicaPushFeed {
     /// Creates a bounded push feed retaining at most `capacity.max(1)` unread notifications per subscriber.
     pub fn new(capacity: usize) -> Self {
-        let capacity = capacity.max(1);
+        let capacity = replica_step::push_feed_capacity(capacity);
         let (sender, _) = broadcast::channel(capacity);
         Self {
             sender,
@@ -334,24 +336,32 @@ impl PushSubscription {
         loop {
             match self.rx.try_recv() {
                 Ok(next) => {
-                    if next.database_id == latest.database_id
-                        && next.proof.is_well_formed()
-                        && (next.proof.segment_id() != latest.proof.segment_id() || next.lsn > latest.lsn)
-                    {
+                    if replica_step::coalesce_replaces_latest(
+                        next.database_id == latest.database_id,
+                        next.proof.is_well_formed(),
+                        next.proof.segment_id() == latest.proof.segment_id(),
+                        next.lsn.0,
+                        latest.lsn.0,
+                    ) {
                         latest = next;
                     }
                 }
                 Err(broadcast::error::TryRecvError::Lagged(skipped)) => {
-                    total_skipped = total_skipped.saturating_add(skipped);
+                    total_skipped = replica_step::coalesced_skipped_add(total_skipped, skipped);
                 }
                 Err(broadcast::error::TryRecvError::Empty | broadcast::error::TryRecvError::Closed) => {
-                    if total_skipped > 0 {
-                        return PushRecv::Lagged { skipped: total_skipped };
-                    }
-                    return PushRecv::Batch(latest);
+                    return coalesced_push_recv(total_skipped, latest);
                 }
             }
         }
+    }
+}
+
+fn coalesced_push_recv(total_skipped: u64, latest: PushBatchNotification) -> PushRecv {
+    if total_skipped > 0 {
+        PushRecv::Lagged { skipped: total_skipped }
+    } else {
+        PushRecv::Batch(latest)
     }
 }
 
@@ -440,7 +450,7 @@ impl AppliedHead {
 
     /// Whether a read that must see `min_cut` may read this head: it has applied a cut at or above `min_cut`.
     pub fn admits(&self, min_cut: u64) -> bool {
-        self.head.is_some() && self.cut_position() >= min_cut
+        replica_step::applied_head_admits(self.head.is_some(), self.cut_position(), min_cut)
     }
 
     /// Live erasure fingerprint of the applied head, when loaded.
@@ -455,7 +465,10 @@ async fn wait_for_cut(
     let mut progress = applied.clone();
     tokio::select! {
         biased;
-        reached = progress.wait_for(|state| state.ended || matches!(state.answer_at(min_cut, clock), Answer::Head | Answer::Faulted)) => {
+        reached = progress.wait_for(|state| replica_step::wait_cut_ready(
+            state.ended,
+            matches!(state.answer_at(min_cut, clock), Answer::Head | Answer::Faulted),
+        )) => {
             reached.map(|state| state.clone().at(clock)).map_err(|_| replica_closed())
         }
         () = clock.sleep_until(until) => Ok(applied.borrow().clone().at(clock)),
@@ -543,12 +556,24 @@ impl Claimed {
 
     /// Whether this claim still answers for `position`. The process's own ledger judges every publication itself.
     fn covers(&self, position: Lsn, clock: &dyn Monotonic) -> bool {
-        matches!(self.standing, ServedStanding::Asked(_)) && self.position == position
-            && clock.now() < self.renew_at && !self.standing.lapsed(clock)
+        replica_step::claimed_covers_position(
+            matches!(self.standing, ServedStanding::Asked(_)),
+            self.position == position,
+            clock.now() < self.renew_at,
+            self.standing.lapsed(clock),
+        )
     }
 }
 
 impl Replica {
+    async fn refresh_missing_masks(&self) {
+        if let Some(head) = self.follower.head().cloned()
+            && let Err(error) = self.services.refresh_masks(&head).await
+        {
+            tracing::debug!(code = %error.code.name, "The replica could not read the erase ledgers; it reads them again shortly");
+        }
+    }
+
     /// Whether the folded head may not be shown yet. Asks for the missing ledger entry once its pause is over.
     async fn holds_back(&mut self) -> bool {
         if !unmasked(&self.follower, &self.services) {
@@ -558,22 +583,45 @@ impl Replica {
         let due = self.held_back.is_none_or(|held| held.ask_at <= self.monotonic.now());
         // An ended replica shows nothing new, and its holder opens the database afresh.
         if !due || self.ended { return true; }
-        if let Some(head) = self.follower.head().cloned()
-            && let Err(error) = self.services.refresh_masks(&head).await
-        {
-            tracing::debug!(code = %error.code.name, "The replica could not read the erase ledgers; it reads them again shortly");
-        }
+        self.refresh_missing_masks().await;
         if !unmasked(&self.follower, &self.services) {
             self.held_back = None;
             return false;
         }
         let before = self.held_back.map(|held| held.pause);
         let pause = next_pause(before, MASKS_AGAIN_FIRST, MASKS_AGAIN_MOST);
-        if pause == MASKS_AGAIN_MOST && before != Some(MASKS_AGAIN_MOST) {
+        if replica_step::mask_backoff_hit_ceiling(pause, before, MASKS_AGAIN_MOST) {
             tracing::warn!("The replica folded an erase whose ledger entry is still missing; it goes on answering at the cut before the erase");
         }
         self.held_back = Some(HeldBack { ask_at: self.monotonic.now().saturating_add(Duration::from_millis(pause)), pause });
         true
+    }
+
+    async fn publish_claimed_head(&mut self, snapshot: &mut AppliedHead) -> bool {
+        let stands = self.claimed.covers(snapshot.position, self.monotonic.as_ref());
+        let follows = replica_step::publish_follows_tail(self.ended, snapshot.fault.is_some());
+        match publication(snapshot.position.0, self.claimed.position.0, stands, follows) {
+            Publication::Folded => true,
+            Publication::Claimed => match Claimed::keep(&self.observed, snapshot.position, self.monotonic.as_ref()).await {
+                Ok(claimed) => {
+                    self.claimed = claimed;
+                    snapshot.standing = self.claimed.standing;
+                    true
+                }
+                Err(error) => {
+                    tracing::warn!(code = %error.code.name, "The replica's claim could not be kept; it publishes nothing new");
+                    false
+                }
+            },
+            Publication::Unchanged => {
+                let (ended, fault) = (self.ended, snapshot.fault.clone());
+                self.applied.send_modify(|applied| {
+                    applied.ended = ended;
+                    applied.fault = fault;
+                });
+                false
+            }
+        }
     }
 
     async fn publish(&mut self) {
@@ -594,30 +642,8 @@ impl Replica {
         // position whose claim was refused, so the end alone is published over the head the claim covers. Before that, the
         // claim on the unended tail is in a served log before any reader can see the position; a claim that cannot be kept
         // leaves the published head where it was, until its own claim lapses, and the next turn publishes again.
-        if snapshot.head.is_some() {
-            let stands = self.claimed.covers(snapshot.position, self.monotonic.as_ref());
-            let follows = !self.ended && snapshot.fault.is_none();
-            match publication(snapshot.position.0, self.claimed.position.0, stands, follows) {
-                Publication::Folded => {}
-                Publication::Claimed => {
-                    match Claimed::keep(&self.observed, snapshot.position, self.monotonic.as_ref()).await {
-                        Ok(claimed) => self.claimed = claimed,
-                        Err(error) => {
-                            tracing::warn!(code = %error.code.name, "The replica's claim could not be kept; it publishes nothing new");
-                            return;
-                        }
-                    }
-                    snapshot.standing = self.claimed.standing;
-                }
-                Publication::Unchanged => {
-                    let (ended, fault) = (self.ended, snapshot.fault);
-                    self.applied.send_modify(|applied| {
-                        applied.ended = ended;
-                        applied.fault = fault;
-                    });
-                    return;
-                }
-            }
+        if snapshot.head.is_some() && !self.publish_claimed_head(&mut snapshot).await {
+            return;
         }
         if !held_back { self.shown = self.last_seen; }
         let _ = self.applied.send_replace(snapshot);
@@ -668,7 +694,7 @@ impl Replica {
 
     async fn turn(&mut self, retry_at: &mut Option<Tick>) -> Turn {
         let monotonic = Arc::clone(&self.monotonic);
-        let following = self.follower.regressed().is_none() && !self.ended;
+        let following = replica_step::replica_following(self.follower.regressed().is_some(), self.ended);
         let log = self.follower.db_log().clone();
         let applied = self.follower.position();
         let paused = *retry_at;
@@ -798,7 +824,10 @@ impl Replica {
             }
             let targeted = self.follower.catch_up_to(lsn).await.map(drop);
             let Err(error) = targeted else { return Ok(()) };
-            if error.is(&Kind::Conflict(ConflictKind::Fenced)) || self.follower.regressed().is_some() {
+            if replica_step::target_catch_up_aborts(
+                error.is(&Kind::Conflict(ConflictKind::Fenced)),
+                self.follower.regressed().is_some(),
+            ) {
                 return Err(error);
             }
         }
@@ -816,7 +845,10 @@ impl Replica {
         match self.follower.catch_up_head().await.map(drop) {
             Ok(()) => self.last_seen.saw(started),
             // A successor's erases are not in this segment, so its prefix keeps the age it had.
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.follower.committed().is_some() => ended = true,
+            Err(error) if replica_step::progress_fenced_ends(
+                error.is(&Kind::Conflict(ConflictKind::Fenced)),
+                self.follower.committed().is_some(),
+            ) => ended = true,
             Err(error) => return Err(error),
         }
         let committed = self.follower.committed().ok_or_else(replica_closed)?;
@@ -828,7 +860,7 @@ impl Replica {
 
 fn advance_hint(hints: &watch::Sender<u64>, position: u64) {
     hints.send_if_modified(|highest| {
-        if position <= *highest { return false; }
+        if !replica_step::hint_should_advance(position, *highest) { return false; }
         *highest = position;
         true
     });

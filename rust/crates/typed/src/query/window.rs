@@ -30,6 +30,8 @@
 //!   bytes on bound refusal or abort.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recharge;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod window_step;
 
 use super::{
     equijoin::Fold,
@@ -156,21 +158,35 @@ pub struct WindowSpec<C> {
 impl<C> WindowSpec<C> {
     /// Validate arity caps, scalar expressions, column names, and positive row bounds.
     pub fn check(&self) -> Result<()> {
-        if self.partition.len() > MAX_WINDOW_PARTITIONS {
-            return Err(invalid("A partitioned window names at most 8 partition keys"));
+        let rank_limit = match self.op {
+            WindowOp::Rank { per_partition_limit } => per_partition_limit,
+            WindowOp::Deduplicate => None,
+        };
+        match window_step::window_spec_verdict(
+            self.partition.len(), self.order.len(), self.output_names.len(),
+            self.max_output_rows, rank_limit, MAX_WINDOW_PARTITIONS, MAX_WINDOW_ORDERS,
+        ) {
+            window_step::WindowSpecVerdict::Valid => {}
+            window_step::WindowSpecVerdict::TooManyPartitions => {
+                return Err(invalid("A partitioned window names at most 8 partition keys"));
+            }
+            window_step::WindowSpecVerdict::TooManyOrders => {
+                return Err(invalid("A partitioned window names at most 16 order terms"));
+            }
+            window_step::WindowSpecVerdict::EmptyOutputNames => {
+                return Err(invalid("A partitioned window requires at least one input column"));
+            }
+            window_step::WindowSpecVerdict::ZeroMaxOutputRows => {
+                return Err(invalid("A partitioned window requires a positive output row bound"));
+            }
+            window_step::WindowSpecVerdict::ZeroRankLimit => {
+                return Err(invalid("A partitioned rank limit must be at least 1"));
+            }
         }
-        if self.order.len() > MAX_WINDOW_ORDERS {
-            return Err(invalid("A partitioned window names at most 16 order terms"));
-        }
-        if self.output_names.is_empty() {
-            return Err(invalid("A partitioned window requires at least one input column"));
-        }
-        if self.max_output_rows == 0 {
-            return Err(invalid("A partitioned window requires a positive output row bound"));
-        }
-        if let WindowOp::Rank { per_partition_limit: Some(0) } = self.op {
-            return Err(invalid("A partitioned rank limit must be at least 1"));
-        }
+        self.check_names_and_exprs()
+    }
+
+    fn check_names_and_exprs(&self) -> Result<()> {
         let mut seen = BTreeSet::new();
         for name in &self.output_names {
             if name.is_empty() || !seen.insert(name.as_str()) {
@@ -451,29 +467,30 @@ impl WindowedRows {
     /// start when `after` is `None`). An `after` cursor absent from the ordered
     /// entries refuses cleanly as a stale continuation.
     pub fn page(&self, after: Option<&WindowCursor>, size: usize) -> Result<WindowSlice<'_>> {
-        if size == 0 {
+        if !window_step::window_page_size_valid(size) {
             return Err(invalid("A window page holds at least one entry"));
         }
-        let start = match after {
-            None => 0,
-            Some(cursor) => {
-                if cursor.partition_key.len() != self.partition_arity
-                    || cursor.order_key.len() != self.order_descending.len()
-                    || cursor.row.len() != self.tie_break_order.len()
-                {
-                    return Err(invalid("Stale window continuation"));
-                }
-                let idx = self
-                    .entries
-                    .binary_search_by(|entry| self.compare_entry_to_cursor(entry, cursor))
-                    .map_err(|_| invalid("Stale window continuation"))?;
-                idx + 1
-            },
-        };
+        let start = self.page_start_index(after)?;
         let (end, more) = whole_answer::page(self.entries.len(), start, size);
         let entries = self.entries.get(start..end).unwrap_or_default();
         let resume = if more { entries.last().map(WindowEntry::cursor) } else { None };
         Ok(WindowSlice { entries, resume })
+    }
+
+    fn page_start_index(&self, after: Option<&WindowCursor>) -> Result<usize> {
+        let Some(cursor) = after else { return Ok(0); };
+        if !window_step::window_cursor_widths_match(
+            cursor.partition_key.len(), self.partition_arity,
+            cursor.order_key.len(), self.order_descending.len(),
+            cursor.row.len(), self.tie_break_order.len(),
+        ) {
+            return Err(invalid("Stale window continuation"));
+        }
+        let idx = self
+            .entries
+            .binary_search_by(|entry| self.compare_entry_to_cursor(entry, cursor))
+            .map_err(|_| invalid("Stale window continuation"))?;
+        Ok(idx + 1)
     }
 }
 
@@ -549,9 +566,9 @@ impl<C> PartitionWindow<C> {
     }
 
     fn release_delta(&mut self, admission: &mut impl Admission, delta: u64) {
-        let actual = delta.min(self.held);
+        let (actual, next_held) = window_step::window_release_clamped(delta, self.held);
         if actual > 0 {
-            self.held -= actual;
+            self.held = next_held;
             admission.release(actual);
         }
     }
@@ -573,14 +590,27 @@ impl<C> PartitionWindow<C> {
     where
         F: Fn(&ScalarExpr<C>) -> std::result::Result<Value, ScalarError>,
     {
-        if row_values.len() != self.spec.output_names.len() {
+        if !window_step::window_input_row_width_valid(row_values.len(), self.spec.output_names.len()) {
             return Err(invalid("Window input row does not match declared column width"));
         }
         if copies == 0 {
             return Ok(Fold::Folded(()));
         }
+        let (partition_key, order_values) = self.eval_row_keys(&eval_scalar)?;
+        let tie_row = permute_tie_row(row_values, &self.tie_break_order)?;
+        let rank_key = RankKey { order: order_values, tie_row };
+        match self.spec.op {
+            WindowOp::Deduplicate => self.push_deduplicate(partition_key, rank_key, admission),
+            WindowOp::Rank { per_partition_limit } => {
+                self.push_rank(partition_key, rank_key, copies, per_partition_limit, admission)
+            },
+        }
+    }
 
-        // Evaluate partition and order expressions before mutating state or charging.
+    fn eval_row_keys<F>(&self, eval_scalar: &F) -> Result<(PartitionKey, Vec<OrderedValue>)>
+    where
+        F: Fn(&ScalarExpr<C>) -> std::result::Result<Value, ScalarError>,
+    {
         let mut partition_values = Vec::with_capacity(self.spec.partition.len());
         for expr in &self.spec.partition {
             partition_values.push(eval_scalar(expr).map_err(ScalarError::into_anomaly)?);
@@ -591,24 +621,7 @@ impl<C> PartitionWindow<C> {
             in_order(&value).map_err(NoOrder::into_anomaly)?;
             order_values.push(OrderedValue::new(value, term.descending));
         }
-
-        // Permute input row into lexicographical logical column-name order once
-        // (zero row duplication inside `RankKey`).
-        let mut slots: Vec<Option<Value>> = row_values.into_iter().map(Some).collect();
-        let mut tie_row = Vec::with_capacity(self.tie_break_order.len());
-        for &idx in &self.tie_break_order {
-            tie_row.push(slots.get_mut(idx).and_then(Option::take)
-                .ok_or_else(|| invalid("Window input row does not match declared column width"))?);
-        }
-        let partition_key = PartitionKey(partition_values);
-        let rank_key = RankKey { order: order_values, tie_row };
-
-        match self.spec.op {
-            WindowOp::Deduplicate => self.push_deduplicate(partition_key, rank_key, admission),
-            WindowOp::Rank { per_partition_limit } => {
-                self.push_rank(partition_key, rank_key, copies, per_partition_limit, admission)
-            },
-        }
+        Ok((PartitionKey(partition_values), order_values))
     }
 
     fn push_deduplicate(
@@ -617,47 +630,45 @@ impl<C> PartitionWindow<C> {
         rank_key: RankKey,
         admission: &mut impl Admission,
     ) -> Result<Fold<()>> {
-        if let Some(PartitionBucket::Deduplicate { best, best_bytes }) =
-            self.partitions.get_mut(&partition_key)
-        {
-            let should_replace = match rank_key.cmp(best) {
-                Ordering::Less => true,
-                Ordering::Equal => {
-                    compare_raw_representation(&rank_key.tie_row, &best.tie_row) == Ordering::Less
-                },
-                Ordering::Greater => false,
-            };
-            if !should_replace {
-                return Ok(Fold::Folded(()));
-            }
-            let new_bytes = rank_key.checked_bytes()?;
-            let recharge::Recharge { charged, released } = recharge::recharge(*best_bytes, new_bytes);
-            if charged > 0 {
-                let next_held = checked_add_bytes(self.held, charged)?;
-                admission.charge(charged)?;
-                self.held = next_held;
-            }
-            *best = rank_key;
-            *best_bytes = new_bytes;
-            self.release_delta(admission, released);
-            return Ok(Fold::Folded(()));
+        if self.partitions.contains_key(&partition_key) {
+            return self.update_deduplicate_partition(&partition_key, rank_key, admission);
         }
-
         // New partition: each non-empty partition emits exactly 1 row.
-        if self.partitions.len() >= self.spec.max_output_rows {
+        if window_step::window_partition_limit_reached(self.partitions.len(), self.spec.max_output_rows) {
             return Ok(Fold::OverBound);
         }
         let best_bytes = rank_key.checked_bytes()?;
-        let partition_bytes = checked_add_bytes(
-            entry_bytes::<PartitionKey, PartitionBucket>() as u64,
-            checked_values_bytes(&partition_key.0)?,
-        )?;
-        let total_charge = checked_add_bytes(partition_bytes, best_bytes)?;
+        let total_charge = partition_charge_bytes(&partition_key, best_bytes)?;
         self.charge_delta(admission, total_charge)?;
         self.partitions.insert(
             partition_key,
             PartitionBucket::Deduplicate { best: rank_key, best_bytes },
         );
+        Ok(Fold::Folded(()))
+    }
+
+    fn update_deduplicate_partition(
+        &mut self,
+        partition_key: &PartitionKey,
+        rank_key: RankKey,
+        admission: &mut impl Admission,
+    ) -> Result<Fold<()>> {
+        let Some(PartitionBucket::Deduplicate { best, best_bytes }) = self.partitions.get_mut(partition_key) else {
+            return Err(invalid("Corrupt partition bucket variant"));
+        };
+        if !should_replace_deduplicate(&rank_key, best) {
+            return Ok(Fold::Folded(()));
+        }
+        let new_bytes = rank_key.checked_bytes()?;
+        let recharge::Recharge { charged, released } = recharge::recharge(*best_bytes, new_bytes);
+        if charged > 0 {
+            let next_held = checked_add_bytes(self.held, charged)?;
+            admission.charge(charged)?;
+            self.held = next_held;
+        }
+        *best = rank_key;
+        *best_bytes = new_bytes;
+        self.release_delta(admission, released);
         Ok(Fold::Folded(()))
     }
 
@@ -671,121 +682,64 @@ impl<C> PartitionWindow<C> {
     ) -> Result<Fold<()>> {
         // For unbounded Rank, total emitted rows grows monotonically on every push.
         if per_partition_limit.is_none() {
-            let next_total = self
-                .unbounded_total_rows
-                .checked_add(copies)
-                .ok_or_else(|| overflow("Window output row count overflowed"))?;
-            if next_total > self.spec.max_output_rows as u64 {
-                return Ok(Fold::OverBound);
+            match window_step::window_row_total_step(self.unbounded_total_rows, copies, self.spec.max_output_rows) {
+                window_step::RowTotalOutcome::WithinBound(_) => {}
+                window_step::RowTotalOutcome::OverBound => return Ok(Fold::OverBound),
+                window_step::RowTotalOutcome::Overflow => return Err(overflow("Window output row count overflowed")),
             }
         }
-
         if !self.partitions.contains_key(&partition_key) {
-            // Every non-empty partition emits at least 1 row (for both unbounded Rank and
-            // `per_partition_limit >= 1`), so exceeding `max_output_rows` partitions is
-            // provably guaranteed to exceed `max_output_rows` total rows.
-            if self.partitions.len() >= self.spec.max_output_rows {
-                return Ok(Fold::OverBound);
-            }
-            let key_bytes = rank_key.checked_bytes()?;
-            let slot_bytes = checked_add_bytes(
-                entry_bytes::<RankKey, RankedSlot>() as u64,
-                key_bytes,
-            )?;
-            let partition_bytes = checked_add_bytes(
-                entry_bytes::<PartitionKey, PartitionBucket>() as u64,
-                checked_values_bytes(&partition_key.0)?,
-            )?;
-            let total_charge = checked_add_bytes(partition_bytes, slot_bytes)?;
-            self.charge_delta(admission, total_charge)?;
-            let mut entries = BTreeMap::new();
-            entries.insert(rank_key, RankedSlot { copies, entry_bytes: slot_bytes });
-            self.partitions.insert(
-                partition_key,
-                PartitionBucket::Rank { entries, kept_copies: copies },
-            );
-            if per_partition_limit.is_none() {
-                self.unbounded_total_rows += copies;
-            }
-            return Ok(Fold::Folded(()));
+            return self.insert_new_rank_partition(partition_key, rank_key, copies, per_partition_limit, admission);
         }
+        self.update_existing_rank_partition(&partition_key, rank_key, copies, per_partition_limit, admission)
+    }
 
-        let Some(PartitionBucket::Rank { entries, kept_copies }) =
-            self.partitions.get_mut(&partition_key)
-        else {
+    fn insert_new_rank_partition(
+        &mut self,
+        partition_key: PartitionKey,
+        rank_key: RankKey,
+        copies: u64,
+        per_partition_limit: Option<u32>,
+        admission: &mut impl Admission,
+    ) -> Result<Fold<()>> {
+        if window_step::window_partition_limit_reached(self.partitions.len(), self.spec.max_output_rows) {
+            return Ok(Fold::OverBound);
+        }
+        let slot_bytes = rank_slot_bytes(&rank_key)?;
+        let total_charge = partition_charge_bytes(&partition_key, slot_bytes)?;
+        self.charge_delta(admission, total_charge)?;
+        let mut entries = BTreeMap::new();
+        entries.insert(rank_key, RankedSlot { copies, entry_bytes: slot_bytes });
+        self.partitions.insert(partition_key, PartitionBucket::Rank { entries, kept_copies: copies });
+        if per_partition_limit.is_none() {
+            self.unbounded_total_rows += copies;
+        }
+        Ok(Fold::Folded(()))
+    }
+
+    fn update_existing_rank_partition(
+        &mut self,
+        partition_key: &PartitionKey,
+        rank_key: RankKey,
+        copies: u64,
+        per_partition_limit: Option<u32>,
+        admission: &mut impl Admission,
+    ) -> Result<Fold<()>> {
+        let Some(PartitionBucket::Rank { entries, kept_copies }) = self.partitions.get_mut(partition_key) else {
             return Err(invalid("Corrupt partition bucket variant"));
         };
-
-        // Fast O(log k) discard for bounded top-k when incoming row is strictly
-        // dominated by an already-full top-k prefix (zero allocation, zero charge).
-        if whole_answer::full(*kept_copies, per_partition_limit)
-            && let Some((last_key, _)) = entries.last_key_value()
-            && rank_key.cmp(last_key) == Ordering::Greater
-        {
+        if rank_key_is_dominated(*kept_copies, per_partition_limit, entries, &rank_key) {
             return Ok(Fold::Folded(()));
         }
-
-        let mut freed_bytes = 0u64;
-        if let Some((existing_key, existing_slot)) = entries.get_key_value(&rank_key) {
-            let next_copies = existing_slot
-                .copies
-                .checked_add(copies)
-                .ok_or_else(|| overflow("Window peer multiplicity overflowed"))?;
-            let next_kept = kept_copies
-                .checked_add(copies)
-                .ok_or_else(|| overflow("Window partition row count overflowed"))?;
-            let prefer_incoming =
-                compare_raw_representation(&rank_key.tie_row, &existing_key.tie_row)
-                    == Ordering::Less;
-            if prefer_incoming {
-                let new_slot_bytes = checked_add_bytes(
-                    entry_bytes::<RankKey, RankedSlot>() as u64,
-                    rank_key.checked_bytes()?,
-                )?;
-                let old_slot_bytes = existing_slot.entry_bytes;
-                if new_slot_bytes > old_slot_bytes {
-                    let delta = new_slot_bytes - old_slot_bytes;
-                    let next_held = checked_add_bytes(self.held, delta)?;
-                    admission.charge(delta)?;
-                    self.held = next_held;
-                } else {
-                    freed_bytes = checked_add_bytes(freed_bytes, old_slot_bytes - new_slot_bytes)?;
-                }
-                entries.remove(&rank_key);
-                entries.insert(
-                    rank_key,
-                    RankedSlot { copies: next_copies, entry_bytes: new_slot_bytes },
-                );
-            } else if let Some(slot) = entries.get_mut(&rank_key) {
-                slot.copies = next_copies;
-            }
-            *kept_copies = next_kept;
+        let mut freed_bytes = if entries.contains_key(&rank_key) {
+            update_matching_rank_entry(entries, kept_copies, rank_key, copies, &mut self.held, admission)?
         } else {
-            let next_kept = kept_copies
-                .checked_add(copies)
-                .ok_or_else(|| overflow("Window partition row count overflowed"))?;
-            let slot_bytes = checked_add_bytes(
-                entry_bytes::<RankKey, RankedSlot>() as u64,
-                rank_key.checked_bytes()?,
-            )?;
-            let next_held = checked_add_bytes(self.held, slot_bytes)?;
-            admission.charge(slot_bytes)?;
-            self.held = next_held;
-            entries.insert(rank_key, RankedSlot { copies, entry_bytes: slot_bytes });
-            *kept_copies = next_kept;
+            insert_distinct_rank_entry(entries, kept_copies, rank_key, copies, &mut self.held, admission)?
+        };
+        freed_bytes = freed_bytes.saturating_add(evict_dominated_rank_entries(entries, kept_copies, per_partition_limit));
+        if per_partition_limit.is_none() {
+            self.unbounded_total_rows += copies;
         }
-
-        // Evict every trailing distinct entry whose strict predecessor multiplicity
-        // is already >= k: its final competition rank is provably >= k + 1.
-        while let Some(last) = entries.last_entry()
-            && whole_answer::last_is_past(*kept_copies, last.get().copies, per_partition_limit)
-        {
-            let evicted = last.remove();
-            *kept_copies -= evicted.copies;
-            freed_bytes = freed_bytes.saturating_add(evicted.entry_bytes);
-        }
-        if per_partition_limit.is_none() { self.unbounded_total_rows += copies; }
-
         if freed_bytes > 0 {
             self.release_delta(admission, freed_bytes);
         }
@@ -797,172 +751,261 @@ impl<C> PartitionWindow<C> {
     ///
     /// On `Fold::OverBound` or any refusal, releases 100% of bytes held by this operator.
     pub fn finish(mut self, admission: &mut impl Admission) -> Result<Fold<WindowedRows>> {
+        let (total_rows, entry_count) = match self.validate_finish_totals() {
+            Ok(Fold::Folded(counts)) => counts,
+            Ok(Fold::OverBound) => { self.reset(admission); return Ok(Fold::OverBound); }
+            Err(err) => { self.reset(admission); return Err(err); }
+        };
+        let order_descending: Vec<bool> = self.spec.order.iter().map(|t| t.descending).collect();
+        let final_bytes = match self.compute_finish_bytes(entry_count, &order_descending) {
+            Ok(bytes) => bytes,
+            Err(err) => { self.reset(admission); return Err(err); }
+        };
+        let (to_charge, _) = window_step::window_finish_settlement(self.held, final_bytes);
+        if let Err(err) = self.charge_delta(admission, to_charge) {
+            self.reset(admission);
+            return Err(err);
+        }
+        let entries = self.emit_window_entries(entry_count)?;
+        let (_, to_release) = window_step::window_finish_settlement(self.held, final_bytes);
+        self.release_delta(admission, to_release);
+        Ok(Fold::Folded(WindowedRows {
+            entries,
+            partition_arity: self.spec.partition.len(),
+            order_descending,
+            tie_break_order: self.tie_break_order,
+            total_rows,
+            retained_bytes: final_bytes,
+        }))
+    }
+
+    fn validate_finish_totals(&self) -> Result<Fold<(u64, usize)>> {
         let mut total_rows = 0u64;
         let mut entry_count = 0usize;
         for bucket in self.partitions.values() {
             let add_rows = match bucket {
-                PartitionBucket::Deduplicate { .. } => {
-                    entry_count += 1;
-                    1u64
-                },
-                PartitionBucket::Rank { entries, kept_copies } => {
-                    entry_count += entries.len();
-                    *kept_copies
-                },
+                PartitionBucket::Deduplicate { .. } => { entry_count += 1; 1u64 }
+                PartitionBucket::Rank { entries, kept_copies } => { entry_count += entries.len(); *kept_copies }
             };
-            match total_rows.checked_add(add_rows) {
-                Some(next) => total_rows = next,
-                None => {
-                    self.reset(admission);
-                    return Err(overflow("Window output row count overflowed"));
-                },
-            }
-            if total_rows > self.spec.max_output_rows as u64 {
-                self.reset(admission);
-                return Ok(Fold::OverBound);
+            match window_step::window_row_total_step(total_rows, add_rows, self.spec.max_output_rows) {
+                window_step::RowTotalOutcome::WithinBound(next) => total_rows = next,
+                window_step::RowTotalOutcome::OverBound => return Ok(Fold::OverBound),
+                window_step::RowTotalOutcome::Overflow => return Err(overflow("Window output row count overflowed")),
             }
         }
-        if i64::try_from(total_rows).is_err() {
-            self.reset(admission);
+        if !window_step::window_total_fits_i64(total_rows) {
             return Err(overflow("Competition rank overflowed Int64"));
         }
+        Ok(Fold::Folded((total_rows, entry_count)))
+    }
 
-        // Pre-compute exact final `WindowedRows` bytes before allocating output Vec.
-        let partition_arity = self.spec.partition.len();
-        let order_descending: Vec<bool> = self.spec.order.iter().map(|t| t.descending).collect();
-        let mut final_bytes = if entry_count == 0 {
-            0u64
-        } else {
-            match checked_add_bytes(
-                size_of::<WindowedRows>() as u64,
-                checked_add_bytes(
-                    (order_descending.len() * size_of::<bool>()) as u64,
-                    (self.tie_break_order.len() * size_of::<usize>()) as u64,
-                )
-                .unwrap_or(u64::MAX),
-            ) {
-                Ok(bytes) => bytes,
-                Err(err) => {
-                    self.reset(admission);
-                    return Err(err);
-                },
-            }
-        };
+    fn compute_finish_bytes(&self, entry_count: usize, order_descending: &[bool]) -> Result<u64> {
+        let mut final_bytes = finish_header_bytes(entry_count, order_descending.len(), self.tie_break_order.len())?;
         for (partition_key, bucket) in &self.partitions {
-            let p_bytes = match checked_values_bytes(&partition_key.0) {
-                Ok(b) => b,
-                Err(err) => {
-                    self.reset(admission);
-                    return Err(err);
-                },
-            };
-            match bucket {
-                PartitionBucket::Deduplicate { best, .. } => {
-                    let entry_size = (|| -> Result<u64> {
-                        let row_bytes = checked_values_bytes(&best.tie_row)?;
-                        let ord_bytes = checked_ordered_as_values_bytes(&best.order)?;
-                        checked_add_bytes(
-                            checked_add_bytes(size_of::<WindowEntry>() as u64, p_bytes)?,
-                            checked_add_bytes(ord_bytes, row_bytes)?,
-                        )
-                    })();
-                    match entry_size.and_then(|s| checked_add_bytes(final_bytes, s)) {
-                        Ok(next) => final_bytes = next,
-                        Err(err) => {
-                            self.reset(admission);
-                            return Err(err);
-                        },
-                    }
-                },
-                PartitionBucket::Rank { entries, .. } => {
-                    for key in entries.keys() {
-                        let entry_size = (|| -> Result<u64> {
-                            let row_bytes = checked_values_bytes(&key.tie_row)?;
-                            let ord_bytes = checked_ordered_as_values_bytes(&key.order)?;
-                            checked_add_bytes(
-                                checked_add_bytes(size_of::<WindowEntry>() as u64, p_bytes)?,
-                                checked_add_bytes(ord_bytes, row_bytes)?,
-                            )
-                        })();
-                        match entry_size.and_then(|s| checked_add_bytes(final_bytes, s)) {
-                            Ok(next) => final_bytes = next,
-                            Err(err) => {
-                                self.reset(admission);
-                                return Err(err);
-                            },
-                        }
-                    }
-                },
-            }
+            let p_bytes = checked_values_bytes(&partition_key.0)?;
+            final_bytes = checked_add_bytes(final_bytes, bucket_finish_bytes(bucket, p_bytes)?)?;
         }
+        Ok(final_bytes)
+    }
 
-        if final_bytes > self.held {
-            let delta = final_bytes - self.held;
-            if let Err(err) = self.charge_delta(admission, delta) {
-                self.reset(admission);
-                return Err(err);
-            }
-        }
-
+    fn emit_window_entries(&mut self, entry_count: usize) -> Result<Vec<WindowEntry>> {
         let width = self.spec.output_names.len();
-        let tie_break_order = self.tie_break_order;
         let mut out = Vec::with_capacity(entry_count);
-
         for (partition_key, bucket) in std::mem::take(&mut self.partitions) {
             match bucket {
                 PartitionBucket::Deduplicate { best, .. } => {
-                    let row = unpermute_row(best.tie_row, &tie_break_order, width);
+                    let row = unpermute_row(best.tie_row, &self.tie_break_order, width);
                     let order_key = best.order.into_iter().map(OrderedValue::into_value).collect();
-                    out.push(WindowEntry {
-                        partition_key: partition_key.0,
-                        order_key,
-                        row,
-                        copies: 1,
-                        rank: 1,
-                    });
-                },
+                    out.push(WindowEntry { partition_key: partition_key.0, order_key, row, copies: 1, rank: 1 });
+                }
                 PartitionBucket::Rank { entries, .. } => {
-                    let mut seen_in_partition = 0u64;
-                    let total_in_partition = entries.len();
-                    let mut pk = Some(partition_key.0);
-                    for (idx, (key, slot)) in entries.into_iter().enumerate() {
-                        let (rank, seen) = whole_answer::ranked(seen_in_partition, slot.copies)
-                            .ok_or_else(|| overflow("Competition rank overflowed Int64"))?;
-                        seen_in_partition = seen;
-                        let row = unpermute_row(key.tie_row, &tie_break_order, width);
-                        let order_key =
-                            key.order.into_iter().map(OrderedValue::into_value).collect();
-                        let entry_pk = if idx + 1 == total_in_partition {
-                            pk.take().unwrap_or_default()
-                        } else {
-                            pk.as_ref().cloned().unwrap_or_default()
-                        };
-                        out.push(WindowEntry {
-                            partition_key: entry_pk,
-                            order_key,
-                            row,
-                            copies: slot.copies,
-                            rank,
-                        });
-                    }
-                },
+                    emit_rank_partition_entries(partition_key.0, entries, &self.tie_break_order, width, &mut out)?;
+                }
             }
         }
+        Ok(out)
+    }
+}
 
-        if self.held > final_bytes {
-            let excess = self.held - final_bytes;
-            self.held = final_bytes;
-            admission.release(excess);
+fn permute_tie_row(row_values: Vec<Value>, tie_break_order: &[usize]) -> Result<Vec<Value>> {
+    let mut slots: Vec<Option<Value>> = row_values.into_iter().map(Some).collect();
+    let mut tie_row = Vec::with_capacity(tie_break_order.len());
+    for &idx in tie_break_order {
+        tie_row.push(slots.get_mut(idx).and_then(Option::take)
+            .ok_or_else(|| invalid("Window input row does not match declared column width"))?);
+    }
+    Ok(tie_row)
+}
+
+fn should_replace_deduplicate(incoming: &RankKey, best: &RankKey) -> bool {
+    match incoming.cmp(best) {
+        Ordering::Less => true,
+        Ordering::Equal => compare_raw_representation(&incoming.tie_row, &best.tie_row) == Ordering::Less,
+        Ordering::Greater => false,
+    }
+}
+
+fn partition_charge_bytes(partition_key: &PartitionKey, payload_bytes: u64) -> Result<u64> {
+    let partition_bytes = checked_add_bytes(
+        entry_bytes::<PartitionKey, PartitionBucket>() as u64,
+        checked_values_bytes(&partition_key.0)?,
+    )?;
+    checked_add_bytes(partition_bytes, payload_bytes)
+}
+
+fn rank_slot_bytes(rank_key: &RankKey) -> Result<u64> {
+    checked_add_bytes(entry_bytes::<RankKey, RankedSlot>() as u64, rank_key.checked_bytes()?)
+}
+
+fn rank_key_is_dominated(
+    kept_copies: u64,
+    per_partition_limit: Option<u32>,
+    entries: &BTreeMap<RankKey, RankedSlot>,
+    rank_key: &RankKey,
+) -> bool {
+    whole_answer::full(kept_copies, per_partition_limit)
+        && entries.last_key_value().is_some_and(|(last_key, _)| rank_key.cmp(last_key) == Ordering::Greater)
+}
+
+fn update_matching_rank_entry(
+    entries: &mut BTreeMap<RankKey, RankedSlot>,
+    kept_copies: &mut u64,
+    rank_key: RankKey,
+    copies: u64,
+    held: &mut u64,
+    admission: &mut impl Admission,
+) -> Result<u64> {
+    let Some((existing_key, existing_slot)) = entries.get_key_value(&rank_key) else {
+        return Err(invalid("Corrupt rank partition lookup"));
+    };
+    let next_copies = window_step::window_checked_add_copies(existing_slot.copies, copies)
+        .ok_or_else(|| overflow("Window peer multiplicity overflowed"))?;
+    let next_kept = window_step::window_checked_add_copies(*kept_copies, copies)
+        .ok_or_else(|| overflow("Window partition row count overflowed"))?;
+    let prefer_incoming = compare_raw_representation(&rank_key.tie_row, &existing_key.tie_row) == Ordering::Less;
+    let old_slot_bytes = existing_slot.entry_bytes;
+    let freed = if prefer_incoming {
+        replace_canonical_rank_entry(entries, rank_key, next_copies, old_slot_bytes, held, admission)?
+    } else {
+        if let Some(slot) = entries.get_mut(&rank_key) { slot.copies = next_copies; }
+        0
+    };
+    *kept_copies = next_kept;
+    Ok(freed)
+}
+
+fn replace_canonical_rank_entry(
+    entries: &mut BTreeMap<RankKey, RankedSlot>,
+    rank_key: RankKey,
+    next_copies: u64,
+    old_slot_bytes: u64,
+    held: &mut u64,
+    admission: &mut impl Admission,
+) -> Result<u64> {
+    let new_slot_bytes = rank_slot_bytes(&rank_key)?;
+    let recharge::Recharge { charged, released } = recharge::recharge(old_slot_bytes, new_slot_bytes);
+    if charged > 0 {
+        let next_held = checked_add_bytes(*held, charged)?;
+        admission.charge(charged)?;
+        *held = next_held;
+    }
+    entries.remove(&rank_key);
+    entries.insert(rank_key, RankedSlot { copies: next_copies, entry_bytes: new_slot_bytes });
+    Ok(released)
+}
+
+fn insert_distinct_rank_entry(
+    entries: &mut BTreeMap<RankKey, RankedSlot>,
+    kept_copies: &mut u64,
+    rank_key: RankKey,
+    copies: u64,
+    held: &mut u64,
+    admission: &mut impl Admission,
+) -> Result<u64> {
+    let next_kept = window_step::window_checked_add_copies(*kept_copies, copies)
+        .ok_or_else(|| overflow("Window partition row count overflowed"))?;
+    let slot_bytes = rank_slot_bytes(&rank_key)?;
+    let next_held = checked_add_bytes(*held, slot_bytes)?;
+    admission.charge(slot_bytes)?;
+    *held = next_held;
+    entries.insert(rank_key, RankedSlot { copies, entry_bytes: slot_bytes });
+    *kept_copies = next_kept;
+    Ok(0)
+}
+
+fn evict_dominated_rank_entries(
+    entries: &mut BTreeMap<RankKey, RankedSlot>,
+    kept_copies: &mut u64,
+    per_partition_limit: Option<u32>,
+) -> u64 {
+    let mut freed = 0u64;
+    while let Some(last) = entries.last_entry()
+        && whole_answer::last_is_past(*kept_copies, last.get().copies, per_partition_limit)
+    {
+        let evicted = last.remove();
+        *kept_copies -= evicted.copies;
+        freed = freed.saturating_add(evicted.entry_bytes);
+    }
+    freed
+}
+
+fn finish_header_bytes(entry_count: usize, order_len: usize, tie_len: usize) -> Result<u64> {
+    if entry_count == 0 {
+        return Ok(0);
+    }
+    let meta = checked_add_bytes((order_len * size_of::<bool>()) as u64, (tie_len * size_of::<usize>()) as u64)?;
+    checked_add_bytes(size_of::<WindowedRows>() as u64, meta)
+}
+
+fn bucket_finish_bytes(bucket: &PartitionBucket, p_bytes: u64) -> Result<u64> {
+    match bucket {
+        PartitionBucket::Deduplicate { best, .. } => entry_finish_bytes(best, p_bytes),
+        PartitionBucket::Rank { entries, .. } => {
+            let mut sum = 0u64;
+            for key in entries.keys() {
+                sum = checked_add_bytes(sum, entry_finish_bytes(key, p_bytes)?)?;
+            }
+            Ok(sum)
         }
+    }
+}
 
-        Ok(Fold::Folded(WindowedRows {
-            entries: out,
-            partition_arity,
-            order_descending,
-            tie_break_order,
-            total_rows,
-            retained_bytes: final_bytes,
-        }))
+fn entry_finish_bytes(key: &RankKey, p_bytes: u64) -> Result<u64> {
+    let row_bytes = checked_values_bytes(&key.tie_row)?;
+    let ord_bytes = checked_ordered_as_values_bytes(&key.order)?;
+    checked_add_bytes(
+        checked_add_bytes(size_of::<WindowEntry>() as u64, p_bytes)?,
+        checked_add_bytes(ord_bytes, row_bytes)?,
+    )
+}
+
+fn emit_rank_partition_entries(
+    partition_key: Vec<Value>,
+    entries: BTreeMap<RankKey, RankedSlot>,
+    tie_break_order: &[usize],
+    width: usize,
+    out: &mut Vec<WindowEntry>,
+) -> Result<()> {
+    let mut seen_in_partition = 0u64;
+    let total_in_partition = entries.len();
+    let mut pk = Some(partition_key);
+    for (idx, (key, slot)) in entries.into_iter().enumerate() {
+        let (rank, seen) = whole_answer::ranked(seen_in_partition, slot.copies)
+            .ok_or_else(|| overflow("Competition rank overflowed Int64"))?;
+        seen_in_partition = seen;
+        let row = unpermute_row(key.tie_row, tie_break_order, width);
+        let order_key = key.order.into_iter().map(OrderedValue::into_value).collect();
+        let entry_pk = take_or_clone_pk(&mut pk, idx, total_in_partition);
+        out.push(WindowEntry { partition_key: entry_pk, order_key, row, copies: slot.copies, rank });
+    }
+    Ok(())
+}
+
+fn take_or_clone_pk(pk: &mut Option<Vec<Value>>, idx: usize, total: usize) -> Vec<Value> {
+    if window_step::window_is_last_partition_entry(idx, total) {
+        pk.take().unwrap_or_default()
+    } else {
+        pk.as_ref().cloned().unwrap_or_default()
     }
 }
 
@@ -1015,58 +1058,73 @@ pub enum WindowSeekPlan {
 /// returning both the chosen [`WindowSeekPlan`] and its closed disclosure-safe
 /// [`PlanReceipt`] under [`PlanDomain::Window`].
 pub fn plan_window_with_receipt(inputs: WindowSeekInputs<'_>) -> PlanChoice<WindowSeekPlan> {
-    let (fallback_plan, fallback_strategy) = match inputs.op {
-        WindowOp::Deduplicate | WindowOp::Rank { per_partition_limit: Some(_) } => {
-            (WindowSeekPlan::TopKPerPartition, PhysicalStrategy::WindowTopKPerPartition)
-        },
-        WindowOp::Rank { per_partition_limit: None } => {
-            (WindowSeekPlan::MaterializedSort, PhysicalStrategy::WindowMaterializedSort)
-        },
-    };
+    let (fallback_plan, fallback_strategy) = window_fallback_strategy(inputs.op);
+    let lead = inputs.index_fields.first();
+    let decision = window_step::window_seek_decision(
+        inputs.ordered_seek_allowed,
+        inputs.lead_partition_field.is_some(),
+        inputs.has_any_of,
+        inputs.has_fallible_eval,
+        inputs.require_eager_bound_check,
+        lead.is_some(),
+        lead.is_some_and(|col| col.order_preserving),
+        lead.zip(inputs.lead_partition_field).is_some_and(|(col, name)| col.field == name),
+        lead.is_some_and(|col| col.nullable),
+        inputs.lead_excludes_null,
+    );
+    build_window_plan_choice(decision, lead, fallback_plan, fallback_strategy)
+}
 
-    let fallback = |reason: RejectionReason| PlanChoice {
-        plan: fallback_plan.clone(),
+fn window_fallback_strategy(op: WindowOp) -> (WindowSeekPlan, PhysicalStrategy) {
+    let is_dedup = matches!(op, WindowOp::Deduplicate);
+    let has_limit = matches!(op, WindowOp::Rank { per_partition_limit: Some(_) });
+    match window_step::window_fallback_kind(is_dedup, has_limit) {
+        window_step::WindowFallbackKind::TopKPerPartition => {
+            (WindowSeekPlan::TopKPerPartition, PhysicalStrategy::WindowTopKPerPartition)
+        }
+        window_step::WindowFallbackKind::MaterializedSort => {
+            (WindowSeekPlan::MaterializedSort, PhysicalStrategy::WindowMaterializedSort)
+        }
+    }
+}
+
+fn build_window_plan_choice(
+    decision: window_step::WindowSeekDecision,
+    lead: Option<&SeekColumn>,
+    fallback_plan: WindowSeekPlan,
+    fallback_strategy: PhysicalStrategy,
+) -> PlanChoice<WindowSeekPlan> {
+    if let (window_step::WindowSeekDecision::StreamingIndex { null_phase_after }, Some(lead)) = (decision, lead) {
+        return PlanChoice {
+            plan: WindowSeekPlan::StreamingIndex { field: lead.field.clone(), null_phase_after },
+            receipt: PlanReceipt::with_rejected(
+                PlanDomain::Window,
+                PhysicalStrategy::WindowStreamingIndex,
+                SelectionBasis::DeclarativePreference,
+                [RejectedCandidate::new(fallback_strategy, RejectionReason::HigherEstimatedCost)],
+            ),
+        };
+    }
+    PlanChoice {
+        plan: fallback_plan,
         receipt: PlanReceipt::with_rejected(
             PlanDomain::Window,
             fallback_strategy,
             SelectionBasis::OnlyLegalCandidate,
-            [RejectedCandidate::new(PhysicalStrategy::WindowStreamingIndex, reason)],
+            [RejectedCandidate::new(PhysicalStrategy::WindowStreamingIndex, window_rejection_reason(decision))],
         ),
-    };
+    }
+}
 
-    if !inputs.ordered_seek_allowed {
-        return fallback(RejectionReason::DisallowedByDisclosure);
-    }
-    let Some(lead_partition_field) = inputs.lead_partition_field else {
-        return fallback(RejectionReason::UnsupportedShape);
-    };
-    if inputs.has_any_of {
-        return fallback(RejectionReason::UnsupportedShape);
-    }
-    if inputs.has_fallible_eval {
-        return fallback(RejectionReason::OverflowRequiresCompleteFold);
-    }
-    if inputs.require_eager_bound_check {
-        return fallback(RejectionReason::EagerBoundCheckRequired);
-    }
-    let Some(lead) = inputs.index_fields.first() else {
-        return fallback(RejectionReason::MissingIndex);
-    };
-    if !lead.order_preserving || lead.field != lead_partition_field {
-        return fallback(RejectionReason::OrderNotSatisfied);
-    }
-
-    PlanChoice {
-        plan: WindowSeekPlan::StreamingIndex {
-            field: lead.field.clone(),
-            null_phase_after: lead.nullable && !inputs.lead_excludes_null,
-        },
-        receipt: PlanReceipt::with_rejected(
-            PlanDomain::Window,
-            PhysicalStrategy::WindowStreamingIndex,
-            SelectionBasis::DeclarativePreference,
-            [RejectedCandidate::new(fallback_strategy, RejectionReason::HigherEstimatedCost)],
-        ),
+fn window_rejection_reason(decision: window_step::WindowSeekDecision) -> RejectionReason {
+    match decision {
+        window_step::WindowSeekDecision::RejectDisclosure => RejectionReason::DisallowedByDisclosure,
+        window_step::WindowSeekDecision::RejectShape => RejectionReason::UnsupportedShape,
+        window_step::WindowSeekDecision::RejectFallible => RejectionReason::OverflowRequiresCompleteFold,
+        window_step::WindowSeekDecision::RejectEagerBound => RejectionReason::EagerBoundCheckRequired,
+        window_step::WindowSeekDecision::RejectOrder => RejectionReason::OrderNotSatisfied,
+        window_step::WindowSeekDecision::RejectMissingIndex
+        | window_step::WindowSeekDecision::StreamingIndex { .. } => RejectionReason::MissingIndex,
     }
 }
 

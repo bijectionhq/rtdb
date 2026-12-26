@@ -32,6 +32,8 @@ mod placement;
 mod placing_step;
 #[cfg(test)]
 mod tests;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_order;
@@ -110,7 +112,10 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             return Err(invalid("An Arrow put carries write admission when it is staged"));
         }
         let event = pending.events.last_mut().ok_or_else(|| invalid("Write admission requires its buffered event"))?;
-        if event.admission.is_some() || matches!(event.operation, StoredOperation::Redacted) {
+        if !transaction_step::event_accepts_admission(
+            event.admission.is_some(),
+            matches!(event.operation, StoredOperation::Redacted),
+        ) {
             return Err(invalid("The buffered event cannot accept write admission"));
         }
         let reservation = self.budget.reserve(admission.encoded().len())?;
@@ -123,9 +128,12 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn record_last_delete_units(&mut self, table: &TableRef, units: rtdb_format::event::DeleteUnits) -> Result<()> {
         let Some(encoded) = units.encoded() else { return Ok(()); };
         let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Delete units require their buffered delete"))?;
-        if pending.last_batch().is_some() { return Err(invalid("Delete units require their buffered delete")); }
-        let event = pending.events.last_mut().filter(|event| event.operation == StoredOperation::DELETE)
-            .ok_or_else(|| invalid("Delete units require their buffered delete"))?;
+        let has_batch = pending.last_batch().is_some();
+        let last_plain_delete = pending.events.last().is_some_and(|event| event.operation == StoredOperation::DELETE);
+        if !transaction_step::delete_event_accepts_units(has_batch, last_plain_delete) {
+            return Err(invalid("Delete units require their buffered delete"));
+        }
+        let event = pending.events.last_mut().ok_or_else(|| invalid("Delete units require their buffered delete"))?;
         pending.reservations.push(self.budget.reserve(encoded.len())?);
         event.operation = StoredOperation::Delete(units);
         Ok(())
@@ -228,7 +236,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Put schema requires an open table write"))?;
         for (name, ty) in fields {
             let existing = pending.declared.get(name);
-            if existing == Some(ty) { continue; }
+            if transaction_step::column_type_unchanged(existing.is_some(), existing == Some(ty)) { continue; }
             let reservation = self.budget.reserve(document_type_bytes(name, ty, existing)?)?;
             let merged = existing.map_or_else(|| ty.clone(), |existing| existing.join(ty));
             pending.declared.insert(name.clone(), merged);
@@ -240,12 +248,17 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn create_sql_table(&mut self, table: &TableRef, columns: &[(String, LogicalType)], placement: PlacementClass) -> Result<()> {
         // The columns join the types that they are given, and the rows would be read under a type that no statement declares.
         if let Some(held) = self.tables.get(table) && let Some((name, _)) = columns.iter()
-            .find(|(name, ty)| held.sql_declarations.get(name).is_some_and(|declared| declared != ty))
+            .find(|(name, ty)| {
+                let declared = held.sql_declarations.get(name);
+                transaction_step::sql_column_conflicts(declared.is_some(), declared == Some(ty))
+            })
         {
             return Err(Anomaly::from_code(crate::errors::SCHEMA_TYPE_CHANGE,
                 format!("CREATE TABLE {table} follows one in the same transaction that gives column {name} another type")));
         }
-        if !placement.is_home() { self.declare_placement(table.clone(), placement.clone())?; }
+        if transaction_step::placement_requires_declaration(placement.is_home()) {
+            self.declare_placement(table.clone(), placement.clone())?;
+        }
         self.record_sql_declaration(table, columns)?;
         self.sql_tables.push(SqlTable {
             table: table.clone(), columns: columns.iter().cloned().collect(), placement, after: self.index_changes.len(),
@@ -325,32 +338,32 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn append(&mut self, table: TableRef, event: StoredEvent) -> Result<()> { self.append_to(&table, event) }
     /// As `append`, copying the table reference only for the table's first write.
     pub fn append_to(&mut self, table: &TableRef, mut event: StoredEvent) -> Result<()> {
+        self.validate_staged_event(&mut event)?;
+        let bytes = event_charge_bytes(table, &event)?;
+        let reservation = self.budget.reserve(bytes)?;
+        let ordinal = self.next_event_ordinal;
+        let next = crate::live::event_revision::claim(ordinal, 1).ok_or_else(|| invalid("Event ordinal exhausted"))?;
+        event.position = Some(EventPosition { transaction: self.tx_key.tx_id, ordinal });
+        let pending = self.tables.entry(table.clone()).or_default();
+        pending.events.push(event);
+        pending.reservations.push(reservation);
+        self.next_event_ordinal = next;
+        Ok(())
+    }
+
+    fn validate_staged_event(&self, event: &mut StoredEvent) -> Result<()> {
         if event.entity_key.is_some() {
             return Err(invalid("The transaction event has a retired entity-key layout"));
         }
         if !crate::live::event_revision::matches_transaction(event.system_from.0, self.tx_key.system_time.0) {
             return Err(invalid("Transaction event has another system time"));
         }
-        if event.commit_position != 0 || event.position.is_some() {
+        if !transaction_step::event_positions_unassigned(event.commit_position, event.position.is_some()) {
             return Err(invalid("The transaction buffer assigns commit and event positions"));
         }
-        if let StoredOperation::Put(document) = &mut event.operation { document.values_mut().try_for_each(Value::admit_object_dates)?; }
-        let document_bytes = match &event.operation { StoredOperation::Put(document) => Value::document_retained_bytes(document)?,
-            StoredOperation::Delete(units) => units.encoded().map_or(0, <[u8]>::len),
-            StoredOperation::Erase | StoredOperation::Redacted => 0 };
-        let bytes = ByteSum::of(document_bytes).plus(event.entity_key.as_ref().map_or(0, |key| key.len()))
-            .plus(event.admission.as_ref().map_or(0, |admission| admission.encoded().len()))
-            .plus(4096).plus(table.schema.len()).plus(table.table.len())
-            .get().ok_or_else(|| invalid("Transaction event size overflow"))?;
-        let reservation = self.budget.reserve(bytes)?;
-        if !self.tables.contains_key(table) { self.tables.insert(table.clone(), PendingTable::default()); }
-        let ordinal = self.next_event_ordinal;
-        let next = crate::live::event_revision::claim(ordinal, 1).ok_or_else(|| invalid("Event ordinal exhausted"))?;
-        event.position = Some(EventPosition { transaction: self.tx_key.tx_id, ordinal });
-        let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Transaction table write disappeared"))?;
-        pending.events.push(event);
-        pending.reservations.push(reservation);
-        self.next_event_ordinal = next;
+        if let StoredOperation::Put(document) = &mut event.operation {
+            document.values_mut().try_for_each(Value::admit_object_dates)?;
+        }
         Ok(())
     }
 
@@ -396,7 +409,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         &mut self, table: &TableRef, batch: FundedBatch, assembled_declarations: Option<&StructFields<LogicalType>>,
     ) -> Result<()> {
         let rows = batch.num_rows();
-        if rows == 0 { return Ok(()); }
+        if !transaction_step::batch_has_rows(rows) { return Ok(()); }
         if batch.schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_ok() {
             return Err(invalid("The transaction buffer assigns Arrow event positions"));
         }
@@ -444,35 +457,51 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if !batch.has_system_time(self.tx_key.system_time) {
             return Err(invalid("Transaction batch has another system time"));
         }
-        let reservation = self.budget.reserve(table.schema.len() + table.table.len() + 4096)?;
-        let pending = self.tables.get(table);
-        let mut declarations = Vec::new();
-        for (name, ty) in assembled_declarations.unwrap_or(batch.put_types()) {
-            let existing = pending.and_then(|pending| pending.declared.get(name));
-            if existing == Some(ty) { continue; }
-            let reservation = self.budget.reserve(document_type_bytes(name, ty, existing)?)?;
-            let merged = existing.map_or_else(|| ty.clone(), |existing| existing.join(ty));
-            declarations.push((name.clone(), merged, reservation));
-        }
-        if pending.is_none() { self.tables.insert(table.clone(), PendingTable::default()); }
-        let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Transaction table write disappeared"))?;
-        for (name, ty, reservation) in declarations {
+        let header_bytes = transaction_step::batch_header_reservation_bytes(table.schema.len(), table.table.len())
+            .ok_or_else(|| invalid("Transaction batch header size overflow"))?;
+        let reservation = self.budget.reserve(header_bytes)?;
+        let source = match assembled_declarations {
+            Some(decls) => decls,
+            None => batch.put_types(),
+        };
+        let declarations = self.collect_batch_declarations(table, source)?;
+        let pending = self.tables.entry(table.clone()).or_default();
+        for (name, ty, res) in declarations {
             pending.declared.insert(name, ty);
-            pending.reservations.push(reservation);
+            pending.reservations.push(res);
         }
         pending.batches.push(PendingBatch {
-            preceding_events: pending.events.len(), batch,
-            // Rows from differing schemas require event assembly when combined with another write.
-            can_concat: assembled_declarations.is_none(),
+            preceding_events: pending.events.len(),
+            batch,
+            can_concat: transaction_step::batch_can_concat(assembled_declarations.is_some()),
         });
         pending.reservations.push(reservation);
         self.next_event_ordinal = end;
         Ok(())
     }
 
+    fn collect_batch_declarations(
+        &self,
+        table: &TableRef,
+        source: &StructFields<LogicalType>,
+    ) -> Result<Vec<(String, LogicalType, Arc<MemoryReservation>)>> {
+        let pending = self.tables.get(table);
+        let mut declarations = Vec::new();
+        for (name, ty) in source {
+            let existing = pending.and_then(|pending| pending.declared.get(name));
+            if transaction_step::column_type_unchanged(existing.is_some(), existing == Some(ty)) { continue; }
+            let reservation = self.budget.reserve(document_type_bytes(name, ty, existing)?)?;
+            let merged = existing.map_or_else(|| ty.clone(), |existing| existing.join(ty));
+            declarations.push((name.clone(), merged, reservation));
+        }
+        Ok(declarations)
+    }
+
     pub fn has_pending_table(&self, table: &TableRef) -> bool { self.tables.contains_key(table) }
     /// Whether [`Self::snapshot`] contains `table`, answered without building the snapshot's transaction segments.
-    pub fn contains_table(&self, table: &TableRef) -> bool { self.has_pending_table(table) || self.base.contains_table(table) }
+    pub fn contains_table(&self, table: &TableRef) -> bool {
+        transaction_step::table_visible_in_buffer(self.has_pending_table(table), self.base.contains_table(table))
+    }
 
     pub fn snapshot(&self) -> Result<S> {
         self.snapshot_over(&self.base)
@@ -486,24 +515,33 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             self.refresh_segment(&mut segments, table, pending)?;
         }
         let current = segments.iter().map(|(table, (segment, ..))| (table.clone(), Arc::clone(segment))).collect();
-        let placements: BTreeMap<_, _> = self.tables.iter().filter(|(_, pending)| !pending.placement.is_home())
+        let view = base.with_transaction_segments(self.tx_key, &current)?;
+        self.apply_transaction_overlays(view)
+    }
+
+    fn apply_transaction_overlays(&self, mut view: S) -> Result<S> {
+        let placements: BTreeMap<_, _> = self.tables.iter()
+            .filter(|(_, pending)| transaction_step::placement_requires_declaration(pending.placement.is_home()))
             .map(|(table, pending)| (table.clone(), pending.placement.clone())).collect();
-        let mut view = base.with_transaction_segments(self.tx_key, &current)?;
         if !placements.is_empty() {
             view = view.with_transaction_placements(&placements)?;
         }
         if !self.index_changes.is_empty() {
-            let active: Vec<_> = self.index_changes.iter().filter_map(|(key, change)| {
-                let declaration = match change {
-                    SqlIndexEdit::Install(declaration) => Some(declaration.clone()),
-                    SqlIndexEdit::Drop => None,
-                    SqlIndexEdit::Prepare(_) => return None,
-                };
-                Some((key.clone(), declaration))
-            }).collect();
+            let active = self.active_index_changes();
             view = view.with_transaction_index_changes(&active)?;
         }
         Ok(view)
+    }
+
+    fn active_index_changes(&self) -> Vec<((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)> {
+        self.index_changes.iter().filter_map(|(key, change)| {
+            let declaration = match change {
+                SqlIndexEdit::Install(declaration) => Some(declaration.clone()),
+                SqlIndexEdit::Drop => None,
+                SqlIndexEdit::Prepare(_) => return None,
+            };
+            Some((key.clone(), declaration))
+        }).collect()
     }
     /// The transaction's own segment of one table as written so far, the reference's `OpenTx.Table`: empty for a table it has not written.
     #[cfg(test)]
@@ -523,7 +561,9 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             None => (Arc::new(LiveTable::new(table.clone(), TrieConfig::default())), WritePosition::default(), None),
         };
         let position = pending.position();
-        if done == position && declared == Some(&pending.declared) { return Ok(segment); }
+        if transaction_step::segment_is_current(done == position, declared == Some(&pending.declared)) {
+            return Ok(segment);
+        }
         let segment = Arc::new(pending.append_since(done, &segment, self.tx_key.system_time, &self.budget)?);
         segments.insert(table.clone(), (Arc::clone(&segment), position, pending.declared.clone()));
         Ok(segment)
@@ -549,6 +589,17 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             .with_index_changes(self.index_changes.clone())
             .with_sql_tables(self.sql_tables.clone()))
     }
+}
+
+fn event_charge_bytes(table: &TableRef, event: &StoredEvent) -> Result<usize> {
+    let document_bytes = match &event.operation {
+        StoredOperation::Put(document) => Value::document_retained_bytes(document)?,
+        StoredOperation::Delete(units) => units.encoded().map_or(0, <[u8]>::len),
+        StoredOperation::Erase | StoredOperation::Redacted => 0,
+    };
+    let admission_bytes = event.admission.as_ref().map_or(0, |admission| admission.encoded().len());
+    transaction_step::event_admission_bytes(document_bytes, admission_bytes, table.schema.len(), table.table.len())
+        .ok_or_else(|| invalid("Transaction event size overflow"))
 }
 
 fn index_edit(change: &SqlIndexEdit) -> Edit {

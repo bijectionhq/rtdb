@@ -10,11 +10,11 @@
 
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::{pervasive::obeys_clone_eq, prelude::*, std_specs::btree::*};
 
 use super::{interval_tree::{Entry, Order, Tree, insert, remove}, posting_step::{Found, Ids, tell}, premise::deadline_selected};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::{interval_tree::{Ranked, has, lawful, level, nothing_ends_later, opened, pushed, sound}, posting_step::{grown, numbers_are_plain, told}, premise::deadline_selected_spec};
 
 /// The order in which the earlier time is the further one, so that a tree keeps the earliest time below each node.
@@ -23,6 +23,7 @@ pub(crate) struct Earlier;
 /// When a witness is judged again, in microseconds: the premise in Store time, the wake on the clock of the node.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Due {
     pub(super) premise: i64,
     pub(super) wake: i64,
@@ -38,7 +39,7 @@ pub(super) struct Roll {
     pub(super) wakes: Tree<i64>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 broadcast use {
@@ -124,7 +125,7 @@ proof fn the_root_keeps_the_earliest(tree: Tree<i64>)
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Order<i64> for Earlier {
     fn compare(&self, a: &i64, b: &i64) -> Ordering {
         if *a < *b { Ordering::Greater } else if *a == *b { Ordering::Equal } else { Ordering::Less }
@@ -132,7 +133,7 @@ impl Order<i64> for Earlier {
 }
 
 /// Gives an id another time, or none. No other id loses its own.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires timely(tree),
     ensures
         timely(out), at is Some ==> waits(out, id, at->0),
@@ -140,13 +141,13 @@ impl Order<i64> for Earlier {
         forall|e: Entry<i64>| #[trigger] has(tree, e) && e.id != id ==> has(out, e),
 ))]
 fn timed(tree: Tree<i64>, id: u64, at: Option<i64>) -> Tree<i64> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { earlier_is_lawful(); }
     match at {
         Some(at) => {
             let entry = Entry { after: None, through: Some(Arc::new(at)), id };
             let out = Some(insert(&Earlier, tree, entry));
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 assert(has(out, entry));
                 assert forall|e: Entry<i64>| #[trigger] has(tree, e) && e.id != id implies has(out, e) by { assert(!level(Earlier, e, entry)); }
@@ -159,7 +160,7 @@ fn timed(tree: Tree<i64>, id: u64, at: Option<i64>) -> Tree<i64> {
         None => {
             let entry = Entry { after: None, through: None, id };
             let out = remove(&Earlier, tree, &entry);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 assert forall|e: Entry<i64>| #[trigger] has(tree, e) && e.id != id implies has(out, e) by { assert(!level(Earlier, e, entry)); }
                 assert forall|e: Entry<i64>| #[trigger] has(out, e) implies e.id != id by { assert(!level(Earlier, e, entry)); }
@@ -170,7 +171,7 @@ fn timed(tree: Tree<i64>, id: u64, at: Option<i64>) -> Tree<i64> {
 }
 
 /// Finds every id whose time ordered time or the lower bound has passed, and no other.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires timely(*tree),
     ensures
         forall|e: Entry<i64>| #[trigger] has(*tree, e) && deadline_selected_spec(ordered, lower, *e.through->0) ==> final(found)@.contains(e.id),
@@ -180,10 +181,10 @@ fn timed(tree: Tree<i64>, id: u64, at: Option<i64>) -> Tree<i64> {
     decreases tree,
 ))]
 fn passed(tree: &Tree<i64>, ordered: i64, lower: Option<i64>, found: &mut Vec<u64>) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { opened(*tree); }
     let Some(node) = tree else { return };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         parts(*tree);
         the_root_keeps_the_earliest(*tree);
@@ -191,11 +192,11 @@ fn passed(tree: &Tree<i64>, ordered: i64, lower: Option<i64>, found: &mut Vec<u6
     let all_later = match &node.most { Some(at) => !deadline_selected(ordered, lower, **at), None => false };
     if all_later { return; }
     passed(&node.left, ordered, lower, found);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = found@; }
     let here = match &node.entry.through { Some(at) => deadline_selected(ordered, lower, **at), None => false };
     if here { found.push(node.entry.id); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         pushed(before, node.entry.id);
         assert forall|e: Entry<i64>| #[trigger] has(node.left, e) implies has(*tree, e) by {}
@@ -205,7 +206,7 @@ fn passed(tree: &Tree<i64>, ordered: i64, lower: Option<i64>, found: &mut Vec<u6
 }
 
 /// The earliest time of a tree.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires timely(*tree),
     ensures
         out is None ==> forall|e: Entry<i64>| !#[trigger] has(*tree, e),
@@ -213,7 +214,7 @@ fn passed(tree: &Tree<i64>, ordered: i64, lower: Option<i64>, found: &mut Vec<u6
             && forall|e: Entry<i64>| #[trigger] has(*tree, e) ==> out->0 <= *e.through->0,
 ))]
 pub(super) fn earliest(tree: &Tree<i64>) -> Option<i64> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         opened(*tree);
         if *tree is Some { the_root_keeps_the_earliest(*tree); }
@@ -222,24 +223,24 @@ pub(super) fn earliest(tree: &Tree<i64>) -> Option<i64> {
     match &node.most { Some(at) => Some(**at), None => None }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     standing(out), forall|id: u64| !#[trigger] out.live@.contains(id), out.of@ == Map::<u64, Due>::empty(),
 ))]
 pub(super) fn no_roll() -> Roll {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { opened::<i64>(None); }
     Roll { live: BTreeSet::new(), fresh: BTreeSet::new(), of: BTreeMap::new(), premises: None, wakes: None }
 }
 
 /// Writes the recheck of a live witness, or strikes it.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires standing(*old(r)), due is Some ==> old(r).live@.contains(id),
     ensures
         standing(*final(r)), final(r).live == old(r).live, final(r).fresh == old(r).fresh,
         final(r).of@ == match due { Some(due) => old(r).of@.insert(id, due), None => old(r).of@.remove(id) },
 ))]
 fn scheduled(r: &mut Roll, id: u64, due: Option<Due>) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { numbers_are_plain(); }
     let (premise, wake) = match due { Some(due) => (Some(due.premise), Some(due.wake)), None => (None, None) };
     let premises = r.premises.take();
@@ -250,7 +251,7 @@ fn scheduled(r: &mut Roll, id: u64, due: Option<Due>) {
         Some(due) => { r.of.insert(id, due); }
         None => { r.of.remove(&id); }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|other: u64| #[trigger] r.of@.contains_key(other) implies r.live@.contains(other)
             && waits(r.premises, other, r.of@[other].premise) && waits(r.wakes, other, r.of@[other].wake) by {
@@ -266,14 +267,14 @@ fn scheduled(r: &mut Roll, id: u64, due: Option<Due>) {
 }
 
 /// Takes a new witness in. `false`: it is here already.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires standing(*old(r)),
     ensures
         standing(*final(r)), out == !old(r).live@.contains(id), final(r).of == old(r).of,
         final(r).live@ == old(r).live@.insert(id), final(r).fresh@ == old(r).fresh@.insert(id),
 ))]
 pub(super) fn enter(r: &mut Roll, id: u64) -> bool {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { numbers_are_plain(); }
     let new = r.live.insert(id);
     r.fresh.insert(id);
@@ -281,14 +282,14 @@ pub(super) fn enter(r: &mut Roll, id: u64) -> bool {
 }
 
 /// Lets a witness go. Whether it was here.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires standing(*old(r)),
     ensures
         standing(*final(r)), out == old(r).live@.contains(id), final(r).of@ == old(r).of@.remove(id),
         final(r).live@ == old(r).live@.remove(id), final(r).fresh@ == old(r).fresh@.remove(id),
 ))]
 pub(super) fn leave(r: &mut Roll, id: u64) -> bool {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { numbers_are_plain(); }
     scheduled(r, id, None);
     r.fresh.remove(&id);
@@ -296,7 +297,7 @@ pub(super) fn leave(r: &mut Roll, id: u64) -> bool {
 }
 
 /// A page judged a witness. It is judged again when it is touched, and at `due` if that is given.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires standing(*old(r)),
     ensures
         standing(*final(r)), final(r).live == old(r).live, final(r).fresh@ == old(r).fresh@.remove(id),
@@ -306,7 +307,7 @@ pub(super) fn leave(r: &mut Roll, id: u64) -> bool {
         },
 ))]
 pub(super) fn judged(r: &mut Roll, id: u64, due: Option<Due>) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { numbers_are_plain(); }
     r.fresh.remove(&id);
     let due = if r.live.contains(&id) { due } else { None };
@@ -314,12 +315,12 @@ pub(super) fn judged(r: &mut Roll, id: u64, due: Option<Due>) {
 }
 
 /// Every witness has to be judged again.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires standing(*old(r)),
     ensures standing(*final(r)), final(r).live == old(r).live, final(r).of == old(r).of, final(r).fresh@ == old(r).live@,
 ))]
 pub(super) fn all_again(r: &mut Roll) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(obeys_clone_eq::<u64>()); }
     r.fresh = r.live.clone();
 }
@@ -327,7 +328,7 @@ pub(super) fn all_again(r: &mut Roll) {
 /// Finds the witnesses that a page judges whatever it touched: all of them if it cannot tell what changed, and otherwise
 /// the fresh ones and those whose time has passed. The clock of the node only makes the feed ask a keeper again: it passes
 /// no premise.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires standing(*r),
     ensures
         grown(*old(found), *final(found)),
@@ -341,11 +342,11 @@ pub(super) fn to_judge<'a>(r: &'a Roll, uncertain: bool, ordered: i64, lower: Op
         return;
     }
     tell(found, &r.fresh);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = *found; }
     passed(&r.premises, ordered, lower, &mut found.ids);
     passed(&r.wakes, woken, None, &mut found.ids);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|id: u64| #[trigger] told(before, id) implies told(*found, id) by {
             if !before.ids@.contains(id) {

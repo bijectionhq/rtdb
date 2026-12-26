@@ -26,6 +26,8 @@ pub mod due_runner;
 pub mod due_store;
 pub mod fired_dues;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fired_dues_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod listing_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

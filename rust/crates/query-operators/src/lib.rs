@@ -58,6 +58,8 @@ mod hash_spill;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hash_split;
 pub mod expression_execution;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod expression_execution_step;
 pub mod expressions;
 pub mod morsel;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

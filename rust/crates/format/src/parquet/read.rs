@@ -23,9 +23,10 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedBatch;
 use rtdb_value::error::{Anomaly, Result};
 
+use super::read_step;
 use super::tail::{TAIL_BYTES, footer_place};
 use super::{
-    PARQUET_MAGIC, allocation_add, allocation_mul, damaged, invalid, pages::row_group_column_spans,
+    PARQUET_MAGIC, allocation_add, damaged, invalid, pages::row_group_column_spans,
     schema::EventParquetSchema,
 };
 
@@ -70,11 +71,11 @@ struct SeekSliceRead {
 
 impl Read for SeekSliceRead {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if buf.is_empty() || self.position >= self.length {
+        if !read_step::slice_read_has_data(buf.len(), self.position, self.length) {
             return Ok(0);
         }
         let remaining = usize::try_from(self.length - self.position).unwrap_or(usize::MAX);
-        let limit = buf.len().min(remaining);
+        let limit = read_step::slice_read_cap(buf.len(), remaining);
         let read = self.failed.note(read_shared(&self.inner, |reader| {
             reader.seek(SeekFrom::Start(self.position))?;
             reader.read(buf.split_at_mut(limit).0)
@@ -96,7 +97,7 @@ impl ChunkReader for SeekChunkReader {
     type T = SeekSliceRead;
 
     fn get_read(&self, start: u64) -> parquet::errors::Result<Self::T> {
-        if start > self.length {
+        if !read_step::seek_start_valid(start, self.length) {
             return Err(ParquetError::EOF(format!(
                 "Expected to read at offset {start}, while file has length {}",
                 self.length
@@ -111,10 +112,7 @@ impl ChunkReader for SeekChunkReader {
     }
 
     fn get_bytes(&self, start: u64, length: usize) -> parquet::errors::Result<Bytes> {
-        let end = start
-            .checked_add(length as u64)
-            .ok_or_else(|| ParquetError::EOF("Parquet byte range overflows".to_owned()))?;
-        if end > self.length {
+        if read_step::byte_range_end(start, length as u64, self.length).is_none() {
             return Err(ParquetError::EOF(format!(
                 "Expected to read {length} bytes at offset {start}, while file has length {}",
                 self.length
@@ -203,8 +201,8 @@ pub struct ParquetFileLayout {
 impl ParquetFileLayout {
     /// Conservative memory reservation bound for opening a [`ParquetEventFile`] from this layout.
     pub fn opening_allocation_bound(&self) -> Result<usize> {
-        let meta = self.metadata.memory_size();
-        allocation_add(allocation_mul(allocation_add(meta, self.schema_bytes)?, 2)?, 16_384)
+        read_step::opening_allocation_bound_bytes(self.metadata.memory_size(), self.schema_bytes)
+            .ok_or_else(|| damaged("Parquet opening allocation bound overflows"))
     }
 
     /// Number of Row Groups (RTDB data pages) in the Parquet file.
@@ -241,9 +239,8 @@ fn inspect_reader<R: Read + Seek + ?Sized>(
     mut reserve: impl FnMut(usize) -> Result<Arc<MemoryReservation>>,
 ) -> Result<(ParquetFileLayout, Arc<MemoryReservation>)> {
     let file_length = reader.seek(SeekFrom::End(0)).map_err(unread)?;
-    if file_length < 12 {
-        return Err(damaged("Parquet file shorter than its header and footer magic"));
-    }
+    let tail_pos = read_step::tail_offset(file_length)
+        .ok_or_else(|| damaged("Parquet file shorter than its header and footer magic"))?;
     reader.seek(SeekFrom::Start(0)).map_err(unread)?;
     let mut head = [0u8; 4];
     reader.read_exact(&mut head).map_err(unread)?;
@@ -251,12 +248,14 @@ fn inspect_reader<R: Read + Seek + ?Sized>(
         return Err(damaged("Parquet file has no leading PAR1 magic"));
     }
 
-    reader.seek(SeekFrom::Start(file_length - 8)).map_err(unread)?;
+    reader.seek(SeekFrom::Start(tail_pos)).map_err(unread)?;
     let mut tail = [0u8; TAIL_BYTES];
     reader.read_exact(&mut tail).map_err(unread)?;
     let footer = footer_place(file_length, tail).map_err(damaged)?;
     let footer_usize = usize::try_from(footer.end - footer.start).map_err(damaged)?;
-    let footer_charge = reserve(allocation_add(footer_usize, 4096)?)?;
+    let charge = read_step::footer_charge_bytes(footer_usize)
+        .ok_or_else(|| damaged("Parquet footer charge overflows"))?;
+    let footer_charge = reserve(charge)?;
     reader.seek(SeekFrom::Start(footer.start)).map_err(unread)?;
     let mut footer_bytes = vec![0u8; footer_usize];
     reader.read_exact(&mut footer_bytes).map_err(unread)?;
@@ -270,7 +269,7 @@ fn inspect_bytes<T>(
     reserve: impl FnOnce(usize) -> Result<T>,
 ) -> Result<(ParquetFileLayout, T)> {
     let file_length = bytes.len() as u64;
-    if file_length < 12 {
+    if !read_step::file_meets_min_parquet_len(file_length) {
         return Err(damaged("Parquet file shorter than its header and footer magic"));
     }
     if !bytes.starts_with(PARQUET_MAGIC) {
@@ -281,7 +280,9 @@ fn inspect_bytes<T>(
     let footer = footer_place(file_length, *tail).map_err(damaged)?;
     let footer_bytes = bytes.get(footer.start as usize..footer.end as usize)
         .ok_or_else(|| damaged("Parquet footer passes its file"))?;
-    let charge = reserve(allocation_add(footer_bytes.len(), 4096)?)?;
+    let charge_bytes = read_step::footer_charge_bytes(footer_bytes.len())
+        .ok_or_else(|| damaged("Parquet footer charge overflows"))?;
+    let charge = reserve(charge_bytes)?;
     let layout = decode_layout(footer_bytes, file_length, footer.start)?;
     Ok((layout, charge))
 }
@@ -299,10 +300,8 @@ fn decode_layout(
     let mut page_decoding_bounds = Vec::with_capacity(spans.len());
 
     for (idx, (rg_start, rg_end, _)) in spans.iter().enumerate() {
-        let page_end = match spans.get(idx + 1) {
-            Some((next_start, _, _)) => *next_start,
-            None => *rg_end,
-        };
+        let next_start = spans.get(idx + 1).map(|(next, _, _)| *next);
+        let page_end = read_step::page_end_offset(*rg_end, next_start);
         row_group_ranges.push(*rg_start..page_end);
         let compressed = usize::try_from(page_end - *rg_start).map_err(damaged)?;
         encoded_page_sizes.push(compressed);
@@ -341,9 +340,8 @@ fn row_group_decode_bound(
     }
     // Account for compressed input buffers, decoded Arrow arrays, dense union buffers, and
     // mixed-op filter / polymorphic union reconstruction scratch.
-    let rows_overhead = allocation_mul(num_rows, 48)?;
-    let decoded = allocation_mul(uncompressed, 3)?;
-    allocation_add(allocation_add(allocation_add(decoded, compressed)?, rows_overhead)?, 65_536)
+    read_step::row_group_decode_bound_bytes(uncompressed, compressed, num_rows)
+        .ok_or_else(|| damaged("Parquet row group decode bound overflows"))
 }
 
 #[derive(Clone)]
@@ -582,7 +580,7 @@ impl ParquetEventFile {
 
     /// Number of rows stored in Row Group `row_group_index`.
     pub fn page_rows(&self, row_group_index: usize) -> Result<usize> {
-        if row_group_index >= self.page_count() {
+        if !read_step::page_index_in_bounds(row_group_index, self.page_count()) {
             return Err(invalid("Parquet page exceeds its file"));
         }
         usize::try_from(self.layout.metadata.row_group(row_group_index).num_rows()).map_err(damaged)
@@ -594,17 +592,11 @@ impl ParquetEventFile {
         Projection { mask, schema }: Projection,
     ) -> Result<RecordBatch> {
         let num_rows = self.page_rows(row_group_index)?;
-        if num_rows == 0 {
+        if !read_step::row_group_has_rows(num_rows) {
             return Ok(RecordBatch::new_empty(schema));
         }
-
         let failed = FailedRead::default();
-        let undecoded = |error: &dyn std::fmt::Display| match failed.0.lock().map(|mut first| first.take()) {
-            Ok(None) => damaged(error),
-            Ok(Some(error)) => unread(error),
-            Err(_) => unread(std::io::Error::other("Parquet reader lock is poisoned")),
-        };
-        let mut reader = ParquetRecordBatchReaderBuilder::new_with_metadata(
+        let reader = ParquetRecordBatchReaderBuilder::new_with_metadata(
             self.source.noting(&failed),
             self.arrow_metadata.clone(),
         )
@@ -612,21 +604,39 @@ impl ParquetEventFile {
         .with_projection(mask)
         .with_batch_size(num_rows)
         .build()
-        .map_err(|error| undecoded(&error))?;
+        .map_err(|error| failed.undecoded(&error))?;
 
-        let Some(first) = reader.next().transpose().map_err(|error| undecoded(&error))? else {
-            return Ok(RecordBatch::new_empty(schema));
-        };
-        let physical_batch = if let Some(second) = reader.next().transpose().map_err(|error| undecoded(&error))? {
-            let physical = first.schema();
-            let mut batches = vec![first, second];
-            for next in reader {
-                batches.push(next.map_err(|error| undecoded(&error))?);
-            }
-            arrow_select::concat::concat_batches(&physical, &batches).map_err(damaged)?
-        } else {
-            first
-        };
-        EventParquetSchema::decode_batch(&physical_batch, schema)
+        match collect_physical_batch(reader, &failed)? {
+            Some(physical_batch) => EventParquetSchema::decode_batch(&physical_batch, schema),
+            None => Ok(RecordBatch::new_empty(schema)),
+        }
     }
+}
+
+impl FailedRead {
+    fn undecoded(&self, error: &dyn std::fmt::Display) -> Anomaly {
+        match self.0.lock().map(|mut first| first.take()) {
+            Ok(None) => damaged(error),
+            Ok(Some(error)) => unread(error),
+            Err(_) => unread(std::io::Error::other("Parquet reader lock is poisoned")),
+        }
+    }
+}
+
+fn collect_physical_batch<E: std::fmt::Display>(
+    mut reader: impl Iterator<Item = std::result::Result<RecordBatch, E>>,
+    failed: &FailedRead,
+) -> Result<Option<RecordBatch>> {
+    let Some(first) = reader.next().transpose().map_err(|error| failed.undecoded(&error))? else {
+        return Ok(None);
+    };
+    let Some(second) = reader.next().transpose().map_err(|error| failed.undecoded(&error))? else {
+        return Ok(Some(first));
+    };
+    let physical = first.schema();
+    let mut batches = vec![first, second];
+    for next in reader {
+        batches.push(next.map_err(|error| failed.undecoded(&error))?);
+    }
+    arrow_select::concat::concat_batches(&physical, &batches).map_err(damaged).map(Some)
 }

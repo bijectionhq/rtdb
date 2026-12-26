@@ -12,6 +12,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::answer_rules::{self, Operand, Posting};
 use super::encoding::hash_field;
+use super::projection_step::{self, OrderedVariant};
 use super::section::{Sign, SignedEntry, Summary};
 use super::spatial::SpatialImage;
 use serde::{Deserialize, Serialize};
@@ -228,7 +229,7 @@ pub fn vector_generation_prefix(place: &[u8], generation: u64) -> Vec<u8> {
 }
 
 fn append_cell_path(key: &mut Vec<u8>, path: &[u32]) {
-    key.push(u8::try_from(path.len()).unwrap_or(u8::MAX));
+    key.push(projection_step::cell_path_len_u8(path.len()));
     for cell in path { key.extend_from_slice(&cell.to_be_bytes()); }
 }
 
@@ -353,7 +354,12 @@ impl Projection {
     /// The identities that other builds give to this text declaration, whose analyzers split its words otherwise. Their
     /// sections and counts never answer for this build's. A replay knows by them what a record of such a build names.
     pub fn other_identities(&self) -> Vec<[u8; 32]> {
-        if !matches!(self.kind, Kind::Text { .. } | Kind::SqlText { .. }) { return Vec::new(); }
+        if !projection_step::projection_has_text_kind(
+            matches!(self.kind, Kind::Text { .. }),
+            matches!(self.kind, Kind::SqlText { .. }),
+        ) {
+            return Vec::new();
+        }
         let own = self.identity();
         self.known_identities().filter(|identity| *identity != own).collect()
     }
@@ -365,53 +371,54 @@ impl Projection {
     /// The identity under one analyzer. `tables` is what a build named that took its letters from another standard library.
     fn identity_by(&self, analyzer_version: i32, tables: Option<[u8; 3]>) -> [u8; 32] {
         let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/projection\0");
+        self.hash_kind(&mut digest, analyzer_version, tables);
+        self.hash_fields_and_sums(&mut digest);
+        if let Some(recipe) = self.typed_recipe {
+            digest.update(recipe);
+        }
+        let declared: [u8; 32] = digest.finalize().into();
+        self.finalize_identity(declared)
+    }
+
+    fn hash_kind(&self, digest: &mut Sha256, analyzer_version: i32, tables: Option<[u8; 3]>) {
         match &self.kind {
-            Kind::Ordered(ordered) => {
-                digest.update([match ordered {
-                    Ordered::Rows { .. } => 1,
-                    Ordered::Total { .. } => 5,
-                    Ordered::SlicedRows { .. } => 6,
-                    // The numbers of the kept and expiry-folded totals never change: see the test of their names.
-                    Ordered::KeptTotal { .. } => 7,
-                    // 8 named the sections that ended a string with `00 00`, and 12 those that keyed unsigned values
-                    // above the signed range. 11 named the sections of a group's clearance.
-                    Ordered::SqlRows { .. } => 13,
-                    Ordered::ExpiryFoldedTotal { keeps_erased: false, .. } => 9,
-                    Ordered::ExpiryFoldedTotal { keeps_erased: true, .. } => 10,
-                }]);
-                let columns = ordered.columns();
-                digest.update((columns.len() as u64).to_be_bytes());
-                for column in columns { hash_field(&mut digest, column); }
-            }
+            Kind::Ordered(ordered) => hash_ordered_kind(digest, ordered),
             Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
                 digest.update([2]);
-                hash_field(&mut digest, column);
-                hash_field(&mut digest, analyzer.name());
+                hash_field(digest, column);
+                hash_field(digest, analyzer.name());
                 digest.update(analyzer_version.to_be_bytes());
                 if let Some(tables) = tables {
-                    hash_field(&mut digest, "rtdb.index.v1/unicode-tables");
+                    hash_field(digest, "rtdb.index.v1/unicode-tables");
                     digest.update(tables);
                 }
             }
             Kind::Spatial { column, .. } => {
                 digest.update([3]);
-                hash_field(&mut digest, column);
-                hash_field(&mut digest, rtdb_geometry::cells::RECIPE);
+                hash_field(digest, column);
+                hash_field(digest, rtdb_geometry::cells::RECIPE);
             }
             Kind::Vector { column, dimensions, router, .. } => {
                 digest.update([4]);
-                hash_field(&mut digest, column);
+                hash_field(digest, column);
                 digest.update(dimensions.to_be_bytes());
                 let RouterScheme::LearnedPerPlace = router;
                 digest.update(VECTOR_RECIPE);
             }
         }
+    }
+
+    fn hash_fields_and_sums(&self, digest: &mut Sha256) {
         for fields in [&self.filters, &self.partitions] {
             digest.update((fields.len() as u64).to_be_bytes());
-            for field in fields { hash_field(&mut digest, field); }
+            for field in fields { hash_field(digest, field); }
         }
         digest.update((self.sums.len() as u64).to_be_bytes());
-        for sum in &self.sums { hash_field(&mut digest, sum.name()); }
+        for sum in &self.sums { hash_field(digest, sum.name()); }
+        self.hash_decimal_sums(digest);
+    }
+
+    fn hash_decimal_sums(&self, digest: &mut Sha256) {
         if self.sums.iter().any(|sum| matches!(sum, SumColumn::Decimal { .. })) {
             digest.update(b"rtdb.index.v1/decimal-sums\0");
             for sum in &self.sums {
@@ -421,10 +428,9 @@ impl Projection {
                 });
             }
         }
-        if let Some(recipe) = self.typed_recipe {
-            digest.update(recipe);
-        }
-        let declared = digest.finalize();
+    }
+
+    fn finalize_identity(&self, declared: [u8; 32]) -> [u8; 32] {
         match &self.kind {
             Kind::SqlText { .. } => Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
                 .chain_update(declared).finalize().into(),
@@ -443,7 +449,7 @@ impl Projection {
                 named.finalize().into()
             }
             Kind::Ordered(_) | Kind::Text { .. } | Kind::Spatial { encoding: SpatialEncoding::TypedPoint, .. }
-            | Kind::Vector { encoding: VectorEncoding::Typed { model: None }, .. } => declared.into(),
+            | Kind::Vector { encoding: VectorEncoding::Typed { model: None }, .. } => declared,
         }
     }
 
@@ -486,7 +492,7 @@ impl Projection {
     fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage) -> Derived {
         let form = ordered.key_form();
         let mut key = Vec::with_capacity(
-            row.place().len().saturating_add(row.id().len()).saturating_add(32),
+            projection_step::entry_capacity_hint(row.place().len(), row.id().len(), 32),
         );
         ordered_bytes(row.place(), &mut key);
         for partition in &self.partitions {
@@ -504,75 +510,109 @@ impl Projection {
     /// The entries of one row version: a deterministic function of the version, the projection and, for a vector
     /// index, the router generation in force. No I/O, no clock.
     pub fn derive(&self, row: &dyn RowImage, routing: &dyn VectorRouting) -> Derived {
-        let mut entries = Vec::new();
         match &self.kind {
-            Kind::Ordered(ordered) => return self.derive_ordered(ordered, row),
+            Kind::Ordered(ordered) => self.derive_ordered(ordered, row),
             Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
-                let Some(EntryFrame { prefix, filters, id }) = self.frame(row) else { return Derived::default() };
-                let text = match row.field(column) { FieldValue::Utf8(text) => text, _ => "" };
-                let (length, frequencies) = analyze_document(*analyzer, text);
-                entries.reserve(1 + frequencies.len());
-                entries.push((keyed(&prefix, &[TEXT_DOCUMENT], &id), filters.clone(), self.contribution(row, i64::from(length))));
-                for (term, frequency) in frequencies {
-                    let mut key = Vec::with_capacity(prefix.len() + 1 + term.len().saturating_add(2) + id.len());
-                    key.extend_from_slice(&prefix);
-                    key.push(TEXT_TERM);
-                    ordered_bytes(term.as_bytes(), &mut key);
-                    key.extend_from_slice(&id);
-                    let mut payload = Vec::with_capacity(filters.len() + 8);
-                    payload.extend_from_slice(&filters);
-                    payload.extend_from_slice(&frequency.to_be_bytes());
-                    payload.extend_from_slice(&length.to_be_bytes());
-                    entries.push((key, payload, Summary { rows: 1, length: i64::from(frequency), sums: vec![0; self.sums.len()] }));
-                }
+                self.derive_text(column, *analyzer, row)
             }
-            Kind::Spatial { column, .. } => {
-                let Some(EntryFrame { prefix, filters, id }) = self.frame(row) else { return Derived::default() };
-                row.spatial(column).project(|key, residual| {
-                    let payload = [filters.as_slice(), residual].concat();
-                    entries.push((keyed(&prefix, key, &id), payload, self.contribution(row, 0)));
-                });
-            }
+            Kind::Spatial { column, .. } => self.derive_spatial(column, row),
             Kind::Vector { column, dimensions, encoding, .. } => {
-                let Some(EntryFrame { prefix, filters: mut payload, id }) = self.frame(row) else { return Derived::default() };
-                let vector = match encoding {
-                    VectorEncoding::Typed { .. } => {
-                        let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
-                        vector
-                    }
-                    VectorEncoding::SqlCosine => {
-                        let Some(value) = row.sql_vector(column) else { return Derived::default() };
-                        let operand = match &value {
-                            SqlVector::Null => Operand::Null,
-                            SqlVector::Residual => Operand::Other,
-                            SqlVector::Numeric { routing: point, .. } => Operand::Vector { components: point.len(), routable: routable(point) },
-                        };
-                        match (answer_rules::posting(operand, usize::from(*dimensions), routing.generation() == 0), value) {
-                            (Posting::Cell, SqlVector::Numeric { exact, routing: point }) => {
-                                payload.extend(exact.iter().flat_map(|component| component.to_be_bytes()));
-                                std::borrow::Cow::Owned(point)
-                            }
-                            (Posting::Flat, _) => return Derived { entries },
-                            (exception, _) => {
-                                let mut body = SQL_VECTOR_EXCEPTIONS.to_be_bytes().to_vec();
-                                body.push(if exception == Posting::Null { SQL_VECTOR_NULL } else { SQL_VECTOR_RESIDUAL });
-                                entries.push((keyed(&prefix, &body, &id), payload, self.contribution(row, 0)));
-                                return Derived { entries };
-                            }
-                        }
-                    }
-                };
-                // A typed vector without a direction has no distance to any probe. No write puts one under an index, and the build
-                // of an index stops at one ([`Self::unindexed`]), so none is missing from an index that answers.
-                if vector.len() != usize::from(*dimensions) || !routable(&vector) { return Derived::default(); }
-                let mut body = routing.generation().to_be_bytes().to_vec();
-                let path = routing.route(&vector);
-                append_cell_path(&mut body, &path);
-                payload.extend(binary_code(&vector));
-                entries.push((keyed(&prefix, &body, &id), payload, self.contribution(row, 0)));
+                self.derive_vector(column, *dimensions, encoding, row, routing)
             }
         }
+    }
+
+    fn derive_text(&self, column: &str, analyzer: Analyzer, row: &dyn RowImage) -> Derived {
+        let Some(EntryFrame { prefix, filters, id }) = self.frame(row) else { return Derived::default() };
+        let text = match row.field(column) { FieldValue::Utf8(text) => text, _ => "" };
+        let (length, frequencies) = analyze_document(analyzer, text);
+        let mut entries = Vec::with_capacity(projection_step::text_entry_count(frequencies.len()));
+        entries.push((keyed(&prefix, &[TEXT_DOCUMENT], &id), filters.clone(), self.contribution(row, i64::from(length))));
+        for (term, frequency) in frequencies {
+            let mut key = Vec::with_capacity(prefix.len() + 1 + term.len().saturating_add(2) + id.len());
+            key.extend_from_slice(&prefix);
+            key.push(TEXT_TERM);
+            ordered_bytes(term.as_bytes(), &mut key);
+            key.extend_from_slice(&id);
+            let mut payload = Vec::with_capacity(filters.len() + 8);
+            payload.extend_from_slice(&filters);
+            payload.extend_from_slice(&frequency.to_be_bytes());
+            payload.extend_from_slice(&length.to_be_bytes());
+            entries.push((key, payload, Summary { rows: 1, length: i64::from(frequency), sums: vec![0; self.sums.len()] }));
+        }
         Derived { entries }
+    }
+
+    fn derive_spatial(&self, column: &str, row: &dyn RowImage) -> Derived {
+        let Some(EntryFrame { prefix, filters, id }) = self.frame(row) else { return Derived::default() };
+        let mut entries = Vec::new();
+        row.spatial(column).project(|key, residual| {
+            let payload = [filters.as_slice(), residual].concat();
+            entries.push((keyed(&prefix, key, &id), payload, self.contribution(row, 0)));
+        });
+        Derived { entries }
+    }
+
+    fn derive_vector(
+        &self,
+        column: &str,
+        dimensions: u16,
+        encoding: &VectorEncoding,
+        row: &dyn RowImage,
+        routing: &dyn VectorRouting,
+    ) -> Derived {
+        let Some(EntryFrame { prefix, filters: mut payload, id }) = self.frame(row) else { return Derived::default() };
+        let vector = match encoding {
+            VectorEncoding::Typed { .. } => {
+                let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
+                vector
+            }
+            VectorEncoding::SqlCosine => {
+                match self.resolve_sql_vector(column, dimensions, row, routing, &prefix, &mut payload, &id) {
+                    Ok(vector) => vector,
+                    Err(derived) => return derived,
+                }
+            }
+        };
+        if !projection_step::vector_input_routable(vector.len(), dimensions, routable(&vector)) {
+            return Derived::default();
+        }
+        let mut body = routing.generation().to_be_bytes().to_vec();
+        let path = routing.route(&vector);
+        append_cell_path(&mut body, &path);
+        payload.extend(binary_code(&vector));
+        Derived { entries: vec![(keyed(&prefix, &body, &id), payload, self.contribution(row, 0))] }
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "SQL vector posting resolution uses the row's frame, payload buffer, and routing")]
+    fn resolve_sql_vector<'a>(
+        &self,
+        column: &str,
+        dimensions: u16,
+        row: &dyn RowImage,
+        routing: &dyn VectorRouting,
+        prefix: &[u8],
+        payload: &mut Vec<u8>,
+        id: &[u8],
+    ) -> std::result::Result<std::borrow::Cow<'a, [f32]>, Derived> {
+        let Some(value) = row.sql_vector(column) else { return Err(Derived::default()) };
+        let operand = match &value {
+            SqlVector::Null => Operand::Null,
+            SqlVector::Residual => Operand::Other,
+            SqlVector::Numeric { routing: point, .. } => Operand::Vector { components: point.len(), routable: routable(point) },
+        };
+        match (answer_rules::posting(operand, usize::from(dimensions), routing.generation() == 0), value) {
+            (Posting::Cell, SqlVector::Numeric { exact, routing: point }) => {
+                payload.extend(exact.iter().flat_map(|component| component.to_be_bytes()));
+                Ok(std::borrow::Cow::Owned(point))
+            }
+            (Posting::Flat, _) => Err(Derived::default()),
+            (exception, _) => {
+                let mut body = SQL_VECTOR_EXCEPTIONS.to_be_bytes().to_vec();
+                body.push(projection_step::sql_vector_exception_tag(exception == Posting::Null));
+                Err(Derived { entries: vec![(keyed(prefix, &body, id), std::mem::take(payload), self.contribution(row, 0))] })
+            }
+        }
     }
 
     /// Why this index cannot hold `row`, so that its build stops there: the row has a vector, and no distance to any probe.
@@ -603,47 +643,97 @@ impl Projection {
 
     /// Checks the column declarations and the domains encoded by a projection.
     pub fn validate(&self) -> Result<()> {
-        let invalid = |message| Anomaly::from_code(crate::errors::INVALID_PROJECTION, message);
-        let empty = match &self.kind {
-            Kind::Ordered(Ordered::Rows { columns } | Ordered::SlicedRows { columns } | Ordered::SqlRows { columns }) =>
-                columns.is_empty() || columns.iter().any(String::is_empty),
-            Kind::Ordered(Ordered::Total { group_by } | Ordered::KeptTotal { group_by }
-                | Ordered::ExpiryFoldedTotal { group_by, .. }) => group_by.iter().any(String::is_empty),
-            Kind::Text { column, .. } | Kind::SqlText { column, .. } | Kind::Spatial { column, .. } => column.is_empty(),
-            Kind::Vector { column, dimensions, encoding, .. } => {
-                if !(1..=MAX_DIMENSIONS).contains(dimensions) {
-                    return Err(invalid("An index projection has an invalid vector dimension"));
+        self.validate_kind()?;
+        self.validate_sums()?;
+        self.validate_filters_and_partitions()
+    }
+
+    fn validate_kind(&self) -> Result<()> {
+        match &self.kind {
+            Kind::Ordered(ordered) => validate_ordered_kind(ordered),
+            Kind::Text { column, .. } | Kind::SqlText { column, .. } | Kind::Spatial { column, .. } => {
+                if column.is_empty() {
+                    return Err(invalid_projection("An index projection has an empty column or model declaration"));
                 }
-                column.is_empty() || matches!(encoding, VectorEncoding::Typed { model: Some(model) } if model.is_empty())
+                Ok(())
             }
-        };
-        if empty {
-            return Err(invalid("An index projection has an empty column or model declaration"));
+            Kind::Vector { column, dimensions, encoding, .. } => validate_vector_kind(column, *dimensions, encoding),
         }
+    }
+
+    fn validate_sums(&self) -> Result<()> {
         let mut sums = BTreeSet::new();
         for sum in &self.sums {
             if sum.name().is_empty() {
-                return Err(invalid("An index projection has an empty sum column declaration"));
+                return Err(invalid_projection("An index projection has an empty sum column declaration"));
             }
             if let SumColumn::Decimal { precision, scale, .. } = sum
-                && (!(1..=38).contains(precision) || scale > precision)
+                && !projection_step::decimal_sum_valid(*precision, *scale)
             {
-                return Err(invalid("An index projection has an invalid Decimal precision or scale"));
+                return Err(invalid_projection("An index projection has an invalid Decimal precision or scale"));
             }
             if !sums.insert(sum.name()) {
-                return Err(invalid("An index projection sums a column twice"));
+                return Err(invalid_projection("An index projection sums a column twice"));
             }
-        }
-        if [&self.filters, &self.partitions].into_iter().any(|fields| fields.iter().any(String::is_empty)) {
-            return Err(invalid("An index projection has an empty filter or partition column declaration"));
-        }
-        if [&self.filters, &self.partitions].into_iter().any(|fields| {
-            fields.iter().collect::<BTreeSet<_>>().len() != fields.len()
-        }) {
-            return Err(invalid("An index projection repeats a filter or partition column"));
         }
         Ok(())
     }
+
+    fn validate_filters_and_partitions(&self) -> Result<()> {
+        for fields in [&self.filters, &self.partitions] {
+            if fields.iter().any(String::is_empty) {
+                return Err(invalid_projection("An index projection has an empty filter or partition column declaration"));
+            }
+            let unique = fields.iter().collect::<BTreeSet<_>>().len();
+            if !projection_step::fields_all_distinct(unique, fields.len()) {
+                return Err(invalid_projection("An index projection repeats a filter or partition column"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn hash_ordered_kind(digest: &mut Sha256, ordered: &Ordered) {
+    let variant = match ordered {
+        Ordered::Rows { .. } => OrderedVariant::Rows,
+        Ordered::Total { .. } => OrderedVariant::Total,
+        Ordered::SlicedRows { .. } => OrderedVariant::SlicedRows,
+        Ordered::KeptTotal { .. } => OrderedVariant::KeptTotal,
+        Ordered::SqlRows { .. } => OrderedVariant::SqlRows,
+        Ordered::ExpiryFoldedTotal { keeps_erased, .. } => OrderedVariant::ExpiryFolded { keeps_erased: *keeps_erased },
+    };
+    digest.update([projection_step::ordered_kind_tag(variant)]);
+    let columns = ordered.columns();
+    digest.update((columns.len() as u64).to_be_bytes());
+    for column in columns { hash_field(digest, column); }
+}
+
+fn validate_ordered_kind(ordered: &Ordered) -> Result<()> {
+    let empty = match ordered {
+        Ordered::Rows { columns } | Ordered::SlicedRows { columns } | Ordered::SqlRows { columns } =>
+            columns.is_empty() || columns.iter().any(String::is_empty),
+        Ordered::Total { group_by } | Ordered::KeptTotal { group_by }
+            | Ordered::ExpiryFoldedTotal { group_by, .. } => group_by.iter().any(String::is_empty),
+    };
+    if empty {
+        return Err(invalid_projection("An index projection has an empty column or model declaration"));
+    }
+    Ok(())
+}
+
+fn validate_vector_kind(column: &str, dimensions: u16, encoding: &VectorEncoding) -> Result<()> {
+    if !projection_step::vector_dimensions_valid(dimensions, MAX_DIMENSIONS) {
+        return Err(invalid_projection("An index projection has an invalid vector dimension"));
+    }
+    let empty_model = matches!(encoding, VectorEncoding::Typed { model: Some(model) } if model.is_empty());
+    if column.is_empty() || empty_model {
+        return Err(invalid_projection("An index projection has an empty column or model declaration"));
+    }
+    Ok(())
+}
+
+fn invalid_projection(message: &'static str) -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_PROJECTION, message)
 }
 
 /// Whether a router can place a vector: its components are finite and not all zero.
@@ -657,8 +747,8 @@ pub fn analyze_document(analyzer: Analyzer, text: &str) -> (u32, BTreeMap<String
     let mut length = 0u32;
     analyzer.visit_tokens(text, |token| {
         let frequency = frequencies.entry(token.to_owned()).or_default();
-        *frequency = frequency.saturating_add(1);
-        length = length.saturating_add(1);
+        *frequency = projection_step::saturating_inc_u32(*frequency);
+        length = projection_step::saturating_inc_u32(length);
     });
     (length, frequencies)
 }
@@ -668,7 +758,7 @@ pub fn analyze_document(analyzer: Analyzer, text: &str) -> (u32, BTreeMap<String
 pub fn binary_code(vector: &[f32]) -> Vec<u8> {
     vector.chunks(8).map(|components| {
         components.iter().enumerate()
-            .fold(0_u8, |code, (index, component)| if *component > 0.0 { code | (0x80_u8 >> index) } else { code })
+            .fold(0_u8, |code, (index, component)| projection_step::binary_code_bit(code, index as u8, *component > 0.0))
     }).collect()
 }
 

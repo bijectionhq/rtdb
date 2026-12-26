@@ -35,6 +35,8 @@ mod send_run;
 mod floor;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod swap_step;
 
 pub(super) use floor::MOVED_REBUILDS;
 use upload_discard_run::{Fate, fate};
@@ -265,7 +267,7 @@ struct ClosedSwap {
 
 impl ClosedSwap {
     fn observe(&mut self, closed_through: u64, key: impl FnOnce() -> String) {
-        if closed_through > self.closed_through {
+        if swap_step::closed_swap_higher(closed_through, self.closed_through) {
             *self = Self { key: key(), closed_through };
         }
     }
@@ -279,7 +281,7 @@ impl ClosedSwap {
         for (ring, swap) in targets {
             let Some(edit) = swap.edits.first() else { continue };
             let Ok(floor) = units.keys().swap_closed_through(*ring).await else { continue };
-            if floor < generation.get() { continue; }
+            if !swap_step::closed_floor_covers_generation(floor, generation.get()) { continue; }
             match &mut highest {
                 Some(closed) => closed.observe(floor, || edit.object.to_string()),
                 None => highest = Some(Self { key: edit.object.to_string(), closed_through: floor }),
@@ -332,6 +334,33 @@ impl<'a> EraseSwap<'a> {
         Self { storage, time, above_closed: SwapFloor::default() }
     }
 
+    async fn open_attempt(&self, erased: &Erased<'_>, outlasted: bool) -> Result<Attempt> {
+        let now = self.time.witness_scope().await?;
+        let lease_secs = swap_step::lease_duration_select(outlasted, ERASE_ATTEMPT_LEASE.as_secs(), LONG_ATTEMPT_LEASE.as_secs());
+        let lease = std::time::Duration::from_secs(lease_secs);
+        let lease_duration = if rtdb_effects::buggify!("erasure.swap.tight_lease_margin", 150_000) {
+            let tight_secs = SWAP_LEASE_MARGIN.as_secs() + 30;
+            std::time::Duration::from_secs(swap_step::tight_lease_clamp(tight_secs, lease_secs))
+        } else {
+            lease
+        };
+        let renew_at = self.storage.options().monotonic.now().saturating_add(RENEW_EVERY);
+        let (send_deadline, lease_until) = self.lease_from(now, lease_duration)?;
+        let uploads = UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until);
+        Ok(Attempt { uploads, held: Hold::taken(send_deadline), lease, renew_at, at: None, swapped: false })
+    }
+
+    async fn maybe_discard_attempt(&self, erased: &Erased<'_>, done: &Result<SwapAttempt>, attempt: &Attempt) {
+        let is_done = matches!(done, Ok(SwapAttempt::Done(_)));
+        if swap_step::failed_attempt_discards(is_done, attempt.swapped)
+            && let Err(error) = self.discard(erased.issuer, &attempt.uploads).await
+        {
+            // The claims that remain keep the uploads for collection, and hold the receipts they could falsify.
+            tracing::warn!(issuer = %erased.issuer, position = erased.position, code = %error.code.name,
+                "Could not discard the uploads of a failed erase attempt");
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn rebuild(
         &mut self, erased: &Erased<'_>, wait: &PostingWait<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &PassCoverage,
@@ -341,28 +370,12 @@ impl<'a> EraseSwap<'a> {
         let mut closed_retries = 0;
         let mut outlasted = false;
         Ok(loop {
-            let now = self.time.witness_scope().await?;
-            let lease = if outlasted { LONG_ATTEMPT_LEASE } else { ERASE_ATTEMPT_LEASE };
-            let lease_duration = if rtdb_effects::buggify!("erasure.swap.tight_lease_margin", 150_000) {
-                (SWAP_LEASE_MARGIN + std::time::Duration::from_secs(30)).min(lease)
-            } else {
-                lease
-            };
-            let renew_at = self.storage.options().monotonic.now().saturating_add(RENEW_EVERY);
-            let (send_deadline, lease_until) = self.lease_from(now, lease_duration)?;
-            let uploads = UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until);
-            let mut attempt = Attempt { uploads, held: Hold::taken(send_deadline), lease, renew_at, at: None, swapped: false };
+            let mut attempt = self.open_attempt(erased, outlasted).await?;
             let done = self.erase(erased, wait, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
-            if !matches!(done, Ok(SwapAttempt::Done(_))) && !attempt.swapped
-                && let Err(error) = self.discard(erased.issuer, &attempt.uploads).await
-            {
-                // The claims that remain keep the uploads for collection, and hold the receipts they could falsify.
-                tracing::warn!(issuer = %erased.issuer, position = erased.position, code = %error.code.name,
-                    "Could not discard the uploads of a failed erase attempt");
-            }
+            self.maybe_discard_attempt(erased, &done, &attempt).await;
             match done {
                 Ok(SwapAttempt::Done(outcome)) => break outcome,
-                Ok(SwapAttempt::MarginSpent) if !outlasted => outlasted = true,
+                Ok(SwapAttempt::MarginSpent) if swap_step::margin_spent_retries(outlasted) => outlasted = true,
                 Ok(SwapAttempt::MarginSpent) => return Err(outlasts_lease(erased.issuer, erased.position, attempt.at.as_deref())),
                 // A decided refusal with a typed floor, not contention: the same generation is refused again, so the
                 // next attempt leases strictly above the floor. Its own retry budget, so a lost successor race and a
@@ -381,8 +394,7 @@ impl<'a> EraseSwap<'a> {
     /// The time to send in, and the end of the claims for it, `duration` after `now`.
     fn lease_from(&self, now: Witnessed, duration: std::time::Duration) -> Result<(WitnessedDeadline, u64)> {
         let send_deadline = WitnessedDeadline::after(now, duration)?;
-        let natural_lease = u64::try_from(send_deadline.as_micros())
-            .ok().filter(|deadline| *deadline > 0)
+        let natural_lease = swap_step::natural_lease_positive(send_deadline.as_micros())
             .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Invalid erase lease deadline"))?;
         Ok((send_deadline, self.above_closed.lease(natural_lease)))
     }
@@ -417,7 +429,8 @@ impl<'a> EraseSwap<'a> {
     }
 
     async fn require_publisher(&self, ring: KeyringId) -> Result<()> {
-        if self.require_ring_settled(ring, true).await? == KeyringRegions::Retired {
+        let settled = self.require_ring_settled(ring, true).await?;
+        if !swap_step::publisher_ring_admitted(settled == KeyringRegions::Retired) {
             return Err(super::corrupt("A retired keyring cannot confirm a metadata publisher"));
         }
         Ok(())
@@ -425,17 +438,23 @@ impl<'a> EraseSwap<'a> {
 
     async fn require_ring_settled(&self, ring: KeyringId, allow_live: bool) -> Result<KeyringRegions> {
         let key = || format!("keyring {}", rtdb_reclaim_ledger::collection::hex(&ring.keyring));
-        match self.storage.units().keys().settle(ring).await? {
-            KeyringRegions::Retired => Ok(KeyringRegions::Retired),
-            KeyringRegions::Live if allow_live => Ok(KeyringRegions::Live),
-            KeyringRegions::Absent => Err(rtdb_blob::error::Error::UnitKeyMissing { key: key() }.into()),
+        let tag = match self.storage.units().keys().settle(ring).await? {
+            KeyringRegions::Retired => swap_step::KeyringRegionTag::Retired,
+            KeyringRegions::Live => swap_step::KeyringRegionTag::Live,
+            KeyringRegions::Absent => swap_step::KeyringRegionTag::Absent,
+            KeyringRegions::Behind => swap_step::KeyringRegionTag::Behind,
+        };
+        match swap_step::ring_settled_outcome(tag, allow_live) {
+            swap_step::RingSettledVerdict::OkRetired => Ok(KeyringRegions::Retired),
+            swap_step::RingSettledVerdict::OkLive => Ok(KeyringRegions::Live),
+            swap_step::RingSettledVerdict::KeyMissing => Err(rtdb_blob::error::Error::UnitKeyMissing { key: key() }.into()),
             // Pending: the retirement has not settled in the recovery region yet. Nothing this call wrote is in doubt.
-            KeyringRegions::Behind => Err(rtdb_blob::error::Error::KeyHomeBusy {
+            swap_step::RingSettledVerdict::HomeBusy => Err(rtdb_blob::error::Error::KeyHomeBusy {
                 key: key(),
                 message: "The recovery region has not settled the erase keyring revision".into(),
             }.into()),
             // Decided: the keyring is live, so its retirement lost to a concurrent write and the discard is retried.
-            KeyringRegions::Live => Err(rtdb_blob::error::Error::KeyHomeConflict { key: key() }.into()),
+            swap_step::RingSettledVerdict::HomeConflict => Err(rtdb_blob::error::Error::KeyHomeConflict { key: key() }.into()),
         }
     }
 
@@ -447,28 +466,62 @@ impl<'a> EraseSwap<'a> {
         self.discard_claims(issuer, uploads, uploads.claimed()?, &BTreeSet::new()).await
     }
 
+    fn partition_discard_claims(
+        claims: &[ClaimName], live: &BTreeSet<KeyringId>,
+    ) -> (Vec<KeyringId>, Vec<(KeyringId, ObjectKey)>, Vec<ObjectKey>) {
+        let mut rings = BTreeSet::new();
+        let mut shared = BTreeSet::new();
+        let mut unsealed = BTreeSet::new();
+        for claim in claims {
+            let ring_is_live = claim.ring.is_some_and(|ring| live.contains(&ring));
+            match (swap_step::discard_claim_bucket(claim.ring.is_some(), ring_is_live), claim.ring) {
+                (swap_step::DiscardClaimBucket::RetireRing, Some(ring)) => { rings.insert(ring); }
+                (swap_step::DiscardClaimBucket::PunctureShared, Some(ring)) => { shared.insert((ring, claim.object.clone())); }
+                _ => { unsealed.insert(claim.object.clone()); }
+            }
+        }
+        (rings.into_iter().rev().collect(), shared.into_iter().rev().collect(), unsealed.into_iter().collect())
+    }
+
     /// Destroys the uploads of `claims` and releases those claims. [`upload_discard_run`] decides each step. A keyring of `live` also
     /// seals uploads that stay, so it is not retired, and the uploads that it seals are punctured one by one.
     async fn discard_claims(
         &self, issuer: Uuid, uploads: &UploadTag, claims: Vec<ClaimName>, live: &BTreeSet<KeyringId>,
     ) -> Result<()> {
         if claims.is_empty() { return Ok(()); }
-        let rings: BTreeSet<_> = claims.iter().filter_map(|claim| claim.ring).filter(|ring| !live.contains(ring)).collect();
-        // The run takes its work from the back.
-        // A renewed upload has a claim for each end, and it is destroyed once.
-        let shared: BTreeSet<_> = claims.iter()
-            .filter_map(|claim| claim.ring.filter(|ring| live.contains(ring)).map(|ring| (ring, claim.object.clone()))).collect();
-        let unsealed: BTreeSet<_> = claims.iter().filter(|claim| claim.ring.is_none()).map(|claim| claim.object.clone()).collect();
+        let (rings, shared, unsealed) = Self::partition_discard_claims(&claims, live);
         let claims = &claims;
         let port = |(act, mut reserved): (_, Option<DiscardedRings>)| async move {
             let told = self.discard_act(issuer, uploads, claims, &mut reserved, act).await.unwrap_or_else(upload_discard_run::Told::Failed);
             Ok::<_, Infallible>((told, reserved))
         };
-        let Ok((end, _)) = drive(lent(upload_discard_run::begin(rings.into_iter().rev().collect(), shared.into_iter().rev().collect(), unsealed.into_iter().collect()), None), port).await;
+        let Ok((end, _)) = drive(lent(upload_discard_run::begin(rings, shared, unsealed), None), port).await;
         end.map_err(|unfinished| match unfinished {
             upload_discard_run::Unfinished::Failed(error) => error,
             upload_discard_run::Unfinished::Mismatch => super::corrupt("An answer of the discard belongs to another act"),
         })
+    }
+
+    async fn discard_act_puncture(
+        &self, ring: KeyringId, object: ObjectKey,
+    ) -> Result<upload_discard_run::Told<ObjectKey, Anomaly>> {
+        use upload_discard_run::Told;
+        match self.storage.units().seal_of(&object).await {
+            Ok(seal) => {
+                if seal.ring() != ring { return Err(super::corrupt("Discard claim names a different physical ring")); }
+                self.storage.units().keys().puncture_object(&object, seal).await?;
+                self.require_ring_settled(ring, true).await?;
+                Ok(Told::Punctured(object))
+            }
+            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {
+                self.require_ring_settled(ring, true).await?;
+                Ok(Told::Punctured(object))
+            }
+            // A missing object sharing a still-live upload keyring keeps its claim until
+            // either it lands and is punctured or the keyring retires (X08-3).
+            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(Told::Missing),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Carries out one act of [`upload_discard_run`] on `claims`. `reserved` holds what the reservation said of their keyrings. An error
@@ -495,22 +548,7 @@ impl<'a> EraseSwap<'a> {
                 self.require_ring_settled(ring, false).await?;
                 Told::Retired(claims.iter().filter(|claim| claim.ring == Some(ring)).map(|claim| claim.object.clone()).collect())
             }
-            Act::Puncture((ring, object)) => match self.storage.units().seal_of(&object).await {
-                Ok(seal) => {
-                    if seal.ring() != ring { return Err(super::corrupt("Discard claim names a different physical ring")); }
-                    self.storage.units().keys().puncture_object(&object, seal).await?;
-                    self.require_ring_settled(ring, true).await?;
-                    Told::Punctured(object)
-                }
-                Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {
-                    self.require_ring_settled(ring, true).await?;
-                    Told::Punctured(object)
-                }
-                // A missing object sharing a still-live upload keyring keeps its claim until
-                // either it lands and is punctured or the keyring retires (X08-3).
-                Err(rtdb_blob::error::Error::MissingObject(_)) => Told::Missing,
-                Err(error) => return Err(error.into()),
-            },
+            Act::Puncture((ring, object)) => return self.discard_act_puncture(ring, object).await,
             Act::Remove(objects) => {
                 self.retire_uploads(uploads, &objects.into_iter().collect()).await?;
                 Told::Removed
@@ -856,9 +894,9 @@ impl<'a> EraseSwap<'a> {
         Ok(SwapAttempt::Done(outcome))
     }
 
-    /// Folds each long successor chain of a file that a root of `due` names, so that this erase's own links fit. `false`: the
-    /// attempt is spent.
-    async fn fold_chains(&self, issuer: Uuid, due: &[&Member], members: &[Member], tables: &[TableRef], attempt: &mut Attempt) -> Result<bool> {
+    async fn collect_fold_files(
+        &self, due: &[&Member], tables: &[TableRef],
+    ) -> Result<BTreeMap<ObjectKey, (Arc<publication::File>, BTreeSet<Vec<[u8; 16]>>)>> {
         let plan = ErasePlan::over(self.storage);
         let mut files = BTreeMap::new();
         for member in due {
@@ -875,6 +913,13 @@ impl<'a> EraseSwap<'a> {
                 }
             }
         }
+        Ok(files)
+    }
+
+    /// Folds each long successor chain of a file that a root of `due` names, so that this erase's own links fit. `false`: the
+    /// attempt is spent.
+    async fn fold_chains(&self, issuer: Uuid, due: &[&Member], members: &[Member], tables: &[TableRef], attempt: &mut Attempt) -> Result<bool> {
+        let files = self.collect_fold_files(due, tables).await?;
         let mut followers = Followers::of(members);
         let mut pieces = Pieces::of(files.into_iter().collect());
         while let Some((metadata, (file, readers))) = pieces.next(&mut attempt.held) {
@@ -883,6 +928,22 @@ impl<'a> EraseSwap<'a> {
             fold_file(self.storage, issuer, &file, &readers, &mut followers).await?;
         }
         Ok(true)
+    }
+
+    fn merge_carried_descriptor(
+        carried: &mut BTreeMap<(ObjectKey, ObjectKey), CarriedFiles>,
+        descriptor: &publication::File,
+    ) -> Result<()> {
+        if sealed_object(descriptor.data.as_ref())?.is_none() { return Ok(()); }
+        let trie = CatalogTrie::published(descriptor)?;
+        let view = carried.entry((trie.data_key(), trie.metadata_key())).or_default();
+        for artefact in &descriptor.artefacts {
+            if !view.artefacts.contains(artefact) { view.artefacts.push(artefact.clone()); }
+        }
+        for backfill in &descriptor.index_backfills {
+            if !view.index_backfills.contains(backfill) { view.index_backfills.push(backfill.clone()); }
+        }
+        Ok(())
     }
 
     /// The derived files each file view carries, by its data and metadata keys, across every member of `reading` whose
@@ -895,16 +956,8 @@ impl<'a> EraseSwap<'a> {
             for catalog in &plan.retained_catalogs(member).await? {
                 for table in tables {
                     if catalog.table_catalog().entry(table).is_none() { continue; }
-                    for descriptor in catalog.erasure_tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
-                        if sealed_object(descriptor.data.as_ref())?.is_none() { continue; }
-                        let trie = CatalogTrie::published(descriptor)?;
-                        let view = carried.entry((trie.data_key(), trie.metadata_key())).or_default();
-                        for artefact in &descriptor.artefacts {
-                            if !view.artefacts.contains(artefact) { view.artefacts.push(artefact.clone()); }
-                        }
-                        for backfill in &descriptor.index_backfills {
-                            if !view.index_backfills.contains(backfill) { view.index_backfills.push(backfill.clone()); }
-                        }
+                    for entry in catalog.erasure_tries(table).await?.files() {
+                        Self::merge_carried_descriptor(&mut carried, &entry.descriptor)?;
                     }
                 }
             }
@@ -952,6 +1005,18 @@ impl<'a> EraseSwap<'a> {
         Ok(())
     }
 
+    async fn collect_sketch_pages(&self, erased: &Erased<'_>, members: &[&Member]) -> Result<BTreeSet<ObjectKey>> {
+        let plan = ErasePlan::over(&self.storage);
+        let mut pages = BTreeSet::new();
+        for member in members {
+            let head = plan.newest_head(member)?;
+            for catalog in plan.retained_catalogs(member).await? {
+                pages.extend(erased.sketch_pages(&catalog, head.as_ref()).await?);
+            }
+        }
+        Ok(pages)
+    }
+
     /// Punctures each sketch page a current root of the subtree names that may hold an erased value, where no root
     /// outside the subtree names it.
     /// Nothing else a root names changes: the root commits to the page by its digest alone, so a replica installing the
@@ -961,17 +1026,12 @@ impl<'a> EraseSwap<'a> {
         &self, erased: &Erased<'_>, members: &[&Member], scope: &PunctureScope,
         edits: &mut BTreeMap<KeyringId, Vec<ObjectErasure>>, outcome: &mut EraseOutcome,
     ) -> Result<()> {
-        let plan = ErasePlan::over(&self.storage);
-        let mut pages = BTreeSet::new();
-        for member in members {
-            let head = plan.newest_head(member)?;
-            for catalog in plan.retained_catalogs(member).await? {
-                pages.extend(erased.sketch_pages(&catalog, head.as_ref()).await?);
+        for object in self.collect_sketch_pages(erased, members).await? {
+            let chosen = puncture(scope, &object, BTreeSet::new(), true);
+            if !swap_step::sketch_object_eligible(chosen.is_some(), rtdb_unit_store::unit_name::is_unit(&object)) {
+                continue;
             }
-        }
-        for object in pages {
-            let Some(puncture) = puncture(scope, &object, BTreeSet::new(), true) else { continue };
-            if !rtdb_unit_store::unit_name::is_unit(&object) { continue; }
+            let Some(puncture) = chosen else { continue };
             match self.storage.store().read_object(&object, ObjectRead::Whole).await {
                 Ok(_) => {}
                 Err(rtdb_blob::error::Error::KeyPunctured { .. }) => continue,
@@ -984,6 +1044,16 @@ impl<'a> EraseSwap<'a> {
         }
         Ok(())
     }
+}
+
+async fn verify_repair_target(reader: &super::PrimarySuccessors, target: &PatchPage) -> Result<()> {
+    let header = reader.0.units.header_of(&target.patch).await?;
+    let has_successor = target.page < header.page_count()
+        && reader.successor(&target.patch, header.seal, target.page).await?.is_some();
+    if !swap_step::repair_target_terminal(target.page, header.page_count(), has_successor) {
+        return Err(super::corrupt("Overlay repair target is not a terminal page"));
+    }
+    Ok(())
 }
 
 /// Recover only the edge actually introduced by a visible metadata publication.
@@ -1000,8 +1070,7 @@ async fn repair_link(
         let Some(link) = reader.successor(&key, seal, 0).await? else { break };
         let patch = super::read_metadata_patch(reader.0.store.as_ref(), &link).await?;
         if patch.file.data.is_some() {
-            prior = None;
-            edge = None;
+            (prior, edge) = (None, None);
         } else if let Some(overlay) = patch.overlay {
             let next = overlay.get(&page).cloned();
             if next != prior {
@@ -1013,10 +1082,7 @@ async fn repair_link(
         if metadata.as_ref().is_some_and(|(key, _, _)| key == selected) {
             let (ring, link) = edge.ok_or_else(|| super::corrupt("Overlay disagrees with its page predecessor"))?;
             let successor = repair_successor(&link, target, issuer, domain)?;
-            let header = reader.0.units.header_of(&target.patch).await?;
-            if target.page >= header.page_count() || reader.successor(&target.patch, header.seal, target.page).await?.is_some() {
-                return Err(super::corrupt("Overlay repair target is not a terminal page"));
-            }
+            verify_repair_target(reader, target).await?;
             return Ok((ring, successor));
         }
     }
@@ -1181,7 +1247,10 @@ fn admit_swap(deadline: WitnessedDeadline, upper: WitnessedUpper) -> Result<Swap
     let minimum = arm(upper.as_timestamp(), SWAP_LEASE_MARGIN).ok_or_else(|| {
         Anomaly::from_code(rtdb_log::errors::DEADLINE_OVERFLOW, "The swap margin exceeds the timestamp range")
     })?;
-    Ok(if before(deadline.as_timestamp(), WitnessedUpper::from_widened(minimum)) { SwapAdmission::Send } else { SwapAdmission::Rebuild })
+    Ok(match swap_step::swap_admission_from_before(before(deadline.as_timestamp(), WitnessedUpper::from_widened(minimum))) {
+        swap_step::SwapAdmissionTag::Send => SwapAdmission::Send,
+        swap_step::SwapAdmissionTag::Rebuild => SwapAdmission::Rebuild,
+    })
 }
 
 #[test]

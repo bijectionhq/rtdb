@@ -15,6 +15,8 @@ pub mod io_lane;
 pub mod io_region;
 pub mod key;
 pub mod memory;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_step;
 pub mod namespace;
 pub mod object;
 pub mod probe;

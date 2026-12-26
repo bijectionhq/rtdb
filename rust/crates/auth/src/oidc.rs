@@ -18,9 +18,12 @@ use crate::{
     AccessPolicy, AccountIdentity, Grants, MethodRule,
     Login, Method, MethodOutcome, OidcSub, ProvedAccount, Secret,
 };
+use oidc_step::DeviceStepAction;
 use proof_step::Left;
 
 mod jwt;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod oidc_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod proof_step;
 
@@ -72,7 +75,9 @@ struct JsonResponse {
 
 impl JsonResponse {
     fn read(response: HttpResponse, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if response.body.len() > MAXIMUM_RESPONSE_BYTES.get() { return Err(body_limit()); }
+        if !oidc_step::response_within_limit(response.body.len(), MAXIMUM_RESPONSE_BYTES.get()) {
+            return Err(body_limit());
+        }
         let body = serde_json::from_slice(&response.body)
             .map_err(|_| Anomaly::from_code(crate::errors::INVALID_RESPONSE, "OIDC endpoint returned invalid JSON"))?;
         let reservation = memory.reserve(json_bytes(&body)?)?;
@@ -123,7 +128,7 @@ impl IssuerExchange {
     async fn exchange(&self, request: HttpRequest) -> Result<JsonResponse> {
         let response = self.http.execute(request).await?;
         // An issuer that is down or overloaded has judged no credential.
-        if response.status == 429 || response.status >= 500 {
+        if oidc_step::issuer_status_unavailable(response.status) {
             return Err(Anomaly::from_code(crate::errors::HTTP, "The OIDC issuer did not answer")
                 .with_context("status", response.status.into()));
         }
@@ -165,10 +170,12 @@ impl Token {
         let expires_at = expires_at(body, started_at.tick())?;
         let access = string(body, "access_token")?;
         let refresh = body.get("refresh_token").and_then(Value::as_str).or_else(|| old_refresh.map(Secret::expose));
-        let bytes = access.len()
-            .checked_add(refresh.map_or(0, str::len))
-            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<Self>()))
-            .ok_or_else(|| invalid("OIDC token is too large"))?;
+        let bytes = oidc_step::token_memory_bytes(
+            access.len(),
+            refresh.map_or(0, str::len),
+            std::mem::size_of::<Self>(),
+        )
+        .ok_or_else(|| invalid("OIDC token is too large"))?;
         let reservation = memory.reserve(bytes)?;
         Ok(Self {
             access: Secret::new(access),
@@ -223,7 +230,10 @@ impl Credentials {
             return Ok(());
         }
         if let Some(failed) = &proof.failed
-            && (self.failures.load(Ordering::Acquire) != seen || clock.now() < failed.again_at)
+            && oidc_step::cached_failure_blocks(
+                self.failures.load(Ordering::Acquire) != seen,
+                clock.now() < failed.again_at,
+            )
         {
             return Err(failed.error.clone());
         }
@@ -232,7 +242,8 @@ impl Credentials {
             return Ok(());
         };
         let now = clock.now();
-        let again_at = if error.category().leaves_unjudged() { now.saturating_add(UNANSWERED_PAUSE) } else { now };
+        let pause_secs = oidc_step::retry_backoff_secs(error.category().leaves_unjudged(), UNANSWERED_PAUSE.as_secs());
+        let again_at = now.saturating_add(Duration::from_secs(pause_secs));
         proof.failed = Some(FailedRenewal { error: error.clone(), again_at });
         self.failures.fetch_add(1, Ordering::Release);
         Err(error)
@@ -252,7 +263,7 @@ impl Credentials {
             ]),
         };
         let (started_at, response) = self.provider.token(fields).await.map_err(|error| unrefreshed(error, None))?;
-        if response.status != 200 {
+        if !oidc_step::http_status_ok(response.status) {
             return Err(refresh_failed(Some(response.status)));
         }
         let old_refresh = match &self.grant {
@@ -274,6 +285,14 @@ impl Credentials {
     }
 }
 
+struct DiscoveredEndpoints {
+    token_endpoint: IssuerEndpoint,
+    introspection_endpoint: IssuerEndpoint,
+    userinfo_endpoint: Option<IssuerEndpoint>,
+    jwks_endpoint: Option<IssuerEndpoint>,
+    device_endpoint: Option<IssuerEndpoint>,
+}
+
 impl Provider {
     pub async fn open(
         config: OidcConfig,
@@ -285,23 +304,74 @@ impl Provider {
             .ok_or_else(|| Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires an audience"))?;
         let OidcTransport { http, wall } =
             transport.ok_or_else(|| Anomaly::from_code(crate::errors::HTTP, "OIDC requires an external HTTP exchange"))?;
-        if config.client_id.is_empty() || config.client_secret.expose().is_empty()
-            || config.max_proof_age < Duration::from_secs(1) || config.max_proof_age > Duration::from_secs(86_400)
-            || config.accepted_client_credentials.iter().any(|id| id.is_empty())
-        {
+        Self::validate_open_config(&config)?;
+        let exchange = IssuerExchange::bind(&config, http, Arc::clone(&memory));
+        let discovery_url = Self::discovery_url(&exchange, &config.issuer_url)?;
+        let discovery = exchange.request(&exchange.admit(&discovery_url)?, HttpMethod::Get);
+        let discovered = Self::discover_endpoints(&exchange, discovery, &config).await?;
+        let accepted_client_credentials = if config.accepted_client_credentials.is_empty() {
+            [config.client_id.clone()].into()
+        } else {
+            config.accepted_client_credentials
+        };
+        Ok(Arc::new(Self {
+            issuer: config.issuer_url,
+            audience,
+            token_endpoint: discovered.token_endpoint,
+            introspection_endpoint: discovered.introspection_endpoint,
+            userinfo_endpoint: discovered.userinfo_endpoint,
+            jwks_endpoint: discovered.jwks_endpoint,
+            device_endpoint: discovered.device_endpoint,
+            client_id: config.client_id,
+            client_secret: config.client_secret,
+            max_proof_age: config.max_proof_age,
+            accepted_client_credentials,
+            rules: config.rules,
+            grants: config.grants,
+            monotonic,
+            wall,
+            issuer_exchange: exchange,
+            memory,
+        }))
+    }
+
+    fn validate_open_config(config: &OidcConfig) -> Result<()> {
+        let max_proof_secs = if config.max_proof_age.subsec_nanos() == 0 {
+            config.max_proof_age.as_secs()
+        } else {
+            config.max_proof_age.as_secs().saturating_add(1)
+        };
+        let within_min = config.max_proof_age >= Duration::from_secs(oidc_step::MIN_PROOF_AGE_SECS);
+        let within_max = config.max_proof_age <= Duration::from_secs(oidc_step::MAX_PROOF_AGE_SECS);
+        let ok = oidc_step::config_bounds_valid(
+            config.client_id.is_empty(),
+            config.client_secret.expose().is_empty(),
+            max_proof_secs,
+            config.accepted_client_credentials.iter().any(|id| id.is_empty()),
+        );
+        if !(ok && within_min && within_max) {
             return Err(Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires a client and a bounded proof lifetime"));
         }
-        let exchange = IssuerExchange::bind(&config, http, Arc::clone(&memory));
-        exchange.admit(config.issuer_url.as_str())?;
-        let issuer_url = Url::parse(&config.issuer_url).map_err(|_| discovery_failed("Invalid OIDC issuer URL"))?;
-        if issuer_url.query().is_some() || issuer_url.fragment().is_some() {
+        Ok(())
+    }
+
+    fn discovery_url(exchange: &IssuerExchange, raw_issuer: &str) -> Result<String> {
+        exchange.admit(raw_issuer)?;
+        let issuer_url = Url::parse(raw_issuer).map_err(|_| discovery_failed("Invalid OIDC issuer URL"))?;
+        if !oidc_step::issuer_url_clean(issuer_url.query().is_some(), issuer_url.fragment().is_some()) {
             return Err(discovery_failed("OIDC issuer must be an HTTPS URL without a query or fragment"));
         }
-        let discovery_url = format!("{}/.well-known/openid-configuration", config.issuer_url.as_str().trim_end_matches('/'));
-        let discovery = exchange.request(&exchange.admit(&discovery_url)?, HttpMethod::Get);
+        Ok(format!("{}/.well-known/openid-configuration", raw_issuer.trim_end_matches('/')))
+    }
+
+    async fn discover_endpoints(
+        exchange: &IssuerExchange,
+        discovery: HttpRequest,
+        config: &OidcConfig,
+    ) -> Result<DiscoveredEndpoints> {
         let response = exchange.exchange(discovery).await
             .map_err(|_| discovery_failed("Error fetching OIDC configuration"))?;
-        if response.status != 200 {
+        if !oidc_step::http_status_ok(response.status) {
             return Err(discovery_failed("Failed to discover OIDC configuration")
                 .with_context("status", response.status.into()));
         }
@@ -314,37 +384,12 @@ impl Provider {
             })?;
             exchange.admit(url)
         };
-        let device_endpoint = response.body.get("device_authorization_endpoint")
-            .map(|_| endpoint("device_authorization_endpoint"))
-            .transpose()?;
+        let device_endpoint = response.body.get("device_authorization_endpoint").map(|_| endpoint("device_authorization_endpoint")).transpose()?;
         let jwks_endpoint = response.body.get("jwks_uri").map(|_| endpoint("jwks_uri")).transpose()?;
         let token_endpoint = endpoint("token_endpoint")?;
         let introspection_endpoint = endpoint("introspection_endpoint")?;
         let userinfo_endpoint = response.body.get("userinfo_endpoint").map(|_| endpoint("userinfo_endpoint")).transpose()?;
-        let accepted_client_credentials = if config.accepted_client_credentials.is_empty() {
-            [config.client_id.clone()].into()
-        } else {
-            config.accepted_client_credentials
-        };
-        Ok(Arc::new(Self {
-            issuer: config.issuer_url,
-            audience,
-            token_endpoint,
-            introspection_endpoint,
-            userinfo_endpoint,
-            jwks_endpoint,
-            device_endpoint,
-            client_id: config.client_id,
-            client_secret: config.client_secret,
-            max_proof_age: config.max_proof_age,
-            accepted_client_credentials,
-            rules: config.rules,
-            grants: config.grants,
-            monotonic,
-            wall,
-            issuer_exchange: exchange,
-            memory,
-        }))
+        Ok(DiscoveredEndpoints { token_endpoint, introspection_endpoint, userinfo_endpoint, jwks_endpoint, device_endpoint })
     }
 
     fn audience_matches(&self, body: &Value) -> bool {
@@ -389,8 +434,8 @@ impl Provider {
         &self, endpoint: &IssuerEndpoint, fields: BTreeMap<String, Secret>, auth: HttpAuth,
     ) -> Result<JsonResponse> {
         let capacity = fields.iter().try_fold(0usize, |size, (key, value)| {
-            size.checked_add(key.len())?.checked_add(value.expose().len())?.checked_add(2)
-        }).and_then(|size| size.checked_mul(3)).ok_or_else(body_limit)?;
+            oidc_step::form_capacity_step(size, key.len(), value.expose().len())
+        }).and_then(oidc_step::form_encoded_capacity).ok_or_else(body_limit)?;
         let reservation = self.memory.reserve(capacity)?;
         let bytes = {
             let mut encoder = url::form_urlencoded::Serializer::new(String::with_capacity(capacity));
@@ -444,13 +489,18 @@ impl Provider {
             token.expires_at = token.expires_at.min(self.proof_deadline(&claims, now, wall, proof_limit)?);
         }
         self.require_live(token)?;
+        self.verify_userinfo(token, &subject).await?;
+        Ok(subject)
+    }
+
+    async fn verify_userinfo(&self, token: &Token, subject: &OidcSub) -> Result<()> {
         if let Some(endpoint) = &self.userinfo_endpoint {
             let userinfo = self.userinfo(endpoint, token).await?;
             if !proof_step::user_agrees(userinfo.status == 200, self.said(&userinfo.body), subject.as_str().as_bytes()) {
                 return Err(proof_refused());
             }
         }
-        Ok(subject)
+        Ok(())
     }
 
     /// What an answer or a set of claims says of a token.
@@ -474,7 +524,7 @@ impl Provider {
         let Some(header) = jwt::read_header(token.expose())? else { return Ok(None); };
         let endpoint = self.jwks_endpoint.as_ref().ok_or_else(proof_refused)?;
         let response = self.issuer_exchange.exchange(self.issuer_exchange.request(endpoint, HttpMethod::Get)).await?;
-        if response.status != 200 {
+        if !oidc_step::http_status_ok(response.status) {
             return Err(proof_refused());
         }
         jwt::verified_claims(token.expose(), &header, &response.body).map(Some)
@@ -505,7 +555,7 @@ impl Provider {
             ("password", password),
         ]))
         .await?;
-        if response.status != 200 {
+        if !oidc_step::http_status_ok(response.status) {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Password authentication failed for user: {user}"))
                 .with_context("status", response.status.into()));
         }
@@ -528,14 +578,16 @@ impl Provider {
             ("client_secret", secret),
         ]))
         .await?;
-        if response.status != 200 {
+        if !oidc_step::http_status_ok(response.status) {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Client credentials authentication failed for client: {id}"))
             .with_context("status", response.status.into()));
         }
-        let bytes = id.len()
-            .checked_add(secret.len())
-            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<RefreshGrant>()))
-            .ok_or_else(|| invalid("Client credentials are too large"))?;
+        let bytes = oidc_step::client_credentials_bytes(
+            id.len(),
+            secret.len(),
+            std::mem::size_of::<RefreshGrant>(),
+        )
+        .ok_or_else(|| invalid("Client credentials are too large"))?;
         let reservation = self.memory.reserve(bytes)?;
         let token = Token::parse(&response.body, started_at, None, &self.memory)?;
         self.authenticate_token(
@@ -553,12 +605,12 @@ impl Provider {
         body.insert("scope".into(), Secret::new("openid"));
         let started_at = self.monotonic.now();
         let response = self.post_form(endpoint, body, HttpAuth::None).await?;
-        if response.status != 200 {
+        if !oidc_step::http_status_ok(response.status) {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {}", endpoint.0.authority()))
                 .with_context("status", response.status.into()));
         }
         let interval = match response.body.get("interval") {
-            None => 5,
+            None => oidc_step::DEFAULT_DEVICE_INTERVAL_SECS,
             Some(interval) => interval.as_u64().ok_or_else(|| invalid("OIDC device polling interval is invalid"))?,
         };
         let url = string(&response.body, "verification_uri_complete")?;
@@ -574,7 +626,7 @@ impl Provider {
             provider: Arc::clone(self),
             url: Url::parse(url).map_err(|_| invalid("OIDC verification URL is invalid"))?,
             code: Secret::new(code),
-            interval: Duration::from_secs(if interval == 0 { 5 } else { interval }),
+            interval: Duration::from_secs(oidc_step::device_interval_secs(interval)),
             _reservation: reservation,
             expires_at,
             user: user.to_owned(),
@@ -614,35 +666,48 @@ impl DeviceAuthorization {
                         ("device_code", self.code.expose()),
                     ]))
                     .await?;
-                    match response.status {
-                        200 => {
-                            let token = Token::parse(
-                                &response.body,
-                                started_at,
-                                None,
-                                &self.provider.memory,
-                            )?;
-                            let account = self.provider.authenticate_token(token, RefreshGrant::Password).await?;
-                            return Ok(MethodOutcome::Proved(Login::new(
-                                account, Method::DeviceAuth, Some(&self.user), self.remote_address.as_deref(),
-                            )));
-                        }
-                        400 if response.body.get("error").and_then(Value::as_str) == Some("authorization_pending") => {
-                            self.wait_for_poll(interval).await;
-                        }
-                        400 if response.body.get("error").and_then(Value::as_str) == Some("slow_down") => {
-                            interval = interval.saturating_add(Duration::from_secs(5));
-                            self.wait_for_poll(interval).await;
-                        }
-                        status => {
-                            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Device authentication failed with status {status}"))
-                            .with_context("status", status.into()));
-                        }
+                    if let Some(outcome) = self.step_device_response(started_at, response, &mut interval).await? {
+                        return Ok(outcome);
                     }
                 }
             })
             .await
             .ok_or_else(|| Anomaly::from_code(crate::errors::CANCELLED, "Device authorization cancelled"))?
+    }
+
+    async fn step_device_response(
+        &self,
+        started_at: HeldSince,
+        response: JsonResponse,
+        interval: &mut Duration,
+    ) -> Result<Option<MethodOutcome>> {
+        let error = response.body.get("error").and_then(Value::as_str);
+        match oidc_step::device_step_action(
+            response.status,
+            error == Some("authorization_pending"),
+            error == Some("slow_down"),
+        ) {
+            DeviceStepAction::Authorized => {
+                let token = Token::parse(&response.body, started_at, None, &self.provider.memory)?;
+                let account = self.provider.authenticate_token(token, RefreshGrant::Password).await?;
+                Ok(Some(MethodOutcome::Proved(Login::new(
+                    account, Method::DeviceAuth, Some(&self.user), self.remote_address.as_deref(),
+                ))))
+            }
+            DeviceStepAction::WaitPending => {
+                self.wait_for_poll(*interval).await;
+                Ok(None)
+            }
+            DeviceStepAction::SlowDown => {
+                *interval = Duration::from_secs(oidc_step::device_slow_down_interval(interval.as_secs()));
+                self.wait_for_poll(*interval).await;
+                Ok(None)
+            }
+            DeviceStepAction::Failed => Err(
+                Anomaly::from_code(crate::errors::FAILED, format!("Device authentication failed with status {}", response.status))
+                    .with_context("status", response.status.into()),
+            ),
+        }
     }
 
     async fn wait_for_poll(&self, interval: Duration) {
@@ -663,7 +728,7 @@ fn form_component(value: &str) -> String {
 
 fn token_time(body: &Value, field: &str) -> Result<Option<WallTime>> {
     body.get(field)
-        .map(|value| value.as_i64().filter(|seconds| *seconds >= 0)
+        .map(|value| value.as_i64().filter(|seconds| oidc_step::token_time_secs_valid(*seconds))
             .and_then(WallTime::from_secs).ok_or_else(proof_refused))
         .transpose()
 }

@@ -1,0 +1,214 @@
+//! Pure verified decision steps and state machines for `rtdb-erasure::passes::erasure::swap`.
+//!
+//! Covers closed-swap floor tracking and generation coverage, attempt lease sizing and
+//! tightening, margin-spent retry escalation, failed-attempt upload disposal gating,
+//! positive lease-deadline validation, keyring settlement classification, publisher-ring
+//! admission, discard-claim bucketing, overlay-repair target terminality, swap admission
+//! decision mapping, and sketch-page puncture eligibility.
+//!
+//! `verification/verus/w12_csde_steps` mounts this file and `rust/crates/erasure` verifies it in place.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Pure tag mirroring `KeyringRegions` for `require_ring_settled`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum KeyringRegionTag {
+    Retired,
+    Live,
+    Absent,
+    Behind,
+}
+
+/// Verdict of `require_ring_settled`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RingSettledVerdict {
+    OkRetired,
+    OkLive,
+    KeyMissing,
+    HomeBusy,
+    HomeConflict,
+}
+
+/// Classification bucket for a single upload claim inside `discard_claims`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum DiscardClaimBucket {
+    RetireRing,
+    PunctureShared,
+    UnsealedObject,
+}
+
+/// Pure tag mirroring `SwapAdmission`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SwapAdmissionTag {
+    Send,
+    Rebuild,
+}
+
+/// Whether a newly observed `closed_through` strictly raises the recorded maximum.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> observed > current,
+))]
+pub fn closed_swap_higher(observed: u64, current: u64) -> bool {
+    observed > current
+}
+
+/// Whether a ring's closed swap floor covers (refuses) `generation`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> floor >= generation,
+))]
+pub fn closed_floor_covers_generation(floor: u64, generation: u64) -> bool {
+    floor >= generation
+}
+
+/// Selects the attempt lease duration in seconds (`long_secs` after a prior `MarginSpent`, else `short_secs`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        outlasted ==> out == long_secs,
+        !outlasted ==> out == short_secs,
+))]
+pub fn lease_duration_select(outlasted: bool, short_secs: u64, long_secs: u64) -> u64 {
+    if outlasted {
+        long_secs
+    } else {
+        short_secs
+    }
+}
+
+/// Clamps the tightened test lease duration to never exceed the chosen attempt lease.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= tight_secs && out <= lease_secs,
+        out == tight_secs || out == lease_secs,
+))]
+pub fn tight_lease_clamp(tight_secs: u64, lease_secs: u64) -> u64 {
+    if tight_secs <= lease_secs {
+        tight_secs
+    } else {
+        lease_secs
+    }
+}
+
+/// Whether `SwapAttempt::MarginSpent` escalates to a second (long-lease) retry rather than failing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !already_outlasted,
+))]
+pub fn margin_spent_retries(already_outlasted: bool) -> bool {
+    !already_outlasted
+}
+
+/// Whether an unsuccessful attempt that never entered the swap loop must discard its uploads.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!is_done && !swapped),
+))]
+pub fn failed_attempt_discards(is_done: bool, swapped: bool) -> bool {
+    !is_done && !swapped
+}
+
+/// Validates a strictly positive signed microsecond deadline as a `u64` natural lease.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(v) ==> (micros > 0i64 && v as int == micros as int),
+        out is None ==> micros <= 0i64,
+))]
+pub fn natural_lease_positive(micros: i64) -> Option<u64> {
+    if micros > 0 {
+        Some(micros as u64)
+    } else {
+        None
+    }
+}
+
+/// Classifies `KeyringRegions` settlement under `allow_live`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (kind is Retired) ==> (out is OkRetired),
+        (kind is Live && allow_live) ==> (out is OkLive),
+        (kind is Live && !allow_live) ==> (out is HomeConflict),
+        (kind is Absent) ==> (out is KeyMissing),
+        (kind is Behind) ==> (out is HomeBusy),
+))]
+pub fn ring_settled_outcome(kind: KeyringRegionTag, allow_live: bool) -> RingSettledVerdict {
+    match kind {
+        KeyringRegionTag::Retired => RingSettledVerdict::OkRetired,
+        KeyringRegionTag::Live => {
+            if allow_live {
+                RingSettledVerdict::OkLive
+            } else {
+                RingSettledVerdict::HomeConflict
+            }
+        }
+        KeyringRegionTag::Absent => RingSettledVerdict::KeyMissing,
+        KeyringRegionTag::Behind => RingSettledVerdict::HomeBusy,
+    }
+}
+
+/// Whether a settled publisher ring is still live (retired rings cannot confirm a publisher).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !is_retired,
+))]
+pub fn publisher_ring_admitted(is_retired: bool) -> bool {
+    !is_retired
+}
+
+/// Buckets a claim during `discard_claims` into whole-ring retirement, shared-ring puncture, or unsealed removal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !has_ring ==> (out is UnsealedObject),
+        (has_ring && !ring_is_live) ==> (out is RetireRing),
+        (has_ring && ring_is_live) ==> (out is PunctureShared),
+))]
+pub fn discard_claim_bucket(has_ring: bool, ring_is_live: bool) -> DiscardClaimBucket {
+    if !has_ring {
+        DiscardClaimBucket::UnsealedObject
+    } else if ring_is_live {
+        DiscardClaimBucket::PunctureShared
+    } else {
+        DiscardClaimBucket::RetireRing
+    }
+}
+
+/// Whether an overlay-repair target page is in bounds and has no further successor link.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (target_page < page_count && !has_successor),
+))]
+pub fn repair_target_terminal(
+    target_page: u32,
+    page_count: u32,
+    has_successor: bool,
+) -> bool {
+    target_page < page_count && !has_successor
+}
+
+/// Maps `lapse::before(deadline, minimum)` to `SwapAdmissionTag::Send` or `Rebuild`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        is_before ==> (out is Send),
+        !is_before ==> (out is Rebuild),
+))]
+pub fn swap_admission_from_before(is_before: bool) -> SwapAdmissionTag {
+    if is_before {
+        SwapAdmissionTag::Send
+    } else {
+        SwapAdmissionTag::Rebuild
+    }
+}
+
+/// Whether a candidate sketch page object is eligible for whole-object puncture.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_puncture && is_unit),
+))]
+pub fn sketch_object_eligible(has_puncture: bool, is_unit: bool) -> bool {
+    has_puncture && is_unit
+}

@@ -24,6 +24,8 @@ pub use crate::lifecycle::wake_step::{Reseal, keeps_writer, reseal};
 
 mod continued;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decide_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_step;
 pub use continued::Continued;
 mod quiet_window;
@@ -88,8 +90,14 @@ impl LossEvidence {
 
     /// Whether every keeper that `replaced` names is a member of the segment `predecessor` names.
     pub fn names_members_of(&self, predecessor: &Predecessor) -> bool {
-        let Predecessor::Segment { members, .. } = predecessor else { return false };
-        evidence_step::names_only(&self.replaced, &members.iter().map(|member| member.keeper.0).collect::<Vec<_>>())
+        let (is_segment, all_named) = match predecessor {
+            Predecessor::Segment { members, .. } => {
+                let ids: Vec<_> = members.iter().map(|member| member.keeper.0).collect();
+                (true, evidence_step::names_only(&self.replaced, &ids))
+            }
+            _ => (false, false),
+        };
+        decide_step::names_members_predecessor_admitted(is_segment, all_named)
     }
 
     /// Confirmed, naming distinct keepers and their terminated instances, with a statement. Whether the keepers are a
@@ -119,22 +127,37 @@ pub enum Place {
 }
 
 impl Place {
-    fn at(&self) -> HeadAt {
+    fn tag(&self) -> decide_step::PlaceTag {
         match self {
-            Self::Ended { moved: None } => HeadAt::Ended,
-            Self::Ended { moved: Some(_) } => HeadAt::OtherPool,
-            Self::Writer(_) => HeadAt::OtherWriter,
-            Self::Here => HeadAt::Here,
-            Self::Parked { .. } => HeadAt::Parked,
+            Self::Ended { moved: None } => decide_step::PlaceTag::EndedNoMove,
+            Self::Ended { moved: Some(_) } => decide_step::PlaceTag::EndedMoved,
+            Self::Writer(_) => decide_step::PlaceTag::Writer,
+            Self::Here => decide_step::PlaceTag::Here,
+            Self::Parked { .. } => decide_step::PlaceTag::Parked,
+        }
+    }
+
+    fn at(&self) -> HeadAt {
+        match decide_step::place_head_at(self.tag()) {
+            decide_step::HeadAtTag::Ended => HeadAt::Ended,
+            decide_step::HeadAtTag::OtherPool => HeadAt::OtherPool,
+            decide_step::HeadAtTag::OtherWriter => HeadAt::OtherWriter,
+            decide_step::HeadAtTag::Here => HeadAt::Here,
+            decide_step::HeadAtTag::Parked => HeadAt::Parked,
         }
     }
 }
 
 pub(crate) fn stage(head: &Head) -> Stage {
-    match head {
-        Head::Hot { .. } => Stage::Hot,
-        Head::Cold(_) => Stage::Cold,
-        Head::End { .. } => Stage::End,
+    let kind = match head {
+        Head::Hot { .. } => decide_step::HeadKindTag::Hot,
+        Head::Cold(_) => decide_step::HeadKindTag::Cold,
+        Head::End { .. } => decide_step::HeadKindTag::End,
+    };
+    match decide_step::head_stage_tag(kind) {
+        decide_step::StageTag::Hot => Stage::Hot,
+        decide_step::StageTag::Cold => Stage::Cold,
+        decide_step::StageTag::End => Stage::End,
     }
 }
 
@@ -178,7 +201,11 @@ pub enum Wake {
 /// `permit` is what the wake's basis establishes about the writer of the head at `version`. The seat judges it again
 /// (`tenure::SealOver::admit`) against the head it replaces.
 pub fn wake(place: &Place, version: u64, permit: Permit) -> Wake {
-    let reached = matches!(place, Place::Writer(writer) if permit.reaches(version, writer));
+    let (is_writer, reaches) = match place {
+        Place::Writer(writer) => (true, permit.reaches(version, writer)),
+        _ => (false, false),
+    };
+    let reached = decide_step::wake_permit_reaches(is_writer, reaches);
     match (wake_step(place.at(), reached), place) {
         (WakeStep::Elsewhere, Place::Ended { moved: Some(pool) }) => Wake::Answer(Outcome::Elsewhere { pool: pool.clone() }),
         // Dropped, or a declared loss, whose successor is a new database of this pool that the name binds.
@@ -236,8 +263,13 @@ pub fn dropped(cause: &EndCause) -> bool {
 /// `Hot{me}` head names as the park begins.
 pub fn parked_segment(head: &Head, me: KeyDigest) -> Option<SegmentRef> {
     match head {
-        Head::Hot { writer, genesis, .. } if *writer == me => Some(SegmentRef::new(genesis.clone())),
-        _ => None,
+        Head::Hot { writer, genesis, .. } if decide_step::parked_segment_owned(true, *writer == me) => {
+            Some(SegmentRef::new(genesis.clone()))
+        }
+        _ => {
+            let _ = decide_step::parked_segment_owned(false, false);
+            None
+        }
     }
 }
 
@@ -302,16 +334,26 @@ pub enum Loss {
 /// loss seal judges). Neighbouring segments often share their members, so evidence that also covers the predecessor
 /// says nothing against a loss of the hot segment (13 F5-1). Evidence left over from a segment sealed onward onto the
 /// same members passes here. Logkeeper's seal then fences the hot segment and refuses, because its keepers answer.
-pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEvidence, replication: Replication) -> Loss {
-    let (covered, onward) = match &head {
+fn loss_head_facts(head: &Head, successor: Db, evidence: &LossEvidence, replication: Replication) -> (bool, bool, bool) {
+    let (covered, onward) = match head {
         Head::Hot { genesis, .. } => (
             log_evidence(evidence).covers_with_replication(&genesis.members, replication),
             sealed_by_quorum(&genesis.predecessor, evidence, replication),
         ),
         _ => (false, false),
     };
-    let declared = matches!(&head, Head::End { cause: EndCause::Lost { successor: Some(named) }, .. }
-        if log_address::successor(named).1 == successor.0);
+    let (is_lost_end, has_named, succ_eq) = match head {
+        Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } => {
+            (true, true, log_address::successor(named).1 == successor.0)
+        }
+        Head::End { cause: EndCause::Lost { successor: None }, .. } => (true, false, false),
+        _ => (false, false, false),
+    };
+    (covered, onward, decide_step::loss_successor_matches(is_lost_end, has_named, succ_eq))
+}
+
+pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEvidence, replication: Replication) -> Loss {
+    let (covered, onward, declared) = loss_head_facts(&head, successor, evidence, replication);
     match (loss_route(stage(&head), covered, onward, declared), head) {
         (LossRoute::Declare, Head::Hot { segment, genesis, .. }) => Loss::Declare { segment, genesis },
         (LossRoute::SealedOnward, _) => Loss::SealedOnward,
@@ -355,15 +397,22 @@ pub fn certified_loss(
     name: &str, db: Db, head: &Head, genesis: &SegmentGenesis, round: HeadVersion, evidence: &LossEvidence,
     verifier: &dyn EvidenceVerifier,
 ) -> Result<()> {
-    let Head::End { cause: EndCause::Lost { .. }, basis: RootBasis::Lost { certificate, .. }, .. } = head else {
-        return Err(loss_uncertified(name, db, "its head is not a declared loss"));
+    let cert = match head {
+        Head::End { cause: EndCause::Lost { .. }, basis: RootBasis::Lost { certificate, .. }, .. } => Some(certificate),
+        _ => None,
     };
-    if certificate.evidence != log_evidence(evidence) {
-        return Err(loss_uncertified(name, db, "the certificate carries another attestation"));
+    let evidence_eq = cert.is_some_and(|certificate| certificate.evidence == log_evidence(evidence));
+    match (decide_step::certified_loss_check(cert.is_some(), evidence_eq), cert) {
+        (decide_step::CertifiedLossCheck::NotDeclaredLoss, _) | (_, None) => {
+            Err(loss_uncertified(name, db, "its head is not a declared loss"))
+        }
+        (decide_step::CertifiedLossCheck::OtherAttestation, _) => {
+            Err(loss_uncertified(name, db, "the certificate carries another attestation"))
+        }
+        (decide_step::CertifiedLossCheck::Admitted, Some(certificate)) => certificate
+            .verify(&SegmentRef::new(genesis.clone()), round, verifier.now())
+            .map_err(|refusal| loss_uncertified(name, db, &format!("the certificate does not verify: {refusal:?}"))),
     }
-    certificate
-        .verify(&SegmentRef::new(genesis.clone()), round, verifier.now())
-        .map_err(|refusal| loss_uncertified(name, db, &format!("the certificate does not verify: {refusal:?}")))
 }
 
 fn loss_uncertified(name: &str, db: Db, why: &str) -> Anomaly {
@@ -376,8 +425,11 @@ fn loss_uncertified(name: &str, db: Db, why: &str) -> Anomaly {
 /// of (Logkeeper `LossEvidence::covers_with_replication`, the same cover its loss seal judges): the segment a loss
 /// declaration names was sealed onward, so it was not lost.
 pub fn sealed_by_quorum(predecessor: &Predecessor, evidence: &LossEvidence, replication: Replication) -> bool {
-    let Predecessor::Segment { members, .. } = predecessor else { return false };
-    log_evidence(evidence).covers_with_replication(members, replication)
+    let (is_segment, covered) = match predecessor {
+        Predecessor::Segment { members, .. } => (true, log_evidence(evidence).covers_with_replication(members, replication)),
+        _ => (false, false),
+    };
+    decide_step::sealed_by_quorum_covered(is_segment, covered)
 }
 
 /// What an operator reads who declares a loss once more after it finished: the name then leads to the healthy successor.
@@ -417,7 +469,10 @@ pub fn loss_unanswered(db: Db) -> Anomaly {
 /// Whether the recovery of the boundary failed because no keeper supplied the sealed segment. Only then can its members be
 /// asked whether it is lost. An error of the object store, a register, a key or a permission says nothing about them.
 pub fn keepers_gave_nothing(error: &Anomaly) -> bool {
-    [rtdb_log::errors::LOG_UNAVAILABLE, rtdb_writer::errors::GENESIS_MISSING].contains(&error.code)
+    decide_step::keepers_gave_nothing_code(
+        error.code == rtdb_log::errors::LOG_UNAVAILABLE,
+        error.code == rtdb_writer::errors::GENESIS_MISSING,
+    )
 }
 
 /// `replaced` names a keeper outside the segment before the lost one.
@@ -435,18 +490,22 @@ pub fn replaced_misnamed(db: Db, predecessor: &Predecessor) -> Anomaly {
 /// The segment before the lost one is not proven lost, so its acknowledged records are not given up.
 pub fn replaced_stands(db: Db, waits: &rtdb_log::unread::UndecidedOn) -> Anomaly {
     use rtdb_log::unread::UndecidedOn;
-    match waits {
-        UndecidedOn::Members { answering, .. } if !answering.is_empty() => Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
+    let (is_members, has_answering) = match waits {
+        UndecidedOn::Members { answering, .. } => (true, !answering.is_empty()),
+        UndecidedOn::OtherPool { .. } => (false, false),
+    };
+    match (decide_step::replaced_stands_kind(is_members, has_answering), waits) {
+        (decide_step::ReplacedStandsKind::Refuted, UndecidedOn::Members { answering, .. }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
             "Keeper {} answers for the segment before the lost one of {db} and may hold its records, so that segment is not lost, \
              whatever the declaration says. Nothing was declared. Let the keeper finish its start and declare the loss again \
              under a new retry key: the records are then recovered from it", keepers(answering),
         )),
-        UndecidedOn::Members { silent, .. } => Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+        (decide_step::ReplacedStandsKind::SilentUnlisted | decide_step::ReplacedStandsKind::Refuted, UndecidedOn::Members { silent, .. }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
             "Keeper {} of the segment before the lost one of {db} does not answer, and replaced does not name it. It may hold \
              acknowledged records that no checkpoint covers. Nothing was declared. Bring it back, or name it in replaced under a \
              new retry key once the provider's own record shows its instance terminated and its store deleted", keepers(silent),
         )),
-        UndecidedOn::OtherPool { pool } => Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!(
+        (decide_step::ReplacedStandsKind::OtherPool | decide_step::ReplacedStandsKind::Refuted | decide_step::ReplacedStandsKind::SilentUnlisted, UndecidedOn::OtherPool { pool }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!(
             "The segment before the lost one of {db} is on keepers of pool {pool}, which this node cannot ask. Nothing was declared",
         )),
     }
@@ -488,13 +547,16 @@ pub fn loss_decided(db: Db) -> Anomaly {
 /// Whether `durable` reaches `base - 1`, the end of everything below the segment based there (Logkeeper `DurablePoint::covers`,
 /// Lean `Ideal.Step.declareLoss` `hcov`). Over an `End` (`None`) the seal already fixed the point.
 pub fn loss_covers(durable: &DurablePoint, base: Option<Lsn>) -> bool {
-    base.is_none_or(|base| durable.covers(base))
+    match base {
+        Some(base) => decide_step::loss_covers_base(true, durable.covers(base)),
+        None => decide_step::loss_covers_base(false, false),
+    }
 }
 
 /// A declared loss of `name`'s database `db` whose durable point, ending at `through`, is below the frontier of its
 /// hot segment based at `base`: the end of a segment a quorum sealed, whose keepers the evidence does not name.
 pub fn loss_uncovered(name: &str, db: Db, through: Lsn, base: Lsn) -> Anomaly {
-    let frontier = base.0.saturating_sub(1);
+    let frontier = decide_step::loss_uncovered_frontier(base.0);
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!("{name} ({db}) cannot be declared lost yet: its newest durable point ends at {}, \
                  below {frontier}, the end of a segment a quorum sealed whose keepers still hold its records. Nothing was declared and no successor \
                  was born. No sealed segment of the awake head supplies a checkpoint through {frontier}; restore one, then declare the loss again", through.0))

@@ -16,13 +16,13 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use rtdb_value::comparison::{comparison, same};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
 use super::interval_tree::{self, End, Entry, Order, Tree, copied};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::interval_tree::{has, holds, lawful, sound};
 
 pub(super) type Ids = BTreeSet<u64>;
@@ -69,17 +69,17 @@ pub(super) struct Found<'a> {
     pub(super) sets: Vec<&'a Ids>,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 pub(super) trait Row<C, W, O, T> {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl<C, W, O, T, R> Row<C, W, O, T> for R {}
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 pub(super) trait Alike {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl<T> Alike for T {}
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 broadcast use {
@@ -306,36 +306,36 @@ proof fn swapped_out<A>(old: Seq<A>, at: int, new: Seq<A>)
 }
 
 /// A key that the index holds a copy of.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) trait Key: Ord + Sized {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == *self || same(*self, out)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == *self || same(*self, out)))]
     fn copy(&self) -> Self;
 }
 
 /// What the index lists postings under and only asks whether it says the same: the columns of values, and an order.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) trait Heading: Alike + Sized {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.alike(self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.alike(self)))]
     fn repeat(&self) -> Self;
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.alike(other)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.alike(other)))]
     fn agrees(&self, other: &Self) -> bool;
 }
 
 /// Reads one image of a row.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) trait Image<C, W, O, T>: Row<C, W, O, T> {
     /// Its values in the columns, or nothing where one of them has no order.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures self.tells(*columns, out)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.tells(*columns, out)))]
     fn values(&self, columns: &C) -> Option<W>;
 
     /// Its position under the order, or nothing where one of its values has no order.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures self.stands_at(*order, out)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.stands_at(*order, out)))]
     fn position(&self, order: &O) -> Option<T>;
 }
 
 /// Lists an id under a key. Nothing else leaves its place.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires plain::<K>(), kept(*old(shelf)),
     ensures
         kept(*final(shelf)),
@@ -343,9 +343,9 @@ pub(super) trait Image<C, W, O, T>: Row<C, W, O, T> {
         forall|k: K, other: u64| #[trigger] named(*old(shelf), k, other) ==> named(*final(shelf), k, other),
 ))]
 pub(super) fn file<K: Ord>(shelf: &mut Shelf<K>, key: K, id: u64) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { numbers_are_plain(); comparison::<K>(); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = *shelf; let ghost given = key; }
     match shelf.get_mut(&key) {
         Some(ids) => { ids.insert(id); }
@@ -355,7 +355,7 @@ pub(super) fn file<K: Ord>(shelf: &mut Shelf<K>, key: K, id: u64) {
             shelf.insert(key, ids);
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         if exists|held: K| #[trigger] before@.contains_key(held) && same(given, held) {
             let held = choose|held: K| #[trigger] before@.contains_key(held) && same(given, held);
@@ -378,16 +378,16 @@ pub(super) fn file<K: Ord>(shelf: &mut Shelf<K>, key: K, id: u64) {
 }
 
 /// Strikes an id from a key. No other id leaves its place.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires plain::<K>(), kept(*old(shelf)),
     ensures
         kept(*final(shelf)), !named(*final(shelf), *key, id),
         forall|k: K, other: u64| #[trigger] named(*old(shelf), k, other) && other != id ==> named(*final(shelf), k, other),
 ))]
 pub(super) fn strike<K: Ord>(shelf: &mut Shelf<K>, key: &K, id: u64) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { numbers_are_plain(); comparison::<K>(); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = *shelf; }
     let emptied = match shelf.get_mut(key) {
         Some(ids) => {
@@ -396,9 +396,9 @@ pub(super) fn strike<K: Ord>(shelf: &mut Shelf<K>, key: &K, id: u64) {
         }
         None => false,
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost between = *shelf; }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|k: K, other: u64| #[trigger] named(before, k, other) && other != id implies named(between, k, other) by {
             let held = choose|held: K| #[trigger] before@.contains_key(held) && same(k, held) && before@[held]@.contains(other);
@@ -417,7 +417,7 @@ pub(super) fn strike<K: Ord>(shelf: &mut Shelf<K>, key: &K, id: u64) {
         }
     }
     if emptied { shelf.remove(key); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|k: K, other: u64| #[trigger] named(between, k, other) implies named(*shelf, k, other) by {
             let held = choose|held: K| #[trigger] between@.contains_key(held) && same(k, held) && between@[held]@.contains(other);
@@ -432,7 +432,7 @@ pub(super) fn strike<K: Ord>(shelf: &mut Shelf<K>, key: &K, id: u64) {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires plain::<K>(), kept(*old(shelf)),
     ensures
         kept(*final(shelf)),
@@ -440,10 +440,10 @@ pub(super) fn strike<K: Ord>(shelf: &mut Shelf<K>, key: &K, id: u64) {
         forall|k: K, other: u64| #[trigger] named(*old(shelf), k, other) ==> named(*final(shelf), k, other),
 ))]
 pub(super) fn file_each<K: Key>(shelf: &mut Shelf<K>, keys: &Vec<K>, id: u64) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { comparison::<K>(); assert(forall|key: K| #[trigger] same(key, key)); }
     let mut at = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= keys@.len(), plain::<K>(), kept(*shelf), forall|key: K| #[trigger] same(key, key),
             forall|i: int| 0 <= i < at ==> named(*shelf, #[trigger] keys@[i], id),
@@ -456,7 +456,7 @@ pub(super) fn file_each<K: Key>(shelf: &mut Shelf<K>, keys: &Vec<K>, id: u64) {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires plain::<K>(), kept(*old(shelf)),
     ensures
         kept(*final(shelf)),
@@ -464,7 +464,7 @@ pub(super) fn file_each<K: Key>(shelf: &mut Shelf<K>, keys: &Vec<K>, id: u64) {
 ))]
 pub(super) fn strike_each<K: Ord>(shelf: &mut Shelf<K>, keys: &Vec<K>, id: u64) {
     let mut at = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= keys@.len(), plain::<K>(), kept(*shelf),
             forall|k: K, other: u64| #[trigger] named(*old(shelf), k, other) && other != id ==> named(*shelf, k, other),
@@ -477,21 +477,21 @@ pub(super) fn strike_each<K: Ord>(shelf: &mut Shelf<K>, keys: &Vec<K>, id: u64) 
 }
 
 /// Takes out what stands under `key`. Every other item stays.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some ==> out->Some_0.0.alike(key) && old(items)@.contains(out->Some_0),
     forall|x: (C, B)| #[trigger] old(items)@.contains(x) ==> out == Some(x) || final(items)@.contains(x),
     forall|x: (C, B)| #[trigger] final(items)@.contains(x) ==> old(items)@.contains(x),
 ))]
 fn taken<C: Heading, B>(items: &mut Vec<(C, B)>, key: &C) -> Option<(C, B)> {
     let mut at = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant items@ == old(items)@,
         decreases items@.len() - at,
     ))]
     while at < items.len() {
         if items[at].0.agrees(key) {
             let out = items.swap_remove(at);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { swapped_out(old(items)@, at as int, items@); }
             return Some(out);
         }
@@ -500,7 +500,7 @@ fn taken<C: Heading, B>(items: &mut Vec<(C, B)>, key: &C) -> Option<(C, B)> {
     None
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires premises::<I, C, W, O, T>(),
     ensures whole(out), forall|id: u64| !#[trigger] out.all@.contains(id),
 ))]
@@ -509,7 +509,7 @@ pub(super) fn no_postings<I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T>() ->
 }
 
 /// Lists an interest under its shape. Every other interest stays listed.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires premises::<I, C, W, O, T>(), whole(*old(p)),
     ensures
         whole(*final(p)), posted(*final(p), *shape, id),
@@ -518,7 +518,7 @@ pub(super) fn no_postings<I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T>() ->
 pub(super) fn post<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
     p: &mut Postings<I, C, W, O, T>, shape: &Shape<I, C, W, O, T>, id: u64,
 ) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { numbers_are_plain(); comparison::<W>(); }
     p.all.insert(id);
     match shape {
@@ -526,11 +526,11 @@ pub(super) fn post<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
         Shape::Values { columns, values } => {
             let held = taken(&mut p.by_values, columns);
             let (under, mut shelf) = match held { Some(held) => held, None => (columns.repeat(), BTreeMap::new()) };
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost rest = p.by_values@; let ghost before = shelf; }
             file(&mut shelf, values.copy(), id);
             p.by_values.push((under, shelf));
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 pushed(rest, (under, shelf));
                 assert(p.by_values@.contains((under, shelf)));
@@ -560,14 +560,14 @@ pub(super) fn post<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
         Shape::Range { order, after, through } => {
             let held = taken(&mut p.ranges, order);
             let (under, tree) = match held { Some(held) => held, None => (order.repeat(), None) };
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { assert(lawful::<T, O>(under)); }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost rest = p.ranges@; }
             let entry = Entry { after: copied(after), through: copied(through), id };
             let now = Some(interval_tree::insert(&under, tree, entry));
             p.ranges.push((under, now));
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 pushed(rest, (under, now));
                 assert(p.ranges@.contains((under, now)));
@@ -594,7 +594,7 @@ pub(super) fn post<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
 }
 
 /// Withdraws an interest. Every other interest stays listed.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires premises::<I, C, W, O, T>(), whole(*old(p)),
     ensures
         whole(*final(p)), !final(p).all@.contains(id),
@@ -603,23 +603,23 @@ pub(super) fn post<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
 pub(super) fn withdraw<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
     p: &mut Postings<I, C, W, O, T>, shape: &Shape<I, C, W, O, T>, id: u64,
 ) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { numbers_are_plain(); }
     p.all.remove(&id);
     match shape {
         Shape::Ids(keys) => strike_each(&mut p.by_id, keys, id),
         Shape::Values { columns, values } => {
             let held = taken(&mut p.by_values, columns);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost rest = p.by_values@; }
             if let Some((under, mut shelf)) = held {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof_decl! { let ghost before = shelf; }
                 strike(&mut shelf, values, id);
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { pushed(rest, (under, shelf)); }
                 if !shelf.is_empty() { p.by_values.push((under, shelf)); }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|s: Shape<I, C, W, O, T>, other: u64| #[trigger] posted(*old(p), s, other) && other != id
                         implies posted(*p, s, other) by {
@@ -646,17 +646,17 @@ pub(super) fn withdraw<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
         }
         Shape::Range { order, after, through } => {
             let held = taken(&mut p.ranges, order);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost rest = p.ranges@; }
             if let Some((under, tree)) = held {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { assert(lawful::<T, O>(under)); }
                 let entry = Entry { after: copied(after), through: copied(through), id };
                 let left = interval_tree::remove(&under, tree, &entry);
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { pushed(rest, (under, left)); }
                 if left.is_some() { p.ranges.push((under, left)); }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|s: Shape<I, C, W, O, T>, other: u64| #[trigger] posted(*old(p), s, other) && other != id
                         implies posted(*p, s, other) by {
@@ -684,15 +684,15 @@ pub(super) fn withdraw<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
 }
 
 /// Adds a whole set to what was found.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
     grown(*old(found), *final(found)),
     forall|id: u64| #[trigger] ids@.contains(id) ==> told(*final(found), id),
 ))]
 pub(super) fn tell<'a>(found: &mut Found<'a>, ids: &'a Ids) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { pushed(found.sets@, ids); }
     found.sets.push(ids);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert(found.sets@.contains(ids));
         assert forall|id: u64| #[trigger] told(*old(found), id) implies told(*found, id) by {
@@ -704,12 +704,12 @@ pub(super) fn tell<'a>(found: &mut Found<'a>, ids: &'a Ids) {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires plain::<K>(), kept(*shelf),
     ensures grown(*old(found), *final(found)), forall|id: u64| #[trigger] named(*shelf, *key, id) ==> told(*final(found), id),
 ))]
 pub(super) fn tell_named<'a, K: Ord>(shelf: &'a Shelf<K>, key: &K, found: &mut Found<'a>) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|a: K, b: K| #[trigger] shelf@.contains_key(a) && #[trigger] shelf@.contains_key(b) && same(*key, a) && same(*key, b)
             implies a == b by { one_place(*shelf, *key, a); }
@@ -718,7 +718,7 @@ pub(super) fn tell_named<'a, K: Ord>(shelf: &'a Shelf<K>, key: &K, found: &mut F
 }
 
 /// Finds the interests that ask for the values of an image. `all` names every interest of the destination.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires plain::<W>(), forall|x: (C, Shelf<W>)| #[trigger] shelves@.contains(x) ==> kept(x.1),
     ensures
         grown(*old(found), *final(found)),
@@ -729,7 +729,7 @@ fn probe_values<'a, C, W: Ord, O, T, R: Image<C, W, O, T>>(
     shelves: &'a Vec<(C, Shelf<W>)>, all: &'a Ids, image: &R, found: &mut Found<'a>,
 ) {
     let mut at = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= shelves@.len(), plain::<W>(), grown(*old(found), *found),
             forall|x: (C, Shelf<W>)| #[trigger] shelves@.contains(x) ==> kept(x.1),
@@ -738,11 +738,11 @@ fn probe_values<'a, C, W: Ord, O, T, R: Image<C, W, O, T>>(
         decreases shelves@.len() - at,
     ))]
     while at < shelves.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(shelves@.contains(shelves@[at as int])); }
         match image.values(&shelves[at].0) {
             Some(values) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     let (columns, shelf) = shelves@[at as int];
                     assert(image.tells(columns, Some(values)));
@@ -763,10 +763,18 @@ fn probe_values<'a, C, W: Ord, O, T, R: Image<C, W, O, T>>(
             assert(named(shelves@[i].1, values, id));
         }
     }
+    #[cfg(all(verus_keep_ghost, feature = "verus"))]
+    proof! {
+        assert forall|x: (C, Shelf<W>), values: W, id: u64| #[trigger] shelves@.contains(x) && #[trigger] named(x.1, values, id)
+            && asks(*image, x.0, values) && all@.contains(id) implies told(*found, id) by {
+            let i = choose|i: int| 0 <= i < shelves@.len() && shelves@[i] == x;
+            assert(named(shelves@[i].1, values, id));
+        }
+    }
 }
 
 /// Finds the interests whose range holds the position of an image. `all` names every interest of the destination.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires
         forall|order: O| #[trigger] lawful::<T, O>(order),
         forall|x: (O, Tree<T>)| #[trigger] ranges@.contains(x) ==> sound::<T, O>(x.0, x.1),
@@ -779,7 +787,7 @@ fn probe_ranges<'a, C, W, O: Order<T>, T, R: Image<C, W, O, T>>(
     ranges: &Vec<(O, Tree<T>)>, all: &'a Ids, image: &R, found: &mut Found<'a>,
 ) {
     let mut at = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= ranges@.len(), grown(*old(found), *found),
             forall|order: O| #[trigger] lawful::<T, O>(order),
@@ -789,17 +797,17 @@ fn probe_ranges<'a, C, W, O: Order<T>, T, R: Image<C, W, O, T>>(
         decreases ranges@.len() - at,
     ))]
     while at < ranges.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(ranges@.contains(ranges@[at as int]));
             assert(lawful::<T, O>(ranges@[at as int].0));
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = *found; }
         match image.position(&ranges[at].0) {
             Some(position) => {
                 interval_tree::probe(&ranges[at].0, &ranges[at].1, &position, &mut found.ids);
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(image.stands_at(ranges@[at as int].0, Some(position)));
                     assert forall|id: u64| #[trigger] told(before, id) implies told(*found, id) by {
@@ -814,7 +822,7 @@ fn probe_ranges<'a, C, W, O: Order<T>, T, R: Image<C, W, O, T>>(
         }
         at += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|x: (O, Tree<T>), e: Entry<T>| #[trigger] ranges@.contains(x) && #[trigger] has(x.1, e) && lies_in(*image, x.0, e)
             && all@.contains(e.id) implies told(*found, e.id) by {
@@ -825,7 +833,7 @@ fn probe_ranges<'a, C, W, O: Order<T>, T, R: Image<C, W, O, T>>(
 }
 
 /// Finds every interest whose shape the row meets by its id or by one of its images.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires premises::<I, C, W, O, T>(), reads_alike::<C, W, O, T, R>(), whole(*p),
     ensures
         grown(*old(found), *final(found)),
@@ -836,10 +844,10 @@ pub(super) fn select<'a, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T, R: Im
 ) {
     tell_named(&p.by_id, row, found);
     tell(found, &p.residual);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost first = *found; }
     let mut at = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= images@.len(), premises::<I, C, W, O, T>(), reads_alike::<C, W, O, T, R>(), whole(*p), grown(*old(found), *found), grown(first, *found),
             forall|i: int, x: (C, Shelf<W>), values: W, id: u64| 0 <= i < at && #[trigger] p.by_values@.contains(x)
@@ -853,7 +861,7 @@ pub(super) fn select<'a, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T, R: Im
         probe_ranges(&p.ranges, &p.all, &images[at], found);
         at += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|s: Shape<I, C, W, O, T>, id: u64| #[trigger] posted(*p, s, id) && meets(s, id, *row, images@) implies told(*found, id) by {
             match s {
@@ -891,7 +899,7 @@ pub(super) fn select<'a, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T, R: Im
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// What was taken out under `key` is the one entry that ties with it.
@@ -912,7 +920,7 @@ proof fn a_key_is_gone<K: Ord, V>(before: BTreeMap<K, V>, between: BTreeMap<K, V
 }
 
 /// Lists an interest under its shape at each of the keys.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires premises::<I, C, W, O, T>(), plain::<K>(), sorted(*old(map)),
     ensures
         sorted(*final(map)),
@@ -923,7 +931,7 @@ fn post_each<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
     map: &mut BTreeMap<K, Postings<I, C, W, O, T>>, keys: &Vec<K>, shape: &Shape<I, C, W, O, T>, id: u64,
 ) {
     let mut at = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= keys@.len(), premises::<I, C, W, O, T>(), plain::<K>(), sorted(*map),
             forall|i: int| 0 <= i < at ==> placed(*map, #[trigger] keys@[i], *shape, id),
@@ -931,23 +939,23 @@ fn post_each<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
         decreases keys@.len() - at,
     ))]
     while at < keys.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = *map; }
         let held = map.remove(&keys[at]);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost between = *map; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { a_key_is_gone(before, between, keys@[at as int], held); }
         let mut postings = match held { Some(held) => held, None => no_postings() };
         post(&mut postings, shape, id);
         let name = keys[at].copy();
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             comparison::<K>();
             assert forall|k: K| #[trigger] between@.contains_key(k) implies !same(name, k) by { assert(!same(keys@[at as int], k)); }
         }
         map.insert(name, postings);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             let key = keys@[at as int];
             assert(map@ == between@.insert(name, postings));
@@ -980,7 +988,7 @@ fn post_each<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
 }
 
 /// Withdraws an interest from each of the keys.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires premises::<I, C, W, O, T>(), plain::<K>(), sorted(*old(map)),
     ensures
         sorted(*final(map)),
@@ -990,28 +998,28 @@ fn withdraw_each<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
     map: &mut BTreeMap<K, Postings<I, C, W, O, T>>, keys: &Vec<K>, shape: &Shape<I, C, W, O, T>, id: u64,
 ) {
     let mut at = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= keys@.len(), premises::<I, C, W, O, T>(), plain::<K>(), sorted(*map),
             forall|k: K, s: Shape<I, C, W, O, T>, other: u64| #[trigger] placed(*old(map), k, s, other) && other != id ==> placed(*map, k, s, other),
         decreases keys@.len() - at,
     ))]
     while at < keys.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = *map; }
         let taken = map.remove(&keys[at]);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost between = *map; let ghost key = keys@[at as int]; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { comparison::<K>(); a_key_is_gone(before, between, key, taken); }
         if let Some(held) = taken {
             let mut postings = held;
             withdraw(&mut postings, shape, id);
             if !postings.all.is_empty() {
                 let copy = keys[at].copy();
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof_decl! { let ghost copy_g = copy; }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     comparison::<K>();
                     assert(same(key, copy_g));
@@ -1020,18 +1028,18 @@ fn withdraw_each<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
                     }
                 }
                 map.insert(copy, postings);
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(same(key, copy_g) && map@ == between@.insert(copy_g, postings));
                 }
             }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 if !postings.all@.is_empty() {
                     assert(exists|name: K| same(key, name) && map@ == #[trigger] between@.insert(name, postings));
                 }
             }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 assert forall|k: K, s: Shape<I, C, W, O, T>, other: u64| #[trigger] placed(before, k, s, other) && other != id
                     implies placed(*map, k, s, other) by {
@@ -1051,7 +1059,7 @@ fn withdraw_each<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
                 }
             }
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|k: K, s: Shape<I, C, W, O, T>, other: u64| #[trigger] placed(*old(map), k, s, other) && other != id
                 implies placed(*map, k, s, other) by {
@@ -1066,7 +1074,7 @@ fn withdraw_each<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires premises::<I, C, W, O, T>(), plain::<K>(),
     ensures stands(out), forall|id: u64| !#[trigger] out.every.all@.contains(id),
 ))]
@@ -1075,7 +1083,7 @@ pub(super) fn no_table<K: Ord, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T>
 }
 
 /// Lists an interest at its destinations. Every other interest stays listed at its own.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires premises::<I, C, W, O, T>(), plain::<K>(), stands(*old(table)),
     ensures
         stands(*final(table)), listed(*final(table), *to, *shape, id),
@@ -1088,7 +1096,7 @@ pub(super) fn enlist<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, 
     if to.every { post(&mut table.every, shape, id); }
     post_each(&mut table.places, &to.places, shape, id);
     post_each(&mut table.families, &to.families, shape, id);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|d: Destinations<K>, s: Shape<I, C, W, O, T>, other: u64| #[trigger] listed(*old(table), d, s, other) && other != id
             implies listed(*table, d, s, other) by {
@@ -1103,7 +1111,7 @@ pub(super) fn enlist<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, 
 }
 
 /// Withdraws an interest from its destinations. Every other interest stays listed at its own.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires premises::<I, C, W, O, T>(), plain::<K>(), stands(*old(table)),
     ensures
         stands(*final(table)),
@@ -1116,7 +1124,7 @@ pub(super) fn delist<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, 
     if to.every { withdraw(&mut table.every, shape, id); }
     withdraw_each(&mut table.places, &to.places, shape, id);
     withdraw_each(&mut table.families, &to.families, shape, id);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|d: Destinations<K>, s: Shape<I, C, W, O, T>, other: u64| #[trigger] listed(*old(table), d, s, other) && other != id
             implies listed(*table, d, s, other) by {
@@ -1131,7 +1139,7 @@ pub(super) fn delist<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, 
 }
 
 /// Finds the interests of one destination: those that the row meets, or all of them where no image of it is known.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires premises::<I, C, W, O, T>(), reads_alike::<C, W, O, T, R>(), whole(*p),
     ensures
         grown(*old(found), *final(found)),
@@ -1148,7 +1156,7 @@ fn hear<'a, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T, R: Image<C, W, O, 
 }
 
 /// Finds every interest that a touched row of a place concerns.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires premises::<I, C, W, O, T>(), reads_alike::<C, W, O, T, R>(), plain::<K>(), stands(*table),
     ensures
         grown(*old(found), *final(found)),
@@ -1158,7 +1166,7 @@ fn hear<'a, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T, R: Image<C, W, O, 
 pub(super) fn concerned<'a, K: Ord, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T, R: Image<C, W, O, T>>(
     table: &'a Table<K, I, C, W, O, T>, place: &K, family: &K, touched: Option<(&I, &Vec<R>)>, found: &mut Found<'a>,
 ) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|a: K, b: K| #[trigger] table.places@.contains_key(a) && #[trigger] table.places@.contains_key(b)
             && same(*place, a) && same(*place, b) implies a == b by { one_place(table.places, *place, a); }
@@ -1168,7 +1176,7 @@ pub(super) fn concerned<'a, K: Ord, I: Ord, C: Alike, W: Ord, O: Order<T> + Alik
     hear(&table.every, touched, found);
     if let Some(p) = table.places.get(place) { hear(p, touched, found); }
     if let Some(p) = table.families.get(family) { hear(p, touched, found); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|d: Destinations<K>, s: Shape<I, C, W, O, T>, id: u64| #[trigger] listed(*table, d, s, id) && reads(d, *place, *family)
             && (touched is None || meets(s, id, *touched->Some_0.0, touched->Some_0.1@)) implies told(*found, id) by {
@@ -1190,7 +1198,7 @@ pub(super) fn concerned<'a, K: Ord, I: Ord, C: Alike, W: Ord, O: Order<T> + Alik
 }
 
 /// Whether every interest of a destination names the ids of its rows, so that a page may leave out every other row.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out ==> forall|shape: Shape<I, C, W, O, T>, id: u64| #[trigger] posted(*p, shape, id) ==> shape is Ids,
 ))]
 pub(super) fn only_ids<I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T>(p: &Postings<I, C, W, O, T>) -> bool {
@@ -1198,13 +1206,13 @@ pub(super) fn only_ids<I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T>(p: &Pos
 }
 
 /// Whether a page may read the listed places of the table alone.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out ==> forall|to: Destinations<K>, shape: Shape<I, C, W, O, T>, id: u64| #[trigger] listed(*table, to, shape, id)
         ==> !to.every && to.families@.len() == 0,
 ))]
 pub(super) fn only_places<K: Ord, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T>(table: &Table<K, I, C, W, O, T>) -> bool {
     let out = table.every.all.is_empty() && table.families.is_empty();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|to: Destinations<K>, shape: Shape<I, C, W, O, T>, id: u64| #[trigger] listed(*table, to, shape, id) && out
             implies !to.every && to.families@.len() == 0 by {
@@ -1215,13 +1223,13 @@ pub(super) fn only_places<K: Ord, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike,
 }
 
 /// Whether nothing is listed for the table, so that its entry goes.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out ==> forall|to: Destinations<K>, shape: Shape<I, C, W, O, T>, id: u64| #[trigger] listed(*table, to, shape, id)
         ==> !to.every && to.places@.len() == 0 && to.families@.len() == 0,
 ))]
 pub(super) fn unlisted<K: Ord, I: Ord, C: Alike, W: Ord, O: Order<T> + Alike, T>(table: &Table<K, I, C, W, O, T>) -> bool {
     let out = only_places(table) && table.places.is_empty();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|to: Destinations<K>, shape: Shape<I, C, W, O, T>, id: u64| #[trigger] listed(*table, to, shape, id) && out
             implies to.places@.len() == 0 by {

@@ -62,6 +62,9 @@ pub(crate) use identity::matches_cut;
 mod receipt;
 pub use receipt::Receipt;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod model_step;
+
 /// What the speculative head asks the writer driver to do with one request.
 #[derive(Debug)]
 pub enum Decision {
@@ -86,8 +89,9 @@ pub(crate) use granted::{AssignedTime, FrameOrder, OrderFields, RecordOrder, Ung
 impl From<Ungranted> for Anomaly {
     fn from(refusal: Ungranted) -> Self {
         match refusal {
-            Ungranted::Uncovered => crate::errors::invalid_record(),
+            Ungranted::Uncovered if model_step::ungranted_is_uncovered(true) => crate::errors::invalid_record(),
             Ungranted::Refused(reason) => crate::system_time::time_refusal(reason),
+            Ungranted::Uncovered => crate::errors::invalid_record(),
         }
     }
 }
@@ -154,7 +158,7 @@ pub struct FencePremises {
 
 impl FencePremises {
     pub fn is_empty(&self) -> bool {
-        self.claims.is_empty() && self.expected_incarnation.is_none()
+        model_step::fence_premises_empty(self.claims.len(), self.expected_incarnation.is_some())
     }
 }
 
@@ -227,7 +231,9 @@ impl AnswerFloor {
     pub fn raise(&self, floor: u64) { self.0.fetch_max(floor, std::sync::atomic::Ordering::AcqRel); }
 
     /// Whether no guard may be judged any more with an answer of the cut `position`.
-    pub fn passed(&self, position: u64) -> bool { position < self.0.load(std::sync::atomic::Ordering::Acquire) }
+    pub fn passed(&self, position: u64) -> bool {
+        model_step::answer_floor_passed(position, self.0.load(std::sync::atomic::Ordering::Acquire))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -242,34 +248,68 @@ pub struct BindingRetirement {
     pub retired_through: Option<Timestamp>,
 }
 
-/// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends
-/// `Expired` with no effect, and a full book reports the exhausted reservation stock.
-pub fn reservation_refused(refusal: rtdb_typed::reservation::Refusal) -> Anomaly {
+fn reservation_refusal_tag(refusal: &rtdb_typed::reservation::Refusal) -> u8 {
+    use rtdb_typed::reservation::Refusal;
+    match refusal {
+        Refusal::Disabled
+        | Refusal::EmptyFootprint
+        | Refusal::InvalidFootprint
+        | Refusal::SequenceExhausted
+        | Refusal::InvalidTicket
+        | Refusal::Expired => 0,
+        Refusal::StockExhausted(_) => 5,
+        Refusal::Restored { .. } => 6,
+        Refusal::Succeeded(_) => 7,
+    }
+}
+
+fn static_reservation_refusal(refusal: rtdb_typed::reservation::Refusal) -> Anomaly {
     use rtdb_typed::reservation::Refusal;
     match refusal {
         Refusal::Disabled => Anomaly::from_code(crate::errors::RESERVATION_DISABLED, "The ordering owner takes no reservation"),
         Refusal::EmptyFootprint | Refusal::InvalidFootprint =>
             Anomaly::from_code(crate::errors::RESERVATION_FOOTPRINT, "The reservation's footprint cannot be held"),
-        Refusal::StockExhausted(exhaustion) => {
-            use rtdb_value::error::{ConflictKind, Kind, ReservationStock};
-
-            let stock = match exhaustion.stock {
-                ReservationStock::Count => "count",
-                ReservationStock::LeaseTime => "lease time",
-            };
-            Anomaly::from_code(
-                Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)).code(),
-                format!("The dedicated turn exceeds the database {stock} limit"),
-            )
-        }
         Refusal::SequenceExhausted => Anomaly::from_code(
             rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal).code(),
             "The reservation sequence is exhausted",
         ),
         Refusal::InvalidTicket => Anomaly::from_code(crate::errors::RESERVATION_INVALID, "The ordering owner holds no live turn for the ticket"),
         Refusal::Expired => Anomaly::from_code(crate::errors::RESERVATION_EXPIRED, "The reserved turn lapsed before its decision"),
-        Refusal::Restored { database, fence } => reservation_restored(database, fence.marker, fence.cap, fence.cap_time),
-        Refusal::Succeeded(succession) => reservation_succeeded(succession),
+        _ => Anomaly::from_code(crate::errors::RESERVATION_INVALID, "The ordering owner holds no live turn for the ticket"),
+    }
+}
+
+fn reservation_stock_exhausted(exhaustion: rtdb_value::error::ReservationStockExhaustion) -> Anomaly {
+    use rtdb_value::error::{ConflictKind, Kind, ReservationStock};
+    let stock = if model_step::stock_exhausted_is_count(matches!(exhaustion.stock, ReservationStock::Count)) {
+        "count"
+    } else {
+        "lease time"
+    };
+    Anomaly::from_code(
+        Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)).code(),
+        format!("The dedicated turn exceeds the database {stock} limit"),
+    )
+}
+
+/// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends
+/// `Expired` with no effect, and a full book reports the exhausted reservation stock.
+pub fn reservation_refused(refusal: rtdb_typed::reservation::Refusal) -> Anomaly {
+    use rtdb_typed::reservation::Refusal;
+    match model_step::reservation_refusal_form(reservation_refusal_tag(&refusal)) {
+        model_step::ReservationRefusalForm::StaticCode => static_reservation_refusal(refusal),
+        model_step::ReservationRefusalForm::StockExhausted => match refusal {
+            Refusal::StockExhausted(exhaustion) => reservation_stock_exhausted(exhaustion),
+            other => static_reservation_refusal(other),
+        },
+        model_step::ReservationRefusalForm::Restored => match refusal {
+            Refusal::Restored { database, fence } => reservation_restored(database, fence.marker, fence.cap, fence.cap_time),
+            other => static_reservation_refusal(other),
+        },
+        model_step::ReservationRefusalForm::Succeeded => match refusal {
+            Refusal::Succeeded(succession) => reservation_succeeded(succession),
+            other => static_reservation_refusal(other),
+        },
     }
 }
 
@@ -324,6 +364,7 @@ pub fn recorded_admission(admission: rtdb_domain::admission::WriteAdmission) -> 
 
 /// Bind a client admission commitment into a retry fingerprint.
 pub fn bind_client_admission_fingerprint(base: Digest, tag: Option<Digest>) -> Digest {
+    if !model_step::should_bind_fingerprint(tag.is_some()) { return base; }
     let Some(tag) = tag else { return base; };
     Sha256::new_with_prefix(b"rtdb.client-admission/fingerprint/v1\0")
         .chain_update(base).chain_update(tag).finalize().into()
@@ -331,6 +372,7 @@ pub fn bind_client_admission_fingerprint(base: Digest, tag: Option<Digest>) -> D
 
 /// Bind the client cover without changing the fingerprint of an unstamped order.
 pub fn bind_custody_edep_fingerprint(base: Digest, cover: Option<u64>) -> Digest {
+    if !model_step::should_bind_fingerprint(cover.is_some()) { return base; }
     let Some(cover) = cover else { return base; };
     Sha256::new_with_prefix(b"rtdb.data.v1/custody-edep\0")
         .chain_update(base).chain_update(cover.to_be_bytes()).finalize().into()
@@ -376,7 +418,7 @@ impl GuardedWrite {
     /// submission with neither keeps no actor, so its canonical bytes are unchanged.
     pub fn with_fence_actor(mut self, actor: Option<rtdb_typed::fence::FenceActor>) -> Self {
         if let Some(adapter) = &mut self.adapter {
-            adapter.fence_actor = actor.filter(|_| adapter.submit.needs_actor());
+            adapter.fence_actor = actor.filter(|_| model_step::retain_fence_actor(true, adapter.submit.needs_actor()));
         }
         self
     }
@@ -422,9 +464,9 @@ impl GuardedWrite {
     pub fn with_held_copies(mut self, ahead: HeldCopiesAhead, copied: &[bool]) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.held_copies = Some(ahead);
-            if ahead == HeldCopiesAhead::Planned { adapter.append = Default::default(); }
+            if model_step::planned_copies_clear_append(ahead == HeldCopiesAhead::Planned) { adapter.append = Default::default(); }
             if let Some(versions) = &mut adapter.hold_family {
-                for (version, _) in Arc::make_mut(versions).iter_mut().zip(copied).filter(|(_, copied)| **copied) {
+                for (version, _) in Arc::make_mut(versions).iter_mut().zip(copied).filter(|(_, copied)| model_step::copy_presence_promoted(**copied)) {
                     version.presence = rtdb_typed::submit::CopyPresence::Present;
                 }
             }
@@ -435,13 +477,8 @@ impl GuardedWrite {
     /// Whether a guard of this request reads the held copies. Copies that went ahead of it would fail that guard each time.
     pub fn guards_held_copies(&self) -> bool {
         let Some(adapter) = &self.adapter else { return false };
-        adapter.submit.all_guards().filter_map(rtdb_typed::submit::Guard::predicate).any(|predicate| predicate.table.is_legal_hold())
-            || adapter.answers.values().flatten().any(|answer| answer.witness().selection().table.is_legal_hold())
-            || adapter.witnesses.values().flatten().any(|opened| match opened {
-                OpenedWitness::Derived(witness) => witness.selection().table.is_legal_hold()
-                    || witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold()),
-                OpenedWitness::ReactionLayout(_) => false,
-            })
+        let (guard_reads, answer_reads, witness_reads) = adapter_reads_legal_hold(adapter);
+        model_step::guards_held_copies_decision(true, guard_reads, answer_reads, witness_reads)
     }
 
     pub fn hold_family(&self) -> Option<&[rtdb_typed::submit::FamilyHoldVersion]> {
@@ -467,7 +504,10 @@ impl GuardedWrite {
 
     /// Whether the caller may make the fence writes of the request ([`rtdb_typed::submit::Submit::admits_fence_writes`]).
     pub fn admits_fence_writes(&self) -> bool {
-        self.adapter.as_ref().is_none_or(|adapter| adapter.submit.admits_fence_writes(&adapter.visibility))
+        model_step::fence_writes_admitted(
+            self.adapter.is_some(),
+            self.adapter.as_ref().is_some_and(|adapter| adapter.submit.admits_fence_writes(&adapter.visibility)),
+        )
     }
 
     /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.
@@ -491,12 +531,9 @@ impl GuardedWrite {
     }
 
     pub fn reads_for_decision(&self) -> bool {
-        !self.guards.is_empty() || !self.requires.is_empty()
-            || self.adapter.as_ref().is_some_and(|adapter| !adapter.submit.unique_conditions().is_empty()
-                || adapter.submit.fit_condition().is_some() || adapter.submit.scoped_unique().is_some()
-                || adapter.submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::RequireUnique(_))))
-            || [&self.then, &self.otherwise].into_iter().flat_map(|branch| &branch.rows)
-                .any(|effect| matches!(effect, RowEffect::Put { if_absent: true, .. }))
+        let adapter_reads = self.adapter.as_ref().is_some_and(adapter_needs_reads);
+        let if_absent_put = branch_has_if_absent_put(&self.then, &self.otherwise);
+        model_step::write_reads_for_decision(!self.guards.is_empty(), !self.requires.is_empty(), adapter_reads, if_absent_put)
     }
 
     pub fn client_admission_digest(&self) -> Option<[u8; 32]> {
@@ -504,10 +541,11 @@ impl GuardedWrite {
     }
 
     pub(crate) fn client_admission_payload_bytes(&self) -> usize {
-        match &self.client_admission_tag {
-            Some(ClientAdmission::Payload(tag)) => tag.payload().len(),
-            _ => 0,
-        }
+        let (is_payload, len) = match &self.client_admission_tag {
+            Some(ClientAdmission::Payload(tag)) => (true, tag.payload().len()),
+            _ => (false, 0),
+        };
+        model_step::client_admission_payload_len(is_payload, len)
     }
 
     pub fn claims(&self) -> impl Iterator<Item = &Claim> {
@@ -552,12 +590,48 @@ pub enum Cell { Value(Value), TxTime, TxBasis }
 
 impl Cell {
     pub(crate) fn resolve(&self, cut: Cut) -> Value {
-        match self {
-            Self::Value(value) => value.clone(),
-            Self::TxTime => Value::instant(cut.system_time.0, TimeUnit::Microsecond, "UTC"),
-            Self::TxBasis => Value::Binary(cut.basis.to_bytes().to_vec()),
+        match (model_step::cell_resolution_kind(matches!(self, Self::Value(_)), matches!(self, Self::TxTime)), self) {
+            (model_step::CellKind::Literal, Self::Value(value)) => value.clone(),
+            (model_step::CellKind::TxTime, _) => Value::instant(cut.system_time.0, TimeUnit::Microsecond, "UTC"),
+            _ => Value::Binary(cut.basis.to_bytes().to_vec()),
         }
     }
+}
+
+fn witness_reads_legal_hold(opened: &OpenedWitness) -> bool {
+    match opened {
+        OpenedWitness::Derived(witness) => {
+            witness.selection().table.is_legal_hold()
+                || witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold())
+        }
+        OpenedWitness::ReactionLayout(_) => false,
+    }
+}
+
+fn adapter_reads_legal_hold(adapter: &AdapterSubmission) -> (bool, bool, bool) {
+    let guard_reads = adapter.submit.all_guards()
+        .filter_map(rtdb_typed::submit::Guard::predicate)
+        .any(|predicate| predicate.table.is_legal_hold());
+    let answer_reads = adapter.answers.values().flatten().any(|answer| answer.witness().selection().table.is_legal_hold());
+    let witness_reads = adapter.witnesses.values().flatten().any(witness_reads_legal_hold);
+    (guard_reads, answer_reads, witness_reads)
+}
+
+fn adapter_needs_reads(adapter: &AdapterSubmission) -> bool {
+    let require_unique_op = adapter.submit.all_ops()
+        .any(|op| matches!(op, rtdb_typed::submit::Mutation::RequireUnique(_)));
+    model_step::adapter_reads_for_decision(
+        !adapter.submit.unique_conditions().is_empty(),
+        adapter.submit.fit_condition().is_some(),
+        adapter.submit.scoped_unique().is_some(),
+        require_unique_op,
+    )
+}
+
+fn branch_has_if_absent_put(then: &Effects, otherwise: &Effects) -> bool {
+    [then, otherwise].into_iter()
+        .flat_map(|branch| &branch.rows)
+        .any(|effect| matches!(effect, RowEffect::Put { if_absent: true, .. }))
 }
 
 #[derive(Clone, Debug)]

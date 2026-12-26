@@ -75,10 +75,13 @@ mod sweep_step;
 pub(crate) mod witness_step;
 use receipt_write_step::{HeldReceipt, finishing, repeating, reserving};
 pub use authority_cut::AuthorityEpoch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod claim_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod create_row_run;
 use create_row_run::Created;
 mod drop;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_row_run;
 use drop_row_run::Dropped;
 mod ended;
@@ -118,6 +121,7 @@ pub use receipt_reclamation::{
     ReceiptSweepTenure, WatermarkAdvanceEvidence,
 };
 mod quarantine;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rebuildable;
 mod reads;
 pub use reads::RecordReads;

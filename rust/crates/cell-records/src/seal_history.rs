@@ -11,6 +11,7 @@ use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFr
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_walk;
 
 use page_step::{Begin, begin, ends, follows};

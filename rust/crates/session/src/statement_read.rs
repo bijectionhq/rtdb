@@ -30,6 +30,8 @@ use arrow_step::{ArrowBinds, ArrowOpens, arrow_binds, arrow_opens};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod statement_read_step;
 
 /// An opened read used to inspect its catalog or enforce delivery.
 #[derive(Clone)]
@@ -233,13 +235,11 @@ impl<'a> StatementBinding<'a> {
             }
         }
         let query = options.prepare(source, self.0, plans)?;
-        if query.is_dml() {
-            return Err(protocol_violation("COPY TO requires a read query"));
+        match statement_read_step::copy_query_admitted(query.is_dml(), parameter_hints.len(), query.parameter_count()) {
+            statement_read_step::CopyQueryVerdict::Admitted => Ok(query),
+            statement_read_step::CopyQueryVerdict::DmlNotAllowed => Err(protocol_violation("COPY TO requires a read query")),
+            statement_read_step::CopyQueryVerdict::TooManyParameterTypes => Err(protocol_violation("Too many COPY parameter types")),
         }
-        if parameter_hints.len() > query.parameter_count() {
-            return Err(protocol_violation("Too many COPY parameter types"));
-        }
-        Ok(query)
     }
 
 }
@@ -303,7 +303,10 @@ impl Session {
         arguments: Option<crate::BoundSqlArguments>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_tx::resolution::ReturnedRows, StatementRead)> {
-        let autocommit = self.state.auto_commit() && self.state.status() == crate::session::TransactionStatus::Idle;
+        let autocommit = statement_read_step::autocommit_idle(
+            self.state.auto_commit(),
+            self.state.status() == crate::session::TransactionStatus::Idle,
+        );
         let result = async {
             let returned = cancellation.run_until_cancelled(self.state.stage_bound_returning(statement, arguments)).await
                 .ok_or_else(|| Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "RETURNING was cancelled"))??;
@@ -319,10 +322,9 @@ impl Session {
         }.await;
         let result = result.map_err(|error| self.state.of_transaction(error));
         if result.is_err() {
-            if autocommit {
-                self.state.abandon();
-            } else {
-                self.state.fail_transaction();
+            match statement_read_step::returning_error_action(autocommit) {
+                statement_read_step::ReturningErrorAction::Abandon => self.state.abandon(),
+                statement_read_step::ReturningErrorAction::FailTransaction => self.state.fail_transaction(),
             }
         }
         result
@@ -340,18 +342,25 @@ impl Session {
         member_scope: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
-        let Some(cut) = exact_cut else {
-            let (basis, context) = self
-                .read_context_with_valid_at(valid_at, valid_range, member_scope, cancellation)
-                .await?;
-            return Ok((basis, StatementRead::new(context)));
+        let same_db = match exact_cut {
+            Some(cut) => cut.database_id() == self.database_id()?,
+            None => false,
         };
-        if cut.database_id() != self.database_id()? {
-            return Err(Anomaly::from_code(
-                rtdb_database::errors::FOREIGN_BASIS,
-                "The requested exact cut belongs to another database",
-            ));
-        }
+        let cut = match (statement_read_step::exact_cut_route(exact_cut.is_some(), same_db), exact_cut) {
+            (statement_read_step::ExactCutRoute::DefaultRead, _) | (_, None) => {
+                let (basis, context) = self
+                    .read_context_with_valid_at(valid_at, valid_range, member_scope, cancellation)
+                    .await?;
+                return Ok((basis, StatementRead::new(context)));
+            }
+            (statement_read_step::ExactCutRoute::ForeignDatabase, _) => {
+                return Err(Anomaly::from_code(
+                    rtdb_database::errors::FOREIGN_BASIS,
+                    "The requested exact cut belongs to another database",
+                ));
+            }
+            (statement_read_step::ExactCutRoute::PinnedExact, Some(cut)) => cut,
+        };
         let basis = QueryBasis {
             snapshot: rtdb_value::position::TimeBasis::default(),
             capture: None,
@@ -572,27 +581,89 @@ fn detached_admission(
     QueryAdmission::new(catalog, QueryHost::detached(), observation, settings, memory, QueryOptions::default(), cancellation, cancellation)
 }
 
+fn is_plain_numeric_or_bool(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Boolean
+            | DataType::Int8
+            | DataType::Int16
+            | DataType::Int32
+            | DataType::Int64
+            | DataType::Float32
+            | DataType::Float64
+    )
+}
+
 fn binds_arrow_without_row_admission(batch: &RecordBatch) -> bool {
-    !batch.columns().is_empty()
+    statement_read_step::arrow_batch_has_columns(batch.columns().len())
         && batch
             .schema_ref()
             .fields()
             .iter()
             .zip(batch.columns())
             .all(|(field, column)| {
-                field.metadata().is_empty()
-                    && matches!(
-                        field.data_type(),
-                        DataType::Boolean
-                            | DataType::Int8
-                            | DataType::Int16
-                            | DataType::Int32
-                            | DataType::Int64
-                            | DataType::Float32
-                            | DataType::Float64
-                    )
-                    && column.is_valid(0)
+                statement_read_step::binds_arrow_field_plain(
+                    field.metadata().is_empty(),
+                    is_plain_numeric_or_bool(field.data_type()),
+                    column.is_valid(0),
+                )
             })
+}
+
+fn logical_is_scalar_or_null(logical: &LogicalType) -> bool {
+    match logical {
+        LogicalType::Scalar(_) | LogicalType::Null => true,
+        LogicalType::Maybe(inner) => matches!(inner.as_ref(), LogicalType::Scalar(_)),
+        _ => false,
+    }
+}
+
+fn classify_arrow_field(field: &Field) -> (statement_read_step::ArrowFieldKind, bool, bool) {
+    use statement_read_step::ArrowFieldKind;
+    match field.data_type() {
+        DataType::Union(..) | DataType::RunEndEncoded(..) => (ArrowFieldKind::UnsupportedUnionOrRun, false, false),
+        DataType::List(child) => (ArrowFieldKind::List, plain_float_list(field, child), false),
+        DataType::FixedSizeList(child, width) => (ArrowFieldKind::FixedSizeList, plain_float_list(field, child), *width > 0),
+        DataType::Struct(_) => (ArrowFieldKind::Struct, false, false),
+        _ => (ArrowFieldKind::Scalar, false, false),
+    }
+}
+
+fn needs_collection_check(
+    kind: statement_read_step::ArrowFieldKind,
+    admit_collections: bool,
+    is_plain_float: bool,
+    width_pos: bool,
+) -> bool {
+    use statement_read_step::ArrowFieldKind;
+    if !admit_collections {
+        return false;
+    }
+    match kind {
+        ArrowFieldKind::List => !is_plain_float,
+        ArrowFieldKind::FixedSizeList => !(is_plain_float && width_pos),
+        ArrowFieldKind::Struct => true,
+        ArrowFieldKind::UnsupportedUnionOrRun | ArrowFieldKind::Scalar => false,
+    }
+}
+
+fn can_bind_arrow_column(
+    field: &Field,
+    array: &ArrayRef,
+    logical: &LogicalType,
+    track: bool,
+    admit_collections: bool,
+    memory: &Arc<MemoryBudget>,
+) -> bool {
+    let (kind, is_plain_float, width_pos) = classify_arrow_field(field);
+    let check_col = needs_collection_check(kind, admit_collections, is_plain_float, width_pos);
+    let collection_ok = check_col && compatible_collection(ArrowCell { field, array: array.as_ref(), row: 0 }, logical, memory);
+    let is_scalar = matches!(kind, statement_read_step::ArrowFieldKind::Scalar);
+    let tracked_ok = is_scalar && track && tracked_scalar(field);
+    let scalar_ok = is_scalar && !track && logical_is_scalar_or_null(logical);
+    statement_read_step::arrow_column_bindable(
+        kind, track, admit_collections, is_plain_float, width_pos, collection_ok, tracked_ok, scalar_ok,
+    )
 }
 
 fn can_bind_arrow(
@@ -602,30 +673,14 @@ fn can_bind_arrow(
     memory: &Arc<MemoryBudget>,
 ) -> bool {
     let batch = parameters.batch().as_record_batch();
-    batch.num_columns() != 0
+    statement_read_step::arrow_batch_has_columns(batch.num_columns())
         && batch
             .schema_ref()
             .fields()
             .iter()
             .zip(batch.columns())
             .zip(parameters.types())
-            .all(|((field, array), logical)| match field.data_type() {
-                DataType::Union(..) | DataType::RunEndEncoded(..) => false,
-                DataType::List(child) if plain_float_list(field, child) => true,
-                DataType::FixedSizeList(child, width) if plain_float_list(field, child) && *width > 0 => true,
-                DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(..) => {
-                    admit_collections
-                        && compatible_collection(ArrowCell { field, array: array.as_ref(), row: 0 }, logical, memory)
-                }
-                _ if track => tracked_scalar(field),
-                _ => match logical {
-                    LogicalType::Scalar(_) | LogicalType::Null => true,
-                    LogicalType::Maybe(inner) => {
-                        matches!(inner.as_ref(), LogicalType::Scalar(_))
-                    }
-                    _ => false,
-                },
-            })
+            .all(|((field, array), logical)| can_bind_arrow_column(field, array, logical, track, admit_collections, memory))
 }
 
 fn reserve_scalar_row_bound(
@@ -646,7 +701,80 @@ fn reserve_scalar_row_bound(
     memory.reserve(bound)
 }
 
-async fn try_open_arrow(
+async fn try_open_arrow_fallback(
+    funded: &FundedBatch,
+    types: &[LogicalType],
+    prepared: &PreparedSql,
+    read: &QueryAdmission,
+    track: bool,
+    collections: bool,
+    claims: Option<&rtdb_domain::claim::ClaimReads>,
+) -> Result<Option<(QueryCursor, ClaimFootprint)>> {
+    let memory = read.binding().memory;
+    let batch = funded.as_record_batch();
+    let binds = arrow_binds(
+        track, binds_tracked_byte_arguments(batch), collections, can_bind_only_byte_runs(batch), can_bind_plain_scalar_runs(batch),
+    );
+    if matches!(binds, ArrowBinds::Values) {
+        return Ok(None);
+    }
+    let _row_admission = reserve_first_query_row(batch, types.len(), memory)?;
+    let inner = match binds {
+        ArrowBinds::Inner => {
+            let charge = memory.reserve(mul(types.len(), size_of::<LogicalType>())?)?;
+            Some((types.iter().map(inner_type).collect::<Vec<_>>(), charge))
+        }
+        ArrowBinds::Values | ArrowBinds::Declared => None,
+    };
+    let types = inner.as_ref().map_or(types, |(types, _)| types.as_slice());
+    if track {
+        return prepared.open_tracked_query_arrow(read.clone(), funded, types, claims).await.map(Some);
+    }
+    prepared
+        .try_open_query_arrow_with_claims(read.clone(), funded, types, claims)
+        .await
+        .map(|cursor| cursor.map(|cursor| (cursor, ClaimFootprint::default())))
+}
+
+fn observed_row0_types(types: &[LogicalType], batch: &RecordBatch) -> Vec<LogicalType> {
+    types
+        .iter()
+        .zip(batch.columns())
+        .map(|(logical, array)| {
+            if array.is_null(0) {
+                LogicalType::Null
+            } else {
+                match logical {
+                    LogicalType::Maybe(inner) => rtdb_columnar::execution_type(inner),
+                    other => rtdb_columnar::execution_type(other),
+                }
+            }
+        })
+        .collect()
+}
+
+async fn open_arrow_non_direct(
+    funded: &FundedBatch,
+    types: &[LogicalType],
+    prepared: &PreparedSql,
+    read: &QueryAdmission,
+    track: bool,
+    claims: Option<&rtdb_domain::claim::ClaimReads>,
+) -> Result<Option<(QueryCursor, ClaimFootprint)>> {
+    let memory = read.binding().memory;
+    let batch = funded.as_record_batch();
+    let has_unsigned = batch.schema_ref().fields().iter().any(|field| field.data_type().is_unsigned_integer());
+    let signed = if has_unsigned { Some(signed_batch(funded, memory)?) } else { None };
+    let arguments = signed.as_ref().unwrap_or(funded);
+    if track {
+        return prepared.open_tracked_query_arrow(read.clone(), arguments, types, claims).await.map(Some);
+    }
+    let observed = observed_row0_types(types, batch);
+    let cursor = prepared.try_open_query_arrow_with_claims(read.clone(), arguments, &observed, claims).await?;
+    Ok(cursor.map(|cursor| (cursor, ClaimFootprint::default())))
+}
+
+async fn open_arrow_kinds(
     parameters: &ArgumentBatch,
     prepared: &PreparedSql,
     read: &QueryAdmission,
@@ -657,77 +785,39 @@ async fn try_open_arrow(
     let funded = parameters.batch();
     let batch = funded.as_record_batch();
     let types = parameters.types();
+    let collections = statement_read_step::arrow_collections_admitted(
+        track, prepared.notices().is_empty(), read.observes_execution(),
+    );
+    if !can_bind_arrow(parameters, track, collections, memory) {
+        return try_open_arrow_fallback(funded, types, prepared, read, track, collections, claims).await;
+    }
+    if !track {
+        drop(reserve_scalar_row_bound(batch, memory)?);
+    }
+    open_arrow_non_direct(funded, types, prepared, read, track, claims).await
+}
+
+async fn try_open_arrow(
+    parameters: &ArgumentBatch,
+    prepared: &PreparedSql,
+    read: &QueryAdmission,
+    track: bool,
+    claims: Option<&rtdb_domain::claim::ClaimReads>,
+) -> Result<Option<(QueryCursor, ClaimFootprint)>> {
+    let funded = parameters.batch();
+    let batch = funded.as_record_batch();
+    let types = parameters.types();
     let empty = batch.num_rows() == 0;
     let plain = !empty && binds_arrow_without_row_admission(batch);
-    let opens = arrow_opens(empty, plain, track, prepared.parameter_count() == types.len());
-    match opens {
-        ArrowOpens::Values => return Ok(None),
-        ArrowOpens::Direct | ArrowOpens::Row => {}
-        ArrowOpens::Kinds => {
-            let collections = track || prepared.notices().is_empty() || !read.observes_execution();
-            if !can_bind_arrow(parameters, track, collections, memory) {
-                let binds = arrow_binds(
-                    track, binds_tracked_byte_arguments(batch), collections, can_bind_only_byte_runs(batch), can_bind_plain_scalar_runs(batch),
-                );
-                if matches!(binds, ArrowBinds::Values) {
-                    return Ok(None);
-                }
-                let _row_admission = reserve_first_query_row(batch, types.len(), memory)?;
-                let inner = match binds {
-                    ArrowBinds::Inner => {
-                        let charge = memory.reserve(mul(types.len(), size_of::<LogicalType>())?)?;
-                        Some((types.iter().map(inner_type).collect::<Vec<_>>(), charge))
-                    }
-                    ArrowBinds::Values | ArrowBinds::Declared => None,
-                };
-                let types = inner.as_ref().map_or(types, |(types, _)| types.as_slice());
-                if track {
-                    return prepared.open_tracked_query_arrow(read.clone(), funded, types, claims).await.map(Some);
-                }
-                return prepared
-                    .try_open_query_arrow_with_claims(read.clone(), funded, types, claims)
-                    .await
-                    .map(|cursor| cursor.map(|cursor| (cursor, ClaimFootprint::default())));
-            }
-            if !track {
-                drop(reserve_scalar_row_bound(batch, memory)?);
-            }
+    match arrow_opens(empty, plain, track, prepared.parameter_count() == types.len()) {
+        ArrowOpens::Values => Ok(None),
+        ArrowOpens::Direct => {
+            let cursor = prepared.try_open_query_arrow_with_claims(read.clone(), funded, types, claims).await?;
+            Ok(cursor.map(|cursor| (cursor, ClaimFootprint::default())))
         }
+        ArrowOpens::Row => open_arrow_non_direct(funded, types, prepared, read, track, claims).await,
+        ArrowOpens::Kinds => open_arrow_kinds(parameters, prepared, read, track, claims).await,
     }
-    let result = if matches!(opens, ArrowOpens::Direct) {
-        prepared.try_open_query_arrow_with_claims(read.clone(), funded, types, claims).await
-    } else {
-        let signed = if batch
-            .schema_ref()
-            .fields()
-            .iter()
-            .any(|field| field.data_type().is_unsigned_integer())
-        {
-            Some(signed_batch(funded, memory)?)
-        } else {
-            None
-        };
-        let arguments = signed.as_ref().unwrap_or(funded);
-        if track {
-            return prepared.open_tracked_query_arrow(read.clone(), arguments, types, claims).await.map(Some);
-        }
-        let observed = types
-            .iter()
-            .zip(batch.columns())
-            .map(|(logical, array)| {
-                if array.is_null(0) {
-                    LogicalType::Null
-                } else {
-                    match logical {
-                        LogicalType::Maybe(inner) => rtdb_columnar::execution_type(inner),
-                        other => rtdb_columnar::execution_type(other),
-                    }
-                }
-            })
-            .collect::<Vec<_>>();
-        prepared.try_open_query_arrow_with_claims(read.clone(), arguments, &observed, claims).await
-    };
-    result.map(|cursor| cursor.map(|cursor| (cursor, ClaimFootprint::default())))
 }
 
 /// The type of the values inside a run, without the mark that one may be missing.
@@ -744,42 +834,34 @@ fn inner_type(ty: &LogicalType) -> LogicalType {
 }
 
 fn binds_tracked_byte_arguments(batch: &RecordBatch) -> bool {
-    batch.num_columns() != 0
+    statement_read_step::arrow_batch_has_columns(batch.num_columns())
         && batch.schema_ref().fields().iter().zip(batch.columns()).all(|(field, array)| {
-            matches!(field.data_type(), DataType::Utf8 | DataType::Binary)
-                && !field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
-                && array.is_valid(0)
+            statement_read_step::tracked_byte_arg_ok(
+                matches!(field.data_type(), DataType::Utf8 | DataType::Binary),
+                field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY),
+                array.is_valid(0),
+            )
         })
 }
 
-fn can_bind_plain_scalar_runs(batch: &RecordBatch) -> bool {
-    fn plain_scalar(field: &Field) -> bool {
-        field.metadata().is_empty()
-            && matches!(
-                field.data_type(),
-                DataType::Boolean
-                    | DataType::Int8
-                    | DataType::Int16
-                    | DataType::Int32
-                    | DataType::Int64
-                    | DataType::Float32
-                    | DataType::Float64
-                    | DataType::Utf8
-                    | DataType::Binary
-            )
-    }
+fn is_plain_scalar_field(field: &Field) -> bool {
+    field.metadata().is_empty()
+        && (is_plain_numeric_or_bool(field.data_type())
+            || matches!(field.data_type(), DataType::Utf8 | DataType::Binary))
+}
 
+fn can_bind_plain_scalar_runs(batch: &RecordBatch) -> bool {
     let mut has_run = false;
     let mut has_plain = false;
     let compatible = batch.schema_ref().fields().iter().zip(batch.columns()).all(|(field, array)| {
         let plain = match field.data_type() {
             DataType::RunEndEncoded(_, value) => {
                 has_run = true;
-                field.metadata().is_empty() && plain_scalar(value)
+                field.metadata().is_empty() && is_plain_scalar_field(value)
             }
             _ => {
                 has_plain = true;
-                plain_scalar(field)
+                is_plain_scalar_field(field)
             }
         };
         plain
@@ -787,21 +869,29 @@ fn can_bind_plain_scalar_runs(batch: &RecordBatch) -> bool {
                 .is_null()
                 .is_ok_and(|is_null| !is_null)
     });
-    compatible && has_run && has_plain
+    statement_read_step::plain_scalar_runs_ok(compatible, has_run, has_plain)
+}
+
+fn is_valid_byte_run_column(field: &Field, array: &ArrayRef) -> bool {
+    let DataType::RunEndEncoded(_, child) = field.data_type() else {
+        return statement_read_step::byte_run_column_ok(false, field.metadata().is_empty(), false, false, false);
+    };
+    let row0_non_null = (ArrowCell { field, array: array.as_ref(), row: 0 })
+        .is_null()
+        .is_ok_and(|is_null| !is_null);
+    statement_read_step::byte_run_column_ok(
+        true,
+        field.metadata().is_empty(),
+        child.metadata().is_empty(),
+        matches!(child.data_type(), DataType::Utf8 | DataType::Binary),
+        row0_non_null,
+    )
 }
 
 fn can_bind_only_byte_runs(batch: &RecordBatch) -> bool {
-    batch.num_columns() != 0
+    statement_read_step::arrow_batch_has_columns(batch.num_columns())
         && batch.schema_ref().fields().iter().zip(batch.columns()).all(|(field, array)| {
-            let DataType::RunEndEncoded(_, child) = field.data_type() else {
-                return false;
-            };
-            field.metadata().is_empty()
-                && child.metadata().is_empty()
-                && matches!(child.data_type(), DataType::Utf8 | DataType::Binary)
-                && (ArrowCell { field, array: array.as_ref(), row: 0 })
-                    .is_null()
-                    .is_ok_and(|is_null| !is_null)
+            is_valid_byte_run_column(field, array)
         })
 }
 
@@ -839,26 +929,28 @@ fn signed_view<Unsigned: ArrowPrimitiveType, Signed: ArrowPrimitiveType>(array: 
 }
 
 fn plain_float_list(field: &Field, child: &Field) -> bool {
-    field.metadata().is_empty()
-        && child.metadata().is_empty()
-        && child.name() == "$data$"
-        && matches!(child.data_type(), DataType::Float32 | DataType::Float64)
+    statement_read_step::plain_float_list_ok(
+        field.metadata().is_empty(),
+        child.metadata().is_empty(),
+        child.name() == "$data$",
+        matches!(child.data_type(), DataType::Float32 | DataType::Float64),
+    )
+}
+
+fn plain_collection_field(field: &Field) -> bool {
+    if !field.metadata().is_empty() {
+        return false;
+    }
+    match field.data_type() {
+        DataType::Struct(fields) => fields.iter().all(|field| plain_collection_field(field)),
+        DataType::List(child) => child.name() == "$data$" && plain_collection_field(child),
+        DataType::FixedSizeList(child, width) => *width > 0 && child.name() == "$data$" && plain_collection_field(child),
+        data_type => statement_read_step::plain_collection_leaf_ok(true, data_type.is_unsigned_integer(), tracked_scalar(field)),
+    }
 }
 
 fn compatible_collection(cell: ArrowCell<'_>, declared: &LogicalType, memory: &Arc<MemoryBudget>) -> bool {
-    fn plain(field: &Field) -> bool {
-        if !field.metadata().is_empty() {
-            return false;
-        }
-        match field.data_type() {
-            DataType::Struct(fields) => fields.iter().all(|field| plain(field)),
-            DataType::List(child) => child.name() == "$data$" && plain(child),
-            DataType::FixedSizeList(child, width) => *width > 0 && child.name() == "$data$" && plain(child),
-            data_type => !data_type.is_unsigned_integer() && tracked_scalar(field),
-        }
-    }
-
-    if !plain(cell.field) {
+    if !plain_collection_field(cell.field) {
         return false;
     }
     if cell.array.is_null(cell.row) {
@@ -874,36 +966,41 @@ fn compatible_collection(cell: ArrowCell<'_>, declared: &LogicalType, memory: &A
     cell.observed_type().is_ok_and(|observed| observed == *declared)
 }
 
+fn is_standard_tracked_scalar(data_type: &DataType) -> bool {
+    data_type.is_integer()
+        || matches!(
+            data_type,
+            DataType::Boolean
+                | DataType::Utf8
+                | DataType::Binary
+                | DataType::Float32
+                | DataType::Float64
+                | DataType::Date32
+                | DataType::Date64
+                | DataType::Time32(_)
+                | DataType::Time64(_)
+                | DataType::Timestamp(..)
+                | DataType::Duration(_)
+        )
+}
+
 fn tracked_scalar(field: &Field) -> bool {
     // The claim's IID readers must see the same identity as the scalar binding.
-    let extension = match field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
-        None => None,
-        Some(name) => Some(rtdb_columnar::ExtensionType::from_name(name)),
-    };
-    match (field.data_type(), extension) {
+    let extension = field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY)
+        .map(|name| rtdb_columnar::ExtensionType::from_name(name));
+    let kind = match (field.data_type(), extension) {
         (DataType::FixedSizeBinary(16), Some(Some(rtdb_columnar::ExtensionType::Uuid)))
-        | (DataType::Utf8, Some(Some(rtdb_columnar::ExtensionType::Keyword))) => true,
-        (DataType::Null, None) => field.is_nullable() && field.metadata().is_empty(),
-        (data_type, None) => {
-            field.metadata().is_empty()
-                && (data_type.is_integer()
-                    || matches!(
-                        data_type,
-                        DataType::Boolean
-                            | DataType::Utf8
-                            | DataType::Binary
-                            | DataType::Float32
-                            | DataType::Float64
-                            | DataType::Date32
-                            | DataType::Date64
-                            | DataType::Time32(_)
-                            | DataType::Time64(_)
-                            | DataType::Timestamp(..)
-                            | DataType::Duration(_)
-                    ))
-        }
-        _ => false,
-    }
+        | (DataType::Utf8, Some(Some(rtdb_columnar::ExtensionType::Keyword))) => statement_read_step::TrackedScalarKind::KnownExtension,
+        (DataType::Null, None) => statement_read_step::TrackedScalarKind::NullNoExt,
+        (_, None) => statement_read_step::TrackedScalarKind::PlainNoExt,
+        _ => statement_read_step::TrackedScalarKind::Unsupported,
+    };
+    statement_read_step::tracked_scalar_ok(
+        kind,
+        field.metadata().is_empty(),
+        field.is_nullable(),
+        is_standard_tracked_scalar(field.data_type()),
+    )
 }
 
 pub(crate) fn protocol_violation(message: &str) -> Anomaly {

@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use super::{DatabaseClass, Db};
@@ -13,6 +13,7 @@ use super::{DatabaseClass, Db};
 /// A database whose birth record says it is a data database. Only [`super::ControlRecords::require_rebuildable`] gives
 /// one out. A fork, a restore and a declared loss need it for their first effect. A database keeps its class for life.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Rebuildable {
     db: Db,
 }
@@ -22,7 +23,7 @@ pub(super) enum Refusal {
     Unrecorded,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 impl Rebuildable {
@@ -31,14 +32,14 @@ impl Rebuildable {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Rebuildable {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.database()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.database()))]
     pub fn db(&self) -> Db { self.db }
 }
 
 /// `class` is the class in `db`'s birth record, `None` where `db` has no such record.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok <==> class == Some(DatabaseClass::Data),
         out matches Ok(source) ==> source.database() == db,
