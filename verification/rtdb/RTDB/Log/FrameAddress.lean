@@ -104,6 +104,33 @@ theorem member_iff :
   simp [member]
   omega
 
+/-- Address checks for a stale nomination and the first page of a fork. -/
+def closedOver (point stop allowed : Nat) : Prop := point ≤ stop ∧ stop ≤ allowed
+
+def sealedCut (sealed sameHeader : Bool) (through cut : Nat) : Prop :=
+  sealed = true ∧ sameHeader = true ∧ through = cut
+
+def birthPage (page start segment base : Nat) : Prop := page = segment ∧ start = base
+
+/-- A sealed answer for this header cannot move the cut or cover an out-of-range position. -/
+theorem sealed_answer_iff (sealed sameHeader : Bool) (through cut point allowed : Nat) :
+    (sealedCut sealed sameHeader through cut ∧ closedOver point through allowed) ↔
+      sealed = true ∧ sameHeader = true ∧ through = cut ∧ point ≤ cut ∧ cut ≤ allowed := by
+  constructor
+  · rintro ⟨⟨signed, same, rfl⟩, inRange⟩
+    exact ⟨signed, same, rfl, inRange⟩
+  · rintro ⟨signed, same, rfl, inRange⟩
+    exact ⟨⟨signed, same, rfl⟩, inRange⟩
+
+/-- A single page cannot supply births at different segment addresses. -/
+theorem birth_page_unique {page start first base second other : Nat}
+    (one : birthPage page start first base) (two : birthPage page start second other) :
+    first = second ∧ base = other :=
+  ⟨one.1.symm.trans two.1, one.2.symm.trans two.2⟩
+
+#print axioms sealed_answer_iff
+#print axioms birth_page_unique
+
 def tailBasis (sameDb dropped : Bool) (cut sealed : Nat) (samePool : Bool) : Prop :=
   sameDb = true ∧ dropped = true ∧ cut = sealed ∧ samePool = true
 

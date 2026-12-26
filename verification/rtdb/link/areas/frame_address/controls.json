@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_cut_outside_the_segment",
+    "file": "rust/crates/log/src/segment_log/frame_step.rs",
+    "find": "ensures out == (at <= end && end <= last_allowed),",
+    "replace": "ensures out == (at <= end),",
+    "theorem": "link_closed_over"
+  },
+  {
+    "name": "a_seal_of_a_sibling_header",
+    "file": "rust/crates/log/src/segment_log/frame_step.rs",
+    "find": "ensures out == (sealed && same_header && through == cut),",
+    "replace": "ensures out == (sealed && through == cut),",
+    "theorem": "link_sealed_cut"
+  },
+  {
+    "name": "a_page_from_another_segment",
+    "file": "rust/crates/log/src/segment_log/frame_step.rs",
+    "find": "ensures out == (page == segment && start == base),",
+    "replace": "ensures out == (start == base),",
+    "theorem": "link_birth_page"
+  },
+  {
     "name": "certify_a_different_pool",
     "file": "rust/crates/log/src/ended/tail_step.rs",
     "find": "ensures out == (same_db && dropped && end == last && same_pool),",

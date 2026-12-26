@@ -64,8 +64,37 @@ pub(super) fn asks_again(ended: bool, withheld: Withheld, at: u64) -> bool {
 pub(super) fn lies_above(is_sought: bool, base: u64, at: u64) -> bool { !is_sought && at < base }
 
 /// Whether a segment that a fence closed at `end` holds `at` within its own limit.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at <= end <= last_allowed)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (at <= end && end <= last_allowed),
+))]
+// lean-link: frame_address = RTDB.Log.FrameAddress.closedOver
 pub(super) fn closed_over(at: u64, end: u64, last_allowed: u64) -> bool { at <= end && end <= last_allowed }
+
+/// A cold head can settle a stale nomination only at the sealed cut of the same genesis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sealed && same_header && through == cut),
+))]
+// lean-link: frame_address = RTDB.Log.FrameAddress.sealedCut
+pub(super) fn sealed_cut(sealed: bool, same_header: bool, through: u64, cut: u64) -> bool {
+    through == cut && same_header && sealed
+}
+
+/// The installed hot head must name the writer and segment of its own genesis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (segment == opened && same_writer && same_database),
+))]
+pub(super) fn hot_source(segment: u128, opened: u128, same_writer: bool, same_database: bool) -> bool {
+    same_database && same_writer && segment == opened
+}
+
+/// The first record of a page is the requested birth only at the genesis position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (page == segment && start == base),
+))]
+// lean-link: frame_address = RTDB.Log.FrameAddress.birthPage
+pub(super) fn birth_page(page: u128, start: u64, segment: u128, base: u64) -> bool {
+    start == base && page == segment
+}
 
 /// Where the body of a frame says that it belongs.
 #[derive(Clone, Copy)]

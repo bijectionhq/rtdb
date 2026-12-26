@@ -57,6 +57,23 @@ theorem link_names_earlier (c : FrameCoordinates) (publication through frontier 
         rfl
   · rw [ite_eq_left (by omega), ite_eq_right below]
 
+theorem link_closed_over (point stop allowed : Nat) :
+    closed_over point stop allowed ↔ FrameAddress.closedOver point stop allowed := by
+  unfold closed_over FrameAddress.closedOver
+  omega
+
+theorem link_sealed_cut (sealed sameHeader : Bool) (through cut : Nat) :
+    sealed_cut sealed sameHeader through cut ↔ FrameAddress.sealedCut sealed sameHeader through cut := by
+  simp [sealed_cut, FrameAddress.sealedCut, and_assoc]
+
+theorem link_birth_page (page start segment base : Nat) :
+    birth_page page start segment base ↔ FrameAddress.birthPage page start segment base := by
+  rfl
+
+#print axioms link_closed_over
+#print axioms link_sealed_cut
+#print axioms link_birth_page
+
 theorem link_basis (sameDb dropped : Bool) (cut sealed : Nat) (samePool : Bool) :
     basis sameDb dropped cut sealed samePool ↔ FrameAddress.tailBasis sameDb dropped cut sealed samePool := by
   simp [basis, FrameAddress.tailBasis, and_assoc]

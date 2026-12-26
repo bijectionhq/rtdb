@@ -63876,6 +63876,9 @@
         "rtdb_log::segment_log::drop_step::DropPass::went": "rust/crates/log/src/segment_log/drop_step.rs",
         "rtdb_log::segment_log::drop_step::droppable": "rust/crates/log/src/segment_log/drop_step.rs",
         "rtdb_log::segment_log::frame_step::asks_again": "rust/crates/log/src/segment_log/frame_step.rs",
+        "rtdb_log::segment_log::frame_step::birth_page": "rust/crates/log/src/segment_log/frame_step.rs",
+        "rtdb_log::segment_log::frame_step::hot_source": "rust/crates/log/src/segment_log/frame_step.rs",
+        "rtdb_log::segment_log::frame_step::sealed_cut": "rust/crates/log/src/segment_log/frame_step.rs",
         "rtdb_log::segment_log::frame_step::closed_over": "rust/crates/log/src/segment_log/frame_step.rs",
         "rtdb_log::segment_log::frame_step::lies_above": "rust/crates/log/src/segment_log/frame_step.rs",
         "rtdb_log::segment_log::frame_step::opens": "rust/crates/log/src/segment_log/frame_step.rs",
@@ -64751,6 +64754,24 @@
           "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
           "find": "    position == requested && same_db",
           "replace": "    position == requested || same_db"
+        },
+        "log_incomplete_sealed_cut": {
+          "function": "rtdb_log::segment_log::frame_step::sealed_cut",
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "through == cut && same_header && sealed",
+          "replace": "same_header && sealed"
+        },
+        "log_incomplete_hot_source": {
+          "function": "rtdb_log::segment_log::frame_step::hot_source",
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "same_database && same_writer && segment == opened",
+          "replace": "same_writer && segment == opened"
+        },
+        "log_incomplete_birth_page": {
+          "function": "rtdb_log::segment_log::frame_step::birth_page",
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "start == base && page == segment",
+          "replace": "start == base"
         },
         "log_packet_declines_exact_fence": {
           "function": "rtdb_log::segment_log::packet::within_fence",

@@ -21439,12 +21439,14 @@ rust/crates/log/src/segment_log/commitment.rs	acknowledged_frame	shell	maps keep
 rust/crates/log/src/segment_log/commitment.rs	anomaly	shell	maps a keeper refusal or returns the opening error
 rust/crates/log/src/segment_log/commitment.rs	birth_evidence	shell	reads the birth batch selected by birth_read or walks to the predecessor
 rust/crates/log/src/segment_log/commitment.rs	bound_segment	shell	checks the record family before decoding the bound segment
+rust/crates/log/src/segment_log/commitment.rs	classify_active_puncture	shell	authenticates the checkpoint or walks unique checked predecessors under seal-evidence. sealed_cut, hot_source, lies_above, told and closed_over decide the outcome
 rust/crates/log/src/segment_log/commitment.rs	classify_unpinned_frame_batch_refusal	shell	routes an active puncture to head refresh and all other refusals to segment classification
 rust/crates/log/src/segment_log/commitment.rs	committed_page	shell	reads a page and translates the frame_step verdict
 rust/crates/log/src/segment_log/commitment.rs	decode	shell	unpacks stored bytes and decodes the opening
 rust/crates/log/src/segment_log/commitment.rs	encode	shell	calls the record encoder with the stored tag
 rust/crates/log/src/segment_log/commitment.rs	encode_as	shell	passes the encoded opening to the bounded packer
 rust/crates/log/src/segment_log/commitment.rs	encode_pair	shell	checks canonical decoding and calls the paired packer
+rust/crates/log/src/segment_log/commitment.rs	fork_birth_ciphertext	shell	reads the exact witnessed genesis page under birth_page and checks the signed opening and commitment under fork-filter-opening
 rust/crates/log/src/segment_log/commitment.rs	fork_birth_evidence	shell	follows predecessor evidence to the fork or uses the scoped register
 rust/crates/log/src/segment_log/commitment.rs	frame_batch	shell	passes the call to open_frame_batch and translates its error
 rust/crates/log/src/segment_log/commitment.rs	frame_digest	shell	StoredFrame::opening decides what the bytes hold

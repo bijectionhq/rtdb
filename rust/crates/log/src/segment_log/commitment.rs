@@ -300,7 +300,9 @@ impl crate::DatabaseLog {
                     .into_option_or_loss();
             }
         };
-        let (_, record) = page.records.first().filter(|_| page.segment == segment.id && page.from == at).ok_or_else(invalid)?;
+        let (_, record) = page.records.first().filter(|_| {
+            frame_step::birth_page(page.segment.0, page.from.0, segment.id.0, at.0)
+        }).ok_or_else(invalid)?;
         let frame = StoredFrame::decode(&record.bytes)?;
         if frame.opening != birth.frame.opening || record.plain_commit != birth.frame.opening.commitment()? {
             return Err(invalid());
@@ -424,15 +426,16 @@ impl crate::DatabaseLog {
         let end = match head.value {
             Head::Cold(image) => {
                 let RootBasis::Checkpoint(cp) = image.basis else { return Err(tombstoned.clone()); };
-                if !matches!(&cp.evidence, CheckpointEvidence::Sealed { .. })
-                    || cp.genesis() != &segment.genesis.header() || cp.through != image.cut.through
-                {
+                if !frame_step::sealed_cut(
+                    matches!(&cp.evidence, CheckpointEvidence::Sealed { .. }),
+                    cp.genesis() == &segment.genesis.header(), cp.through.0, image.cut.through.0,
+                ) {
                     return Err(tombstoned.clone());
                 }
                 cp.through
             }
             Head::Hot { segment: id, writer, genesis } => {
-                if id != genesis.id() || writer != genesis.writer || !genesis.db.same_database(&self.db) {
+                if !frame_step::hot_source(id.0, genesis.id().0, writer == genesis.writer, genesis.db.same_database(&self.db)) {
                     return Err(Refusal::Corrupted);
                 }
                 let mut current = SegmentRef::new(genesis);
@@ -562,6 +565,21 @@ mod tests {
         coord::{Cut, DatabaseId, TimedCut, Version},
         timestamp::Timestamp,
     };
+
+    #[test]
+    fn a_stale_read_keeps_the_installed_identity_and_exact_position() {
+        assert!(frame_step::sealed_cut(true, true, 6, 6));
+        assert!(!frame_step::sealed_cut(false, true, 6, 6));
+        assert!(!frame_step::sealed_cut(true, false, 6, 6));
+        assert!(!frame_step::sealed_cut(true, true, 6, 7));
+        assert!(frame_step::hot_source(4, 4, true, true));
+        assert!(!frame_step::hot_source(5, 4, true, true));
+        assert!(!frame_step::hot_source(4, 4, false, true));
+        assert!(!frame_step::hot_source(4, 4, true, false));
+        assert!(frame_step::birth_page(4, 6, 4, 6));
+        assert!(!frame_step::birth_page(5, 6, 4, 6));
+        assert!(!frame_step::birth_page(4, 7, 4, 6));
+    }
 
     #[test]
     fn only_a_packet_start_can_supply_the_first_page_under_a_covering_fence() {

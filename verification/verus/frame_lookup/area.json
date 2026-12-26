@@ -11,6 +11,10 @@
     "rust/crates/log/src/segment_log/commitment.rs"
   ],
   "required_functions": {
+    "proof::frame_step::sealed_cut": "rust/crates/log/src/segment_log/frame_step.rs",
+    "proof::frame_step::birth_page": "rust/crates/log/src/segment_log/frame_step.rs",
+    "proof::frame_step::hot_source": "rust/crates/log/src/segment_log/frame_step.rs",
+    "proof::laws::cold_answer": "verification/verus/frame_lookup/laws.rs",
     "proof::frame_step::page": "rust/crates/log/src/segment_log/frame_step.rs",
     "proof::frame_step::asks_again": "rust/crates/log/src/segment_log/frame_step.rs",
     "proof::frame_step::lies_above": "rust/crates/log/src/segment_log/frame_step.rs",
@@ -20,6 +24,26 @@
     "proof::laws::a_reader_without_protection_blames_no_writer": "verification/verus/frame_lookup/laws.rs"
   },
   "controls": {
+    "incomplete_sealed_cut": {
+      "defect": "An unsealed checkpoint settles the nomination.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/frame_step.rs", "find": "through == cut && same_header && sealed", "replace": "through == cut && same_header"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/frame_step.rs", "function": "sealed_cut", "category": "postcondition not satisfied"}]
+    },
+    "incomplete_hot_source": {
+      "defect": "A writer other than the genesis writer supplies the fresh head.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/frame_step.rs", "find": "same_database && same_writer && segment == opened", "replace": "same_database && segment == opened"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/frame_step.rs", "function": "hot_source", "category": "postcondition not satisfied"}]
+    },
+    "incomplete_birth_page": {
+      "defect": "A page from a later position replaces the birth.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/frame_step.rs", "find": "start == base && page == segment", "replace": "start >= base && page == segment"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/frame_step.rs", "function": "birth_page", "category": "postcondition not satisfied"}]
+    },
+    "cold_answer_uses_the_end_as_its_own_limit": {
+      "defect": "The check ignores the nominated segment's upper bound.",
+      "mutate": [{"file": "verification/verus/frame_lookup/laws.rs", "find": "let covers = closed_over(at, through, allowed);", "replace": "let covers = closed_over(at, through, through);"}],
+      "expect": [{"file": "verification/verus/frame_lookup/laws.rs", "function": "cold_answer", "category": "assertion failed"}]
+    },
     "an_uncommitted_row_counts": {
       "defect": "The rows of an uncommitted position count.",
       "mutate": [
