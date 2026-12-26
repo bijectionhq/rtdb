@@ -7308,6 +7308,8 @@ rust/crates/domain/src/tenant.rs	serialize	shell	writes the hexadecimal text of 
 rust/crates/domain/src/tenant.rs	try_from	shell	audience_stands, take_right and ceiling_stands decide; compares neighbours of the sorted ceilings
 rust/crates/domain/src/tenant.rs	valid	shell	subject_stands and issuer_stands decide over the fields of the selector
 rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity the audience holds
+rust/crates/effects/src/core_dumps.rs	disable	shell	sets the Unix core limit and Linux dumpable flag to zero and propagates syscall errors
+rust/crates/effects/src/cpu.rs	thread_cpu	shell	forwards the CPU meter read through a reference or Arc
 rust/crates/effects/src/deterministic.rs	active_at	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	bisect_rounds	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	bisect_width	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
@@ -7370,6 +7372,7 @@ rust/crates/effects/src/deterministic.rs	with_gray_delay	shell	thin deterministi
 rust/crates/effects/src/deterministic.rs	with_host_sockets	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_on_park	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	yield_now	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/entropy.rs	random_uuid_bytes	shell	fills one buffer through fill_random_bytes and leaves version and variant bits to uuid_v4
 rust/crates/effects/src/entropy.rs	uuid_from	shell	fills the bytes once; uuid_v4 sets the version; open callees: fill_bytes (effects/src/deterministic.rs)
 rust/crates/effects/src/guidance.rs	__sanitizer_cov_trace_pc_guard	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/effects/src/guidance.rs	__sanitizer_cov_trace_pc_guard_init	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
@@ -7437,6 +7440,12 @@ rust/crates/effects/src/guidance.rs	write_step_json	shell	thin guidance wrapper 
 rust/crates/effects/src/guidance.rs	write_u64	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runtime
 rust/crates/effects/src/lib.rs	yield_now	shell	yields once
+rust/crates/effects/src/panics.rs	withhold_panic_values	shell	installs the stderr hook and asks constant_panic_text which payload text may be printed
+rust/crates/effects/src/system.rs	effects	shell	wires one Host to the timeline, wall clock and entropy ports with the platform CPU meter
+rust/crates/effects/src/system.rs	entropy	shell	opens the host entropy port
+rust/crates/effects/src/system.rs	monotonic	shell	opens the host timeline port
+rust/crates/effects/src/system.rs	thread_cpu	shell	reads CLOCK_THREAD_CPUTIME_ID and maps OS and conversion errors to THREAD_CPU
+rust/crates/effects/src/system.rs	wall	shell	opens the host wall clock port
 rust/crates/erase-ledger/src/carried.rs	acknowledged_mark	shell	reads the issuer masking mark position if marks are configured
 rust/crates/erase-ledger/src/carried.rs	answered	shell	projects closures and erases for verified answer::first_unmasked
 rust/crates/erase-ledger/src/carried.rs	check	shell	delegates carried-erase validity to verified naming::carried_erase_valid

@@ -99,6 +99,15 @@
     },
     {
       "paths": [
+        "rust/crates/effects/src/core_dumps.rs"
+      ],
+      "require": {
+        "Unix clears both core limits and reports a failed setrlimit": "pub fn disable\\(\\) -> std::io::Result<\\(\\)> \\{\\s*#\\[cfg\\(unix\\)\\]\\s*\\{\\s*let none = libc::rlimit \\{ rlim_cur: 0, rlim_max: 0 \\};\\s*(?://[^\\n]*\\s*)*if unsafe \\{ libc::setrlimit\\(libc::RLIMIT_CORE, &none\\) \\} != 0 \\{\\s*return Err\\(std::io::Error::last_os_error\\(\\)\\);\\s*\\}\\s*\\}\\s*#\\[cfg\\(target_os = \"linux\"\\)\\]",
+        "Linux also clears the dumpable flag and reports a failed prctl": "#\\[cfg\\(target_os = \"linux\"\\)\\]\\s*\\{\\s*let zero: libc::c_ulong = 0;\\s*(?://[^\\n]*\\s*)*if unsafe \\{ libc::prctl\\(libc::PR_SET_DUMPABLE, zero, zero, zero, zero\\) \\} != 0 \\{\\s*return Err\\(std::io::Error::last_os_error\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/effects/src/panics.rs"
       ],
       "require": {
