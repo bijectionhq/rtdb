@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_repeated_header_can_settle",
+    "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "find": "if metadata { count == 1 } else { count == 0 }",
+    "replace": "if metadata { count >= 1 } else { count == 0 }",
+    "theorem": "link_whole_status_spec"
+  },
+  {
+    "name": "a_reply_overwrites_missing_metadata_position",
+    "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "find": "fn receipt_position_spec(metadata: Option<Option<u64>>, body: Option<u64>) -> Option<u64> {\n    match metadata { Some(position) => position, None => body }",
+    "replace": "fn receipt_position_spec(metadata: Option<Option<u64>>, body: Option<u64>) -> Option<u64> {\n    body",
+    "theorem": "link_receipt_position_spec"
+  },
+  {
     "name": "a_named_fence_detaches_the_writer",
     "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
     "find": "    !named\n}",

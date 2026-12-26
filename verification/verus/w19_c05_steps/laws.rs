@@ -5,6 +5,17 @@ use crate::{anomaly_step, arguments_step, backfill_span, backfill_step, collecto
 
 verus! {
 
+/// An unverifiable header decides the position even if a decoded detail names a different one.
+fn header_owns_the_receipt(count: usize, position: Option<u64>, body: Option<u64>) {
+    let whole = crate::status_admission::whole_status(count, true, true, true);
+    if whole {
+        let selected = crate::status_admission::receipt_position(Some(position), body);
+        assert(count == 1 && selected == position);
+    }
+    let absent = crate::status_admission::receipt_position(None, body);
+    assert(absent == body);
+}
+
 fn a_final_request_needs_an_unrecorded_writer_verdict(
     unread: bool, repeat: Option<i32>, other: i32, recorded: bool, nothing: bool, unapplied: bool,
 ) {

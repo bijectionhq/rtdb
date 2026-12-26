@@ -57,6 +57,10 @@ fn a_closed_key_blocks_resend_even_in_a_malformed_status() {
 
 #[test]
 fn metadata_retains_custody_of_an_unverifiable_position() {
+    assert_eq!(super::step::receipt_position(Some(Some(0)), Some(u64::MAX)), Some(0));
+    assert_eq!(super::step::receipt_position(Some(None), Some(0)), None);
+    assert_eq!(super::step::receipt_position(None, Some(0)), Some(0));
+    assert!(!super::step::whole_status(2, true, true, true));
     let reason = Reason::RetryUnverifiable(RetryUnverifiable { position: 11 });
     let body = status(None, reason.clone());
     assert!(matches!(admit(&body, Operation::MayHaveApplied).decision(), Decision::RetryUnverifiable(Some(11))));

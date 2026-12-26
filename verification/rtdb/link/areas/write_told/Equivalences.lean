@@ -9,6 +9,24 @@ namespace RTDB.Link.write_told
 
 open RTDB.Core
 
+theorem link_whole_status_spec (count : Nat) (metadata detail reply : Bool) :
+    whole_status_spec count metadata detail reply ↔ WriteTold.completeStatus count metadata detail reply := by
+  cases metadata <;> cases detail <;> cases reply <;> simp [whole_status_spec, WriteTold.completeStatus]
+
+theorem link_receipt_position_spec (metadata : Option (Option Nat)) (body : Option Nat) :
+    receipt_position_spec metadata body = WriteTold.receiptPosition metadata body := by
+  cases metadata <;> rfl
+
+theorem omitted_position_stays_absent {count : Nat} {detail reply : Bool}
+    (complete : whole_status_spec count true detail reply) (body : Option Nat) :
+    count = 1 ∧ detail = reply ∧ receipt_position_spec (some none) body = none := by
+  rw [link_receipt_position_spec]
+  exact WriteTold.authoritative_position ((link_whole_status_spec _ _ _ _).mp complete) none body
+
+#print axioms link_whole_status_spec
+#print axioms link_receipt_position_spec
+#print axioms omitted_position_stays_absent
+
 def stateOf : WriteState → WriteTold.WriteState
   | .Reads => .reads
   | .NotSent => .notSent

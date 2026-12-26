@@ -79,6 +79,9 @@ rust/crates/adapter-api/src/pool_relay.rs	rust/crates/adapter-api	kernel+test	6	
 rust/crates/adapter-api/src/pool_relay/route_step.rs	rust/crates/adapter-api	kernel	4	3	0	0	0	0	0	0	0	1	3	0	ingress_route
 rust/crates/adapter-api/src/pool_relay_step.rs	rust/crates/adapter-api	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c16_steps
 rust/crates/adapter-api/src/status.rs	rust/crates/adapter-api	kernel+test	8	0	0	0	0	0	0	6	2	0	0	0	-
+rust/crates/adapter-api/src/status/admission.rs	rust/crates/adapter-api	kernel	15	0	0	0	0	13	0	0	0	2	0	0	-
+rust/crates/adapter-api/src/status/admission/step.rs	rust/crates/adapter-api	kernel	13	7	2	0	0	0	0	0	0	4	9	0	w19_c05_steps
+rust/crates/adapter-api/src/status/admission/tests.rs	rust/crates/adapter-api	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/adapter-api/src/status/anomaly.rs	rust/crates/adapter-api	kernel+test	44	0	0	1	0	0	0	25	18	0	0	0	-
 rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs	rust/crates/adapter-api	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c05_steps
 rust/crates/adapter-api/src/status/refusal_step.rs	rust/crates/adapter-api	kernel	7	4	0	0	0	0	0	0	0	3	4	0	error_table

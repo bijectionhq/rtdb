@@ -11,6 +11,21 @@ the log. Lean was not run on this file.
 
 namespace RTDB.Core.WriteTold
 
+/-- Every header must decode and a present detail must contribute a reply. -/
+def completeStatus (count : Nat) (metadata detail reply : Bool) : Prop :=
+  count = (if metadata then 1 else 0) ∧ detail = reply
+
+/-- An unverifiable metadata error owns the position, including an explicit absence. -/
+def receiptPosition (metadata : Option (Option Nat)) (body : Option Nat) : Option Nat :=
+  metadata.getD body
+
+theorem authoritative_position {count : Nat} {detail reply : Bool}
+    (complete : completeStatus count true detail reply) (position body : Option Nat) :
+    count = 1 ∧ detail = reply ∧ receiptPosition (some position) body = position :=
+  ⟨complete.1, complete.2, rfl⟩
+
+#print axioms authoritative_position
+
 /-- How far a write has come, as the server knows it. -/
 inductive WriteState where
   | reads

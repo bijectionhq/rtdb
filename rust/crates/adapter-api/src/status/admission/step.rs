@@ -36,6 +36,12 @@ pub(super) enum Effect {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: write_told = RTDB.Core.WriteTold.completeStatus
+pub(super) open spec fn whole_status_spec(count: usize, metadata: bool, detail: bool, reply: bool) -> bool {
+    (if metadata { count == 1 } else { count == 0 }) && detail == reply
+}
+
+// lean-link: write_told = RTDB.Core.WriteTold.receiptPosition
 pub(super) open spec fn receipt_position_spec(metadata: Option<Option<u64>>, body: Option<u64>) -> Option<u64> {
     match metadata { Some(position) => position, None => body }
 }
@@ -191,6 +197,7 @@ pub(super) enum Route {
 /// A missing source is allowed. A lost, repeated or unread source is not an absent one.
 /// This guard precedes both fork decisions and ordinary routing after removing resend authority on closed keys.
 #[cfg_attr(verus_keep_ghost, verus_spec(whole => ensures
+    whole == whole_status_spec(count, error, detail, reply),
     whole == (count == (if error { 1usize } else { 0usize }) && detail == reply),
 ))]
 pub(super) fn whole_status(count: usize, error: bool, detail: bool, reply: bool) -> bool {

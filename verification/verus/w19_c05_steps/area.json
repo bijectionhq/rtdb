@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/database/src/place_census.rs",
     "rust/crates/adapter-api/src/status/verdict.rs",
+    "rust/crates/adapter-api/src/status/admission.rs",
     "rust/crates/adapter-api/src/founder.rs",
     "rust/crates/plan/src/backfill.rs",
     "rust/crates/columnar/src/arguments.rs",
@@ -28,6 +29,20 @@
     "proof::verdict_step::judged": "rust/crates/adapter-api/src/status/verdict/step.rs",
     "proof::verdict_step::project": "rust/crates/adapter-api/src/status/verdict/step.rs",
     "proof::verdict_step::final_request": "rust/crates/adapter-api/src/status/verdict/step.rs",
+    "proof::status_admission::whole_status": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::status_route": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::receipt_position": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::may_settle": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::priority": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::fork_body": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::metadata_only": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::key_failure": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::effect": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::an_unread_source_never_silently_disappears": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::unsettled_write_never_takes_the_detail": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::missing_key_is_decisive_only_for_the_read": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::a_detail_without_nonapplication_cannot_decide": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::laws::header_owns_the_receipt": "verification/verus/w19_c05_steps/laws.rs",
     "proof::laws::a_final_request_needs_an_unrecorded_writer_verdict": "verification/verus/w19_c05_steps/laws.rs",
     "proof::laws::a_founder_raise_at_the_last_revision_can_only_replay": "verification/verus/w19_c05_steps/laws.rs",
     "proof::backfill_span::missing_means_backfill": "rust/crates/plan/src/backfill_span.rs",
@@ -105,6 +120,51 @@
     "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
   },
   "controls": {
+    "ignore_status_header_multiplicity": {
+      "defect": "A repeated metadata header disappears after the first decode.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"count == (if error { 1 } else { 0 }) && detail == reply","replace":"(count > 0) == error && detail == reply"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"whole_status","category":"postcondition not satisfied"}]
+    },
+    "unsettled_write_backs_off": {
+      "defect": "A write after handoff takes the generic read unavailability path.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"let read_unavailable = no_effect && error.unavailable","replace":"let read_unavailable = error.unavailable"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"status_route","category":"postcondition not satisfied"}]
+    },
+    "receipt_absence_replaced_by_body": {
+      "defect": "An explicit absence in metadata falls through to the detail position.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"fn receipt_position(metadata: Option<Option<u64>>, body: Option<u64>) -> Option<u64> {\n    match metadata { Some(position) => position, None => body }","replace":"fn receipt_position(metadata: Option<Option<u64>>, body: Option<u64>) -> Option<u64> {\n    match metadata { Some(Some(p)) => Some(p), _ => body }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"receipt_position","category":"postcondition not satisfied"}]
+    },
+    "project_an_unresolved_effect": {
+      "defect": "An unresolved effect settles on an open key.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"fn may_settle(closed: bool, unresolved: bool) -> bool {\n    !closed && !unresolved","replace":"fn may_settle(closed: bool, unresolved: bool) -> bool {\n    !closed"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"may_settle","category":"postcondition not satisfied"}]
+    },
+    "ignore_closed_detail": {
+      "defect": "A closed detail cannot remove resend authority.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"fn priority(metadata_closed: bool, detail_closed: bool, read: bool, deadline: bool) -> Priority {\n    if metadata_closed {\n        Priority::Metadata\n    } else if detail_closed {","replace":"fn priority(metadata_closed: bool, detail_closed: bool, read: bool, deadline: bool) -> Priority {\n    if metadata_closed {\n        Priority::Metadata\n    } else if detail_closed && read {"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"priority","category":"postcondition not satisfied"}]
+    },
+    "fork_without_detail": {
+      "defect": "Decisive metadata alone authorizes a nondecisive fork detail.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"fn fork_body(decides: bool, metadata: Option<bool>) -> bool {\n    decides && match metadata","replace":"fn fork_body(decides: bool, metadata: Option<bool>) -> bool {\n    decides || match metadata"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"fork_body","category":"postcondition not satisfied"}]
+    },
+    "discard_intrinsic_metadata_kind": {
+      "defect": "Only a feature flag can now protect the metadata reason.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"fn metadata_only(feature: bool, intrinsic: bool) -> bool {\n    feature || intrinsic","replace":"fn metadata_only(feature: bool, intrinsic: bool) -> bool {\n    feature"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"metadata_only","category":"postcondition not satisfied"}]
+    },
+    "expire_unverifiable_key": {
+      "defect": "An unverifiable key loses its receipt position and appears expired.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"fn key_failure(unverifiable: bool, elsewhere: bool, closed: bool) -> KeyFailure {\n    if unverifiable {\n        KeyFailure::Unverifiable","replace":"fn key_failure(unverifiable: bool, elsewhere: bool, closed: bool) -> KeyFailure {\n    if unverifiable {\n        KeyFailure::Expired"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"key_failure","category":"postcondition not satisfied"}]
+    },
+    "definite_nonapplication_loses_precedence": {
+      "defect": "A discarded fork overrides explicit nonapplication.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"fn effect(not_applied: bool, discarded: bool, decides_fork: bool) -> Effect {\n    if not_applied {","replace":"fn effect(not_applied: bool, discarded: bool, decides_fork: bool) -> Effect {\n    if not_applied && !discarded {"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"effect","category":"postcondition not satisfied"}]
+    },
     "census_cap_loses_valid_time": {
       "defect": "A cap with a valid time is stamped like a cap without one.",
       "mutate": [
