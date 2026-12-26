@@ -242,10 +242,13 @@ impl OwnerFeedPort {
         }, authorized_pool, Arc::clone(&opener), origin, None).await?;
         let labels = port.check_interest(&opener).await?;
         let (interests, _) = decoded.interests.admit(labels);
-        let mut tables = interests.tables();
-        let first = tables.next();
-        let single = first.is_some() && tables.next().is_none();
-        if !owner_feed_scope_matches_table(single, first == Some(&port.scope.table)) {
+        let matches = {
+            let mut tables = interests.tables();
+            let first = tables.next();
+            let single = first.is_some() && tables.next().is_none();
+            owner_feed_scope_matches_table(single, first == Some(&port.scope.table))
+        };
+        if !matches {
             return Err(invalid_owner_feed());
         }
         let snapshot = port.capture_for_time(request.after, request.through, false).await?;

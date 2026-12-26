@@ -156,7 +156,7 @@ impl RootImage {
                 }),
             }).collect(),
             registers: self.schema_page.registers.as_ref().clone(),
-            next_oid: root_step::schema_next_oid_or_max(schema.next_oid()),
+            next_oid: root_step::schema_next_oid_or_max(schema.next_oid().ok()),
             schemas: schema.allocated_schemas().map(|(schema, oid)| (schema.clone(), oid)).collect(),
             definitions: schema.definitions().map(|(key, held)| (key.clone(), held.clone())).collect(),
             index_declarations: schema.index_declarations().cloned().collect(),

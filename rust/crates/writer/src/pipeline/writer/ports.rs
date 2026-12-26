@@ -439,8 +439,8 @@ impl WriterControl {
     }
 
     async fn exec_read_cut_opening(
-        db: &mut WriterCore, position: Lsn, parked: Option<DatabaseLog>,
-    ) -> Result<Option<rtdb_log::CutOpening>> {
+        db: &mut WriterCore, position: u64, parked: Option<Box<DatabaseLog>>,
+    ) -> Result<Option<crate::cut_evidence::CutOpening>> {
         let view = db.write_view();
         match ports_step::cut_opening_source(parked.is_some()) {
             ports_step::CutOpeningSource::Parked => match &parked {
@@ -526,20 +526,21 @@ impl WriterControl {
 
     async fn exec_erasure_and_seat_ops(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ReadMasks(reply) => finish(db, status, reply, db.erasure().read_masks().await),
-            Self::ObserveHead(reply) => finish(db, status, reply, db.seat_status().observe_head().await),
+            Self::ReadMasks(reply) => { let r = db.erasure().read_masks().await; finish(db, status, reply, r); }
+            Self::ObserveHead(reply) => { let r = db.seat_status().observe_head().await; finish(db, status, reply, r); }
             Self::Roll(reply) => {
                 let result = db.seat_lifecycle().roll().await;
                 finish(db, status, reply, result);
             }
             Self::SealParked { parked, standing, reply } => {
-                finish(db, status, reply, db.seat_lifecycle().seal_parked_under(parked, standing).await);
+                let r = db.seat_lifecycle().seal_parked_under(parked, standing).await;
+                finish(db, status, reply, r);
             }
             Self::RestoreCapTime { version, reply } => {
                 let result = db.fork_history().restore_cap_time(version).await;
                 finish(db, status, reply, result);
             }
-            Self::RaiseFloor { requested, reply } => finish(db, status, reply, db.raise_floor(requested).await),
+            Self::RaiseFloor { requested, reply } => { let r = db.raise_floor(requested).await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -547,12 +548,12 @@ impl WriterControl {
 
     async fn exec_window_and_masks(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::SetHistoryWindow { window, reply } => finish(db, status, reply, db.set_history_window(window).await),
-            Self::EditCensusRegister { declaration, reply } => finish(db, status, reply, db.edit_census_register(declaration).await),
-            Self::ApplyLineageMasks(reply) => finish(db, status, reply, db.apply_lineage_masks().await),
-            Self::FinishErases(reply) => finish(db, status, reply, db.erasure_work().finish_erases().await),
-            Self::SettleHoldLease(reply) => finish(db, status, reply, db.settle_hold_lease().await),
-            Self::SettleLeftHold(reply) => finish(db, status, reply, db.settle_left_family_hold().await),
+            Self::SetHistoryWindow { window, reply } => { let r = db.set_history_window(window).await; finish(db, status, reply, r); }
+            Self::EditCensusRegister { declaration, reply } => { let r = db.edit_census_register(declaration).await; finish(db, status, reply, r); }
+            Self::ApplyLineageMasks(reply) => { let r = db.apply_lineage_masks().await; finish(db, status, reply, r); }
+            Self::FinishErases(reply) => { let r = db.erasure_work().finish_erases().await; finish(db, status, reply, r); }
+            Self::SettleHoldLease(reply) => { let r = db.settle_hold_lease().await; finish(db, status, reply, r); }
+            Self::SettleLeftHold(reply) => { let r = db.settle_left_family_hold().await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -581,17 +582,18 @@ impl WriterControl {
                 let result = Self::exec_due_report(db, disposition).await;
                 finish(db, status, reply, result);
             }
-            Self::ReclaimKeys(reply) => finish(db, status, reply, db.erasure_work().reclaim_keys().await),
+            Self::ReclaimKeys(reply) => { let r = db.erasure_work().reclaim_keys().await; finish(db, status, reply, r); }
             Self::ReplaceDamagedRoot { damaged, reply } => {
-                finish(db, status, reply, db.erasure_work().replace_damaged_root(damaged).await);
+                let r = db.erasure_work().replace_damaged_root(damaged).await;
+                finish(db, status, reply, r);
             }
-            Self::SettledHead(reply) => finish(db, status, reply, db.write_view().settled_frame().await),
+            Self::SettledHead(reply) => { let r = db.write_view().settled_frame().await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
     }
 
-    async fn exec_release_pin(db: &mut WriterCore, status: &Observations, name: &str, reply: oneshot::Sender<Result<bool>>) {
+    async fn exec_release_pin(db: &mut WriterCore, status: &Observations, name: &str, reply: oneshot::Sender<Result<()>>) {
         // Once queued, the writer owns the close even if the RPC
         // disappears. Publish the observation before answering.
         let result = db.forks().release_pin(name).await;
@@ -604,16 +606,19 @@ impl WriterControl {
     async fn exec_pins_and_open(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::PinTime { name, time, expires, reply } => {
-                finish(db, status, reply, db.forks().pin_time(&name, time, expires).await);
+                let r = db.forks().pin_time(&name, time, expires).await;
+                finish(db, status, reply, r);
             }
             Self::ReleasePin { name, reply } => Self::exec_release_pin(db, status, &name, reply).await,
             Self::RefusePinRequest { transaction_key, reply } => {
-                finish(db, status, reply, db.forks().refuse_pin_request(&transaction_key).await);
+                let r = db.forks().refuse_pin_request(&transaction_key).await;
+                finish(db, status, reply, r);
             }
-            Self::Look { log, head, reply } => finish(db, status, reply, db.seat_lifecycle().look(*log, *head).await),
-            Self::OpenWriter { won, reply } => finish(db, status, reply, db.seat_lifecycle().open_writer(*won).await),
+            Self::Look { log, head, reply } => { let r = db.seat_lifecycle().look(*log, *head).await; finish(db, status, reply, r); }
+            Self::OpenWriter { won, reply } => { let r = db.seat_lifecycle().open_writer(*won).await; finish(db, status, reply, r); }
             Self::OpenWriterWithGrant { won, grant, reply } => {
-                finish(db, status, reply, db.seat_lifecycle().open_writer_with_grant(*won, grant).await);
+                let r = db.seat_lifecycle().open_writer_with_grant(*won, grant).await;
+                finish(db, status, reply, r);
             }
             other => return Some(other),
         }
@@ -626,9 +631,9 @@ impl WriterControl {
                 let result = db.writes().tx_status(&key).await;
                 finish(db, status, reply, result);
             }
-            Self::SeatGrant(reply) => finish(db, status, reply, Ok(db.seat_lifecycle().seat_grant())),
-            Self::Tenure { epoch, reply } => finish(db, status, reply, db.seat_status().tenure(epoch).await),
-            Self::Restrict { narrowing, reply } => finish(db, status, reply, db.seat_lifecycle().restrict(narrowing)),
+            Self::SeatGrant(reply) => { let r = Ok(db.seat_lifecycle().seat_grant()); finish(db, status, reply, r); }
+            Self::Tenure { epoch, reply } => { let r = db.seat_status().tenure(epoch).await; finish(db, status, reply, r); }
+            Self::Restrict { narrowing, reply } => { let r = db.seat_lifecycle().restrict(narrowing); finish(db, status, reply, r); }
             Self::SettleEquivocation(reply) => finish(db, status, reply, Ok(())),
             Self::ReadFresh { probe, reply } => {
                 db.seat_lifecycle().read_fresh(probe);
@@ -641,13 +646,14 @@ impl WriterControl {
 
     async fn exec_refresh_and_roots(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::Refresh(reply) => finish(db, status, reply, db.refresh().await),
-            Self::LoadBirthRoot(reply) => finish(db, status, reply, db.forks().load_birth_root().await),
-            Self::LoadNewestRoot(reply) => finish(db, status, reply, db.forks().load_newest_root().await),
+            Self::Refresh(reply) => { let r = db.refresh().await; finish(db, status, reply, r); }
+            Self::LoadBirthRoot(reply) => { let r = db.forks().load_birth_root().await; finish(db, status, reply, r); }
+            Self::LoadNewestRoot(reply) => { let r = db.forks().load_newest_root().await; finish(db, status, reply, r); }
             Self::DropParkedHistory { log, segment, coverage, reply } => {
-                finish(db, status, reply, db.write_view().drop_parked_history(&log, &segment, &coverage).await);
+                let r = db.write_view().drop_parked_history(&log, &segment, &coverage).await;
+                finish(db, status, reply, r);
             }
-            Self::PendingLineageMasks(reply) => finish(db, status, reply, db.pending_lineage_masks().await),
+            Self::PendingLineageMasks(reply) => { let r = db.pending_lineage_masks().await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -656,7 +662,8 @@ impl WriterControl {
     async fn exec_fork_births(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::ColdForkPoint { child, from, reply } => {
-                finish(db, status, reply, db.forks().cold_fork_point(child, from).await);
+                let r = db.forks().cold_fork_point(child, from).await;
+                finish(db, status, reply, r);
             }
             Self::FilteredBirth { child, origin, window, filter, cut, staging, terms, reply } => {
                 let result = db.forks().filtered_birth(child, &origin, window, &filter, cut, staging.as_ref(), terms).await;
@@ -678,13 +685,16 @@ impl WriterControl {
     async fn exec_restore_queries(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::ResolveRestoreTime { log, observed, time, reply } => {
-                finish(db, status, reply, db.fork_history().resolve_restore_time(&log, &observed, time).await);
+                let r = db.fork_history().resolve_restore_time(&log, &observed, time).await;
+                finish(db, status, reply, r);
             }
             Self::RecordedHeadRestore { log, retry, reply } => {
-                finish(db, status, reply, db.fork_history().visible_stamped_head(&log, retry).await);
+                let r = db.fork_history().visible_stamped_head(&log, retry).await;
+                finish(db, status, reply, r);
             }
             Self::RecordedRestore { log, retry, reply } => {
-                finish(db, status, reply, db.fork_history().visible_restore(&log, retry).await);
+                let r = db.fork_history().visible_restore(&log, retry).await;
+                finish(db, status, reply, r);
             }
             Self::RestoreColdCut { log, to, expected, scope, custody_edep, standing, reply } => {
                 let result = db.forks().restore_cold_cut(&log, to, expected, scope, custody_edep, standing).await;
@@ -698,16 +708,20 @@ impl WriterControl {
     async fn exec_restore_mutations(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::SettleStandingRestore { log, standing, reply } => {
-                finish(db, status, reply, db.forks().settle_standing_restore(&log, standing).await);
+                let r = db.forks().settle_standing_restore(&log, standing).await;
+                finish(db, status, reply, r);
             }
             Self::GiveUpLostRestore { log, evidence, reply } => {
-                finish(db, status, reply, db.forks().give_up_lost_restore(&log, &evidence).await);
+                let r = db.forks().give_up_lost_restore(&log, &evidence).await;
+                finish(db, status, reply, r);
             }
             Self::GiveUpRefusedRestore { log, retry, reply } => {
-                finish(db, status, reply, db.forks().give_up_refused_restore(&log, retry).await);
+                let r = db.forks().give_up_refused_restore(&log, retry).await;
+                finish(db, status, reply, r);
             }
             Self::RestoreCold { log, time, expected, reply } => {
-                finish(db, status, reply, db.forks().restore_cold(&log, time, expected).await);
+                let r = db.forks().restore_cold(&log, time, expected).await;
+                finish(db, status, reply, r);
             }
             other => return Some(other),
         }
@@ -716,12 +730,14 @@ impl WriterControl {
 
     async fn exec_census_and_retention(self, db: &mut WriterCore, status: &Observations) {
         match self {
-            Self::RecordedCensusAt { time, reply } => finish(db, status, reply, db.recorded_census_at(time).await),
+            Self::RecordedCensusAt { time, reply } => { let r = db.recorded_census_at(time).await; finish(db, status, reply, r); }
             Self::ConfirmRecordedMasks { recorded, reply } => {
-                finish(db, status, reply, db.confirm_recorded_masks(recorded).await);
+                let r = db.confirm_recorded_masks(recorded).await;
+                finish(db, status, reply, r);
             }
             Self::RetentionFloor { witnessed, reply } => {
-                finish(db, status, reply, db.fork_history().retention_floor(witnessed).await);
+                let r = db.fork_history().retention_floor(witnessed).await;
+                finish(db, status, reply, r);
             }
             _ => {}
         }
@@ -738,9 +754,10 @@ impl AfterCutControl {
 
     async fn exec_publications(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ExpireIndexStage { permit, reply } => finish(db, status, reply, permit.execute(db).await),
+            Self::ExpireIndexStage { permit, reply } => { let r = permit.execute(db).await; finish(db, status, reply, r); }
             Self::RedeemConflict { epoch, conflict, deadline, reply } => {
-                finish(db, status, reply, db.redeem_local_conflict(epoch, conflict, deadline).await);
+                let r = db.redeem_local_conflict(epoch, conflict, deadline).await;
+                finish(db, status, reply, r);
             }
             Self::StagePart { admission, id, key, expected, body, visibility, reply } => {
                 let staging_limit = db.options.staging_stock_bytes;
@@ -756,7 +773,8 @@ impl AfterCutControl {
                 finish(db, status, reply.into_reply(), result);
             }
             Self::AbandonParts { admission, id, manifest, reply } => {
-                finish(db, status, reply, db.abandon_publication(admission, &id, manifest).await);
+                let r = db.abandon_publication(admission, &id, manifest).await;
+                finish(db, status, reply, r);
             }
             other => return Some(other),
         }
@@ -768,11 +786,11 @@ impl AfterCutControl {
         db: &mut WriterCore,
         child: Uuid,
         from: ForkFrom,
-        window: Option<HistoryWindow>,
-        selection: Option<(ForkFilter, ForkCut)>,
-        staging: Option<StagingLimits>,
-        terms: rtdb_typed::submit::ForkTerms,
-    ) -> Result<ForkImage> {
+        window: Option<Duration>,
+        selection: Option<(ForkFilter, Cut)>,
+        staging: Option<WritingForkStaging>,
+        terms: rtdb_history::lineage::BirthTerms,
+    ) -> Result<ColdImage> {
         let mut forks = db.forks();
         let origin = forks.fork_root(child, from).await?;
         let window = match window { Some(window) => window, None => origin.point.window };
@@ -788,11 +806,13 @@ impl AfterCutControl {
     async fn exec_lifecycle(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::AdapterHandoff { from_epoch, reply } => {
-                finish(db, status, reply, db.seat_lifecycle().adapter_handoff(from_epoch).await);
+                let r = db.seat_lifecycle().adapter_handoff(from_epoch).await;
+                finish(db, status, reply, r);
             }
-            Self::Withdraw(reply) => finish(db, status, reply, Ok(db.seat_lifecycle().withdraw().await)),
+            Self::Withdraw(reply) => { let r = Ok(db.seat_lifecycle().withdraw().await); finish(db, status, reply, r); }
             Self::ParkCold { certify, reply } => {
-                finish(db, status, reply, db.seat_lifecycle().park_cold_with(certify.as_deref()).await);
+                let r = db.seat_lifecycle().park_cold_with(certify.as_deref()).await;
+                finish(db, status, reply, r);
             }
             Self::ForkImage { child, from, window, selection, staging, terms, reply } => {
                 let result = Self::exec_fork_image(db, child, from, window, selection, staging, terms).await;
@@ -805,10 +825,10 @@ impl AfterCutControl {
 
     async fn exec_forks_and_restore(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ForkRoot { child, from, reply } => finish(db, status, reply, db.forks().fork_root(child, from).await),
-            Self::PinForkRoot { time, reply } => finish(db, status, reply, db.forks().fork_point(time).await),
-            Self::RetainedRoot { at, reply } => finish(db, status, reply, db.forks().retained_root(at).await),
-            Self::RestoreTo { time, reply } => finish(db, status, reply, db.forks().restore_to(time).await),
+            Self::ForkRoot { child, from, reply } => { let r = db.forks().fork_root(child, from).await; finish(db, status, reply, r); }
+            Self::PinForkRoot { time, reply } => { let r = db.forks().fork_point(time).await; finish(db, status, reply, r); }
+            Self::RetainedRoot { at, reply } => { let r = db.forks().retained_root(at).await; finish(db, status, reply, r); }
+            Self::RestoreTo { time, reply } => { let r = db.forks().restore_to(time).await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -817,12 +837,13 @@ impl AfterCutControl {
     async fn exec_jobs(self, db: &mut WriterCore, status: &Observations) {
         match self {
             Self::ForkScan(reply) => send_reply(reply, db.flush_writer().fork_scan()),
-            Self::MaterializeFork(prepared, reply) => finish(db, status, reply, db.flush_writer().materialize_fork(*prepared).await),
-            Self::JobCheckpoint(reply) => finish(db, status, reply, db.flush_writer().job_checkpoint().await),
+            Self::MaterializeFork(prepared, reply) => { let r = db.flush_writer().materialize_fork(*prepared).await; finish(db, status, reply, r); }
+            Self::JobCheckpoint(reply) => { let r = db.flush_writer().job_checkpoint().await; finish(db, status, reply, r); }
             Self::DropJobSegments(epoch, evidence, reply) => {
-                finish(db, status, reply, db.flush_writer().drop_prepared_segments(epoch, *evidence).await);
+                let r = db.flush_writer().drop_prepared_segments(epoch, *evidence).await;
+                finish(db, status, reply, r);
             }
-            Self::InstallJobRoot(image, reply) => finish(db, status, reply, db.flush_writer().install_job_root(*image).await),
+            Self::InstallJobRoot(image, reply) => { let r = db.flush_writer().install_job_root(*image).await; finish(db, status, reply, r); }
             _ => {}
         }
     }

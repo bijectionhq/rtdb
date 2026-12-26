@@ -413,7 +413,7 @@ fn project_lineage_mask(meta: Option<&DbHead>, mask: Option<Arc<LineageErasures>
 }
 
 fn table_erase_witness(
-    tries: &TableTries, mask: Option<&Arc<LineageErasures>>, ancestors: &[rtdb_fold_core::erasure::LineageStep],
+    tries: &TableTries, mask: Option<&Arc<LineageErasures>>, ancestors: &[rtdb_fold_core::ancestry::Ancestor],
 ) -> Option<Version> {
     let (Some(witness), Some(_)) = (tries.last_erase(), oldest_tainted(tries)) else { return None };
     mask.is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)).then_some(witness)

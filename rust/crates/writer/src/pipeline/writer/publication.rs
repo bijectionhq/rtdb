@@ -671,7 +671,7 @@ impl WriterCore {
     }
 
     async fn build_publish_request(
-        &self, directory: &crate::publication::Directory<'_, PublicationPages>,
+        &self, directory: &crate::publication::Directory<'_>,
         current: &rtdb_tx::transact::HeadState, call: &PublishCall<'_>, terms: PublishTerms,
     ) -> Result<GuardedWrite> {
         let &PublishCall { admission, id, manifest, tail, within, custody_edep, ref client_admission_tag, .. } = call;

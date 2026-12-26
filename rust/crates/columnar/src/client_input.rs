@@ -139,7 +139,7 @@ fn a_local_time_outside_the_calendar_is_refused_at_every_door() {
         assert_eq!(crate::read_value(&item, cells.as_ref(), 0).unwrap(), Value::Null);
         assert_eq!(crate::read_value(&item, cells.as_ref(), 1).unwrap_err().code, INVALID_DATE);
         let list = arrow_array::ListArray::new(Arc::clone(&item), arrow_buffer::OffsetBuffer::from_lengths([2]), Arc::clone(&cells), None);
-        let field = Field::new("list", list.data_type().clone(), true);
+        let field = Field::new("list", arrow_array::Array::data_type(&list).clone(), true);
         assert_eq!(crate::read_value(&field, &list, 0).unwrap_err().code, INVALID_DATE);
         assert_eq!(rtdb_value::list_value::ListValue::from_scalar_arrow(item, cells).unwrap_err().code, INVALID_DATE);
         assert_eq!(columns(outside, None), [Err(INVALID_DATE), Err(INVALID_DATE)]);

@@ -382,7 +382,7 @@ impl GroupPlan {
         }
     }
 
-    fn time_write(&self, table: &TableName, place: crate::bound::timeline::Place, node: Option<crate::bound::timeline::Node>) -> Write {
+    fn time_write(&self, table: &TableName, place: crate::bound::timeline::Place, node: Option<&crate::bound::timeline::Node>) -> Write {
         match node {
             Some(node) => bound::time_row(&self.ledger, place, node).into(),
             None => Ended::Time.write(table.clone(), self.ledger.time_key(place)),
@@ -679,7 +679,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
     fn earlier_staged(&self, changed: &TableName) -> Result<Vec<StagedIndex>, Refusal> {
         // A seed this batch begins counts no row yet.
         Ok(self.staged(changed)?.iter()
-            .filter(|stage| stage.seed.is_some_and(|gen| bounds_step::seed_from_earlier_batch(true, gen, self.position)))
+            .filter(|stage| stage.seed.is_some_and(|generation| bounds_step::seed_from_earlier_batch(true, generation, self.position)))
             .cloned().collect())
     }
 
@@ -1216,7 +1216,7 @@ pub(super) fn reclaim<V: Predecessor>(view: &AtCommit<'_, V>, rows: &[LedgerRow]
 
 fn apply_credit_netting(
     account: &mut BoundRow, bound: &mut Held, owner: u64, block: &BlockRow, delta: i128,
-) -> Result<i128, Unread> {
+) -> Result<i64, Unread> {
     let credit = account.credits.get(&owner).copied().unwrap_or(0);
     if !movement::agrees(account.stores(owner, block).is_some(), account.mode == Mode::Exact, block.headroom, credit, block.spent) {
         return Err(contradicts(&bound::bound_blocks_table().table).into());
@@ -1237,7 +1237,7 @@ fn apply_credit_netting(
 }
 
 fn settle_judged_delta<S: StoredRows>(
-    view: &S, key: &LedgerKey, bound: &mut Held, account: &BoundRow, owner: u64, block: BlockRow, delta: i128,
+    view: &S, key: &LedgerKey, bound: &mut Held, account: &BoundRow, owner: u64, block: BlockRow, delta: i64,
 ) -> Result<(), Unread> {
     let mut others = None;
     loop {

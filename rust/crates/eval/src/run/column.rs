@@ -380,7 +380,7 @@ impl ProgramRun<'_> {
     fn eval_vector_text_score_node(
         &mut self,
         column: rtdb_plan::ColumnId,
-        analyzer: &str,
+        analyzer: &'static str,
         args: &[ProgramNode],
         batch: &ColumnBatch,
         mask: &RowMask,
@@ -553,7 +553,7 @@ impl ProgramRun<'_> {
     }
 
     fn eval_vector_unary_array(
-        &self,
+        &mut self,
         op: UnaryOp,
         bound: Option<&BoundOperator<1>>,
         input: BatchValue,
@@ -638,7 +638,7 @@ impl ProgramRun<'_> {
     }
 
     fn eval_binary_arrow_fast_path(
-        &self,
+        &mut self,
         op: BinaryOp,
         predicate: bool,
         bound: &BoundOperator<2>,

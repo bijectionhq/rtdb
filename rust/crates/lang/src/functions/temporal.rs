@@ -325,7 +325,7 @@ fn date_trunc_zone(args: &[Value], source: &Value, ctx: &EvalContext<'_>) -> Res
     }
 }
 
-fn trunc_first_day(year: i64, month: u8) -> Result<CivilDateTime> {
+fn trunc_first_day(year: i64, month: u32) -> Result<CivilDateTime> {
     CivilDate::from_ymd(i32::try_from(year).map_err(|_| overflow())?, month, 1).map(CivilDateTime::midnight)
 }
 
@@ -342,7 +342,7 @@ fn trunc_week_field(local: CivilDateTime, source: &Value) -> Result<CivilDateTim
     Ok(CivilDateTime::midnight(local.date().plus_days(-back)?))
 }
 
-fn trunc_year_scale_field(field: TemporalField, year: i32, month: u8) -> Result<Option<CivilDateTime>> {
+fn trunc_year_scale_field(field: TemporalField, year: i32, month: u32) -> Result<Option<CivilDateTime>> {
     use TemporalField as F;
     match field {
         F::Millennium => trunc_first_day(age_start(year, 1_000), 1).map(Some),
@@ -565,14 +565,14 @@ fn age_type(args: &[LogicalType]) -> Result<LogicalType> {
 
 fn compute_age_parts(end: CivilDateTime, start: CivilDateTime) -> Result<(i32, i32, i64)> {
     let ((ey, em, ed), (sy, sm, sd)) = (end.date().ymd(), start.date().ymd());
-    let (before_year, before_month) = temporal_step::age_prev_month(ey, em);
+    let (before_year, before_month) = temporal_step::age_prev_month(ey, em as u8);
     let Age { months, days, nanos: clock } = age(Apart {
         months: (i64::from(ey) - i64::from(sy)) * 12 + i64::from(em) - i64::from(sm),
         start_day: i64::from(sd),
         end_day: i64::from(ed),
         // Both clocks are less than a day.
         clock: end.nano_of_day() as i64 - start.nano_of_day() as i64,
-        month_before: i64::from(CivilDate::month_length(before_year, before_month)),
+        month_before: i64::from(CivilDate::month_length(before_year, u32::from(before_month))),
         end_month: i64::from(CivilDate::month_length(ey, em)),
     });
     Ok((i32::try_from(months).map_err(|_| overflow())?, i32::try_from(days).map_err(|_| overflow())?, clock))

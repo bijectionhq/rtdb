@@ -1409,7 +1409,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             Some(alias) => identifier(&alias.name).normalized(),
             None => binding.name.table.table.clone(),
         };
-        let mut visible = match alias.filter(|a| !a.columns.is_empty()) {
+        let mut visible: Vec<String> = match alias.filter(|a| !a.columns.is_empty()) {
             Some(alias) => alias.columns.iter().map(|column| identifier(column).normalized()).collect(),
             None => binding.columns.keys().cloned().collect(),
         };

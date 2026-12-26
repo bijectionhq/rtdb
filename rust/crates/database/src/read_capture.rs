@@ -551,7 +551,7 @@ async fn open<'a>(
     Ok(opened)
 }
 
-fn floor_held_flags(checked: FloorHeld) -> (bool, bool, bool, Option<Anomaly>) {
+fn floor_held_flags(checked: FloorHeld<Anomaly>) -> (bool, bool, bool, Option<Anomaly>) {
     match checked {
         FloorHeld::Held => (true, false, false, None),
         FloorHeld::Undone(err) => (false, true, false, Some(err)),

@@ -510,7 +510,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     fn check_reaction_layout_witness(
         &self,
         request: &super::super::AdapterSubmission,
-        witness: &super::super::LayoutWitness,
+        witness: &crate::model::LayoutWitness,
     ) -> WitnessCheck {
         let view = self.view;
         let at = head(view).cut.through;
@@ -531,7 +531,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         request: &super::super::AdapterSubmission,
         def: &Defined,
         predicate: &Predicate,
-        since: u64,
+        since: Option<Version>,
         assigned: Option<Timestamp>,
     ) -> Result<Option<Predicate>> {
         use std::collections::btree_map::Entry;
@@ -915,6 +915,33 @@ impl ViewPredecessor<'_, '_> {
     fn awaits(&self) -> Anomaly {
         self.awaited.get_or_init(rtdb_erase_ledger::erase_ledger::unit_not_known).clone()
     }
+
+    fn select_family_hold_version<'a>(
+        &self,
+        issuer: [u8; 16],
+        lookup: &FamilyLookup,
+        version: &'a adapter::FamilyHoldVersion,
+        seen: &mut BTreeMap<([u8; 16], (TableName, Vec<u8>, rtdb_typed::submit::VersionAt)), (&'a Option<typed::Row>, Option<&'a str>)>,
+        selected: &mut Vec<adapter::FamilyHoldVersion>,
+    ) -> std::result::Result<(), Refusal> {
+        let key = (version.source.table.clone(), version.source.key.clone(), version.source.version);
+        let image = (&version.source.row, version.label_column.as_deref());
+        let own = (version.database.0 == issuer).then(|| lookup.local.get(&key).and_then(|at| self.unit_versions.get(*at))).flatten()
+            .map(|local| (&local.row, self.label_column(&version.source.table)) == image);
+        let slot = (version.database.0, key);
+        let prior = seen.get(&slot).map(|prior| *prior == image);
+        match copied(own, prior, version.presence == adapter::CopyPresence::Absent) {
+            Copied::Contradicted => return Err(Refusal::EvidenceUnavailable),
+            Copied::Held => {}
+            Copied::Taken { local } => {
+                seen.insert(slot, image);
+                // §2.10-H.15.7: a pre-copied version that is also the issuer's own is judged here once, and copied by neither path.
+                let presence = if local { adapter::CopyPresence::PresentLocal } else { version.presence };
+                selected.push(adapter::FamilyHoldVersion { presence, ..version.clone() });
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Predecessor for ViewPredecessor<'_, '_> {
@@ -1051,33 +1078,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn erases_in_parts(&self) -> bool { true }
-
-    fn select_family_hold_version<'a>(
-        &self,
-        issuer: Uuid,
-        lookup: &FamilyLookup,
-        version: &'a adapter::FamilyHoldVersion,
-        seen: &mut BTreeMap<(Uuid, (TableName, Vec<u8>, Version)), (&'a Option<typed::Row>, Option<&'a str>)>,
-        selected: &mut Vec<adapter::FamilyHoldVersion>,
-    ) -> std::result::Result<(), Refusal> {
-        let key = (version.source.table.clone(), version.source.key.clone(), version.source.version);
-        let image = (&version.source.row, version.label_column.as_deref());
-        let own = (version.database.0 == issuer).then(|| lookup.local.get(&key).and_then(|at| self.unit_versions.get(*at))).flatten()
-            .map(|local| (&local.row, self.label_column(&version.source.table)) == image);
-        let slot = (version.database.0, key);
-        let prior = seen.get(&slot).map(|prior| *prior == image);
-        match copied(own, prior, version.presence == adapter::CopyPresence::Absent) {
-            Copied::Contradicted => return Err(Refusal::EvidenceUnavailable),
-            Copied::Held => {}
-            Copied::Taken { local } => {
-                seen.insert(slot, image);
-                // §2.10-H.15.7: a pre-copied version that is also the issuer's own is judged here once, and copied by neither path.
-                let presence = if local { adapter::CopyPresence::PresentLocal } else { version.presence };
-                selected.push(adapter::FamilyHoldVersion { presence, ..version.clone() });
-            }
-        }
-        Ok(())
-    }
 
     fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> std::result::Result<Vec<adapter::FamilyHoldVersion>, Refusal> {
         let versions = self.hold_family.as_deref().ok_or(Refusal::EvidenceUnavailable)?;

@@ -732,18 +732,18 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             Ended::TooLarge => return Err(exceeded()),
         };
         if room == Some(None) { return Err(exceeded()); }
-        let resume = self.finish_resume_cursor(&hits, stop, more);
+        let resume = Self::finish_resume_cursor(self.cut, self.generation, self.ranking, &hits, stop, more);
         Ok(RankedPage { rows: hits.into_iter().map(|hit| (hit.row, hit.position.score)).collect(), resume, footprint: final_footprint, meta })
     }
 
     fn finish_resume_cursor(
-        &self, hits: &[Hit<Place, (Row, R)>], stop: Option<Place>, more: bool,
+        cut: Cut, generation: [u8; 32], ranking: [u8; 32], hits: &[Hit<Place, (Row, R)>], stop: Option<Place>, more: bool,
     ) -> Option<RankedCursor> {
         let resume = if more { hits.last().map(|hit| &hit.position) } else { stop.as_ref() };
         resume.map(|position| RankedCursor {
-            cut: self.cut,
-            generation: self.generation,
-            ranking: position.binding(self.generation, self.ranking),
+            cut,
+            generation,
+            ranking: position.binding(generation, ranking),
             position: (**position).clone(),
         })
     }

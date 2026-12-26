@@ -347,7 +347,7 @@ impl<F: PartitionFilter> FilteredScan<F> {
     }
 
     async fn evaluate_group_filter<W: ScanEvaluator<Filter = F>>(
-        &self, scan: &PartitionScan<W>, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
+        &self, scan: &mut PartitionScan<W>, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
     ) -> Result<(PredicateSelection, Option<ColumnBatch>)> {
         let filter = &self.filter;
         let memory = scan.read.evaluator.memory();
@@ -721,10 +721,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
     #[allow(clippy::too_many_arguments)]
     async fn open_selected_tries(
-        &self,
+        &mut self,
         selected: &[usize],
         tries: &[&CatalogTrie],
-        slug: Option<&String>,
+        slug: Option<&rtdb_format::table_keys::TableSlug>,
         live_segment_count: usize,
         zone_map_query: &rtdb_format::zone_map::ZoneMapQuery,
         predicate_test: &PageTest,
@@ -757,24 +757,25 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             self.initialized = true;
             return Ok(());
         }
-        let execution = &self.read.evaluator;
-        let seed = self.read.snapshot.stats_seed();
-        let predicate_test = PageTest::for_scan(&self.read.scan, seed, execution.zone(), |expression| async move {
+        let read = Arc::clone(&self.read);
+        let execution = &read.evaluator;
+        let seed = read.snapshot.stats_seed();
+        let predicate_test = PageTest::for_scan(&read.scan, seed, execution.zone(), |expression| async move {
             execution.evaluate_constant(expression).await
         }).await?;
         let visibility_test = PageTest::for_visibility(&self.visibility, seed);
         let zone_map_query = self.scan_zone_map_query();
-        let table = &self.read.scan.table.name.table;
+        let table = &read.scan.table.name.table;
         let mut pages = PageDescriptors::default();
         let live_segment_count = self.collect_live_pages(table, &mut pages)?;
         // A trie without rows has no temporal bounds to record, and a candidate without bounds stops the selection below
         // from pruning any other: compaction writes such a current trie whenever every row it merges has a finite recency.
-        let candidate = |trie: &CatalogTrie| partition_step::trie_has_rows(trie.metadata.as_ref().and_then(|m| m.row_count));
-        let hot_tries: Vec<&CatalogTrie> = self.read.snapshot.trie_entries(table)?.into_iter().filter(|trie| candidate(trie)).collect();
+        let candidate = |trie: &CatalogTrie| partition_step::trie_has_rows(trie.metadata.as_ref().and_then(|m| m.row_count).map(|c| c.max(0) as u64));
+        let hot_tries: Vec<&CatalogTrie> = read.snapshot.trie_entries(table)?.into_iter().filter(|trie| candidate(trie)).collect();
         let cold_tries = load_scan_cold_tries(
-            &self.read.snapshot, &self.read.storage, self.read.evaluator.memory(), table, self.pruning(), &hot_tries, &pages.entries,
+            &read.snapshot, &read.storage, read.evaluator.memory(), table, self.pruning(), &hot_tries, &pages.entries,
         ).await?;
-        let (tries, _candidate_res) = collect_sorted_tries(hot_tries, &cold_tries, candidate, self.read.evaluator.memory())?;
+        let (tries, _candidate_res) = collect_sorted_tries(hot_tries, &cold_tries, candidate, read.evaluator.memory())?;
         let (combined, summary_reservation) = self.build_candidate_summaries(&tries, &pages.entries)?;
         let (selected, selected_reservation) = self.select_trie_indices(&combined, tries.len())?;
         drop(combined);
@@ -784,7 +785,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             files_used: selected.len() as u64,
             ..ScanCounts::default()
         });
-        let slug = self.read.snapshot.table_entry(table).map(|entry| entry.slug.clone());
+        let slug = read.snapshot.table_entry(table).map(|entry| entry.slug.clone());
         let files = self.open_selected_tries(&selected, &tries, slug.as_ref(), live_segment_count, &zone_map_query, &predicate_test, &visibility_test, &mut pages).await?;
         drop(selected_reservation);
         for (index, page) in pages.entries.iter_mut().enumerate() {
@@ -937,7 +938,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     async fn decode_file_page(
-        &self, file: usize, page_index: usize, published: Option<i64>, wire: Option<CacheLease>,
+        &mut self, file: usize, page_index: usize, published: Option<i64>, wire: Option<CacheLease>,
     ) -> Result<ActiveRows> {
         let context = &self.read.evaluator;
         let scan = &self.read.scan;
@@ -966,18 +967,23 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         self.read.evaluator.check_cancelled()?;
         if self.loaded.contains_key(&index) { return Ok(()); }
         let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
-        let page = self.pages.page(index);
-        let rows = match &page.source {
+        let (lower, upper) = {
+            let page = self.pages.page(index);
+            (page.lower, page.upper)
+        };
+        let rows = match &self.pages.page(index).source {
             PageSource::Live { table, rows } => ActiveRows::Live { table: Arc::clone(table), rows: Arc::clone(rows) },
-            PageSource::File { file, page: page_index, rows: published, .. } =>
-                self.decode_file_page(*file, *page_index, *published, wire).await?,
+            PageSource::File { file, page: page_index, rows: published, .. } => {
+                let (file, page_index, published) = (*file, *page_index, *published);
+                self.decode_file_page(file, page_index, published, wire).await?
+            }
         };
         if let ActiveRows::File(batch) = &rows {
             if batch.view().has_entity_keys() {
                 return Err(invalid(crate::errors::OWNED_ENTITY_KEY, "Data page has the wrong physical entity-key layout"));
             }
             // A live page is a slice of this process's own trie, ordered as it was built; a file page is checked when first decoded.
-            check_page_order(batch, page.lower, page.upper)?;
+            check_page_order(batch, lower, upper)?;
         }
         self.loaded.insert(index, LoadedPage { rows, _reservation: reservation });
         Ok(())
@@ -1145,9 +1151,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         // Apply the same range admission before assigning a lookahead task to a worker.
         Self::skip_filtered_lookahead(&self.read, plan)?;
         let Some(task) = plan.look_ahead(0) else { return Ok(None) };
-        let Some(file) = self.single_file_task(task) else { return Ok(None) };
+        let [index] = task.pages.as_slice() else { return Ok(None) };
+        let file = match self.pages.page(*index).source {
+            PageSource::File { file, .. } => file,
+            PageSource::Live { .. } => return Ok(None),
+        };
         if files.contains(&file) { return Ok(None); }
-        let Some(task) = self.tasks.as_mut().map(ScanTaskPlan::next).transpose()?.flatten() else { return Ok(None) };
+        let Some(task) = plan.next()? else { return Ok(None) };
         Ok(Some((file, task)))
     }
 
@@ -1219,10 +1229,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
     }
 
-    fn note_loaded_rows(&mut self, rows: &ActiveRows) {
-        if !rows.is_empty() {
+    fn note_loaded_rows(&mut self, count: usize) {
+        if count > 0 {
             self.read_any_rows = true;
-            self.observation.record_scan(ScanCounts { rows_read: rows.len() as u64, ..ScanCounts::default() });
+            self.observation.record_scan(ScanCounts { rows_read: count as u64, ..ScanCounts::default() });
         }
     }
 
@@ -1236,8 +1246,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             if batch.is_none() { batch = self.scan_batch(&selected[group..]).await?; }
             let wire = Self::next_batch_wire(&mut batch).await?;
             self.load(index, wire).await?;
+            let row_count = loaded_rows(&self.loaded, index)?.len();
+            self.note_loaded_rows(row_count);
             let rows = loaded_rows(&self.loaded, index)?;
-            self.note_loaded_rows(rows);
             groups.push(Vec::new());
             group_reservations.push(self.read.evaluator.memory().reserve(256)?);
             let low = rows.seek(0, |header| header.iid < range_lower)?;
@@ -1344,7 +1355,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         header: EventHeader,
         rows: &ActiveRows,
         ordinal: usize,
-        handles: &mut Vec<Option<u32>>,
+        handles: &mut Vec<u32>,
         batches: &mut Vec<Arc<IndexBatch>>,
         resolver: &mut HistoryResolver,
         as_of: &mut Option<AsOfResolver>,
@@ -1369,7 +1380,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         heads: &mut Vec<Head>,
         id: u128,
         after: impl Fn(Head) -> Result<Option<Head>>,
-    ) -> Result<ControlFlow<(), Option<TemporalBounds>>> {
+    ) -> Result<ControlFlow<Option<TemporalBounds>, ()>> {
         let Some(resolver) = as_of.as_mut() else { return Ok(ControlFlow::Break(None)) };
         match resolver.resolve(header)? {
             ControlFlow::Continue(()) => Ok(ControlFlow::Continue(())),

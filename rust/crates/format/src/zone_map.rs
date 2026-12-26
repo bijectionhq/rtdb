@@ -274,7 +274,7 @@ impl CompiledZoneMapQuery {
             Some(c) => (c.clause.is_some(), c.domain.matches_flags(zm.flags)),
             None => (false, false),
         };
-        zone_map_step::covers_labels_valid(has_clause, domain_matches, zm.flags, FLAG_HAS_UNLABELED_OR_CONTROL)
+        zone_map_step::covers_labels_valid(has_clause, domain_matches, zm.flags.into(), FLAG_HAS_UNLABELED_OR_CONTROL.into())
     }
 
     /// Evaluates a standalone page using the conservative salted Bloom summary.
@@ -388,7 +388,7 @@ impl PageZoneMap {
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        zone_map_step::page_is_empty(self.flags, FLAG_EMPTY_PAGE)
+        zone_map_step::page_is_empty(self.flags.into(), FLAG_EMPTY_PAGE.into())
     }
 
     /// Refuses a stored summary that no writer makes: with an unknown flag, with a flag that says other than its field, or

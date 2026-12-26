@@ -1165,7 +1165,7 @@ fn decode_split_cause(
         let database = reserved_uuid(&source.database_id)?;
         let source = source.told().map_err(field_refused)?;
         require(ends_a_parent(source.position, source.time_micros.is_some()), "adapter split source requires a positive cut and its recorded time")?;
-        Ok(TerminalSource { database, cut: TerminalCut { position: source.position, time_micros: source.time_micros } })
+        Ok::<_, Status>(TerminalSource { database, cut: TerminalCut { position: source.position, time_micros: source.time_micros } })
     }).transpose()?;
     require(splits(split.children.len(), split_source.is_some()), "adapter split has an invalid number of children")?;
     require_at_most(split.children.len(), logkeeper_contract::MAX_SPLIT_SUCCESSORS, proto::refusal::LimitKind::SplitChildren, "adapter split has an invalid number of children")?;

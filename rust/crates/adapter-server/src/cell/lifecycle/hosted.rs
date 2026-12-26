@@ -416,7 +416,7 @@ impl LifecycleApi {
         })
     }
 
-    fn shown_fork_signed_birth(&self, target: &ForkDiscardTarget, birth_key: &[u8; 32], bytes: &[u8]) -> Result<ForkShown> {
+    fn shown_fork_signed_birth(&self, target: &ForkDiscardTarget, birth_key: &[u8], bytes: &[u8]) -> Result<ForkShown> {
         let signed = SealedBirth::decode_with_replication(bytes, self.replication)?;
         let point = signed.branch(self.frame_facts)?;
         let feed_matches = signed.witness.genesis.feed_key.as_bytes() == birth_key;
@@ -429,7 +429,7 @@ impl LifecycleApi {
         Ok(if hosted_step::shown_fork_from_birth(feed_matches, point_matches) { ForkShown::Named } else { ForkShown::Another })
     }
 
-    async fn shown_fork_ended(&self, child: Db, target: &ForkDiscardTarget, birth_key: &[u8; 32], unread: bool) -> Result<ForkShown> {
+    async fn shown_fork_ended(&self, child: Db, target: &ForkDiscardTarget, birth_key: &[u8], unread: bool) -> Result<ForkShown> {
         Ok(match self.desk.records().ended(self.desk.cell(), child).await? {
             Some(ended) if ended.forked_from != Some(target.parent) || !ended.was_born_with(child, birth_key) => ForkShown::Another,
             _ if unread => ForkShown::Unread,
@@ -790,8 +790,8 @@ impl LifecycleApi {
         &self,
         database: Db,
         receipt: &rtdb_cell_records::records::RestoreReceipt,
-        cut: &rtdb_cell_records::records::RestoredCutEvidence,
-    ) -> Result<(proto::RestoredCut, proto::RestoreCutEvidence, proto::RestoreMarkerEvidence)> {
+        cut: &rtdb_cell_records::records::RestoredCut,
+    ) -> Result<(proto::ChangesRestored, proto::RestoreCutEvidence, proto::RestoreMarkerEvidence)> {
         let signed = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&cut.sealed_restore, self.frame_facts, self.replication)?;
         let mut exact = restore_cut_anchor(&cut.marker)?;
         exact.frame = Some(crate::protocol::seal_evidence::frame_evidence(&signed.frame)?);
@@ -882,7 +882,7 @@ impl LifecycleApi {
                 })
             }
             LifecycleOutcome::Restored { database, kept, receipt, .. } =>
-                self.render_restored_outcome(*database, *kept, receipt.as_ref()).await?,
+                self.render_restored_outcome(*database, *kept, receipt.as_deref()).await?,
             LifecycleOutcome::Suspended { identity, cut, sealed } =>
                 Done::Suspended(render_suspension_receipt(identity, cut, sealed.as_ref(), &self.pool, cell)?),
             LifecycleOutcome::Resumed { identity, successor_epoch, evidence } =>
@@ -893,7 +893,7 @@ impl LifecycleApi {
 
     async fn restore_imported_birth(
         &self, receipt: &rtdb_cell_records::records::RestoreReceipt, birth: &SealedBirth,
-        fork: rtdb_history::lineage::ForkBirth<'_>,
+        fork: rtdb_history::lineage::ForkedBirth,
     ) -> Result<proto::restore_cut_evidence::Proof> {
         let imports = rtdb_cell::lifecycle::region_recovery::installer::RegionImports::new(
             self.desk.records().store().clone(), self.desk.cell().as_str().to_owned(),
@@ -1014,7 +1014,7 @@ fn render_refused_outcome(outcome: &LifecycleOutcome) -> Refused {
 
 fn render_resumed_outcome(
     identity: &SuspensionId, successor_epoch: u64,
-    evidence: &rtdb_cell_records::records::ResumptionEvidence, cell: &Cell,
+    evidence: &rtdb_cell_records::records::ResumeEvidence, cell: &Cell,
 ) -> Result<Done> {
     let db = Db(identity.database_id);
     let suspension = render_suspension_receipt(

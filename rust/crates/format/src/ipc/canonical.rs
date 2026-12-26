@@ -366,10 +366,10 @@ fn key_values<'b>(
     metadata: &std::collections::HashMap<String, String>,
     field: bool,
 ) -> WIPOffset<Vector<'b, ForwardsUOffset<arrow_ipc::KeyValue<'b>>>> {
-    let rank = |key: &str| {
+    fn rank(key: &str) -> (u8, &str) {
         let group = canonical_step::metadata_key_group(key == EXTENSION_NAME_KEY, key == EXTENSION_METADATA_KEY);
         (group, key)
-    };
+    }
     let mut values: Vec<(&String, &String)> = metadata.iter()
         .filter(|(key, _)| canonical_step::include_metadata_entry(field, reserved(key.as_str())))
         .collect();

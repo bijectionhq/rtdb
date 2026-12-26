@@ -656,8 +656,8 @@ fn convert_diagnostic_float_list(
     Ok(Some(Json::Array(items)))
 }
 
-fn convert_diagnostic_struct(
-    fields: impl Iterator<Item = ArrowCell<'_>>,
+fn convert_diagnostic_struct<'a>(
+    fields: impl Iterator<Item = ArrowCell<'a>>,
     depth: usize,
     found_float: &mut bool,
     lease: &mut MemoryReservation,
@@ -670,8 +670,8 @@ fn convert_diagnostic_struct(
     Ok(Some(serde_json::Value::Object(document)))
 }
 
-fn convert_diagnostic_list(
-    items: impl Iterator<Item = ArrowCell<'_>>,
+fn convert_diagnostic_list<'a>(
+    items: impl Iterator<Item = ArrowCell<'a>>,
     depth: usize,
     found_float: &mut bool,
     lease: &mut MemoryReservation,

@@ -460,7 +460,7 @@ impl WriterCore {
     }
 
     fn prepare_empty_loss_birth(
-        &mut self, lost: Uuid, terms: rtdb_typed::submit::ForkTerms,
+        &mut self, lost: Uuid, terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<rtdb_tx::log_entry::GenesisAppend> {
         use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
         let child = self.options.database;
@@ -563,7 +563,7 @@ impl WriterCore {
 }
 
 impl SeatLifecycle<'_> {
-    async fn reader_recorded_cut(log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_value::coord::Cut>> {
+    async fn reader_recorded_cut(log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_log::scoped_head::RecordedCut>> {
         if matches!(head.value, Head::Cold(_)) && let Some(registers) = &log.scoped_heads {
             let observed = registers.observe_restore_basis(&log.db).await.map_err(log_anomaly)?;
             if observed.head != *head {
@@ -1200,7 +1200,7 @@ impl SeatLifecycle<'_> {
     pub(super) async fn roll_past_cut(&mut self) -> Result<Roll> { self.roll_for(RollCause::Raise).await }
 
     async fn settle_roll_onward_error(
-        seat: &SeatedLog, segment_id: SegmentId, error: WriteError,
+        seat: &SeatedLog, segment_id: logkeeper_contract::SegmentId, error: WriteError,
     ) -> std::result::Result<Option<rtdb_log::seat::Recovered>, WriteError> {
         match error {
             error @ (WriteError::Definite(Refusal::Equivocated { .. })

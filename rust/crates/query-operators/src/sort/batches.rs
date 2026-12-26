@@ -201,7 +201,7 @@ impl BatchSort {
     }
 
     async fn spill_block_if_needed(
-        &self,
+        &mut self,
         block: &mut Block,
         runs: &mut Runs,
         row_bytes: usize,
@@ -321,7 +321,7 @@ impl BatchSort {
         self.merge_all_runs(runs).await
     }
 
-    async fn merge_all_runs(&self, mut runs: Runs) -> Result<Sorted> {
+    async fn merge_all_runs(&mut self, mut runs: Runs) -> Result<Sorted> {
         while runs.files.len() > 1 {
             runs = self.merge_run_pass(runs).await?;
         }
@@ -329,7 +329,7 @@ impl BatchSort {
         Ok(Sorted::Spill(file.reader().await?))
     }
 
-    async fn merge_run_pass(&self, runs: Runs) -> Result<Runs> {
+    async fn merge_run_pass(&mut self, runs: Runs) -> Result<Runs> {
         let context = self.plan.work.as_ref();
         let Runs { files, reservation: _inputs } = runs;
         let mut files = files.into_iter();
@@ -390,7 +390,7 @@ impl BatchSort {
         top_k: &mut Option<TopKHeap>,
         block: &mut Block,
         runs: &mut Runs,
-        input: &dyn BatchCursor,
+        input: &mut dyn BatchCursor,
         limit: usize,
         retained_rows: Option<usize>,
         key_types: &mut KeyTypes,
@@ -418,7 +418,7 @@ impl BatchSort {
         let mut top_k = self.init_top_k(limit, retained_rows, &key_types)?;
         while let Some(batch) = input.next_batch().await? {
             self.plan.work.check_cancelled()?;
-            match self.sort_batch_step(batch, &mut top_k, &mut block, &mut runs, input.as_ref(), limit, retained_rows, &mut key_types, &mut semantic).await? {
+            match self.sort_batch_step(batch, &mut top_k, &mut block, &mut runs, input.as_mut(), limit, retained_rows, &mut key_types, &mut semantic).await? {
                 BatchAdvance::Done(sorted) => return Ok(sorted),
                 BatchAdvance::Continue => {}
                 BatchAdvance::Candidates(Some(mut candidates), remaining) => {

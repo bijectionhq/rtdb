@@ -242,7 +242,7 @@ impl TrieKey {
         }
     }
 
-    fn parse_place_recency(date: Option<(u32, u8, u8)>) -> Option<Option<CivilDate>> {
+    fn parse_place_recency(date: Option<(u32, u32, u32)>) -> Option<Option<CivilDate>> {
         match date {
             Some((year, month, day)) => {
                 let year = i32::try_from(year).ok()?;

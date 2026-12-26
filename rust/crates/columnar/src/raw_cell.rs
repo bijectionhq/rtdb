@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn a_count_of_days_is_no_integer_and_an_unsigned_number_reads_as_its_bits() {
-        let raw = |array: &dyn Array| read(array, 0).unwrap().unwrap().1;
+        fn raw(array: &dyn Array) -> Raw<'_> { read(array, 0).unwrap().unwrap().1 }
         assert_eq!(raw(&Int32Array::from(vec![-7])).signed(), Some(-7));
         assert_eq!(raw(&Date32Array::from(vec![-7])).signed(), None);
         let wide = UInt8Array::from(vec![200]);

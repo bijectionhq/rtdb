@@ -208,7 +208,7 @@ impl BatchMembership {
     }
 
     async fn absorb_build_key(
-        &self,
+        &mut self,
         key: ColumnBatch,
         shape: BatchShape,
         schema: &Schema,
@@ -237,7 +237,7 @@ impl BatchMembership {
     }
 
     async fn finish_spilled_build(
-        &self,
+        &mut self,
         writer: BlockWriter,
         probe: ProbeInput,
         probe_key: usize,
@@ -700,7 +700,7 @@ impl SharedBatchMark {
     }
 
     async fn append_candidate_batch(
-        &self,
+        &mut self,
         batch: ColumnBatch,
         schema: &Arc<Schema>,
         batches: &mut PaidVec<ColumnBatch>,
@@ -746,14 +746,13 @@ impl SharedBatchMark {
     fn layout(&self) -> Result<&JoinLayout> { self.keys.as_ref().ok_or_else(|| crate::broken("A mark without keys has no key layout")) }
 
     async fn append_keyed_candidate(
-        &self,
+        context: &dyn JoinWork,
         batch: ColumnBatch,
         schema: &Schema,
         held: &mut PaidVec<ColumnBatch>,
         spill: &mut Option<BlockWriter>,
         rows: &mut i64,
     ) -> Result<()> {
-        let context = self.work.as_ref();
         *rows = mark_step::build_row_count_next(*rows, batch.len).ok_or_else(mark_size)?;
         if spill.is_none() && mark_step::build_exceeds_row_limit(*rows, context.join_build_rows()) {
             let mut writer = BlockWriter::new(schema, context).await?;
@@ -777,7 +776,7 @@ impl SharedBatchMark {
         while let Some(batch) = input.next().await? {
             batch.validate_readable(context)?;
             let Some(batch) = rows_with_keys(batch, layout.left.key_positions(), context)? else { continue };
-            self.append_keyed_candidate(batch, &layout.left.schema, &mut held, &mut spill, &mut rows).await?;
+            Self::append_keyed_candidate(context, batch, &layout.left.schema, &mut held, &mut spill, &mut rows).await?;
         }
         let candidates = match spill {
             Some(writer) => Candidates::Parts(writer.finish(context).await?
@@ -896,7 +895,7 @@ impl SharedBatchMark {
     }
 
     async fn compare_indexed_row(
-        &self,
+        &mut self,
         probe: &BatchRow<'_>,
         pages: &[ColumnBatch],
         places: &Places,
@@ -919,7 +918,7 @@ impl SharedBatchMark {
     }
 
     async fn compare_memory_pages_row(
-        &self,
+        &mut self,
         probe: &BatchRow<'_>,
         pages: &[ColumnBatch],
         invocation: &rtdb_eval::Program,

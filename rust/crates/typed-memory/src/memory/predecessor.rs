@@ -141,7 +141,7 @@ impl<'a> PredecessorView<'a> {
 
     fn collect_erased_unit_versions(
         db: &'a MemoryDatabase,
-        requested: &BTreeSet<UnitDigest>,
+        requested: &BTreeSet<Vec<u8>>,
         erased: &'a BTreeSet<UnitDigest>,
     ) -> Vec<UnitVersion> {
         let mut units = Vec::new();
@@ -165,7 +165,7 @@ impl<'a> PredecessorView<'a> {
         data: &Table,
         key: &Vec<u8>,
         events: &EventList,
-        requested: &BTreeSet<UnitDigest>,
+        requested: &BTreeSet<Vec<u8>>,
         erased: &BTreeSet<UnitDigest>,
         units: &mut Vec<UnitVersion>,
     ) {
@@ -260,7 +260,7 @@ impl<'a> PredecessorView<'a> {
         &self,
         table: &'a TableName,
         data: &'a Table,
-        keys: Vec<Vec<u8>>,
+        keys: BTreeSet<Vec<u8>>,
         noted_places: &BTreeMap<&'a TableName, BTreeSet<Vec<u8>>>,
         noted_keys: &mut BTreeSet<(&'a TableName, &'a [u8])>,
     ) {
@@ -377,9 +377,10 @@ impl<'a> PredecessorView<'a> {
         for guard in guards {
             let Guard::Unchanged { predicate, since } = guard else { continue };
             let Some(predicate) = self.expand_unchanged_guard(predicate, *since) else { continue };
+            let skips = self.skips_unchanged_at_head(*since, &predicate.table);
             let by_version = self.changes.entry(Version(*since)).or_default();
             if by_version.contains_key(predicate.as_ref()) { continue; }
-            if self.skips_unchanged_at_head(*since, &predicate.table) {
+            if skips {
                 by_version.insert(predicate, Ok(TableChanges::default()));
                 continue;
             }
@@ -424,11 +425,11 @@ impl<'a> PredecessorView<'a> {
         self.resolve_pending_unchanged(pending);
     }
 
-    fn apply_history_erasures(
+    fn apply_history_erasures<'e>(
         predicate: &Predicate,
-        addresses: &rtdb_typed::interest::ErasedAddresses,
-        entry: &HistoryEntry,
-        erasures: impl Iterator<Item = (&'a [u8], ValidTime)> + Clone,
+        addresses: &rtdb_typed::filter::ErasedAddresses<'_>,
+        entry: &Entry,
+        erasures: impl Iterator<Item = &'e (Vec<u8>, ValidTime)> + Clone,
         since: u64,
         at: u64,
         head: u64,
@@ -451,12 +452,12 @@ impl<'a> PredecessorView<'a> {
 
     fn apply_history_to_selections<'p, 'e>(
         change: Option<&TableChanges>,
-        entry: &HistoryEntry,
-        erasures: impl Iterator<Item = (&'e [u8], ValidTime)> + Clone,
+        entry: &Entry,
+        erasures: impl Iterator<Item = &'e (Vec<u8>, ValidTime)> + Clone,
         since: u64,
         at: u64,
         head: u64,
-        selections: &mut [(&'p Predicate, rtdb_typed::interest::ErasedAddresses, &'p mut Result<TableChanges, ChangeError>)],
+        selections: &mut [(&'p Predicate, rtdb_typed::filter::ErasedAddresses<'p>, &'p mut Result<TableChanges, ChangeError>)],
         live: impl Fn(&Row) -> bool,
     ) {
         for (predicate, addresses, answer) in selections {
@@ -495,7 +496,7 @@ impl<'a> PredecessorView<'a> {
     }
 
     fn collect_expiring_candidate_keys<'s>(
-        expiries: &'s BTreeSet<(i64, Vec<u8>)>,
+        expiries: &'s imbl::OrdSet<(i64, Vec<u8>)>,
         lower: i64,
         commit_time: i64,
         predicate: &Predicate,
@@ -790,7 +791,7 @@ impl PredecessorView<'_> {
         table: &TableName,
         data: &Table,
         read: &rtdb_index::section::IndexRead<'_>,
-        range: &(Vec<u8>, Option<Vec<u8>>),
+        range: &rtdb_value::index_key::KeyRange,
         temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
     ) {
         use rtdb_index::section::ScanDirection;
@@ -860,7 +861,7 @@ impl PredecessorView<'_> {
         &self,
         after: u64,
         query: &Query,
-        selected: &rtdb_typed::read::series::SelectedSamples,
+        selected: &rtdb_typed::read::series::Selection,
         agrees: bool,
     ) -> Option<Version> {
         for (&version, entry) in self.db.history.range((std::ops::Bound::Excluded(after), std::ops::Bound::Unbounded)) {
@@ -874,7 +875,7 @@ impl PredecessorView<'_> {
         None
     }
 
-    fn membership_registry_erased(&self, witness: &rtdb_index_witness::witness::Witness, before: &State) -> bool {
+    fn membership_registry_erased(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, before: &State) -> bool {
         !self.erased.is_empty() && witness.footprint().memberships().any(|membership| {
             let table = &membership.section.table;
             TableName::new(&table.schema, &table.table).and_then(|name| before.tables.get(&name))
@@ -935,7 +936,7 @@ impl PredecessorView<'_> {
 
     fn resolve_answer_memberships(
         &self,
-        witness: &rtdb_index_witness::witness::Witness,
+        witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
         query: &Query,
     ) -> Option<Option<BTreeSet<Vec<u8>>>> {
         let mut memberships = witness.footprint().memberships().peekable();

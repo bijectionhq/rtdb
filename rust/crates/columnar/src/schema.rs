@@ -388,6 +388,6 @@ mod tests {
             assert_eq!(stored(&wrong), None);
         }
         let named = with_extension(Field::new("x", DataType::Int64, false), Some(ExtensionType::Oid));
-        assert_eq!(from_field(&named).unwrap_err().code(), crate::errors::EXTENSION_STORAGE_TYPE.name);
+        assert_eq!(from_field(&named).unwrap_err().code.name, crate::errors::EXTENSION_STORAGE_TYPE.name);
     }
 }

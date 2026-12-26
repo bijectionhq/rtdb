@@ -438,7 +438,7 @@ impl LiveIndex {
         let mark = Mark { complete: held, last_rows_at: self.active.last_rows_at.get(&key.table).copied() };
         let complete = section_mark::over(mark, key.generation, placed, |&(staged, position)| Seen {
             position,
-            wrote_rows: staged.tables.get(&key.table).is_some_and(|write| index_step::segment_holds_rows(write.row_count())),
+            wrote_rows: staged.tables.get(&key.table).is_some_and(|write| index_step::segment_holds_rows(write.row_count().min(u32::MAX as usize) as u32)),
             indexed: staged.index.contains_key(key),
         }).complete;
         if !index_step::section_update_needed(delta.is_some(), complete, held) { return None; }
@@ -647,7 +647,7 @@ fn record_table_writes(
 ) {
     for (table, write) in &staged.tables {
         last_writes.insert(table.clone(), staged.tx_key());
-        if index_step::segment_holds_rows(write.row_count()) {
+        if index_step::segment_holds_rows(write.row_count().min(u32::MAX as usize) as u32) {
             last_rows_at.insert(table.clone(), at);
         }
     }

@@ -722,7 +722,7 @@ fn validate_measure_value(measure: &ComputedMeasure, value: Option<&Value>) -> R
     }
 }
 
-fn eval_measured_values(measures: &[ComputedMeasure], read: &impl Fn(&Column) -> &Value) -> Result<Vec<Option<Value>>> {
+fn eval_measured_values<'v>(measures: &[ComputedMeasure], read: &impl Fn(&Column) -> &'v Value) -> Result<Vec<Option<Value>>> {
     let mut measured = Vec::with_capacity(measures.len());
     for measure in measures {
         let value = measure.expr().map(|expr| expr.eval(read).map_err(ScalarError::into_anomaly)).transpose()?;

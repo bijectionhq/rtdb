@@ -183,7 +183,7 @@ impl DecisionSnapshot {
 
     #[allow(clippy::too_many_arguments)]
     fn prefetch_write_context<'a>(
-        &self, cut: Cut, features: &'static [&'static str], claims: &'a (dyn ClaimVerifier + Sync),
+        &'a self, cut: Cut, features: &'static [&'static str], claims: &'a (dyn ClaimVerifier + Sync),
         authority: Option<WriteAuthority<'a>>, visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
         epoch: Option<rtdb_value::coord::WriterEpoch>,
         replays: Option<&'a rtdb_tx::transact::answer_replay::AnswerReplays>,

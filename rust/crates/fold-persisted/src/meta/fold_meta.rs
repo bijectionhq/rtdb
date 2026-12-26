@@ -700,7 +700,7 @@ impl DbHead {
         masks.closings().filter_map(move |(issuer, at, resolved)| {
             // On another line the rows are named by the record that reflects the erase, and it has no version before that.
             if !self.contains_origin(Basis::new(issuer, at)) || !asked(at) { return None; }
-            let names = resolved.is_some_and(|last| self.closing_names_table(masks, table, at, last));
+            let names = resolved.is_some_and(|last| self.closing_names_table(masks, table, at, last.0));
             rtdb_typed::changes::reaches_table(resolved.is_some(), names).then_some(at)
         })
     }

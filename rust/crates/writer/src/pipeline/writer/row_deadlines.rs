@@ -984,7 +984,7 @@ impl DeadlineEdits {
         roots: RowDeadlineRoots,
         principal: Digest,
         id: Uuid,
-        owed: &rtdb_typed::submit::reaction::OwedSlots,
+        owed: &rtdb_typed::submit::reaction::OwedWork,
         rows: &mut BTreeMap<RowAddress, Slots>,
         cancelled: &mut Vec<rtdb_row_deadlines::RowDeadlineTimer>,
     ) -> Result<RowDeadlineRoots> {
