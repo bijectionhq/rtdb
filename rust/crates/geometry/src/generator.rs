@@ -34,6 +34,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod generator_step;
 
+use crate::measurement_step::{self, PieceEnd, ReadPlan};
 use generator_step::{BoundaryKind, Chartless, Side};
 use serde::Deserialize;
 use serde_json::Value;
@@ -158,7 +159,7 @@ fn refused(message: impl std::fmt::Display) -> GeometryRefusal {
 /// A space of longitude/latitude ground positions: WGS84, or a sphere frame.
 fn geographic(space: &GeometrySpace, operation: &str) -> Result<(), GeometryRefusal> {
     space.validate().map_err(crate::unsupported_space)?;
-    if !space.frame.is_geographic() || !space.is_ground() {
+    if !measurement_step::geodesic(space.frame.is_geographic(), space.is_ground()) {
         return Err(crate::unsupported_space(format!("{operation} is defined on WGS84 or sphere XY positions")));
     }
     Ok(())
@@ -227,13 +228,12 @@ fn clearance(space: &GeometrySpace, value: &crate::Geometry, created: &[(Pos, Po
 /// (interior, boundary and exterior) inside that neighbourhood, unless
 /// rounding collapsed a part of T, which is refused.
 fn readable(space: &GeometrySpace, own: &Realized, other: &Realized, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
-    if own.deviation_m == 0.0 {
-        return Ok(());
-    }
-    if own.created.collapsed {
-        return Err(refused(
+    match measurement_step::read_plan(own.deviation_m == 0.0, own.created.collapsed) {
+        ReadPlan::Exact => return Ok(()),
+        ReadPlan::Collapsed => return Err(refused(
             "rounding collapses a part of this term, so relate cannot read it exactly; realize it within a bound and relate its value",
-        ));
+        )),
+        ReadPlan::CheckClearance => {}
     }
     let d = clearance(space, &other.geometry, &own.created.pieces, work)?;
     let band = space.numerics.distance_absolute_m.get() + space.numerics.distance_relative.get() * d;
@@ -266,7 +266,7 @@ fn area_under(from: Pos, azimuth: f64, distance: f64, work: &mut GeometryWork) -
         return Ok(0.0);
     }
     let panels = (distance / 100_000.0).ceil().max(1.0) as usize;
-    work.charge(panels.saturating_mul(crate::geodesy::GAUSS.len()))?;
+    work.charge(measurement_step::quadrature(panels, crate::geodesy::GAUSS.len()))?;
     let width = distance / panels as f64;
     let mut sum = 0.0;
     for panel in 0..panels {
@@ -287,7 +287,8 @@ fn area_under(from: Pos, azimuth: f64, distance: f64, work: &mut GeometryWork) -
 }
 
 fn finite(p: [f64; 2]) -> bool {
-    p.iter().all(|x| x.is_finite())
+    let [first, second] = p;
+    measurement_step::finite_pair(first.is_finite(), second.is_finite())
 }
 
 fn utm_position(zone: u8, hemisphere: Hemisphere, direction: Direction, p: Pos) -> Result<Pos, GeometryRefusal> {
@@ -356,7 +357,7 @@ fn affine_position(matrix: [[f64; 3]; 2], direction: Direction, p: Pos) -> Resul
         Direction::Forward => Ok([a * p[0] + b * p[1] + c, d * p[0] + e * p[1] + f]),
         Direction::Inverse => {
             let det = a * e - b * d;
-            if det == 0.0 || !det.is_finite() {
+            if !measurement_step::invertible(det == 0.0, det.is_finite()) {
                 return Err(refused("a singular affine chart has no inverse"));
             }
             let (x, y) = (p[0] - c, p[1] - f);
@@ -432,11 +433,10 @@ fn boundary_pieces(geometry: &crate::Geometry) -> Vec<(Pos, Pos)> {
 /// Cartesian frame.
 #[allow(clippy::indexing_slicing, reason = "An axis is below the three coordinates of a vector.")]
 pub(crate) fn along(space: &GeometrySpace, piece: (Pos, Pos), t: f64) -> Pos {
-    if t <= 0.0 || piece.0 == piece.1 {
-        return piece.0;
-    }
-    if t >= 1.0 {
-        return piece.1;
+    match measurement_step::piece_end(t <= 0.0, piece.0 == piece.1, t >= 1.0) {
+        PieceEnd::Start => return piece.0,
+        PieceEnd::Finish => return piece.1,
+        PieceEnd::Interior => {}
     }
     match space.frame {
         // One longitude/latitude curve in both geographic frames.
@@ -457,7 +457,7 @@ fn golden(mut f: impl FnMut(f64) -> Result<f64, GeometryRefusal>) -> Result<(f64
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
     let (mut x1, mut x2) = (hi - R * (hi - lo), lo + R * (hi - lo));
     let (mut f1, mut f2) = (f(x1)?, f(x2)?);
-    for _ in 0..48 {
+    for _ in 0..measurement_step::rounds() {
         if f1 <= f2 {
             hi = x2;
             x2 = x1;
@@ -484,7 +484,7 @@ fn golden(mut f: impl FnMut(f64) -> Result<f64, GeometryRefusal>) -> Result<(f64
 
 /// The closest pair of positions on two pieces.
 fn witness(space: &GeometrySpace, a: (Pos, Pos), b: (Pos, Pos), work: &mut GeometryWork) -> Result<(Pos, Pos, f64), GeometryRefusal> {
-    work.charge(52 * 52)?;
+    work.charge(measurement_step::witness_work())?;
     let inner = |s: f64| -> Result<(f64, f64), GeometryRefusal> {
         let p = along(space, a, s);
         golden(|t| crate::predicates::space_point_distance(space, p, along(space, b, t)))
@@ -730,7 +730,7 @@ fn chart_position(c: Chart, direction: Direction, source: &GeometrySpace, target
 
 /// A recast that names no chart.
 fn recast_chartless(source: &GeometrySpace, target: &GeometrySpace, of: &crate::Geometry, budget: f64, work: &mut GeometryWork) -> Result<(crate::Geometry, f64), GeometryRefusal> {
-    let both_geographic = source.frame.is_geographic() && target.frame.is_geographic();
+    let both_geographic = measurement_step::geographic_pair(source.frame.is_geographic(), target.frame.is_geographic());
     match generator_step::chartless(source == target, both_geographic, source.frame == target.frame) {
         Chartless::Same => Ok((of.clone(), 0.0)),
         Chartless::Reread => {
@@ -759,10 +759,13 @@ fn chart_direction(c: Chart, source: &GeometrySpace, target: &GeometrySpace) -> 
 
 /// The map's own error: the projection series, else binary64 rounding.
 fn chart_error(c: Chart, target: &GeometrySpace, largest: f64) -> f64 {
-    match (&target.frame, c) {
-        (_, Chart::Utm { .. } | Chart::Ups { .. }) => 1e-6,
-        (CoordinateFrame::Cartesian { unit, .. }, _) => 4.0 * f64::EPSILON * largest.max(1.0) * unit.metres_per_unit.get(),
-        (CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. }, _) => 1e-6,
+    let unit = match &target.frame {
+        CoordinateFrame::Cartesian { unit, .. } => Some(unit),
+        CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => None,
+    };
+    match measurement_step::metric_error(unit, matches!(c, Chart::Utm { .. } | Chart::Ups { .. })) {
+        Some(unit) => 4.0 * f64::EPSILON * largest.max(1.0) * unit.metres_per_unit.get(),
+        None => 1e-6,
     }
 }
 
@@ -898,7 +901,7 @@ fn realize_term(space: &GeometrySpace, term: &Term, budget: f64, side: Side, wor
 
 fn realize(space: &GeometrySpace, term: &Term, size: &str, max_deviation_m: f64, side: &str, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
     space.validate().map_err(crate::unsupported_space)?;
-    if !(max_deviation_m.is_finite() && max_deviation_m >= 0.0) {
+    if !measurement_step::deviation(max_deviation_m.is_finite(), max_deviation_m >= 0.0) {
         return Err(refused("A deviation bound is finite and non-negative metres"));
     }
     let Some(wanted) = Side::parse(side) else {

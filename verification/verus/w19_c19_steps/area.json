@@ -90,6 +90,193 @@
     "proof::laws::a_moved_writer_cannot_claim_a_seat": "verification/verus/w19_c19_steps/laws.rs"
   },
   "controls": {
+    "measurement_geodesic": {
+      "defect": "A geographic frame alone admits a non-ground operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    geographic && ground",
+          "replace": "    geographic"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "geodesic",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_deviation": {
+      "defect": "A negative finite bound is allowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    finite && nonnegative",
+          "replace": "    finite"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "deviation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_read_plan": {
+      "defect": "A collapsed rounded operand may enter the clearance check.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "else if collapsed { ReadPlan::Collapsed }",
+          "replace": "else if collapsed { ReadPlan::CheckClearance }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "read_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_quadrature": {
+      "defect": "The work charge omits the nodes in each panel.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "panels.saturating_mul(nodes)",
+          "replace": "panels"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "quadrature",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_invertible": {
+      "defect": "A zero determinant is accepted for inversion.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    !zero && finite",
+          "replace": "    finite"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "invertible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_piece_end": {
+      "defect": "The upper endpoint of a point piece overrides its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "if at_start || point { PieceEnd::Start }",
+          "replace": "if at_start { PieceEnd::Start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "piece_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_rounds": {
+      "defect": "The search drops an iteration.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "fn rounds() -> usize { 48 }",
+          "replace": "fn rounds() -> usize { 47 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "rounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_witness_work": {
+      "defect": "A nested search omits the endpoint evaluations.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "let samples = rounds() + 4;",
+          "replace": "let samples = rounds() + 2;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "witness_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_geographic_pair": {
+      "defect": "The target frame is ignored for a chartless conversion.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    source && target",
+          "replace": "    source"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "geographic_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_metric_error": {
+      "defect": "A projected chart uses a Cartesian scale instead of its fixed error.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "if projected { None } else { unit }",
+          "replace": "unit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "metric_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "measurement_finite_pair": {
+      "defect": "The second ordinate need not be finite.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    first && second",
+          "replace": "    first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "finite_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c19_lost_end_same_id": {
       "defect": "Accepts a successor with a different UUID byte.",
       "mutate": [

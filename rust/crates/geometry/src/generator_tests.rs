@@ -435,3 +435,19 @@ fn difference_reverses_only_directional_side_requests() {
         assert_eq!(holds_side(false, true, side), side != Side::Outer);
     }
 }
+
+#[test]
+fn measurement_boundaries_preserve_endpoint_priority_and_work_charges() {
+    use crate::measurement_step::{self, PieceEnd, ReadPlan};
+
+    assert!(matches!(measurement_step::piece_end(false, true, true), PieceEnd::Start));
+    assert!(matches!(measurement_step::piece_end(false, false, true), PieceEnd::Finish));
+    assert!(matches!(measurement_step::read_plan(true, true), ReadPlan::Exact));
+    assert!(matches!(measurement_step::read_plan(false, true), ReadPlan::Collapsed));
+    assert_eq!(measurement_step::quadrature(usize::MAX, 2), usize::MAX);
+    assert_eq!(measurement_step::quadrature(3, 8), 24);
+    assert_eq!(measurement_step::witness_work(), 2704);
+    assert_eq!(measurement_step::metric_error(Some(1), true), None);
+    assert_eq!(measurement_step::metric_error(Some(1), false), Some(1));
+    assert!(!super::finite([1.0, f64::NAN]));
+}

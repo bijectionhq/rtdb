@@ -44,6 +44,8 @@ pub mod generator;
 pub mod geodesy;
 #[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two, and a vertex index is taken modulo the length of its ring.")]
 pub mod measure;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod measurement_step;
 #[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two.")]
 mod offset;
 pub mod operations;

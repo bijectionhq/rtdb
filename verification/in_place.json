@@ -29932,6 +29932,17 @@
         "rtdb_geometry::geodesy::geodesy_step::start_route": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
         "rtdb_geometry::geodesy::geodesy_step::swap_points": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
         "rtdb_geometry::geodesy::geodesy_step::term_degree": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+        "rtdb_geometry::measurement_step::deviation": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::finite_pair": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::geodesic": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::geographic_pair": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::invertible": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::metric_error": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::piece_end": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::quadrature": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::read_plan": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::rounds": "rust/crates/geometry/src/measurement_step.rs",
+        "rtdb_geometry::measurement_step::witness_work": "rust/crates/geometry/src/measurement_step.rs",
         "rtdb_geometry::offset::offset_step::cap_steps": "rust/crates/geometry/src/offset_step.rs",
         "rtdb_geometry::offset::offset_step::edge_bytes": "rust/crates/geometry/src/offset_step.rs",
         "rtdb_geometry::offset::offset_step::edge_work": "rust/crates/geometry/src/offset_step.rs",
@@ -30316,6 +30327,72 @@
           "file": "rust/crates/geometry/src/admission_step.rs",
           "find": "Some(limit - endpoints)",
           "replace": "Some(limit)"
+        },
+        "measurement_deviation": {
+          "function": "rtdb_geometry::measurement_step::deviation",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    finite && nonnegative",
+          "replace": "    finite"
+        },
+        "measurement_finite_pair": {
+          "function": "rtdb_geometry::measurement_step::finite_pair",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    first && second",
+          "replace": "    first"
+        },
+        "measurement_geodesic": {
+          "function": "rtdb_geometry::measurement_step::geodesic",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    geographic && ground",
+          "replace": "    geographic"
+        },
+        "measurement_geographic_pair": {
+          "function": "rtdb_geometry::measurement_step::geographic_pair",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    source && target",
+          "replace": "    source"
+        },
+        "measurement_invertible": {
+          "function": "rtdb_geometry::measurement_step::invertible",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "    !zero && finite",
+          "replace": "    finite"
+        },
+        "measurement_metric_error": {
+          "function": "rtdb_geometry::measurement_step::metric_error",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "if projected { None } else { unit }",
+          "replace": "unit"
+        },
+        "measurement_piece_end": {
+          "function": "rtdb_geometry::measurement_step::piece_end",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "if at_start || point { PieceEnd::Start }",
+          "replace": "if at_start { PieceEnd::Start }"
+        },
+        "measurement_quadrature": {
+          "function": "rtdb_geometry::measurement_step::quadrature",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "panels.saturating_mul(nodes)",
+          "replace": "panels"
+        },
+        "measurement_read_plan": {
+          "function": "rtdb_geometry::measurement_step::read_plan",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "else if collapsed { ReadPlan::Collapsed }",
+          "replace": "else if collapsed { ReadPlan::CheckClearance }"
+        },
+        "measurement_rounds": {
+          "function": "rtdb_geometry::measurement_step::rounds",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "fn rounds() -> usize { 48 }",
+          "replace": "fn rounds() -> usize { 47 }"
+        },
+        "measurement_witness_work": {
+          "function": "rtdb_geometry::measurement_step::witness_work",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "let samples = rounds() + 4;",
+          "replace": "let samples = rounds() + 2;"
         },
         "ring_edges_adjacent_forgets_wrap": {
           "function": "rtdb_geometry::arcs::arc_step::ring_edges_adjacent",

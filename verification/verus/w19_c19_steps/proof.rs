@@ -7,6 +7,9 @@ mod status_step;
 #[path = "../../../rust/crates/cell/src/handoff_step.rs"]
 mod handoff_step;
 
+#[path = "../../../rust/crates/geometry/src/measurement_step.rs"]
+mod measurement_step;
+
 mod laws;
 
 fn main() {}
