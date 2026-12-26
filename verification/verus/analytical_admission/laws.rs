@@ -172,6 +172,23 @@ fn resume_reencodes<'a>(arity: usize, first: Option<Scalar<'a>>, second: Option<
     }
 }
 
+/// M59. Two complete keysets collide exactly when the storage key bytes and signed times agree.
+fn cursor_fields_injective(a: &[u8], b: &[u8], x: Option<i64>, y: Option<i64>) {
+    let left = write_term(CursorTerm::Key(a));
+    let right = write_term(CursorTerm::Key(b));
+    let keys = same_scalar(left, right);
+    let times = match (x, y) {
+        (None, None) => true,
+        (Some(p), Some(q)) => {
+            let first = write_term(CursorTerm::Start(p));
+            let second = write_term(CursorTerm::Start(q));
+            same_scalar(first, second)
+        },
+        _ => false,
+    };
+    assert((keys && times) <==> a@ == b@ && x == y);
+}
+
 /// M59. Reissuing a cursor as the predecessor can never turn its replay into a first step.
 fn reissued_cursor_cannot_restart(key: &[u8], start: Option<i64>) {
     let first = write_term(CursorTerm::Key(key));

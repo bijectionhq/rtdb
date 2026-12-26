@@ -292,6 +292,24 @@ theorem link_cursor_shape (arity bytes : Nat) (timed : Bool) :
     cursor_shape arity bytes timed ↔ cursorShape arity bytes timed := by
   cases timed <;> simp [cursor_shape, cursorShape]
 
+theorem link_cursor_position_spec (arity : Nat) (key : Option (List UInt8)) (tail : Option (Option Int)) :
+    cursor_position_spec arity key tail = cursorPosition arity key tail := by
+  cases key with
+  | none => cases tail <;> rfl
+  | some bytes =>
+    cases tail with
+    | none => rfl
+    | some stamp => cases stamp <;> simp [cursor_position_spec, cursorPosition]
+
+theorem canonical_cursor (arity : Nat) (key : Option (List UInt8)) (tail : Option (Option Int))
+    (bytes : List UInt8) (time : Option Int) :
+    cursor_position_spec arity key tail = some (bytes, time) ↔
+      key = some bytes ∧ tail = some time ∧ cursor_shape arity bytes.length time.isSome := by
+  rw [link_cursor_position_spec, cursor_fields, link_cursor_shape]
+
+#print axioms link_cursor_position_spec
+#print axioms canonical_cursor
+
 theorem link_after_key (greater equal : Bool) (previous next : Option Int) :
     after_key greater equal previous next ↔ afterKey greater equal previous next := by
   cases previous <;> cases next <;> simp [after_key, afterKey]

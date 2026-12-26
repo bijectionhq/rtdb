@@ -108,10 +108,23 @@
       }
     },
     {
+      "paths": ["rust/crates/analytical-client/src/lib.rs"],
+      "require": {
+        "PrimaryRows projects the exact key and timestamp into the cursor encoder": "Self::Binary\\(bytes\\) => write_term\\(CursorTerm::Key\\(bytes\\)\\),\\s*Self::TimestampMicros\\(time\\) => write_term\\(CursorTerm::Start\\(\\*time\\)\\),\\s*Self::Id\\(bytes\\) => Scalar::Id\\(bytes\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/analytical-client/src/request.rs"],
+      "require": {
+        "PrimaryRows reissues every cursor field in order with its original tag": "(?s)let rows = &self\\.primary_rows;.*?after: rows\\.after\\.as_ref\\(\\)\\.map\\(Into::into\\),.*?let value = match value\\.scalar\\(\\) \\{[^;]*?Scalar::Binary\\(v\\) => Value::Binary\\(Bytes::copy_from_slice\\(v\\)\\),\\s*Scalar::TimestampMicros\\(v\\) => Value::TimestampMicros\\(v\\),\\s*Scalar::Id\\(v\\) => Value::Id\\(Bytes::copy_from_slice\\(v\\)\\),\\s*\\};\\s*Self \\{ value: Some\\(value\\) \\}.*?fn from\\(keyset: &TypedKeyset\\) -> Self \\{\\s*Self \\{ values: keyset\\.values\\.iter\\(\\)\\.map\\(Into::into\\)\\.collect\\(\\) \\}\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/analytical-client/src/admission.rs"
       ],
       "require": {
+        "PrimaryRows decodes only binary and timestamp arms before opening the cursor": "fn resume\\(keyset: wire::Keyset\\) -> Result<TypedKeyset, ReadError> \\{\\s*use wire::typed_value::Value;\\s*let values = keyset\\.values\\.into_iter\\(\\)\\.map\\(\\|value\\| match value\\.value \\{\\s*Some\\(Value::Binary\\(key\\)\\) => Ok\\(TypedValue::Binary\\(key\\.to_vec\\(\\)\\)\\),\\s*Some\\(Value::TimestampMicros\\(start\\)\\) => Ok\\(TypedValue::TimestampMicros\\(start\\)\\),\\s*_ => Err\\(Protocol\\(\"[^\"]+\"\\)\\),\\s*\\}\\)\\.collect::<Result<_, _>>\\(\\)\\?;\\s*Ok\\(TypedKeyset \\{ values \\}\\)\\s*\\}",
         "PrimaryRows checks the page observation at its selected cut before every footprint": "(?s)if !reply_step::one_page\\(page\\.complete, page\\.speculative\\.is_some\\(\\), page\\.audit\\.is_some\\(\\), page\\.answers\\.len\\(\\)\\) \\{\\s*return Err\\(Protocol\\(\"[^\"]+\"\\)\\);\\s*\\}.*?let position = match reply_step::select_cut\\(&cut\\.database, &self\\.database_id, cut\\.position, self\\.at, cut\\.time_micros\\.is_some\\(\\)\\).*?Selection::Exact\\(position\\) => position,.*?let edep_evidence = match reply_step::page_evidence\\(opening, position, sent\\(page\\.edep_evidence\\.as_ref\\(\\)\\)\\).*?Evidence::Observed\\(version\\) => version,\\s*\\};\\s*check_footprints\\(&page\\)\\.map_err\\(Protocol\\)\\?;",
         "PrimaryRows checks the exact IPC payload and both ranking fields with the witness mode": "(?s)let answer = page\\.answers\\.into_iter\\(\\)\\.next\\(\\)\\.ok_or\\(Protocol\\(\"[^\"]+\"\\)\\)\\?;\\s*let witnessed = answer\\.agrees_on_witness\\(false\\);\\s*let rows = match answer\\.answer \\{\\s*Some\\(wire::answer::Answer::Rows\\(rows\\)\\) => Some\\(reply_step::Rows \\{\\s*bytes: rows\\.arrow_ipc\\.len\\(\\),\\s*ranked_resume: rows\\.ranked_resume\\.is_some\\(\\),\\s*ranked_meta: rows\\.ranked_meta\\.is_some\\(\\),\\s*payload: \\(rows\\.arrow_ipc, rows\\.resume\\),\\s*\\}\\),\\s*_ => None,\\s*\\};\\s*let \\(arrow_ipc, cursor\\) = match reply_step::answer\\(witnessed, rows\\)",
         "PrimaryRows projects the full cursor arity and preserves an invalid predecessor": "reply_step::cursor_position\\(\\s*cursor\\.values\\.len\\(\\),\\s*cursor\\.values\\.first\\(\\)\\.map\\(TypedValue::scalar\\),\\s*cursor\\.values\\.get\\(1\\)\\.map\\(TypedValue::scalar\\),\\s*\\)\\s*\\}\\s*match reply_step::progress\\(previous\\.map\\(position\\), position\\(next\\)\\) \\{\\s*Progress::Malformed => Err\\(Protocol\\(\"[^\"]+\"\\)\\),\\s*Progress::Stalled => Err\\(Protocol\\(\"[^\"]+\"\\)\\),\\s*Progress::Forward => Ok\\(\\(\\)\\),",

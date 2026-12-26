@@ -20,6 +20,7 @@
     "proof::request_step::write_term": "rust/crates/analytical-client/src/request_step.rs",
     "proof::laws::resume_round_trip": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::resume_reencodes": "verification/verus/analytical_admission/laws.rs",
+    "proof::laws::cursor_fields_injective": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::projection_preserves_selection": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::distinct_tags": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::answer": "rust/crates/analytical-client/src/admission/reply_step.rs",
@@ -55,6 +56,11 @@
     "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs"
   },
   "controls": {
+    "cursor_collapses_different_times": {
+      "defect": "The equality projection compares the first timestamp to itself.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"let second = write_term(CursorTerm::Start(q));","replace":"let second = write_term(CursorTerm::Start(p));"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"cursor_fields_injective","category":"assertion failed"}]
+    },
     "direct_busy_forgets_the_name": {
       "defect": "A Data.Read Busy refusal ignores the exact erasure diagnostic.",
       "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"if erased_since_basis(Some(code.as_str().as_bytes()), erased)","replace":"if erased_since_basis(None, erased)"}],

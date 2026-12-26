@@ -280,6 +280,8 @@ fn reissuing_a_resume_preserves_the_exact_keyset_and_rejects_payload_aliases() {
         assert_eq!(rows.after, Some(stated));
     }
     for values in [
+        vec![wire::TypedValue { value: None }],
+        vec![field(Value::Binary(key.clone())), wire::TypedValue { value: None }],
         vec![field(Value::Id(key.clone()))],
         vec![field(Value::Binary(key)), field(Value::Int64(0))],
     ] {

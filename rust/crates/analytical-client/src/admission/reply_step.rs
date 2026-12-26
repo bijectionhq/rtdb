@@ -274,9 +274,43 @@ pub(super) enum Cursor<'a> {
     Key(&'a [u8], Option<i64>),
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+/// A wrong tag projects to None. An omitted time projects to Some(None).
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.cursorPosition
+pub(super) open spec fn cursor_position_spec(
+    arity: usize, key: Option<Seq<u8>>, tail: Option<Option<i64>>,
+) -> Option<(Seq<u8>, Option<i64>)> {
+    match key {
+        None => None,
+        Some(bytes) => match tail {
+            None => None,
+            Some(start) => if bytes.len() > 0 && arity == (match start {
+                None => 1usize,
+                Some(_) => 2usize,
+            }) {
+                Some((bytes, start))
+            } else {
+                None
+            },
+        },
+    }
+}
+}
+
 /// Only a nonempty binary key, optionally followed by one valid time, can resume a page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        (match out {
+            Cursor::Malformed => None,
+            Cursor::Key(key, time) => Some((key@, time)),
+        }) == cursor_position_spec(arity,
+            match first { Some(Scalar::Binary(key)) => Some(key@), _ => None },
+            match second {
+                None => Some(None),
+                Some(Scalar::TimestampMicros(start)) => Some(Some(start)),
+                _ => None,
+            }),
         out is Key <==> (first matches Some(Scalar::Binary(bytes)) && bytes@.len() > 0)
             && ((arity == 1 && second is None)
                 || (arity == 2 && (second matches Some(Scalar::TimestampMicros(_))))),

@@ -253,6 +253,39 @@ theorem storage_excludes_message_limit (code : Option (List UInt8)) (erased : Li
 def cursorShape (arity bytes : Nat) (timed : Bool) : Prop :=
   0 < bytes ∧ arity = (if timed then 2 else 1)
 
+/-- The outer option on the timestamp records whether its tag was legal.
+An absent field is legal, unlike a present integer with the same bits. -/
+def cursorPosition (arity : Nat) (key : Option (List UInt8)) (tail : Option (Option Int)) :
+    Option (List UInt8 × Option Int) :=
+  match key, tail with
+  | some bytes, some time =>
+    if 0 < bytes.length ∧ arity = (if time.isSome then 2 else 1) then some (bytes, time) else none
+  | _, _ => none
+
+/-- Opening and reissuing a cursor are inverse on exactly the canonical fields. -/
+theorem cursor_fields (arity : Nat) (key : Option (List UInt8)) (tail : Option (Option Int))
+    (bytes : List UInt8) (time : Option Int) :
+    cursorPosition arity key tail = some (bytes, time) ↔
+      key = some bytes ∧ tail = some time ∧ cursorShape arity bytes.length time.isSome := by
+  constructor
+  · intro opened
+    cases key with
+    | none => simp [cursorPosition] at opened
+    | some received =>
+      cases tail with
+      | none => simp [cursorPosition] at opened
+      | some stamp =>
+        simp only [cursorPosition] at opened
+        split at opened
+        · cases opened
+          exact ⟨rfl, rfl, by unfold cursorShape; assumption⟩
+        · contradiction
+  · rintro ⟨rfl, rfl, shape⟩
+    unfold cursorShape at shape
+    simp only [cursorPosition, if_pos shape]
+
+#print axioms cursor_fields
+
 /-- The storage key comparison takes precedence over signed valid time, even at its limits. -/
 def afterKey (greater equal : Bool) (previous next : Option Int) : Prop :=
   match previous, next with

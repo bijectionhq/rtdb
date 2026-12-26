@@ -1,5 +1,19 @@
 [
   {
+    "name": "untimed_cursor_for_wrong_second_tag",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "Some(bytes) => match tail {\n            None => None,",
+    "replace": "Some(bytes) => match tail {\n            None => Some((bytes, None)),",
+    "theorem": "link_cursor_position_spec"
+  },
+  {
+    "name": "drop_cursor_timestamp_payload",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "Some((bytes, start))",
+    "replace": "Some((bytes, None))",
+    "theorem": "link_cursor_position_spec"
+  },
+  {
     "name": "a_strict_scan_omits_its_window",
     "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "find": "out == (!strict_scan || has_scan_window)",
