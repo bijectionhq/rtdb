@@ -1561,8 +1561,8 @@ rust/crates/fold-persisted/src/history/named_line/judged_step.rs	rust/crates/fol
 rust/crates/fold-persisted/src/history/named_line/named_step.rs	rust/crates/fold-persisted	kernel	2	1	0	0	0	0	0	0	0	1	1	0	lane_birth;named_step;stated_loss
 rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	named_step
 rust/crates/fold-persisted/src/history/owner_counters.rs	rust/crates/fold-persisted	kernel	29	0	0	3	0	5	0	19	0	2	0	0	-
-rust/crates/fold-persisted/src/history/owner_counters/step.rs	rust/crates/fold-persisted	kernel+test	27	16	0	0	0	0	0	0	6	5	16	0	owner_counter_step
-rust/crates/fold-persisted/src/history/owner_counters/tests.rs	rust/crates/fold-persisted	test	12	0	0	0	0	0	0	0	12	0	0	0	-
+rust/crates/fold-persisted/src/history/owner_counters/step.rs	rust/crates/fold-persisted	kernel+test	28	17	0	0	0	0	0	0	6	5	17	0	owner_counter_step
+rust/crates/fold-persisted/src/history/owner_counters/tests.rs	rust/crates/fold-persisted	test	13	0	0	0	0	0	0	0	13	0	0	0	-
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	rust/crates/fold-persisted	kernel	13	0	0	0	0	7	0	6	0	0	0	0	-
 rust/crates/fold-persisted/src/history/pins.rs	rust/crates/fold-persisted	kernel+test	47	0	0	0	0	16	0	8	23	0	0	0	-
 rust/crates/fold-persisted/src/history/pins/placing.rs	rust/crates/fold-persisted	kernel	4	0	0	0	0	3	0	0	0	1	0	0	-

@@ -14,6 +14,27 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59 covers the edit envelope, treating the actor, rows and settlement as opaque payloads.
+/// An empty batch cannot become a settlement or a successful no-op.
+fn edit_round_trip<A, R, S>(decision: step::Edit<A, R, S>) -> (out: Option<step::Edit<A, R, S>>)
+    ensures match decision {
+        step::Edit::Add(_, rows) => out == if rows@.len() == 0 { None } else { Some(decision) },
+        step::Edit::Settle(_, _) => out == Some(decision),
+    },
+{
+    let (actor, rows, settlement, witnessed) = step::write_edit(decision);
+    step::edit(actor, rows, settlement, witnessed)
+}
+
+fn edit_canonical<A, R, S>(actor: Option<A>, rows: Vec<R>, settlement: Option<S>, witnessed: Option<i64>) {
+    let ghost original = (actor, rows@, settlement, witnessed);
+    if let Some(decision) = step::edit(actor, rows, settlement, witnessed) {
+        let written = step::write_edit(decision);
+        assert(written.1@ =~= original.1);
+        assert((written.0, written.1@, written.2, written.3) == original);
+    }
+}
+
 /// M59: every positive counter total survives a snapshot, including totals with the high bit set.
 fn total_round_trip(total: u128) -> (out: Option<u128>)
     ensures out == if total == 0 { None } else { Some(total) },

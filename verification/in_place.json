@@ -22468,6 +22468,7 @@
         "rtdb_fold_persisted::history::owner_counters::step::settles_from": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::stand": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::visit_pending": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::write_edit": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::pins::placing::fenced_until": "rust/crates/fold-persisted/src/history/pins/placing.rs",
         "rtdb_fold_persisted::history::pins::placing::judge": "rust/crates/fold-persisted/src/history/pins/placing.rs",
@@ -23385,6 +23386,12 @@
           "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
           "find": "next.follows(head) && head.system_time.0 <= next.system_time.0\n",
           "replace": "next.follows(head)\n"
+        },
+        "a_counter_drops_its_batch": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::write_edit",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "Edit::Add(actor, adds) => (Some(actor), adds, None, None)",
+          "replace": "Edit::Add(actor, _) => (Some(actor), Vec::new(), None, None)"
         },
         "a_counter_settles_while_it_is_open": {
           "function": "rtdb_fold_persisted::history::owner_counters::step::settled",

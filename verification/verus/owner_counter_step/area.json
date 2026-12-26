@@ -1,5 +1,5 @@
 {
-  "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. A settlement that ends a counter of another tenure waits for no retry. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it. A snapshot preserves all 128 bits of a positive total and accepts only its canonical bytes. Only pending images can have successors, at strictly increasing revisions, and the first attempt is due at the closing time.",
+  "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. A settlement that ends a counter of another tenure waits for no retry. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it. A snapshot preserves all 128 bits of a positive total and accepts only its canonical bytes. The four fields of an edit round-trip every nonempty add batch and every settlement and admit no alternate envelope. Only pending images can have successors, at strictly increasing revisions, and the first attempt is due at the closing time.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/owner_counters/wire.rs"
@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::edit_round_trip": "verification/verus/owner_counter_step/proof.rs",
+    "proof::edit_canonical": "verification/verus/owner_counter_step/proof.rs",
+    "proof::step::write_edit": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::edit": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::due": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::settles_from": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -26,6 +29,23 @@
     "proof::total_canonical": "verification/verus/owner_counter_step/proof.rs"
   },
   "controls": {
+    "settlement_loses_witness": {
+      "defect": "A settlement loses its witnessed lower bound during publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "(None, Vec::new(), Some(settlement), Some(lo))",
+          "replace": "(None, Vec::new(), Some(settlement), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "write_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "settlement_discards_adds": {
       "defect": "A settlement silently discards a nonempty batch of adds.",
       "mutate": [

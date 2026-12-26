@@ -232,6 +232,26 @@ fn an_actor_neither_raises_nor_blocks_the_counter_of_another() -> Result<()> {
 }
 
 #[test]
+fn edit_envelopes_keep_every_add_or_a_single_witnessed_settlement() {
+    use prost::Message;
+    use crate::proto::OwnerCounterEdit as Wire;
+
+    let batch = adds(vec![add(1, 3), add(2, 1), add(1, 3)]);
+    let address = Address { tenure: TENURE, actor: ACTOR, key: add(1, 3).key };
+    let retirement = settle(address, Version(1), Outcome::Retire);
+    for edit in [&batch, &retirement] {
+        assert_eq!(&OwnerCounterEdit::try_decode(&edit.encode().unwrap()).unwrap(), edit);
+    }
+    let mut wire = Wire::decode(retirement.encode().unwrap().as_slice()).unwrap();
+    wire.adds = Wire::decode(batch.encode().unwrap().as_slice()).unwrap().adds;
+    assert!(OwnerCounterEdit::try_decode(&wire.encode_to_vec()).is_err());
+    wire.adds.clear();
+    wire.witnessed_lo_micros = None;
+    assert!(OwnerCounterEdit::try_decode(&wire.encode_to_vec()).is_err());
+    assert!(OwnerCounterEdit::try_decode(&adds(vec![]).encode().unwrap()).is_err());
+}
+
+#[test]
 fn a_counter_without_an_actor_does_not_decode() {
     let edit = adds(vec![add(1, 3)]);
     let mut wire = <crate::proto::OwnerCounterEdit as prost::Message>::decode(edit.encode().unwrap().as_slice()).unwrap();

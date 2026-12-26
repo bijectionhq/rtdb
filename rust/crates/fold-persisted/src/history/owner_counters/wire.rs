@@ -136,23 +136,16 @@ impl Schema for OwnerCounterEdit {
     const ID: SchemaId = OWNER_COUNTER_EDIT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let (actor, adds, settlement, witnessed_lo_micros) = match &self.decision {
-            CounterDecision::Add { actor, adds } => (
-                Some(actor.digest().to_vec()),
+        let edit = match &self.decision {
+            CounterDecision::Add { actor, adds } => step::Edit::Add(
+                actor.digest().to_vec(),
                 adds.iter().map(encode_owner_counter_add).collect(),
-                None,
-                None,
             ),
-            CounterDecision::Settle {
-                settlement,
-                witnessed_lo,
-            } => (
-                None,
-                Vec::new(),
-                Some(encode_owner_counter_settlement(settlement)),
-                Some(witnessed_lo.0),
-            ),
+            CounterDecision::Settle { settlement, witnessed_lo } => {
+                step::Edit::Settle(encode_owner_counter_settlement(settlement), witnessed_lo.0)
+            }
         };
+        let (actor, adds, settlement, witnessed_lo_micros) = step::write_edit(edit);
         Ok(proto::OwnerCounterEdit {
             tenure: Some(encode_tenure(self.tenure)),
             adds,
@@ -168,14 +161,13 @@ impl Schema for OwnerCounterEdit {
         let tenure = decode_tenure(wire.tenure)?;
         let decision = match step::edit(
             wire.actor,
-            wire.adds.is_empty(),
+            wire.adds,
             wire.settlement,
             wire.witnessed_lo_micros,
         ) {
-            Some(step::Edit::Add(actor)) => CounterDecision::Add {
+            Some(step::Edit::Add(actor, adds)) => CounterDecision::Add {
                 actor: decode_actor(actor)?,
-                adds: wire
-                    .adds
+                adds: adds
                     .into_iter()
                     .map(decode_owner_counter_add)
                     .collect::<Result<_>>()?,

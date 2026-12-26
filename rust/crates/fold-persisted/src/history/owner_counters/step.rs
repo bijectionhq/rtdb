@@ -7,22 +7,37 @@ use rtdb_value::signed_bytes;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) enum Edit<A, S> {
-    Add(A),
+pub(super) enum Edit<A, R, S> {
+    Add(A, Vec<R>),
     Settle(S, i64),
+}
+
+/// Put an edit in its four protobuf fields, preserving the order and multiplicity of the adds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match decision {
+        Edit::Add(actor, adds) => out == (Some(actor), adds, None, None),
+        Edit::Settle(settlement, lo) => out.0 is None && out.1@.len() == 0
+            && out.2 == Some(settlement) && out.3 == Some(lo),
+    },
+))]
+pub(super) fn write_edit<A, R, S>(decision: Edit<A, R, S>) -> (Option<A>, Vec<R>, Option<S>, Option<i64>) {
+    match decision {
+        Edit::Add(actor, adds) => (Some(actor), adds, None, None),
+        Edit::Settle(settlement, lo) => (None, Vec::new(), Some(settlement), Some(lo)),
+    }
 }
 
 /// An edit carries either a nonempty batch with its actor or a settlement with its witness.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match (actor, settlement, witnessed) {
-        (Some(a), None, None) => if empty { None } else { Some(Edit::Add(a)) },
-        (None, Some(s), Some(lo)) => if empty { Some(Edit::Settle(s, lo)) } else { None },
+        (Some(a), None, None) => if adds@.len() == 0 { None } else { Some(Edit::Add(a, adds)) },
+        (None, Some(s), Some(lo)) => if adds@.len() == 0 { Some(Edit::Settle(s, lo)) } else { None },
         _ => None,
     },
 ))]
-pub(super) fn edit<A, S>(actor: Option<A>, empty: bool, settlement: Option<S>, witnessed: Option<i64>) -> Option<Edit<A, S>> {
-    match (actor, empty, settlement, witnessed) {
-        (Some(a), false, None, None) => Some(Edit::Add(a)),
+pub(super) fn edit<A, R, S>(actor: Option<A>, adds: Vec<R>, settlement: Option<S>, witnessed: Option<i64>) -> Option<Edit<A, R, S>> {
+    match (actor, adds.is_empty(), settlement, witnessed) {
+        (Some(a), false, None, None) => Some(Edit::Add(a, adds)),
         (None, true, Some(s), Some(lo)) => Some(Edit::Settle(s, lo)),
         _ => None,
     }
@@ -39,11 +54,13 @@ verus! {
 #[cfg(test)]
 #[test]
 fn edits_keep_their_payload_and_refuse_mixed_batches() {
-    assert!(matches!(edit(Some(7), false, None::<u8>, None), Some(Edit::Add(7))));
-    assert!(matches!(edit(None::<u8>, true, Some(9), Some(-1)), Some(Edit::Settle(9, -1))));
-    assert!(edit(None::<u8>, false, Some(9), Some(-1)).is_none());
-    assert!(edit(Some(7), false, Some(9), Some(-1)).is_none());
-    assert!(edit(Some(7), true, None::<u8>, None).is_none());
+    let (a, rows, s, lo) = write_edit(Edit::<_, _, u8>::Add(7, vec![1, 2, 1]));
+    assert!(matches!(edit(a, rows, s, lo), Some(Edit::Add(7, rows)) if rows == [1, 2, 1]));
+    let (a, rows, s, lo) = write_edit(Edit::<u8, u8, _>::Settle(9, -1));
+    assert!(matches!(edit(a, rows, s, lo), Some(Edit::Settle(9, -1))));
+    assert!(edit(None::<u8>, vec![1], Some(9), Some(-1)).is_none());
+    assert!(edit(Some(7), vec![1], Some(9), Some(-1)).is_none());
+    assert!(edit(Some(7), Vec::<u8>::new(), None::<u8>, None).is_none());
 }
 
 /// A total uses all 128 bits of the big-endian word, including its high bit.
