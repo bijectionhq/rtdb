@@ -31648,6 +31648,7 @@
         "rtdb_erasure::passes::erasure::erasure_step::disposed_archive_action": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::follow_up_reviews_need_prior": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::member_needs_archive_review": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::overlay_after": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::removal_state_began": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::should_reread_fresh": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::successor_chain_exceeded": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -33889,6 +33890,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
           "find": "    !images_retired || (has_follow_ups && !frames_destroyed)\n}",
           "replace": "    !images_retired\n}"
+        },
+        "metadata_ignores_an_explicit_overlay": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::overlay_after",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "Some(overlay) => Some(overlay),",
+          "replace": "Some(overlay) => previous,"
         },
         "retire_a_holding_member": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::departed",

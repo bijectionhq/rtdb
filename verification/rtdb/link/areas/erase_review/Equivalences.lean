@@ -119,6 +119,17 @@ theorem link_own_patch (issuer : Nat) (author : Option Nat) :
     own_patch issuer author ↔ Review.OwnPatch issuer author := by
   cases author <;> simp [own_patch, Review.OwnPatch]
 
+theorem link_overlay_after_spec {PageMap : Type} [Nonempty PageMap] (previous patch : Option PageMap) (writesData : Bool) :
+    overlay_after_spec previous patch writesData = Review.overlayAfter previous patch writesData := by
+  cases writesData <;> cases patch <;> rfl
+
+theorem link_should_reread_fresh (followed leased : Bool) :
+    should_reread_fresh followed leased ↔ Review.RefreshView followed leased := by
+  cases followed <;> cases leased <;> simp [should_reread_fresh, Review.RefreshView]
+
+#print axioms link_overlay_after_spec
+#print axioms link_should_reread_fresh
+
 theorem link_prior_data_spec {Key : Type} [Nonempty Key] (writes : Bool) (prior : Option Key) :
     prior_data_spec writes prior = Review.priorData writes prior := by
   cases writes <;> cases prior <;> rfl

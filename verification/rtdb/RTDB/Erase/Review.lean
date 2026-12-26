@@ -84,6 +84,22 @@ theorem a_later_failure_requires_a_fresh_record (roots : Bool) :
 /-- Every issuer's links are followed, but only the issuer under review owns a replacement. -/
 def OwnPatch (issuer : Nat) (author : Option Nat) : Prop := author = some issuer
 
+def overlayAfter {PageMap : Type} (previous patch : Option PageMap) (writesData : Bool) : Option PageMap :=
+  match writesData, patch with
+  | true, _ => none
+  | false, some updated => some updated
+  | false, none => previous
+
+def RefreshView (followed leased : Bool) : Prop := followed = true ∧ leased = true
+
+theorem a_leased_replacement_forgets_the_old_overlay {PageMap : Type}
+    (previous patch later : Option PageMap) :
+    RefreshView true true ∧ overlayAfter (overlayAfter previous patch true) later false = later := by
+  refine ⟨⟨rfl, rfl⟩, ?_⟩
+  cases later <;> rfl
+
+#print axioms a_leased_replacement_forgets_the_old_overlay
+
 def priorData {Key : Type} (writes : Bool) (prior : Option Key) : Except Unit (Option Key) :=
   match writes, prior with
   | false, _ => .ok none

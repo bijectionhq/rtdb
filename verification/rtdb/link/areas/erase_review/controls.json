@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_replacement_inherits_earlier_page_links",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "if writes_data { None } else {",
+    "replace": "if writes_data { previous } else {",
+    "theorem": "link_overlay_after_spec"
+  },
+  {
+    "name": "a_leased_patch_skips_refresh",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (followed_some && is_leased)",
+    "replace": "ensures out == (followed_some && !is_leased)",
+    "theorem": "link_should_reread_fresh"
+  },
+  {
     "name": "a_clear_member_is_departed",
     "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "find": "ensures out == (!holding && !clear)",

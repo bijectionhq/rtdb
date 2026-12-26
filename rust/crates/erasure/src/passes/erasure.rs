@@ -305,16 +305,13 @@ impl LineageSuccessors {
             }
             patched_by.insert(patching_erase(&successor.patch)?);
             let patch = read_metadata_patch(self.store.as_ref(), &successor).await?;
-            if patch.overlay.is_some() {
-                patch_overlay = patch.overlay;
-            }
+            patch_overlay = erasure_step::overlay_after(patch_overlay, patch.overlay, patch.file.data.is_some());
             let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
             if let Some(data) = patch.file.data {
                 replaced.data = Some(data);
                 replaced.cold_unit = None;
                 replaced.pair_sha256 = None;
                 replaced.dir_commitment = None;
-                patch_overlay = None;
             }
             replaced.metadata = patch.file.metadata;
             replaced.run_index = patch.file.run_index;

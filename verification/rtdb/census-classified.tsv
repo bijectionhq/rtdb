@@ -10554,6 +10554,7 @@ rust/crates/erasure/src/passes/erasure.rs	erase_positions	shell	thin erasure pas
 rust/crates/erasure/src/passes/erasure.rs	erase_scope	shell	passes the call to ErasePlan::scope; open callees: scope (erasure/src/passes/erasure/plan.rs)
 rust/crates/erasure/src/passes/erasure.rs	failure	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	follow	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	follow_with	shell	Reads and seals each bounded metadata successor, applies overlay_after, and installs the final owner and page view under page-successors and captured-erasure
 rust/crates/erasure/src/passes/erasure.rs	follows	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	frame_review_due	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	issuer_lineage_resolved	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step

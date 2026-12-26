@@ -14,6 +14,13 @@ use vstd::prelude::*;
 
 verus! {
 
+fn data_replacement_forgets_older_overlays<T>(prior: Option<T>, patch: Option<T>, later: Option<T>) {
+    let replaced = overlay_after(prior, patch, true);
+    assert(replaced is None);
+    let current = overlay_after(replaced, later, false);
+    assert(current == later);
+}
+
 fn retirement_needs_disposal(holding: bool, clear: bool, admitted: bool, settled: bool) {
     let gone = departed(holding, clear);
     let allowed = can_retire(admitted, settled);

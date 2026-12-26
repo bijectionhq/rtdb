@@ -26,6 +26,13 @@ pub(super) fn can_retire(admitted: bool, settled: bool) -> bool {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: erase_review = RTDB.Erase.Review.overlayAfter
+pub(super) open spec fn overlay_after_spec<T>(previous: Option<T>, patch: Option<T>, writes_data: bool) -> Option<T> {
+    if writes_data { None } else {
+        match patch { Some(current) => Some(current), None => previous }
+    }
+}
+
 // lean-link: erase_review = RTDB.Erase.Review.disposalCredit
 pub(super) open spec fn disposal_credit_spec<T>(database: T, through: u64, cleared: Option<bool>) -> Option<(T, u64)> {
     match cleared {
@@ -57,6 +64,17 @@ pub enum DisposedArchiveAction {
     Pending,
 }
 
+/// A new data object starts its own chain, even if its metadata also supplies an overlay.
+/// A metadata-only patch can replace the overlay with an explicitly empty one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == overlay_after_spec(previous, patch, writes_data)))]
+pub(super) fn overlay_after<T>(previous: Option<T>, patch: Option<T>, writes_data: bool) -> Option<T> {
+    if writes_data { return None; }
+    match patch {
+        Some(overlay) => Some(overlay),
+        None => previous,
+    }
+}
+
 /// Whether a metadata successor walk exceeded the maximum chain length `limit`.
 #[cfg_attr(verus_keep_ghost, verus_spec(exceeded =>
     ensures
@@ -76,10 +94,8 @@ pub fn successor_hop_exhausted(hop: usize, limit: usize) -> bool {
 }
 
 /// Whether `LineageSuccessors::follow` must re-resolve fresh after observing a successor on a leased read.
-#[cfg_attr(verus_keep_ghost, verus_spec(reread =>
-    ensures
-        reread == (followed_some && is_leased),
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (followed_some && is_leased)))]
+// lean-link: erase_review = RTDB.Erase.Review.RefreshView
 pub fn should_reread_fresh(followed_some: bool, is_leased: bool) -> bool {
     followed_some && is_leased
 }
@@ -154,6 +170,18 @@ pub fn disposed_archive_action(lease_past: bool) -> DisposedArchiveAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_data_replacement_severs_every_earlier_page_link() {
+        let held = overlay_after(None, Some(vec![7]), false);
+        let held = overlay_after(held, None, false);
+        assert_eq!(held, Some(vec![7]));
+        let empty = overlay_after(held, Some(Vec::new()), false);
+        assert_eq!(empty, Some(Vec::new()));
+        let fresh = overlay_after(empty, Some(vec![9]), true);
+        assert_eq!(fresh, None);
+        assert_eq!(overlay_after(fresh, None, false), None);
+    }
 
     #[test]
     fn a_departed_member_needs_disposal_and_both_late_readings() {
