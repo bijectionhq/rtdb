@@ -296,7 +296,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`keyring_edit`](areas/keyring_edit/Equivalences.lean) | `link_fresh_ordinal`, `link_edited` |
 | [`label_projection`](areas/label_projection/Equivalences.lean) | `link_project` |
 | [`leaf_cover`](areas/leaf_cover/Equivalences.lean) | `link_settles_spec` |
-| [`lease_step`](areas/lease_step/Equivalences.lean) | `link_running` |
+| [`lease_step`](areas/lease_step/Equivalences.lean) | `link_running`, `link_opener_limits` (the selected deadline permits use exactly while both leases run) |
 | [`ledger_reach`](areas/ledger_reach/Equivalences.lean) | `link_reaching` |
 | [`lex_order`](areas/lex_order/Equivalences.lean) | `link_precedes` |
 | [`lineage_chain`](areas/lineage_chain/Equivalences.lean) | `link_missing`, `link_born_here`, `link_born_above`, `link_joins`, `link_broken` |

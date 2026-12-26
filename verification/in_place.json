@@ -32128,6 +32128,7 @@
         "rtdb_keys::keyrings::lease_step::ends_by": "rust/crates/keys/src/keyrings/lease_step.rs",
         "rtdb_keys::keyrings::lease_step::is_running": "rust/crates/keys/src/keyrings/lease_step.rs",
         "rtdb_keys::keyrings::lease_step::opens_another": "rust/crates/keys/src/keyrings/lease_step.rs",
+        "rtdb_keys::keyrings::lease_step::shares_attempt": "rust/crates/keys/src/keyrings/lease_step.rs",
         "rtdb_keys::keyrings::lineage_secrets::lineage_secrets_step::bound_to": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
         "rtdb_keys::keyrings::lineage_secrets::lineage_secrets_step::drifts_with": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
         "rtdb_keys::keyrings::lineage_secrets::lineage_secrets_step::is_attested": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
@@ -32153,6 +32154,12 @@
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs"
       },
       "controls": {
+        "lease_step_same_tick_retries": {
+          "function": "rtdb_keys::keyrings::lease_step::shares_attempt",
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "find": "    asked <= given_up",
+          "replace": "    asked < given_up"
+        },
         "keyrings_step_batch_precheck_ignores_foreign": {
           "function": "rtdb_keys::keyrings::keyrings_step::batch_edit_precheck",
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",

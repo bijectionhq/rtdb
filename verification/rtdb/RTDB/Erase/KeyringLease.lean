@@ -9,6 +9,8 @@ structure Lease where
 
 def Lease.holds (lease : Lease) (lKey now : Nat) : Prop := now < lease.started + lKey
 
+def openerLimits (own opener : Nat) : Prop := opener < own
+
 instance (lease : Lease) (lKey now : Nat) : Decidable (lease.holds lKey now) := by
   unfold Lease.holds
   infer_instance

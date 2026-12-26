@@ -10,6 +10,17 @@ namespace RTDB.Link.lease_step
 
 open RTDB.Erase
 
+theorem link_opener_limits (own opener : Nat) :
+    opener_limits own opener ↔ KeyringLease.openerLimits own opener := by
+  simp only [opener_limits, KeyringLease.openerLimits]
+
+open scoped Classical in
+theorem link_joint_use (own opener now : Nat) :
+    running now (if opener_limits own opener then opener else own) ↔
+      running now own ∧ running now opener := by
+  unfold running opener_limits
+  split <;> omega
+
 theorem link_running (lease : KeyringLease.Lease) (term now : Nat) :
     running now (lease.started + term) ↔ lease.holds term now := by
   simp only [running, KeyringLease.Lease.holds]
@@ -21,6 +32,8 @@ theorem link_running_copy (now limit : Nat) (kind : SegmentKeyCopies.Kind) (runs
   omega
 
 #print axioms link_running
+#print axioms link_opener_limits
+#print axioms link_joint_use
 #print axioms link_running_copy
 
 end RTDB.Link.lease_step

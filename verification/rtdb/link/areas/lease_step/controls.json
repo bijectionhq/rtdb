@@ -1,5 +1,12 @@
 [
   {
+    "name": "ignore_an_earlier_opener",
+    "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+    "find": "-> bool { opener < own }",
+    "replace": "-> bool { own < opener }",
+    "theorem": "link_opener_limits"
+  },
+  {
     "name": "a_lease_runs_at_its_end",
     "file": "rust/crates/keys/src/keyrings/lease_step.rs",
     "find": "-> bool { now < until }\n\n} // verus!",

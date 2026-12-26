@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lease_step::shares_attempt": "rust/crates/keys/src/keyrings/lease_step.rs",
     "proof::lease_step::is_running": "rust/crates/keys/src/keyrings/lease_step.rs",
     "proof::laws::an_ended_lease_stays_ended": "verification/verus/lease_step/laws.rs",
     "proof::laws::no_use_comes_a_term_after_the_retirement": "verification/verus/lease_step/laws.rs",
@@ -16,6 +17,23 @@
     "proof::laws::no_opened_key_is_used_a_term_after_its_opener_is_destroyed": "verification/verus/lease_step/laws.rs"
   },
   "controls": {
+    "same_tick_retries": {
+      "defect": "A waiter arriving on the failure tick starts another renewal.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "find": "    asked <= given_up",
+          "replace": "    asked < given_up"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "function": "shares_attempt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lease_runs_at_its_end": {
       "defect": "A key is used at the instant at which its lease ends.",
       "mutate": [
