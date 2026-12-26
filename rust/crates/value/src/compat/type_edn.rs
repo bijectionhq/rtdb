@@ -1,3 +1,8 @@
+#[path = "type_edn_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod type_edn_step;
+use type_edn_step as step;
+
 use std::fmt;
 
 use serde_json::Value;
@@ -24,39 +29,44 @@ impl fmt::Display for TypeForm<'_> {
             Self::Text(value) => quoted(value, f),
             Self::Integer(value) => write!(f, "{value}"),
             Self::Boolean(value) => write!(f, "{value}"),
-            Self::Map(entries) => {
-                f.write_str("{")?;
-                for (index, (key, value)) in entries.iter().enumerate() {
-                    if index != 0 { f.write_str(", ")?; }
-                    write!(f, "{key} {value}")?;
-                }
-                f.write_str("}")
-            }
-            Self::Vector(elements) | Self::Set(elements) => {
-                let (open, close) = if matches!(self, Self::Set(_)) { ("#{", "}") } else { ("[", "]") };
-                f.write_str(open)?;
-                for (index, element) in elements.iter().enumerate() {
-                    if index != 0 { f.write_str(" ")?; }
-                    write!(f, "{element}")?;
-                }
-                f.write_str(close)
-            }
+            Self::Map(entries) => write_map(entries, f),
+            Self::Vector(elements) => write_sequence(elements, false, f),
+            Self::Set(elements) => write_sequence(elements, true, f),
         }
     }
+}
+
+fn write_map(entries: &[(TypeForm<'_>, TypeForm<'_>)], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("{")?;
+    for (index, (key, value)) in entries.iter().enumerate() {
+        if step::separator(index) { f.write_str(", ")?; }
+        write!(f, "{key} {value}")?;
+    }
+    f.write_str("}")
+}
+
+fn write_sequence(elements: &[TypeForm<'_>], set: bool, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let (open, close) = step::delimiters(set);
+    if set { f.write_str("#")?; }
+    write!(f, "{open}")?;
+    for (index, element) in elements.iter().enumerate() {
+        if step::separator(index) { f.write_str(" ")?; }
+        write!(f, "{element}")?;
+    }
+    write!(f, "{close}")
 }
 
 fn quoted(value: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("\"")?;
     let mut start = 0;
     for (index, ch) in value.char_indices() {
-        let escape = match ch {
-            '"' => "\\\"", '\\' => "\\\\", '\n' => "\\n", '\r' => "\\r", '\t' => "\\t",
-            '\u{8}' => "\\b", '\u{c}' => "\\f", ch if ch < '\u{20}' => "",
-            _ => continue,
-        };
-        f.write_str(value.get(start..index).ok_or(fmt::Error)?)?;
-        if escape.is_empty() { write!(f, "\\u{:04x}", u32::from(ch))?; } else { f.write_str(escape)?; }
-        start = index + ch.len_utf8();
+        let span = || value.get(start..index).ok_or(fmt::Error);
+        match step::escape(ch) {
+            step::Escape::Short(letter) => write!(f, "{}\\{letter}", span()?)?,
+            step::Escape::Hex => write!(f, "{}\\u{:04x}", span()?, u32::from(ch))?,
+            step::Escape::Plain => continue,
+        }
+        start = step::after_escape(index, ch.len_utf8());
     }
     f.write_str(value.get(start..).ok_or(fmt::Error)?)?;
     f.write_str("\"")
@@ -84,33 +94,44 @@ impl LogicalType {
 
     pub fn type_form(&self) -> Result<TypeForm<'_>> {
         use LogicalType as L;
-        use TypeForm::{Boolean, Integer, Keyword, Map, Set, Text, Vector};
+        use TypeForm::{Keyword, Map, Set, Text, Vector};
         Ok(match self {
             L::Nothing => Keyword("nothing"),
             L::Null => Keyword("null"),
-            L::Maybe(ty) => {
-                let mut elements = vec![Keyword("?")];
-                match ty.type_form()? {
-                    Vector(base) => elements.extend(base),
-                    base => elements.push(base),
-                }
-                Vector(elements)
-            }
-            L::RunEndEncoded { width, value } => Vector(vec![Keyword(match width {
-                RunEndWidth::I16 => "ree-i16", RunEndWidth::I32 => "ree", RunEndWidth::I64 => "ree-i64",
-            }), value.type_form()?]),
+            L::Maybe(ty) => nullable_form(ty.type_form()?),
+            L::RunEndEncoded { width, value } => Vector(vec![Keyword(run_keyword(*width)), value.type_form()?]),
             L::Union(legs) => Set(legs.iter().map(Self::type_form).collect::<Result<_>>()?),
             L::Struct(fields) => Vector(vec![Keyword("struct"), Map(fields.iter().map(|(name, ty)| Ok((Text(name), ty.type_form()?))).collect::<Result<_>>()?)]),
-            L::List { kind, element } => match kind {
-                ListKind::TimestampTzRange => Keyword("tstz-range"),
-                ListKind::List => Vector(vec![Keyword("list"), element.type_form()?]),
-                ListKind::Set => Vector(vec![Keyword("set"), element.type_form()?]),
-                ListKind::FixedSizeList(size) => Vector(vec![Keyword("fixed-size-list"), Integer(i64::from(*size)), element.type_form()?]),
-                ListKind::Map { sorted } => Vector(vec![Keyword("map"), Map(vec![(Keyword("sorted?"), Boolean(*sorted))]), element.type_form()?]),
-            },
+            L::List { kind, element } => list_form(kind, element)?,
             L::Scalar(scalar) => scalar_type_form(scalar)?,
         })
     }
+}
+
+fn nullable_form(base: TypeForm<'_>) -> TypeForm<'_> {
+    let mut elements = vec![TypeForm::Keyword("?")];
+    match base {
+        TypeForm::Vector(parts) => elements.extend(parts),
+        other => elements.push(other),
+    }
+    TypeForm::Vector(elements)
+}
+
+fn run_keyword(width: RunEndWidth) -> &'static str {
+    match width {
+        RunEndWidth::I16 => "ree-i16", RunEndWidth::I32 => "ree", RunEndWidth::I64 => "ree-i64",
+    }
+}
+
+fn list_form<'a>(kind: &ListKind, element: &'a LogicalType) -> Result<TypeForm<'a>> {
+    use TypeForm::{Boolean, Integer, Keyword, Map, Vector};
+    Ok(match kind {
+        ListKind::TimestampTzRange => Keyword("tstz-range"),
+        ListKind::List => Vector(vec![Keyword("list"), element.type_form()?]),
+        ListKind::Set => Vector(vec![Keyword("set"), element.type_form()?]),
+        ListKind::FixedSizeList(size) => Vector(vec![Keyword("fixed-size-list"), Integer(i64::from(*size)), element.type_form()?]),
+        ListKind::Map { sorted } => Vector(vec![Keyword("map"), Map(vec![(Keyword("sorted?"), Boolean(*sorted))]), element.type_form()?]),
+    })
 }
 
 impl LogicalType {
@@ -130,35 +151,80 @@ pub fn function_type_mismatch<'a>(name: &str, types: impl IntoIterator<Item = &'
     let heads: Vec<String> = types.into_iter().map(LogicalType::type_head).collect();
     let listed = match heads.split_last() {
         None => String::new(),
-        Some((last, [])) => last.clone(),
-        Some((last, init)) => format!("{} and {last}", init.join(", ")),
+        Some((last, init)) if step::needs_conjunction(init.len()) => format!("{} and {last}", init.join(", ")),
+        Some((last, _)) => last.clone(),
     };
     Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("{name} not applicable to types {listed}"))
 }
 
 fn scalar_type_form(scalar: &ScalarType) -> Result<TypeForm<'_>> {
     use ScalarType as S;
-    use TypeForm::{Integer, Keyword, Text, Vector};
+    use TypeForm::Keyword;
+    match scalar {
+        S::Bool => Ok(Keyword("bool")),
+        S::I8 => Ok(Keyword("i8")),
+        S::I16 => Ok(Keyword("i16")),
+        S::I32 => Ok(Keyword("i32")),
+        S::I64 => Ok(Keyword("i64")),
+        S::F32 => Ok(Keyword("f32")),
+        S::F64 => Ok(Keyword("f64")),
+        other => data_type_form(other),
+    }
+}
+
+fn data_type_form(scalar: &ScalarType) -> Result<TypeForm<'_>> {
+    use ScalarType as S;
+    use TypeForm::{Integer, Keyword, Vector};
+    match scalar {
+        S::Utf8 => Ok(Keyword("utf8")),
+        S::Binary => Ok(Keyword("varbinary")),
+        S::FixedSizeBinary(size) => Ok(Vector(vec![Keyword("fixed-size-binary"), Integer(i64::from(*size))])),
+        S::Decimal { precision, scale, bit_width } => {
+            let (p, s, w) = step::decimal_fields(*precision, *scale, *bit_width);
+            Ok(Vector(vec![Keyword("decimal"), Integer(p), Integer(s), Integer(w)]))
+        }
+        other => temporal_form(other),
+    }
+}
+
+fn temporal_form(scalar: &ScalarType) -> Result<TypeForm<'_>> {
+    use ScalarType as S;
+    use TypeForm::{Keyword, Vector};
     Ok(match scalar {
-        S::Bool => Keyword("bool"), S::I8 => Keyword("i8"), S::I16 => Keyword("i16"), S::I32 => Keyword("i32"), S::I64 => Keyword("i64"),
-        S::F32 => Keyword("f32"), S::F64 => Keyword("f64"), S::Utf8 => Keyword("utf8"), S::Binary => Keyword("varbinary"),
-        S::FixedSizeBinary(size) => Vector(vec![Keyword("fixed-size-binary"), Integer(i64::from(*size))]),
-        S::Decimal { precision, scale, bit_width } => Vector(vec![Keyword("decimal"), Integer(i64::from(*precision)), Integer(i64::from(*scale)), Integer(i64::from(*bit_width))]),
         S::DateDay => Vector(vec![Keyword("date"), Keyword("day")]),
         S::DateMilli => Vector(vec![Keyword("date"), Keyword("milli")]),
         S::Time { unit, .. } => Vector(vec![Keyword("time-local"), Keyword(unit_keyword(*unit))]),
-        S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(tz) } if tz == "UTC" => Keyword("instant"),
-        S::Timestamp { unit, timezone: Some(tz) } => Vector(vec![Keyword("timestamp-tz"), Keyword(unit_keyword(*unit)), Text(tz)]),
-        S::Timestamp { unit, timezone: None } => Vector(vec![Keyword("timestamp-local"), Keyword(unit_keyword(*unit))]),
+        S::Timestamp { unit, timezone } => timestamp_form(*unit, timezone.as_deref()),
         S::Duration(unit) => Vector(vec![Keyword("duration"), Keyword(unit_keyword(*unit))]),
-        S::Interval(unit) => Vector(vec![Keyword("interval"), Keyword(match unit {
-            IntervalUnit::YearMonth => "year-month", IntervalUnit::DayTime => "day-time", IntervalUnit::MonthDayNano => "month-day-nano",
-        })]),
+        S::Interval(unit) => Vector(vec![Keyword("interval"), Keyword(interval_keyword(*unit))]),
         S::IntervalMonthDayMicro => Vector(vec![Keyword("interval"), Keyword("month-day-micro")]),
-        S::Keyword => Keyword("keyword"), S::Uuid => Keyword("uuid"), S::Uri => Keyword("uri"),
-        S::Oid => Keyword("oid"), S::RegClass => Keyword("regclass"), S::RegProc => Keyword("regproc"),
-        S::U8 | S::U16 | S::U32 | S::U64 | S::F16 => return Err(Anomaly::from_code(crate::errors::TYPE_RENDERING, "EDN type metadata does not support this numeric type")),
+        other => return identifier_form(other),
     })
+}
+
+fn timestamp_form(unit: TimeUnit, zone: Option<&str>) -> TypeForm<'_> {
+    use TypeForm::{Keyword, Text, Vector};
+    match zone {
+        Some(tz) if step::instant(unit == TimeUnit::Microsecond, tz == "UTC") => Keyword("instant"),
+        Some(tz) => Vector(vec![Keyword("timestamp-tz"), Keyword(unit_keyword(unit)), Text(tz)]),
+        None => Vector(vec![Keyword("timestamp-local"), Keyword(unit_keyword(unit))]),
+    }
+}
+
+fn interval_keyword(unit: IntervalUnit) -> &'static str {
+    match unit {
+        IntervalUnit::YearMonth => "year-month", IntervalUnit::DayTime => "day-time", IntervalUnit::MonthDayNano => "month-day-nano",
+    }
+}
+
+fn identifier_form(scalar: &ScalarType) -> Result<TypeForm<'_>> {
+    use ScalarType as S;
+    use TypeForm::Keyword;
+    match scalar {
+        S::Keyword => Ok(Keyword("keyword")), S::Uuid => Ok(Keyword("uuid")), S::Uri => Ok(Keyword("uri")),
+        S::Oid => Ok(Keyword("oid")), S::RegClass => Ok(Keyword("regclass")), S::RegProc => Ok(Keyword("regproc")),
+        _ => Err(Anomaly::from_code(crate::errors::TYPE_RENDERING, "EDN type metadata does not support this numeric type")),
+    }
 }
 
 fn unit_keyword(unit: TimeUnit) -> &'static str {

@@ -7,6 +7,11 @@
 //! The witness supplies the family revision, live bucket and retirement effects. The capture claims no issuer mark: the
 //! export reads its files under no mask, so every closure of the family ships as owed.
 
+#[path = "source_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod source_step;
+use source_step as step;
+
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
@@ -121,9 +126,10 @@ impl WriterImageSource {
         let log = self.logs.database(at.database);
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         let segment = observed.head.value.segment().ok_or_else(superseded)?;
-        if segment.genesis.db != log.db
-            || !observed.matches_recorded_tenure(&segment, WriterEpoch(at.writer_epoch.get()), log.scoped_heads.is_some())
-        {
+        if !step::serving_cut(
+            segment.genesis.db == log.db,
+            observed.matches_recorded_tenure(&segment, WriterEpoch(at.writer_epoch.get()), log.scoped_heads.is_some()),
+        ) {
             return Err(superseded());
         }
         let head = observed.head;
@@ -152,7 +158,7 @@ impl WriterImageSource {
         keeper.record(&self.binding.domain, database, epoch, root.through.0, &evidence).await?;
         let writer = Arc::new(WriterTenureSigner::new(signer)?);
         let history = self.databases.opener().export_park_image(&self.logs.database(database), root).await?;
-        if history.through().0 != root.through.0 {
+        if !step::park_matches(history.through().0, root.through.0) {
             return Err(fault("A park image disagrees with the final position of its tenure"));
         }
         self.assemble(epoch, history, authority, writer).await
@@ -210,7 +216,7 @@ impl WitnessCaptureBinding {
         witness: Arc<RecoveryWitness>, heads: Arc<FamilyHeads>, tenures: Arc<dyn WriterTenures>,
         databases: Arc<dyn WriterDatabases>, domain: StorageDomain, class: String, clock: Arc<dyn KeeperClock>,
     ) -> Result<Self> {
-        if class.is_empty() {
+        if !step::has_class(class.len()) {
             return Err(fault("A capture binding needs its certified bucket class"));
         }
         Ok(Self { witness, heads, tenures, databases, domain, class, clock })
@@ -269,15 +275,15 @@ impl WriterTenures for ResidentTenures {
             "This node holds no writer tenure of the certified database at the certified epoch",
         );
         let seated = self.residency.get(Db(bucket.database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
-        if seated.writer_epoch() != epoch.get() || seated.transient_erase() {
+        if !step::seat_can_lend(seated.writer_epoch(), epoch.get(), seated.transient_erase()) {
             return Err(not_held());
         }
         let (signer, evidence) = seated.seat.writer().tenure(WriterEpoch(epoch.get())).await?;
         let domain = StorageDomain::new(bucket.domain.as_str())?;
         self.keeper.record(&domain, bucket.database, epoch, through, &evidence).await?;
         let current = self.residency.get(Db(bucket.database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
-        if !Arc::ptr_eq(&current.seat, &seated.seat) || current.writer_epoch() != epoch.get()
-            || current.transient_erase() || !current.seat.writer().status().occupancy.holds(epoch.get())
+        if !step::still_seated(Arc::ptr_eq(&current.seat, &seated.seat), current.writer_epoch(), epoch.get(), current.transient_erase())
+            || !current.seat.writer().status().occupancy.holds(epoch.get())
         {
             return Err(not_held());
         }
@@ -292,9 +298,9 @@ fn covering<'a>(
     live.iter()
         .map(|live| (&live.bucket, live.window.width_micros.get()))
         .find(|(bucket, width)| {
-            let end = i64::try_from(*width).ok().and_then(|width| bucket.start.0.checked_add(width));
-            bucket.database == database && bucket.founder == founder && bucket.class == class
-                && bucket.start <= time && end.is_some_and(|end| time.0 < end)
+            let end = step::bucket_end(bucket.start.0, *width);
+            step::bucket_identity(bucket.database.as_u128(), database.as_u128(), bucket.founder.as_u128(), founder.as_u128(), bucket.class == class)
+                && step::in_bucket(bucket.start.0, end, time.0)
         })
         .map(|(bucket, _)| bucket)
         .ok_or_else(|| Anomaly::from_code(

@@ -24,7 +24,12 @@ use super::{DeliveryCutoff, DeliveryGrant};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gate;
+#[path = "egress_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod egress_step;
 pub mod stream;
+
+use egress_step::{Meet, TimerAct};
 
 /// The cutoff a routed answer carries: a streaming answer is capped at one answer window, because later batches may
 /// load encrypted objects whose delivery grants last only one answer window.
@@ -34,11 +39,12 @@ pub fn routed_answer_cutoff(
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
 ) -> Option<DeliveryCutoff> {
-    if !streaming {
-        return grant;
+    let window = streaming.then(|| DeliveryCutoff::answer_window(monotonic, wall));
+    match egress_step::meeting(grant, window) {
+        Meet::Unbounded => None,
+        Meet::One(cutoff) => Some(cutoff),
+        Meet::Both(grant, window) => Some(grant.earlier(&window)),
     }
-    let window = DeliveryCutoff::answer_window(monotonic, wall);
-    Some(grant.map_or(window.clone(), |grant| grant.earlier(&window)))
 }
 
 /// One stream's answer-egress fence, shared by the call's handler, which admits its answers, and its response body,
@@ -71,17 +77,22 @@ impl StreamEgress {
     pub fn admit(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>) -> Result<()> {
         let relay = match (relay, grant.release_cutoff(release)?) {
             (Some(relay), Some(release)) => Some(relay.earlier(&release)),
-            (relay, release) => relay.or(release),
+            (relay, release) => egress_step::either(relay, release),
         };
         grant.check()?;
-        if let (Some(grant), Some(relay)) = (grant.transport_deadline(), relay.as_ref())
-            && !grant.covers(relay)
-        {
+        let custody = grant.transport_deadline();
+        let covers = custody.as_ref().zip(relay.as_ref()).map(|(custody, relay)| custody.covers(relay));
+        if egress_step::falls_short(covers) {
             return Err(transport(expired()));
         }
-        let Some(cutoff) = relay.or_else(|| grant.transport_deadline()) else {
-            return Ok(());
-        };
+        match egress_step::either(relay, custody) {
+            Some(cutoff) => self.hold(grant, cutoff),
+            None => Ok(()),
+        }
+    }
+
+    /// Installs the cutoff of an answer and keeps its grant until the stream ends.
+    fn hold(&self, grant: DeliveryGrant, cutoff: DeliveryCutoff) -> Result<()> {
         let mut state = self.state();
         state.install(cutoff).map_err(transport)?;
         grant.check()?;
@@ -106,10 +117,7 @@ impl StreamEgress {
     fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryCutoff>> {
         self.body.register(cx.waker());
         let state = self.state();
-        if !state.is_live() {
-            return Err(expired());
-        }
-        Ok(state.cutoff.clone())
+        egress_step::while_live(state.is_live(), state.cutoff.clone()).ok_or_else(expired)
     }
 
     /// Whether no later frame may enter the stream: it was closed, or an answer it admitted has lapsed.
@@ -129,13 +137,13 @@ impl StreamEgress {
 
 impl EgressState {
     fn is_live(&self) -> bool {
-        let cutoff_live = self.cutoff.as_ref().is_none_or(|cutoff| cutoff.is_live());
+        let cutoff_live = egress_step::stands(self.cutoff.as_ref().map(DeliveryCutoff::is_live));
         let grants_live = self.grants.iter().all(|grant| grant.check().is_ok());
         gate::admits_egress(self.closed, cutoff_live, grants_live)
     }
 
     fn install(&mut self, cutoff: DeliveryCutoff) -> io::Result<DeliveryCutoff> {
-        let prior_live = self.cutoff.as_ref().is_none_or(|prior| prior.is_live());
+        let prior_live = egress_step::stands(self.cutoff.as_ref().map(DeliveryCutoff::is_live));
         if !gate::admits_cutoff(self.closed, cutoff.is_live(), prior_live) {
             return Err(expired());
         }
@@ -173,9 +181,11 @@ impl EgressGate {
     pub fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if let Some(cutoff) = self.egress.cutoff(cx)? {
             let cutoff = tokio::time::Instant::from_std(cutoff.instant().into_std());
+            let armed = self.timer.as_ref().map(|timer| timer.deadline() == cutoff);
             let timer = self.timer.get_or_insert_with(|| Box::pin(tokio::time::sleep_until(cutoff)));
-            if timer.deadline() != cutoff {
-                timer.as_mut().reset(cutoff);
+            match egress_step::timer_act(armed) {
+                TimerAct::Reset => timer.as_mut().reset(cutoff),
+                TimerAct::Arm | TimerAct::Keep => {}
             }
             if timer.as_mut().poll(cx).is_ready() {
                 return Err(expired());

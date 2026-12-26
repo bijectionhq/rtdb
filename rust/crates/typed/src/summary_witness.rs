@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quiet;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +13,7 @@ use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, KeySpan, ordere
 use serde::{Deserialize, Serialize};
 
 use quiet::{Extreme, outdone, watched};
+use witness_step::{EntryRole, anchors, column_is_quiet, count_stands, ends_first, entry_role, fields_before, minimum_moved, moves, net_count};
 
 use crate::{
     filter::Filter,
@@ -95,37 +98,58 @@ impl MinimumWitness {
         let invalid = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The minimum witness has an invalid ordered prefix");
         let (lo, hi) = range;
         let mut suffix = skip_ordered_place(lo).ok_or_else(invalid)?;
-        for _ in 1..self.fields.width() {
+        for _ in 0..fields_before(self.fields.width()) {
             suffix = skip_ordered_field(suffix).ok_or_else(invalid)?;
         }
         let mut start = crate::seek::consumed(lo, suffix).ok_or_else(invalid)?.to_vec();
         if !ordered_field(&value.field(), &mut start) { return Err(invalid()); }
         let mut end = successor(&start);
-        if !hi.is_empty() && (end.is_empty() || hi < &end) { end.clone_from(hi); }
+        if ends_first(hi.is_empty(), end.is_empty(), hi < &end) { end.clone_from(hi); }
         if lo > &start { start.clone_from(lo); }
         Ok(KeySpan::new(&start, &end).is_open().then_some((start, end)))
     }
 
+    /// The measured value of an entry. Only an entry of another form has none.
+    fn measured(&self, entry: &SignedEntry) -> Option<Value> {
+        let mut prefix = self.fields.prefix(&entry.key)?;
+        prefix.fields.remove(&self.column)
+    }
+
+    fn role(&self, value: &Value) -> EntryRole {
+        let at = self.value.as_ref().map(|minimum| compare_values(value, minimum));
+        entry_role(value.is_null(), watched(at), at.is_some_and(std::cmp::Ordering::is_eq))
+    }
+
     fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> bool {
-        let mut lower = BTreeMap::<Vec<u8>, i128>::new();
-        let mut contributors = self.contributors;
-        let mut ties = 0i128;
+        let mut change = MinimumChange { ties: 0, contributors: self.contributors, lower: BTreeMap::new() };
         for entry in entries {
-            let Some(mut prefix) = self.fields.prefix(&entry.key) else { return true; };
-            let Some(value) = prefix.fields.remove(&self.column) else { return true; };
-            if value.is_null() { continue; }
-            let rows = entry.signed_summary().rows;
-            let at = self.value.as_ref().map(|minimum| compare_values(&value, minimum));
-            if !watched(at) { continue; }
-            if at.is_some_and(std::cmp::Ordering::is_eq) {
-                ties += rows;
-                contributors = contributors.combine(ContributorDigest::signed(entry));
-            } else {
-                let Some(name) = distinct_bytes(&value) else { return true; };
-                *lower.entry(name).or_default() += rows;
-            }
+            let Some(value) = self.measured(entry) else { return true; };
+            if change.count(self.role(&value), &value, entry).is_none() { return true; }
         }
-        ties != 0 || contributors != self.contributors || lower.into_values().any(|rows| rows != 0)
+        minimum_moved(change.ties, change.contributors == self.contributors, change.lower.into_values().any(moves))
+    }
+}
+
+/// What the entries of one commit do to the rows of the least value and to those of each value that would be lower.
+struct MinimumChange {
+    ties: i128,
+    contributors: ContributorDigest,
+    lower: BTreeMap<Vec<u8>, i128>,
+}
+
+impl MinimumChange {
+    /// Only a value that no memory holds is not counted.
+    fn count(&mut self, role: EntryRole, value: &Value, entry: &SignedEntry) -> Option<()> {
+        let rows = entry.signed_summary().rows;
+        match role {
+            EntryRole::Skip => {}
+            EntryRole::Tie => {
+                self.ties += rows;
+                self.contributors = self.contributors.combine(ContributorDigest::signed(entry));
+            }
+            EntryRole::Lower => *self.lower.entry(distinct_bytes(value)?).or_default() += rows,
+        }
+        Some(())
     }
 }
 
@@ -146,29 +170,39 @@ type Changes = BTreeMap<(GroupKey, Tuple), i128>;
 fn tail_is_quiet(inputs: &GroupInputs, changes: &Changes, group: &GroupKey, measures: &[Measure]) -> bool {
     let start = (group.clone(), before_tuples());
     let Some(((owner, first), rows)) = inputs.range(start.clone()..).next() else { return false; };
-    if owner != group || *rows <= 0 { return false; }
+    if !anchors(owner == group, *rows) { return false; }
     let mut count = 0i128;
     for ((candidate, fields), delta) in changes.range(start..) {
         if candidate != group { break; }
-        if fields <= first { return false; }
-        let Some(next) = count.checked_add(*delta) else { return false; };
+        let Some(next) = net_count(count, *delta) else { return false; };
         count = next;
-        for measure in measures {
-            let column = match measure {
-                Measure::Count => continue,
-                Measure::Min(name) | Measure::Max(name) | Measure::Sum(name) => name,
-            };
-            let Some(value) = fields.held().get(column).filter(|v| !v.is_null()) else { continue; };
-            let Some(anchor) = first.held().get(column).filter(|v| !v.is_null()) else { return false; };
-            let extreme = match measure {
-                Measure::Min(_) => Extreme::Least,
-                Measure::Max(_) => Extreme::Greatest,
-                Measure::Count | Measure::Sum(_) => return false,
-            };
-            if !outdone(extreme, compare_values(anchor, value)) { return false; }
-        }
+        if !tuple_is_quiet(measures, first, fields) { return false; }
     }
-    count == 0 || !measures.contains(&Measure::Count)
+    count_stands(count, measures.contains(&Measure::Count))
+}
+
+/// Whether a changed tuple stands behind `first` and no measure of it beats that of `first`.
+fn tuple_is_quiet(measures: &[Measure], first: &Tuple, changed: &Tuple) -> bool {
+    first < changed && measures.iter().all(|measure| measure_is_quiet(measure, first, changed))
+}
+
+/// The value that a tuple has in a column, if it has one.
+fn valued<'a>(tuple: &'a Tuple, column: &str) -> Option<&'a Value> {
+    tuple.held().get(column).filter(|value| !value.is_null())
+}
+
+/// Whether a changed tuple leaves a measure as it is while `first` keeps the group. The count is judged over all changes.
+fn measure_is_quiet(measure: &Measure, first: &Tuple, changed: &Tuple) -> bool {
+    let (column, extreme) = match measure {
+        Measure::Count => return true,
+        Measure::Min(name) => (name, Some(Extreme::Least)),
+        Measure::Max(name) => (name, Some(Extreme::Greatest)),
+        Measure::Sum(name) => (name, None),
+    };
+    let value = valued(changed, column);
+    let beaten = value.zip(valued(first, column)).zip(extreme)
+        .map(|((value, anchor), extreme)| outdone(extreme, compare_values(anchor, value)));
+    column_is_quiet(value.is_some(), beaten)
 }
 
 fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], deltas: Option<GroupDelta>) -> bool {
@@ -234,7 +268,7 @@ impl SummaryMatch for SummaryWitness {
             }
             Self::Total(total) => return total.commit(entries, kept_rows),
             Self::Minimum(minimum) => minimum.changed(entries),
-            Self::EmptyRange { .. } => entries.map(|entry| entry.signed_summary().rows).sum::<i128>() != 0,
+            Self::EmptyRange { .. } => moves(entries.map(|entry| entry.signed_summary().rows).sum()),
         };
         if changed { Effect::Recheck } else { Effect::Stable }
     }

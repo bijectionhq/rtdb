@@ -1,0 +1,477 @@
+{
+  "summary": "Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes.",
+  "caller_sources": [
+    "rust/crates/format/src/columns.rs",
+    "rust/crates/tx/src/index_settlement.rs",
+    "rust/crates/writer/src/pipeline/park.rs",
+    "rust/crates/writer/src/record_protection.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::columns_step::simple_of": "rust/crates/format/src/columns_step.rs",
+    "proof::columns_step::date_of": "rust/crates/format/src/columns_step.rs",
+    "proof::columns_step::interval_of": "rust/crates/format/src/columns_step.rs",
+    "proof::columns_step::unit_of": "rust/crates/format/src/columns_step.rs",
+    "proof::columns_step::unit_tag": "rust/crates/format/src/columns_step.rs",
+    "proof::columns_step::interval_tag": "rust/crates/format/src/columns_step.rs",
+    "proof::columns_step::stored": "rust/crates/format/src/columns_step.rs",
+    "proof::columns_step::nullable_holds": "rust/crates/format/src/columns_step.rs",
+    "proof::columns_step::union_holds": "rust/crates/format/src/columns_step.rs",
+    "proof::index_settlement_step::router_read": "rust/crates/tx/src/index_settlement_step.rs",
+    "proof::index_settlement_step::changes_indexes": "rust/crates/tx/src/index_settlement_step.rs",
+    "proof::index_settlement_step::cleared_table": "rust/crates/tx/src/index_settlement_step.rs",
+    "proof::index_settlement_step::waiting_rows": "rust/crates/tx/src/index_settlement_step.rs",
+    "proof::index_settlement_step::grown": "rust/crates/tx/src/index_settlement_step.rs",
+    "proof::index_settlement_step::fits_record": "rust/crates/tx/src/index_settlement_step.rs",
+    "proof::index_settlement_step::exceeded_room": "rust/crates/tx/src/index_settlement_step.rs",
+    "proof::park_step::finds_moving_tail": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::park_step::masked_through": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::park_step::root_moved": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::park_step::still_seated": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::park_step::follows_install": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::park_step::holds_tail": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::park_step::is_undated": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
+    "proof::record_protection_step::hex_pair": "rust/crates/writer/src/record_protection_step.rs",
+    "proof::laws::a_numbered_type_reads_back": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::a_unit_reads_back": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::a_retired_number_names_nothing": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::routers_are_read_where_they_are_needed": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::fewer_rows_need_no_more_room": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::a_root_masks_nothing_above_its_end": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::the_text_of_a_byte_names_it": "verification/verus/w21_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c01_columns_simple_of": {
+      "defect": "Reads one string type as the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "9 => ScalarType::Utf8,\n        10 => ScalarType::Binary,",
+          "replace": "9 => ScalarType::Binary,\n        10 => ScalarType::Utf8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "function": "simple_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_columns_date_of": {
+      "defect": "Reads dates in milliseconds as dates in days.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "1 => Some(ScalarType::DateMilli),",
+          "replace": "1 => Some(ScalarType::DateDay),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "function": "date_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_columns_interval_of": {
+      "defect": "Reads an interval in microseconds as one in nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "3 => Some(ScalarType::IntervalMonthDayMicro),",
+          "replace": "3 => Some(ScalarType::Interval(IntervalUnit::MonthDayNano)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "function": "interval_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_columns_unit_of": {
+      "defect": "Takes an unknown number for nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "3 => Some(TimeUnit::Nanosecond),\n        _ => None,",
+          "replace": "3 => Some(TimeUnit::Nanosecond),\n        _ => Some(TimeUnit::Nanosecond),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "function": "unit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_columns_unit_tag": {
+      "defect": "Stores nanoseconds as microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "pub(crate) fn unit_tag(unit: TimeUnit) -> i32 {\n    match unit {\n        TimeUnit::Second => 0,",
+          "replace": "pub(crate) fn unit_tag(unit: TimeUnit) -> i32 {\n    match unit {\n        TimeUnit::Second => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "function": "unit_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_columns_interval_tag": {
+      "defect": "Stores an interval in years and months as one in days.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "pub(crate) fn interval_tag(unit: IntervalUnit) -> i32 {\n    match unit {\n        IntervalUnit::YearMonth => 0,",
+          "replace": "pub(crate) fn interval_tag(unit: IntervalUnit) -> i32 {\n    match unit {\n        IntervalUnit::YearMonth => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "function": "interval_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_columns_stored": {
+      "defect": "Stores half floats as if they had an unsigned type.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "ScalarType::F16 => return Err(Unstored::HalfFloat),",
+          "replace": "ScalarType::F16 => return Err(Unstored::Unsigned),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_columns_nullable_holds": {
+      "defect": "Lets a nullable type hold another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "Shape::Null | Shape::Other => false,",
+          "replace": "Shape::Null | Shape::Other => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "function": "nullable_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_columns_union_holds": {
+      "defect": "Lets a union have a union as a leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "        Shape::Other => false,\n",
+          "replace": "        Shape::Other => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/columns_step.rs",
+          "function": "union_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_settlement_router_read": {
+      "defect": "Reads no routers for a typed table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "find": "(true, true) => RouterRead::Load,",
+          "replace": "(true, true) => RouterRead::Skip,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "function": "router_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_settlement_changes_indexes": {
+      "defect": "Derives entries of a table that was dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "find": "    rows && !dropped\n",
+          "replace": "    rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "function": "changes_indexes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_settlement_cleared_table": {
+      "defect": "Clears the epochs that an erase publishes again.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "find": "    if placed { None } else { table }\n",
+          "replace": "    if placed { table } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "function": "cleared_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_settlement_waiting_rows": {
+      "defect": "Counts no rows as rows that wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "find": "    if rows > 0 { Some(rows) } else { None }\n",
+          "replace": "    Some(rows)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "function": "waiting_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_settlement_grown": {
+      "defect": "Counts the bytes of the last batch alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "find": "{ usize::MAX } else { bytes + more }",
+          "replace": "{ usize::MAX } else { more }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_settlement_fits_record": {
+      "defect": "Counts the rows once.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "find": "rows <= (stored - beside - counts) / 2",
+          "replace": "rows <= stored - beside - counts"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "function": "fits_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_settlement_exceeded_room": {
+      "defect": "Lets counts fill a room that is too small for them.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "find": "    if bytes > room { Some(room) } else { None }\n",
+          "replace": "    if bytes < room { Some(room) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "function": "exceeded_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_park_finds_moving_tail": {
+      "defect": "Takes every failure over an uncommitted head for a moving tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "    uncommitted && unavailable\n",
+          "replace": "    uncommitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "finds_moving_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_park_masked_through": {
+      "defect": "Lets a root name a masking record above its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "if masking > end { end } else { masking }",
+          "replace": "if masking > end { masking } else { end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "masked_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_park_root_moved": {
+      "defect": "Reports a root that moved as one that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "pub(crate) fn root_moved(through: u64, opened: u64) -> bool {\n    through != opened\n",
+          "replace": "pub(crate) fn root_moved(through: u64, opened: u64) -> bool {\n    through == opened\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "root_moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_park_still_seated": {
+      "defect": "Parks for a writer of another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "    named && seat == writer\n",
+          "replace": "    named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "still_seated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_park_follows_install": {
+      "defect": "Refuses the version that the writer installed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "    version >= installed\n",
+          "replace": "    version > installed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "follows_install",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_park_holds_tail": {
+      "defect": "Forgets the rolled segments that the head names.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "pub(crate) fn holds_tail(segments: usize) -> bool {\n    segments > 0\n",
+          "replace": "pub(crate) fn holds_tail(segments: usize) -> bool {\n    segments == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "holds_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_park_is_undated": {
+      "defect": "Takes a drop that did not end for one that did.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "is_undated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_vote_text_hex_digit": {
+      "defect": "Writes the digits above nine in the wrong place.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "if value > 9 { 87 + value }",
+          "replace": "if value > 9 { 86 + value }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "function": "hex_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c01_vote_text_hex_pair": {
+      "defect": "Writes the low digit first.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "(hex_digit(byte / 16), hex_digit(byte % 16))",
+          "replace": "(hex_digit(byte % 16), hex_digit(byte / 16))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "function": "hex_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

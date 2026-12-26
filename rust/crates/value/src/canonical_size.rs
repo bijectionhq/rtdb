@@ -1,6 +1,7 @@
 use crate::calendar::MILLIS_PER_DAY;
-use crate::decimal_text::decimal_text;
+use crate::decimal_text::{DecimalValue, decimal_text};
 use crate::error::{Anomaly, Result};
+use crate::list_value::ListValue;
 use crate::logical::TimeUnit;
 use crate::ordered::StructFields;
 use crate::temporal_text::{
@@ -9,14 +10,21 @@ use crate::temporal_text::{
 };
 use crate::value::Value;
 
-const MAX_DEPTH: usize = 128;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod size_step;
+
+use size_step::{Head, NoNumber};
 
 fn overflow() -> Anomaly {
     Anomaly::from_code(crate::errors::CANONICAL_SIZE_OVERFLOW, "Canonical value measurement exceeded bounds")
 }
 
+fn child_depth(depth: usize) -> Result<usize> {
+    size_step::child_depth(depth).ok_or_else(overflow)
+}
+
 fn add(total: u64, delta: u64) -> Result<u64> {
-    total.checked_add(delta).ok_or_else(overflow)
+    size_step::grown(total, delta).ok_or_else(overflow)
 }
 
 /// Deterministic, allocation-free byte-size measurement over canonical RTDB [`Value`] representations.
@@ -32,77 +40,80 @@ pub fn document_bytes(fields: &StructFields<Value>) -> Result<u64> {
 }
 
 fn measure_fields(fields: &StructFields<Value>, depth: usize) -> Result<u64> {
-    if depth > MAX_DEPTH {
-        return Err(overflow());
-    }
-    let mut total = 1u64;
+    let child = child_depth(depth)?;
+    let mut total = size_step::head_bytes(Head::Tag);
     for (key, value) in fields {
-        total = add(total, 1)?;
-        total = add(total, key.len() as u64)?;
-        total = add(total, measure_value(value, depth + 1)?)?;
+        total = size_step::field_grown(total, key.len() as u64).ok_or_else(overflow)?;
+        total = add(total, measure_value(value, child)?)?;
     }
     Ok(total)
 }
 
-fn measure_value(value: &Value, depth: usize) -> Result<u64> {
-    if depth > MAX_DEPTH {
-        return Err(overflow());
+fn measure_entries(mut total: u64, entries: &[(Value, Value)], depth: usize) -> Result<u64> {
+    for (key, value) in entries {
+        let (key, value) = (measure_value(key, depth)?, measure_value(value, depth)?);
+        total = size_step::entry_grown(total, key, value).ok_or_else(overflow)?;
     }
-    Ok(match value {
-        Value::Undefined | Value::Null => 1,
-        Value::Bool(_) | Value::I8(_) | Value::U8(_) => 2,
-        Value::I16(_) | Value::U16(_) | Value::F16(_) => 3,
-        Value::I32(_)
-        | Value::U32(_)
-        | Value::F32(_)
-        | Value::Oid(_)
-        | Value::RegClass(_)
-        | Value::RegProc(_)
-        | Value::DateDay(_)
-        | Value::IntervalYearMonth(_) => 5,
-        Value::I64(_)
-        | Value::U64(_)
-        | Value::F64(_)
-        | Value::Date(_)
-        | Value::DateMilli(_)
-        | Value::Time { .. }
-        | Value::Duration { .. }
-        | Value::IntervalDayTime { .. } => 9,
-        Value::Timestamp { timezone, .. } => add(9, timezone.as_ref().map_or(0, |tz| tz.len() as u64))?,
-        Value::IntervalMonthDayNano { .. }
-        | Value::IntervalMonthDayMicro { .. }
-        | Value::Uuid(_)
-        | Value::TimestampTzRange(_) => 17,
-        Value::Utf8(text) | Value::Uri(text) => add(5, text.len() as u64)?,
-        Value::Keyword(keyword) => add(5, keyword.as_str().len() as u64)?,
-        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => {
-            add(5, bytes.len() as u64)?
+    Ok(total)
+}
+
+/// What the kind of `value` takes, without its [`content`].
+fn head(value: &Value) -> Head {
+    match value {
+        Value::Undefined | Value::Null | Value::Struct(_) => Head::Tag,
+        Value::Bool(_) | Value::I8(_) | Value::U8(_) => Head::Byte,
+        Value::I16(_) | Value::U16(_) | Value::F16(_) => Head::Half,
+        Value::I32(_) | Value::U32(_) | Value::F32(_) | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_)
+        | Value::DateDay(_) | Value::IntervalYearMonth(_) => Head::Word,
+        Value::Utf8(_) | Value::Uri(_) | Value::Keyword(_) | Value::Binary(_) | Value::FixedSizeBinary(_)
+        | Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) | Value::Map { .. } => Head::Length,
+        Value::I64(_) | Value::U64(_) | Value::F64(_) | Value::Date(_) | Value::DateMilli(_) | Value::Time { .. }
+        | Value::Duration { .. } | Value::IntervalDayTime { .. } | Value::Timestamp { .. } | Value::Decimal(_) => Head::Long,
+        Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } | Value::Uuid(_)
+        | Value::TimestampTzRange(_) => Head::Wide,
+    }
+}
+
+/// What a value holds beyond its [`head`].
+enum Content<'a> {
+    /// So many bytes of its own.
+    Bytes(usize),
+    List(&'a ListValue),
+    Set(&'a [Value]),
+    Fields(&'a StructFields<Value>),
+    Entries(&'a [(Value, Value)]),
+}
+
+fn content(value: &Value) -> Content<'_> {
+    match value {
+        Value::Utf8(text) | Value::Uri(text) | Value::Timestamp { timezone: Some(text), .. } => Content::Bytes(text.len()),
+        Value::Keyword(keyword) => Content::Bytes(keyword.as_str().len()),
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) | Value::Decimal(DecimalValue { unscaled: bytes, .. }) => {
+            Content::Bytes(bytes.len())
         }
-        Value::Decimal(decimal) => add(9, decimal.unscaled.len() as u64)?,
-        Value::List(values) | Value::FixedSizeList(values) => {
-            let mut total = 5u64;
-            for item in values.iter() {
-                total = add(total, measure_value(item.as_ref(), depth + 1)?)?;
-            }
-            total
-        }
-        Value::Set(values) => {
-            let mut total = 5u64;
-            for item in values {
-                total = add(total, measure_value(item, depth + 1)?)?;
-            }
-            total
-        }
-        Value::Struct(fields) => measure_fields(fields, depth + 1)?,
-        Value::Map { entries, .. } => {
-            let mut total = 5u64;
-            for (key, value) in entries {
-                total = add(total, measure_value(key, depth + 1)?)?;
-                total = add(total, measure_value(value, depth + 1)?)?;
-            }
-            total
-        }
-    })
+        Value::List(items) | Value::FixedSizeList(items) => Content::List(items),
+        Value::Set(items) => Content::Set(items),
+        Value::Struct(fields) => Content::Fields(fields),
+        Value::Map { entries, .. } => Content::Entries(entries),
+        Value::Undefined | Value::Null | Value::Bool(_) | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_)
+        | Value::U8(_) | Value::U16(_) | Value::U32(_) | Value::U64(_) | Value::F16(_) | Value::F32(_) | Value::F64(_)
+        | Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Time { .. } | Value::Duration { .. }
+        | Value::Timestamp { timezone: None, .. } | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
+        | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } | Value::Uuid(_) | Value::Oid(_)
+        | Value::RegClass(_) | Value::RegProc(_) | Value::TimestampTzRange(_) => Content::Bytes(0),
+    }
+}
+
+fn measure_value(value: &Value, depth: usize) -> Result<u64> {
+    let child = child_depth(depth)?;
+    let own = size_step::head_bytes(head(value));
+    match content(value) {
+        Content::Bytes(held) => add(own, held as u64),
+        Content::List(items) => items.iter().try_fold(own, |total, item| add(total, measure_value(item.as_ref(), child)?)),
+        Content::Set(items) => items.iter().try_fold(own, |total, item| add(total, measure_value(item, child)?)),
+        Content::Fields(fields) => measure_fields(fields, child),
+        Content::Entries(entries) => measure_entries(own, entries, child),
+    }
 }
 
 /// Converts a document into a plain JSON object for diagnostic anomaly context.
@@ -121,9 +132,7 @@ pub fn value_to_diagnostic_json(value: &Value) -> Result<serde_json::Value> {
 
 fn value_to_diagnostic_json_inner(value: &Value, depth: usize) -> Result<serde_json::Value> {
     use serde_json::Value as Json;
-    if depth > MAX_DEPTH {
-        return Err(overflow());
-    }
+    let child = child_depth(depth)?;
     Ok(match value {
         Value::Undefined | Value::Null => Json::Null,
         Value::Bool(v) => Json::Bool(*v),
@@ -162,32 +171,25 @@ fn value_to_diagnostic_json_inner(value: &Value, depth: usize) -> Result<serde_j
             let (months, days, ns) = interval_parts(v).expect("matched interval");
             Json::String(interval_text(months, days, ns))
         }
-        Value::TimestampTzRange(period) => {
-            let bound = |v: i64, absent: i64| -> Result<Json> {
-                if v == absent {
-                    Ok(Json::Null)
-                } else {
-                    Ok(Json::String(timestamp_text(v, TimeUnit::Microsecond, Some("UTC"), TextDialect::Iso8601)?))
-                }
-            };
-            Json::Array(vec![bound(period.lower(), i64::MIN)?, bound(period.upper(), i64::MAX)?])
-        }
+        Value::TimestampTzRange(period) => Json::Array(vec![
+            period_bound_json(period.lower(), i64::MIN)?, period_bound_json(period.upper(), i64::MAX)?,
+        ]),
         Value::List(values) | Value::FixedSizeList(values) => Json::Array(
             values
                 .iter()
-                .map(|item| value_to_diagnostic_json_inner(item.as_ref(), depth + 1))
+                .map(|item| value_to_diagnostic_json_inner(item.as_ref(), child))
                 .collect::<Result<_>>()?,
         ),
         Value::Set(values) => Json::Array(
             values
                 .iter()
-                .map(|item| value_to_diagnostic_json_inner(item, depth + 1))
+                .map(|item| value_to_diagnostic_json_inner(item, child))
                 .collect::<Result<_>>()?,
         ),
         Value::Struct(fields) => {
             let mut map = serde_json::Map::with_capacity(fields.len());
             for (key, value) in fields {
-                map.insert(key.clone(), value_to_diagnostic_json_inner(value, depth + 1)?);
+                map.insert(key.clone(), value_to_diagnostic_json_inner(value, child)?);
             }
             Json::Object(map)
         }
@@ -196,8 +198,8 @@ fn value_to_diagnostic_json_inner(value: &Value, depth: usize) -> Result<serde_j
                 .iter()
                 .map(|(key, value)| {
                     Ok(Json::Array(vec![
-                        value_to_diagnostic_json_inner(key, depth + 1)?,
-                        value_to_diagnostic_json_inner(value, depth + 1)?,
+                        value_to_diagnostic_json_inner(key, child)?,
+                        value_to_diagnostic_json_inner(value, child)?,
                     ]))
                 })
                 .collect::<Result<_>>()?,
@@ -205,18 +207,24 @@ fn value_to_diagnostic_json_inner(value: &Value, depth: usize) -> Result<serde_j
     })
 }
 
+/// One bound of a period, or null where `open` stands for no bound.
+fn period_bound_json(value: i64, open: i64) -> Result<serde_json::Value> {
+    size_step::bound(value, open).map_or(Ok(serde_json::Value::Null), |micros| {
+        timestamp_text(micros, TimeUnit::Microsecond, Some("UTC"), TextDialect::Iso8601).map(serde_json::Value::String)
+    })
+}
+
 fn float_json(value: f64) -> serde_json::Value {
     serde_json::Number::from_f64(value)
-        .map(serde_json::Value::Number)
-        .unwrap_or_else(|| {
-            serde_json::Value::String(if value.is_nan() {
-                "NaN".into()
-            } else if value.is_sign_positive() {
-                "Infinity".into()
-            } else {
-                "-Infinity".into()
-            })
-        })
+        .map_or_else(|| serde_json::Value::String(no_number_text(value).into()), serde_json::Value::Number)
+}
+
+fn no_number_text(value: f64) -> &'static str {
+    match size_step::no_number(value.is_nan(), value.is_sign_positive()) {
+        NoNumber::NotANumber => "NaN",
+        NoNumber::Infinity => "Infinity",
+        NoNumber::NegativeInfinity => "-Infinity",
+    }
 }
 
 #[cfg(test)]

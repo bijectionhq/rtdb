@@ -1,3 +1,8 @@
+#[path = "domain_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod domain_step;
+use domain_step as step;
+
 use std::{collections::BTreeSet, path::PathBuf, time::Duration};
 
 use super::yaml::{Yaml, YamlFields};
@@ -66,7 +71,6 @@ const ERASE_REWRITE_BOUND_SECS: u64 = 28 * 24 * 60 * 60;
 const ERASE_WINDOW_SECS: u64 = 24 * 60 * 60;
 const ERASE_REWRITE_THROUGHPUT: u64 = 64 << 20;
 const DEFAULT_COLD_WARM_WINDOW_DAYS: u32 = 14;
-const MAX_COLD_PATCH_RATIO_BPS: u16 = 10_000;
 
 /// `domainStorage.coldTier`: cold-tier Parquet promotion settings for aged historical `r<date>` runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +94,18 @@ impl Default for ColdTierSettings {
     }
 }
 
+fn group_rows(fields: &mut YamlFields, key: &str, default: usize) -> Result<usize> {
+    let Some(text) = fields.string(key)? else { return Ok(default); };
+    text.parse::<usize>().ok().filter(|rows| step::row_count(*rows))
+        .ok_or_else(|| invalid(format!("domainStorage.coldTier.{key} must be positive")))
+}
+
+fn patch_budget(fields: &mut YamlFields, default: u16) -> Result<u16> {
+    let Some(text) = fields.string("maxPatchRatioBps")? else { return Ok(default); };
+    text.parse::<u16>().ok().filter(|bps| step::patch_ratio(*bps))
+        .ok_or_else(|| invalid("domainStorage.coldTier.maxPatchRatioBps must be between 0 and 10000"))
+}
+
 impl ColdTierSettings {
     fn decode(value: Yaml) -> Result<Self> {
         let mut fields = YamlFields::new(value, "domainStorage.coldTier")?;
@@ -101,30 +117,9 @@ impl ColdTierSettings {
                 .map_err(|_| invalid("domainStorage.coldTier.warmWindowDays must be a non-negative 32-bit integer"))?,
             None => defaults.warm_window_days,
         };
-        let indexed_row_group_rows = match fields.string("indexedRowGroupRows")? {
-            Some(text) => text
-                .parse::<usize>()
-                .ok()
-                .filter(|rows| *rows > 0)
-                .ok_or_else(|| invalid("domainStorage.coldTier.indexedRowGroupRows must be positive"))?,
-            None => defaults.indexed_row_group_rows,
-        };
-        let archive_row_group_rows = match fields.string("archiveRowGroupRows")? {
-            Some(text) => text
-                .parse::<usize>()
-                .ok()
-                .filter(|rows| *rows > 0)
-                .ok_or_else(|| invalid("domainStorage.coldTier.archiveRowGroupRows must be positive"))?,
-            None => defaults.archive_row_group_rows,
-        };
-        let max_patch_ratio_bps = match fields.string("maxPatchRatioBps")? {
-            Some(text) => text
-                .parse::<u16>()
-                .ok()
-                .filter(|bps| *bps <= MAX_COLD_PATCH_RATIO_BPS)
-                .ok_or_else(|| invalid("domainStorage.coldTier.maxPatchRatioBps must be between 0 and 10000"))?,
-            None => defaults.max_patch_ratio_bps,
-        };
+        let indexed_row_group_rows = group_rows(&mut fields, "indexedRowGroupRows", defaults.indexed_row_group_rows)?;
+        let archive_row_group_rows = group_rows(&mut fields, "archiveRowGroupRows", defaults.archive_row_group_rows)?;
+        let max_patch_ratio_bps = patch_budget(&mut fields, defaults.max_patch_ratio_bps)?;
         fields.finish()?;
         let settings = Self {
             enabled,
@@ -133,23 +128,21 @@ impl ColdTierSettings {
             archive_row_group_rows,
             max_patch_ratio_bps,
         };
-        let _ = settings.build_validated_policy()?;
+        settings.build_validated_policy()?;
         Ok(settings)
     }
 
     pub(crate) fn build_validated_policy(&self) -> Result<rtdb_maintenance::ColdTierPolicy> {
-        if self.indexed_row_group_rows == 0 {
+        if !step::row_count(self.indexed_row_group_rows) {
             return Err(invalid("domainStorage.coldTier.indexedRowGroupRows must be positive"));
         }
-        if self.archive_row_group_rows == 0 {
+        if !step::row_count(self.archive_row_group_rows) {
             return Err(invalid("domainStorage.coldTier.archiveRowGroupRows must be positive"));
         }
-        if self.max_patch_ratio_bps > MAX_COLD_PATCH_RATIO_BPS {
+        if !step::patch_ratio(self.max_patch_ratio_bps) {
             return Err(invalid("domainStorage.coldTier.maxPatchRatioBps must not exceed 10000"));
         }
-        let warm_secs = u64::from(self.warm_window_days)
-            .checked_mul(86_400)
-            .ok_or_else(|| invalid("domainStorage.coldTier.warmWindowDays exceeds range"))?;
+        let warm_secs = step::warm_seconds(self.warm_window_days);
         let policy = rtdb_maintenance::ColdTierPolicy {
             warm_window: Duration::from_secs(warm_secs),
             max_patch_ratio_bps: u32::from(self.max_patch_ratio_bps),
@@ -165,7 +158,7 @@ impl ColdTierSettings {
 
     pub(crate) fn to_policy(&self) -> Result<Option<rtdb_maintenance::ColdTierPolicy>> {
         let policy = self.build_validated_policy()?;
-        Ok(self.enabled.then_some(policy))
+        Ok(step::active_policy(self.enabled, policy))
     }
 }
 
@@ -195,7 +188,7 @@ impl EraseRetirementSettings {
             .map(|value| super::yaml::scalar_string(&value, "domainStorage.eraseRetirement.producers"))
             .collect::<Result<BTreeSet<_>>>()?;
         fields.finish()?;
-        if witness_window.is_zero() || decision_lease.is_zero() {
+        if !step::retirement_windows(witness_window.is_zero(), decision_lease.is_zero()) {
             return Err(invalid("domainStorage.eraseRetirement requires positive witnessWindow and decisionLease"));
         }
         Ok(Self { witness_window, decision_lease, skew, producers })
@@ -265,9 +258,9 @@ impl DomainSettings {
     pub(crate) fn erase_ledger_bytes(&self, execution_memory: usize) -> Result<u64> {
         let execution_memory = execution_memory as u64;
         let Some(stated) = self.erase_ledger_bytes else {
-            return Ok(rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES.min(execution_memory / 4));
+            return Ok(step::default_ledger(execution_memory, rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES));
         };
-        if stated > execution_memory / 2 {
+        if !step::stated_ledger(execution_memory, stated) {
             return Err(invalid(format!(
                 "domainStorage.eraseLedgerBytes is {stated}, above half of the {execution_memory} bytes of execution memory of this node. Give the node more memory first")));
         }
@@ -275,19 +268,20 @@ impl DomainSettings {
     }
 }
 
+fn cache_size(fields: &mut YamlFields, key: &str) -> Result<Option<u64>> {
+    fields.string(key)?.map(|value| value.parse::<u64>().ok().filter(|bytes| step::cache_bytes(*bytes))
+        .ok_or_else(|| invalid(format!("domainStorage.plaintextCache.{key} must be a positive integer")))).transpose()
+}
+
 impl PlaintextCacheSettings {
     fn decode(value: Yaml) -> Result<Self> {
         let mut fields = YamlFields::new(value, "domainStorage.plaintextCache")?;
-        let bytes = |fields: &mut YamlFields, key: &str| -> Result<Option<u64>> {
-            fields.string(key)?.map(|value| value.parse::<u64>().ok().filter(|bytes| *bytes > 0)
-                .ok_or_else(|| invalid(format!("domainStorage.plaintextCache.{key} must be a positive integer")))).transpose()
-        };
-        let memory_bytes = bytes(&mut fields, "memoryBytes")?
+        let memory_bytes = cache_size(&mut fields, "memoryBytes")?
             .ok_or_else(|| invalid("domainStorage.plaintextCache.memoryBytes is required"))?;
         let memory_bytes = usize::try_from(memory_bytes).map_err(|_| invalid("domainStorage.plaintextCache.memoryBytes is too large"))?;
         let spill_path = fields.string("spillPath")?.map(PathBuf::from);
-        let spill_bytes = bytes(&mut fields, "spillBytes")?.unwrap_or(0);
-        if spill_path.is_some() != (spill_bytes > 0) {
+        let spill_bytes = cache_size(&mut fields, "spillBytes")?.unwrap_or(0);
+        if !step::spill_bound(spill_path.is_some(), spill_bytes) {
             return Err(invalid("domainStorage.plaintextCache.spillPath and spillBytes go together"));
         }
         let swap_encrypted = fields.boolean("swapEncrypted")?.unwrap_or(false);

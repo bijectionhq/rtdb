@@ -12,6 +12,10 @@ use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
 use {rtdb_value::error::{Anomaly, FaultKind, Kind, Result}, rtdb_history::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
 
+#[path = "record_protection_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_protection_step;
+
 /// Passive: the log record keys of every database of a storage domain, each under the fork family its founder was
 /// born into, read from the domain's unconfined objects.
 #[derive(Clone)]
@@ -135,14 +139,9 @@ impl LogRecordProtection {
         };
         Ok(Some((payload, body, restored_opening)))
     }
-}
 
-#[async_trait::async_trait]
-impl RecordProtection for LogRecordProtection {
-
-    async fn seal(
-        &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
-    ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
+    /// Seals `plain` at `address`. The record of a filtered birth goes under the key that its staged filter already has.
+    async fn seal_payload(&self, address: FrameAddress, header: &SealHeader<'_>, plain: &[u8]) -> Result<(RecordPayload, Bytes)> {
         let (payload, sealed) = match &header {
             SealHeader::Genesis { filter: Some((filter, staged)), .. } =>
                 self.keys.seal_fork_birth(address, filter, staged, plain).await?,
@@ -152,6 +151,35 @@ impl RecordProtection for LogRecordProtection {
                 (payload, sealed)
             }
         };
+        Ok((payload, sealed))
+    }
+}
+
+/// `bytes` as lower-case hexadecimal text.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().flat_map(|byte| {
+        let (high, low) = record_protection_step::hex_pair(*byte);
+        [char::from(high), char::from(low)]
+    }).collect()
+}
+
+/// One of the two votes of a split history, as it is kept.
+fn kept_vote(vote: &logkeeper_contract::SignedPosition) -> rtdb_lineage::lineage::split_history::KeeperVote {
+    let mut signed = Vec::new();
+    vote.put(&mut signed);
+    rtdb_lineage::lineage::split_history::KeeperVote {
+        keeper: uuid::Uuid::from_u128(vote.keeper.0), store: uuid::Uuid::from_u128(vote.store.0),
+        chain: hex(&vote.chain), signed: hex(&signed),
+    }
+}
+
+#[async_trait::async_trait]
+impl RecordProtection for LogRecordProtection {
+
+    async fn seal(
+        &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
+    ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
+        let (payload, sealed) = self.seal_payload(address, &header, plain).await?;
         let digest = payload.digest();
         let (header, restore_opening) = match header {
             SealHeader::Genesis { filter, encode } => {
@@ -217,21 +245,12 @@ impl RecordProtection for LogRecordProtection {
     }
 
     async fn split_history(&self, at: Lsn, found: &rtdb_history::frame_header::SplitHistory) {
-        use rtdb_lineage::lineage::split_history::{KeeperVote, SplitHistory};
+        use rtdb_lineage::lineage::split_history::SplitHistory;
 
-        let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-        let vote = |vote: &logkeeper_contract::SignedPosition| {
-            let mut signed = Vec::new();
-            vote.put(&mut signed);
-            KeeperVote {
-                keeper: uuid::Uuid::from_u128(vote.keeper.0), store: uuid::Uuid::from_u128(vote.store.0),
-                chain: hex(&vote.chain), signed: hex(&signed),
-            }
-        };
         let db = self.keys.database();
         let record = SplitHistory {
             database: db, segment: uuid::Uuid::from_u128(found.segment.0), position: found.one.accepted.0, beacon: at.0,
-            votes: [vote(&found.one), vote(&found.other)],
+            votes: [kept_vote(&found.one), kept_vote(&found.other)],
         };
         let stored = record.record(self.store.as_ref()).await;
         self.incidents.record(rtdb_observe::Incident::new(

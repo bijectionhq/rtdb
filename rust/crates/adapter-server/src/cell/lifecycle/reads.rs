@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use bijection_effects::WallClock;
-use rtdb_cell::lifecycle::desk::{CallerScope, DeskReads};
+use rtdb_cell::lifecycle::desk::{CallerScope, DeskReads, ForkEntry, ForksView};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::records::{DatabaseBinding, DatabaseEnd, Db, NamedRecord, Pool, ScopeRef};
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
@@ -21,6 +21,11 @@ use crate::protocol::decode::cell::{DecodedListForks, DecodedReadSuspension};
 use crate::protocol::proto::refusal::{GoneCause, Reason};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, gone, lifecycle::{refusal, unavailable}};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_page_step;
+
+use fork_page_step::PageEnd;
 
 /// The reads of a caller bound to its admitted grant and the serving pool.
 pub struct BoundLifecycleReads {
@@ -62,6 +67,15 @@ pub(super) fn reaches_born(
         attached: attached(binding),
     });
     reaches(capability.is_some(), born, wants)
+}
+
+/// The forks that a page counts and does not name.
+#[derive(Default)]
+struct Passed {
+    /// Those before the last fork named.
+    named_over: u64,
+    /// Those behind it. The next page counts them, because its cursor is an id that the caller was told.
+    trailing: u64,
 }
 
 /// What the lifecycle calls learn of a database of this pool before they answer or order anything.
@@ -117,43 +131,53 @@ impl LifecycleReads {
         &self, caller: &CallerScope, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>,
         scope: ScopeRef, mut after: Option<Db>,
     ) -> Reply<proto::ForksPage> {
-        use proto::forks_page::More;
-
         self.require_reach(capability, actor, scope.database_id).await?;
         let fault = |error: Anomaly| refusal(&error);
         let mut page = proto::ForksPage::default();
-        let mut withheld = 0;
-        // Those behind the last one named. The next page counts them, because its cursor is an id that the caller was told.
-        let mut trailing = 0;
+        let mut passed = Passed::default();
         loop {
             let Some(view) = self.desk.forks(caller, &self.pool, scope.database_id, after).await.map_err(fault)? else {
                 return Err(self.unserved(scope.database_id, HeadSeen::Absent, |_| true).await);
             };
-            let more = render_growth(scope, &view, &self.pool, self.desk.cell()).unwrap_or_else(|error| Err(refusal(&error)))?;
-            if page.more.is_none() || matches!(more, More::Open(_)) { page.more = Some(more); }
-            if let Standing::Ended(TerminalDecision::Lost { successor, .. }) = &view.head.standing {
-                page.successor = wire(Db(*successor));
-            }
-            for fork in &view.forks {
-                let binding = self.desk.records().binding(self.desk.cell(), fork.child).await.map_err(fault)?;
-                if !reaches_born(capability, actor, fork.child, binding.as_ref(), Wants::ForkName) {
-                    trailing += 1;
-                    continue;
-                }
-                withheld += std::mem::take(&mut trailing);
-                page.forks.push(render_fork(fork, binding.as_ref().is_some_and(attached)));
-            }
-            let Some(next) = view.next else {
-                page.withheld = Some(withheld + trailing);
-                return Ok(page);
+            self.tell_parent(scope, &view, &mut page)?;
+            passed = self.name_forks(capability, actor, &view.forks, &mut page, passed).await?;
+            let end = fork_page_step::page_end(view.next.is_some(), !page.forks.is_empty());
+            let Some(withheld) = fork_page_step::withheld(end, passed.named_over, passed.trailing) else {
+                after = view.next;
+                continue;
             };
-            if let Some(last) = page.forks.last() {
-                page.next = last.database_id.clone();
-                page.withheld = Some(withheld);
-                return Ok(page);
-            }
-            after = Some(next);
+            page.withheld = Some(withheld);
+            if let (PageEnd::Cursor, Some(last)) = (end, page.forks.last()) { page.next = last.database_id.clone(); }
+            return Ok(page);
         }
+    }
+
+    /// Puts into `page` what `view` says of the parent itself.
+    fn tell_parent(&self, scope: ScopeRef, view: &ForksView, page: &mut proto::ForksPage) -> Reply<()> {
+        let more = render_growth(scope, view, &self.pool, self.desk.cell()).map_err(|error| refusal(&error))??;
+        if fork_page_step::takes_more(page.more.is_some(), matches!(more, proto::forks_page::More::Open(_))) { page.more = Some(more); }
+        if let Standing::Ended(TerminalDecision::Lost { successor, .. }) = &view.head.standing {
+            page.successor = wire(Db(*successor));
+        }
+        Ok(())
+    }
+
+    /// Names in `page` those of `forks` that the caller may see named, and counts the others.
+    async fn name_forks(
+        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, forks: &[ForkEntry],
+        page: &mut proto::ForksPage, Passed { mut named_over, mut trailing }: Passed,
+    ) -> Reply<Passed> {
+        for fork in forks {
+            let binding = self.desk.records().binding(self.desk.cell(), fork.child).await.map_err(|error| refusal(&error))?;
+            if !reaches_born(capability, actor, fork.child, binding.as_ref(), Wants::ForkName) {
+                trailing += 1;
+                continue;
+            }
+            named_over = fork_page_step::passed_over(named_over, trailing);
+            trailing = 0;
+            page.forks.push(render_fork(fork, binding.as_ref().is_some_and(attached)));
+        }
+        Ok(Passed { named_over, trailing })
     }
 
     async fn read_suspension(

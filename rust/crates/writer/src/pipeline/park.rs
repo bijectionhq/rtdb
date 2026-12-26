@@ -14,6 +14,10 @@ use super::{
     seat::{SeatLifecycle, fence_follows, fence_sent, move_keeps_writer},
 };
 
+#[path = "park_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod park_step;
+
 fn tail_moving() -> Anomaly {
     Anomaly::from_code(crate::errors::PARK_TAIL_MOVING,
         "The fence recovered an end past the parked root, which a fenced writer cannot fold; fail the database over")
@@ -121,10 +125,9 @@ impl SeatLifecycle<'_> {
     /// answers [`UnavailableKind::LogUnavailable`]; to a park, before its fence, that is the tail moving, and it refuses
     /// as such.
     async fn tail_moving_or(&self, error: Anomaly) -> Anomaly {
-        match self.database.db_log.fresh_head().await {
-            Ok(rtdb_log::segment_log::FreshHead::Uncommitted) if error.is(&Kind::Unavailable(UnavailableKind::LogUnavailable)) => tail_moving(),
-            _ => error,
-        }
+        let uncommitted = matches!(self.database.db_log.fresh_head().await, Ok(rtdb_log::segment_log::FreshHead::Uncommitted));
+        let unavailable = error.is(&Kind::Unavailable(UnavailableKind::LogUnavailable));
+        if park_step::finds_moving_tail(uncommitted, unavailable) { tail_moving() } else { error }
     }
 
     /// Stops admitting writes, flushes, and cuts a root exact at the head from what is flushed, while this writer still
@@ -163,18 +166,19 @@ impl SeatLifecycle<'_> {
                 .admit_park(self.database.options.database, writer_epoch, end.0).await?;
             let through = self.database.require_prefix()?.stream.version(end)?;
             let chain = self.database.flush_read().chain_at(through).await?;
-            let last_masking = self.database.flush_read().last_masking().await?.min(end);
+            let masking = self.database.flush_read().last_masking().await?;
+            let last_masking = Lsn(park_step::masked_through(masking.0, end.0));
             let history_floor = super::flush::history_floor_in_force(&seat.log).await?;
             let applied = &self.database.require_prefix()?.transactions.head().meta;
             let (reached, window) = (applied.head().system_time, applied.readable_window());
             let lane = self.database.history_lane(reached, window).await?;
             let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking, history_floor, lane, Vec::new()).await?;
-            let (_, due) = self.database.erasure().due_report(root.through != opened, Disposition::Parked).await?;
+            let (_, due) = self.database.erasure().due_report(park_step::root_moved(root.through.0, opened.0), Disposition::Parked).await?;
             let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
             let time = self.database.fork_history().restore_cap_time(through).await?;
             let recorded = RecordedCut::parked(time.map(|time| time.0), frame);
             let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-            if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {
+            if !park_step::still_seated(seat.epoch.0, writer_epoch.epoch.0, seat.matches_observed(&observed)) {
                 return Err(no_writer());
             }
             // The parked segment drops under this root with no writer left to settle a restore.
@@ -221,23 +225,29 @@ impl SeatLifecycle<'_> {
         }
     }
 
+    /// What a move does on `basis` before its fence.
+    async fn ready_for_move(&mut self, basis: MoveBasis) -> Result<()> {
+        match basis {
+            MoveBasis::Settled => {
+                self.database.writes().settle_on_exit().await?;
+                self.database.refresh().await?;
+                self.database.authority()?;
+            }
+            MoveBasis::Unread => {
+                self.database.require_locally_clear()?;
+                if self.database.seat.phase.writer().is_none() { return Err(no_writer()); }
+            }
+        }
+        Ok(())
+    }
+
     /// Fences the segment on `basis` and checks that the recovered end follows what this writer applied
     /// ([`fence_follows`]). The writer stays only when no fence can have been sent
     /// ([`move_keeps_writer`]). The stand's own mark says whether one was: it is set before the fence is, and by every
     /// observation of another writer's.
     pub async fn fence_for_move(&mut self, basis: MoveBasis) -> Result<FencedForMove> {
         let fenced = async {
-            match basis {
-                MoveBasis::Settled => {
-                    self.database.writes().settle_on_exit().await?;
-                    self.database.refresh().await?;
-                    self.database.authority()?;
-                }
-                MoveBasis::Unread => {
-                    self.database.require_locally_clear()?;
-                    if self.database.seat.phase.writer().is_none() { return Err(no_writer()); }
-                }
-            }
+            self.ready_for_move(basis).await?;
             let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
             let version = super::seat::seat_version(&seat).await?;
             seat.writer.keep_votes().await;
@@ -300,7 +310,7 @@ impl SeatLifecycle<'_> {
                 // The seal expects the head's current version, which an annex change (a raised restorable floor) or a
                 // roll in place moves past the seat's own. The parked root and its certification are this writer's, so
                 // they go under the epoch it installed, as every record it certified did.
-                debug_assert!(version.0 >= own.epoch.0, "head versions only grow");
+                debug_assert!(park_step::follows_install(version.0, own.epoch.0), "head versions only grow");
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "A park's seal installed no Cold head").with_prior_use_unknown())?;
                 let stored = put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await
@@ -334,13 +344,13 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let (tail, predecessor) = {
             let stand = seat.stand();
-            (!stand.tail.is_empty(), super::flush::immediate_covered_predecessor(&stand, &seat.log.db))
+            (park_step::holds_tail(stand.tail.len()), super::flush::immediate_covered_predecessor(&stand, &seat.log.db))
         };
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
         let retirements = records.segment_retirements(self.database.options.database).await?;
         Ok(keeps_rolled(RolledLeft {
             tail,
-            undated: retirements.iter().any(|(_, record)| record.state.deadline().is_none()),
+            undated: retirements.iter().any(|(_, record)| park_step::is_undated(record.state.deadline())),
             tiled: predecessor.map(|(id, base, end)| rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
                 &retirements, uuid::Uuid::from_u128(id.0), base, end,
             )),

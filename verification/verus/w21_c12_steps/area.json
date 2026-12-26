@@ -1,0 +1,629 @@
+{
+  "summary": "Top-K selection, recovery buckets, keyring fields, retained histories, restore orders and union counts.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/sort/top_k.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/source.rs",
+    "rust/crates/keys/src/keyrings/keyring/format.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
+    "rust/crates/cell/src/lifecycle/acts/restoration.rs",
+    "rust/crates/geometry/src/union.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::top_k_step::reserve_selection": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::initial_capacity": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::sequence_end": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::occurrence": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::pack_word": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::unpack_word": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::serial_count": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::return_slot": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::compactable": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::slot_target": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::skip_count": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::remaining_charge": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::top_k_step::incoming_slot": "rust/crates/query-operators/src/sort/top_k_step.rs",
+    "proof::source_step::bucket_end": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "proof::source_step::in_bucket": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "proof::source_step::bucket_identity": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "proof::source_step::seat_can_lend": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "proof::source_step::still_seated": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "proof::source_step::park_matches": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "proof::source_step::has_class": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "proof::source_step::serving_cut": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "proof::format_step::format_bytes": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+    "proof::format_step::read_format": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+    "proof::format_step::supported": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+    "proof::format_step::run_count": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+    "proof::format_step::leaf_layout": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+    "proof::format_step::reads_layout": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+    "proof::format_step::subtree_bytes": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+    "proof::format_step::subtree_fields": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+    "proof::erasure_step::primary_table": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::active_branch": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::active_generation": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::attached": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::dropped_with_index": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::sample_writer": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::above_erase": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::carries_units": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::restoration_step::distinct_child": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+    "proof::restoration_step::keeps_copy": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+    "proof::restoration_step::records_custody": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+    "proof::restoration_step::admit_order": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+    "proof::restoration_step::fill_copy": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+    "proof::restoration_step::preserve_error": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+    "proof::restoration_step::settle_hidden": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+    "proof::restoration_step::refusal_recorded": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+    "proof::union_step::leaf_fits": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::merge_fits": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::merge_count": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::retract_count": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::apply_count": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::retained_charge": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::search_size": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::search_levels": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::needs_heights": "rust/crates/geometry/src/union_step.rs",
+    "proof::laws::worker_preserves_null_and_zero": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::adjacent_buckets_do_not_share_a_cut": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::every_representable_window_includes_its_start": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::keyring_layout_reads_back": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::keyring_header_reads_back": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::a_matching_unit_never_revives_a_drop": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::replay_fills_only_a_missing_copy": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::one_retraction_undoes_one_contribution": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::one_new_leaf_uses_one_component": "verification/verus/w21_c12_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c12_source_bucket_end": {
+      "defect": "Drops a bucket ending at the last timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "    if width > i64::MAX as u64 { return None; }\n    let span = width as i64;\n    if start > i64::MAX - span { None } else { Some(start + span) }\n",
+          "replace": "    if width > i64::MAX as u64 { return None; }\n    let span = width as i64;\n    if start >= i64::MAX - span { None } else { Some(start + span) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "bucket_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_source_in_bucket": {
+      "defect": "Admits a cut at the exclusive end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "    match end { Some(stop) => start <= time && time < stop, None => false }\n",
+          "replace": "    match end { Some(stop) => start <= time && time <= stop, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "in_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_source_bucket_identity": {
+      "defect": "Allows another founder to supply the bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "    database == wanted && founder == family && class_matches\n",
+          "replace": "    database == wanted && class_matches\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "bucket_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_source_seat_can_lend": {
+      "defect": "Lends a signer for an erase-only seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "    !transient && epoch == wanted\n",
+          "replace": "    epoch == wanted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "seat_can_lend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_source_still_seated": {
+      "defect": "Accepts a replacement seat at the same epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "    same && seat_can_lend(epoch, wanted, transient)\n",
+          "replace": "    seat_can_lend(epoch, wanted, transient)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "still_seated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_source_park_matches": {
+      "defect": "Allows a short park image.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "    through == final_position\n",
+          "replace": "    through <= final_position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "park_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_source_has_class": {
+      "defect": "Refuses a one-byte bucket class.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "    length != 0\n",
+          "replace": "    length > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "has_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_source_serving_cut": {
+      "defect": "Admits a segment belonging to another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "    own_database && recorded\n",
+          "replace": "    recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "serving_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_format_format_bytes": {
+      "defect": "Swaps the low bytes of the authenticated format.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "find": "    [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8]\n",
+          "replace": "    [(n >> 24) as u8, (n >> 16) as u8, n as u8, (n >> 8) as u8]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "function": "format_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_format_read_format": {
+      "defect": "Repeats the third byte when reading a version.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "find": "    (bytes[0] as u32) << 24 | (bytes[1] as u32) << 16 | (bytes[2] as u32) << 8 | bytes[3] as u32\n",
+          "replace": "    (bytes[0] as u32) << 24 | (bytes[1] as u32) << 16 | (bytes[2] as u32) << 8 | bytes[2] as u32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "function": "read_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_format_supported": {
+      "defect": "Accepts an older keyring format.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "find": "    format == current\n",
+          "replace": "    format <= current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "function": "supported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_format_run_count": {
+      "defect": "Refuses the largest representable run.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "find": "    if entries > u32::MAX as usize { None } else { Some(entries as u32) }\n",
+          "replace": "    if entries >= u32::MAX as usize { None } else { Some(entries as u32) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "function": "run_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_format_leaf_layout": {
+      "defect": "Writes the page width before the object width.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "find": "    [objects, pages]\n",
+          "replace": "    [pages, objects]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "function": "leaf_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_format_reads_layout": {
+      "defect": "Ignores the stored page width.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "find": "    bytes[0] == objects && bytes[1] == pages\n",
+          "replace": "    bytes[0] == objects\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "function": "reads_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_format_subtree_bytes": {
+      "defect": "Writes the penultimate prefix byte twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "find": "    [depth, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]]\n",
+          "replace": "    [depth, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[6]]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "function": "subtree_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_format_subtree_fields": {
+      "defect": "Reads the subtree depth from the prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "find": "    (h[0], [h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]])\n",
+          "replace": "    (h[1], [h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]])\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+          "function": "subtree_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_primary_table": {
+      "defect": "Includes bound ledger rows in primary history.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "    !hold && !system && !bound\n",
+          "replace": "    !hold && !system\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "primary_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_active_branch": {
+      "defect": "Selects dropped definitions.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "    !dropped\n",
+          "replace": "    dropped\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "active_branch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_active_generation": {
+      "defect": "Projects an event without a definition onto generation zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "    match branch {\n        Some((generation, dropped)) => if active_branch(dropped) { Some(generation) } else { None },\n        None => None,\n    }\n",
+          "replace": "    match branch {\n        Some((generation, dropped)) => if active_branch(dropped) { Some(generation) } else { None },\n        None => Some(0),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "active_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_attached": {
+      "defect": "Forgets a match on an earlier unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "    previous || hit\n",
+          "replace": "    hit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "attached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_dropped_with_index": {
+      "defect": "Visits a live table again as a dropped table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "    !defined && index_dropped\n",
+          "replace": "    index_dropped\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "dropped_with_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_sample_writer": {
+      "defect": "Attributes inherited samples to the local head.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "    match ancestor { Some(id) => id, None => head }\n",
+          "replace": "    match ancestor { Some(_) => head, None => head }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "sample_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_above_erase": {
+      "defect": "Stops a history before its first ordinary version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "    !erase\n",
+          "replace": "    erase\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "above_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_carries_units": {
+      "defect": "Loses tombstone units.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "    put || delete\n",
+          "replace": "    put\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "carries_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_restoration_distinct_child": {
+      "defect": "Accepts a pre-restore copy under the restored id.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    match child { Some(id) => id != database, None => true }\n",
+          "replace": "    match child { Some(id) => id == database, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "function": "distinct_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_restoration_keeps_copy": {
+      "defect": "Skips the requested pre-restore fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    child.is_some()\n",
+          "replace": "    child.is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "function": "keeps_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_restoration_records_custody": {
+      "defect": "Treats an absent custody dependency as present.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    dependency.is_some()\n",
+          "replace": "    dependency.is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "function": "records_custody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_restoration_admit_order": {
+      "defect": "Swaps the custody and keep requirements.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    if !distinct_child(database, child) { return None; }\n    Some((records_custody(dependency), keeps_copy(child)))\n",
+          "replace": "    if !distinct_child(database, child) { return None; }\n    Some((keeps_copy(child), records_custody(dependency)))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "function": "admit_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_restoration_fill_copy": {
+      "defect": "Overwrites the recorded fork on replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    requested && !recorded\n",
+          "replace": "    requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "function": "fill_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_restoration_preserve_error": {
+      "defect": "Rewords a failure unrelated to a conflicting copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    !claimed_id\n",
+          "replace": "    claimed_id\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "function": "preserve_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_restoration_settle_hidden": {
+      "defect": "Takes the turn even when standing was readable.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    match busy { Some(pending) => pending, None => false }\n",
+          "replace": "    match busy { Some(pending) => pending, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "function": "settle_hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_restoration_refusal_recorded": {
+      "defect": "Closes an order on a failed refusal write.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    match written { Some(done) => done, None => false }\n",
+          "replace": "    match written { Some(done) => done, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "function": "refusal_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

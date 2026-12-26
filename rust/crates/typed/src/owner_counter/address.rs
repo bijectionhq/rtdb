@@ -26,6 +26,10 @@ use vstd::{
     std_specs::cmp::{self as orders, OrdSpec, PartialEqSpec, PartialOrdSpec},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "address_step.rs"]
+mod address_step;
+
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Serialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub struct Key {
@@ -252,8 +256,8 @@ impl Tenure {
         !out ==> (first matches Some(first) && first.tenure != self) || (last matches Some(last) && last.tenure != self),
     ))]
     pub fn opened_all(self, first: Option<&Address>, last: Option<&Address>) -> bool {
-        let from = match first { Some(first) => first.tenure == self, None => true };
-        let through = match last { Some(last) => last.tenure == self, None => true };
+        let from = address_step::end_agrees(match first { Some(first) => Some(first.tenure == self), None => None });
+        let through = address_step::end_agrees(match last { Some(last) => Some(last.tenure == self), None => None });
         #[cfg(verus_keep_ghost)]
         proof! {
             if from && through && first is Some && last is Some {

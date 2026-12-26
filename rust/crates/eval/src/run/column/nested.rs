@@ -5,6 +5,9 @@ use rtdb_value::logical::ListKind;
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod nested_step;
+
 impl ProgramRun<'_> {
     pub(super) fn eval_vector_struct(
         &mut self,
@@ -58,59 +61,7 @@ impl ProgramRun<'_> {
             element = element.join(&value.logical);
             vectors.push(value);
         }
-        let rows = mask.len();
-        let size = rtdb_budget::allocation::checked_mul(rows, items.len())?;
-        let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_add(
-            rtdb_budget::allocation::checked_mul(size, size_of::<(usize, usize)>())?,
-            rtdb_budget::allocation::checked_mul(
-                rtdb_budget::allocation::checked_add(rows, 1)?,
-                size_of::<i32>(),
-            )?,
-        )?)?;
-        i32::try_from(size).map_err(|_| column_index_error())?;
-        let list_type = LogicalType::List {
-            kind: ListKind::List,
-            element: Box::new(element.clone()),
-        };
-        let field = rtdb_columnar::to_field("value", &list_type)?;
-        let DataType::List(child) = field.data_type() else {
-            return Err(outside_type("A list has no list field"));
-        };
-        let values = if vectors.is_empty() {
-            arrow_array::new_empty_array(child.data_type())
-        } else {
-            let vectors = vectors
-                .into_iter()
-                .map(|value| value.conform(&element, ctx))
-                .collect::<Result<Vec<_>>>()?;
-            let arrays = vectors
-                .iter()
-                .map(|value| value.column.array().as_ref())
-                .collect::<Vec<_>>();
-            let picks = (0..rows)
-                .flat_map(|row| (0..items.len()).map(move |item| (item, row)))
-                .collect::<Vec<_>>();
-            let bound = kernel::interleave_arrays_bound(&arrays, &picks)?;
-            let values = kernel::run_bounded_array(&[], bound, ctx.budget, || {
-                rtdb_columnar::copy_selected_cells(&arrays, &picks)
-            })?;
-            Arc::clone(values.array())
-        };
-        let offsets = (0..=rows)
-            .map(|row| (row * items.len()) as i32)
-            .collect::<Vec<_>>();
-        let array = ListArray::try_new(
-            Arc::clone(child),
-            OffsetBuffer::new(ScalarBuffer::from(offsets)),
-            values,
-            None,
-        )
-        .map_err(rtdb_columnar::arrow_error)?;
-        Vector::new(
-            ChargedColumn::built(Arc::new(array), ctx.budget)?,
-            list_type,
-        )
-        .map(BatchValue::Array)
+        list_column(vectors, &element, mask.len(), ctx)
     }
 
     pub(super) fn eval_vector_field(
@@ -122,34 +73,17 @@ impl ProgramRun<'_> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        if matches!(input.data_type(), LogicalType::Scalar(_)) && !selects_payload(input) {
+        let scalar = matches!(input.data_type(), LogicalType::Scalar(_));
+        if nested_step::reads_null(scalar, selects_payload(input)) {
             return Ok(BatchValue::Scalar(Value::Null));
         }
-        if matches!(unwrap_run_const(input), ProgramNode::Lowered(LoweredNode::Call { dispatch, .. })
-            | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, .. })
-            if dispatch.evaluation_policy().access == OperandAccess::PatchFields)
-        {
+        if patches_fields(input) {
             let values = self.eval_field(input, name, EvalInput::Batch(batch), mask, ctx)?;
             return build_values(ty, &values, ctx).map(BatchValue::Array);
         }
         let input = self.eval_vector(input, batch, mask, ctx)?;
-        if let BatchValue::Array(vector) = &input
-            && let Some(record) = vector.column.array().as_any().downcast_ref::<StructArray>()
-            && record.null_count() == 0
-            && let LogicalType::Struct(fields) = vector.logical.unencoded()
-        {
-            let Some((position, field)) = record.fields().find(name) else {
-                return Ok(BatchValue::Scalar(Value::Null));
-            };
-            let logical = fields
-                .get(name)
-                .cloned()
-                .unwrap_or(rtdb_columnar::from_field(field)?);
-            return Ok(BatchValue::Array(Vector {
-                column: ChargedColumn::shared(Arc::clone(record.column(position))),
-                field: field.clone(),
-                logical,
-            }));
+        if let Some(child) = struct_child(&input, name)? {
+            return Ok(child);
         }
         evaluate_rows(ty, mask.len(), ctx, |row| {
             Ok(match input.read(row)? {
@@ -158,6 +92,86 @@ impl ProgramRun<'_> {
             })
         })
     }
+}
+
+/// Whether a call computes the fields of its answer one by one.
+fn patches_fields(input: &ProgramNode) -> bool {
+    matches!(unwrap_run_const(input), ProgramNode::Lowered(LoweredNode::Call { dispatch, .. })
+        | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, .. })
+        if dispatch.evaluation_policy().access == OperandAccess::PatchFields)
+}
+
+/// A struct column whose children are its fields as they lie, and the types of its fields. `None` for any other input.
+fn struct_record(input: &BatchValue) -> Option<(&StructArray, StructFields<LogicalType>)> {
+    let BatchValue::Array(vector) = input else { return None };
+    let record = vector.column.array().as_any().downcast_ref::<StructArray>()?;
+    if !nested_step::reads_children(record.null_count()) { return None; }
+    let LogicalType::Struct(fields) = vector.logical.unencoded() else { return None };
+    Some((record, fields))
+}
+
+/// The field `name` of a struct column whose children are its fields as they lie. `None` for any other input.
+fn struct_child(input: &BatchValue, name: &str) -> Result<Option<BatchValue>> {
+    let Some((record, fields)) = struct_record(input) else { return Ok(None) };
+    let Some((position, field)) = record.fields().find(name) else {
+        return Ok(Some(BatchValue::Scalar(Value::Null)));
+    };
+    let logical = fields.get(name).cloned().unwrap_or(rtdb_columnar::from_field(field)?);
+    let column = ChargedColumn::shared(Arc::clone(record.column(position)));
+    Ok(Some(BatchValue::Array(Vector { column, field: field.clone(), logical })))
+}
+
+/// The scratch of a list column: a pick for each element and an offset for each row and one more.
+fn list_scratch(rows: usize, cells: usize) -> Result<usize> {
+    rtdb_budget::allocation::checked_add(
+        rtdb_budget::allocation::checked_mul(cells, size_of::<(usize, usize)>())?,
+        rtdb_budget::allocation::checked_mul(
+            rtdb_budget::allocation::checked_add(rows, 1)?,
+            size_of::<i32>(),
+        )?,
+    )
+}
+
+/// The lists that take one element of each vector in every row.
+fn list_column(vectors: Vec<Vector>, element: &LogicalType, rows: usize, ctx: &EvalContext<'_>) -> Result<BatchValue> {
+    let items = vectors.len();
+    let cells = rtdb_budget::allocation::checked_mul(rows, items)?;
+    let _scratch = ctx.budget.reserve(list_scratch(rows, cells)?)?;
+    if !nested_step::offsets_fit(cells) {
+        return Err(column_index_error());
+    }
+    let list_type = LogicalType::List { kind: ListKind::List, element: Box::new(element.clone()) };
+    let field = rtdb_columnar::to_field("value", &list_type)?;
+    let DataType::List(child) = field.data_type() else {
+        return Err(outside_type("A list has no list field"));
+    };
+    let values = if nested_step::is_empty_list(items) {
+        arrow_array::new_empty_array(child.data_type())
+    } else {
+        list_values(vectors, element, cells, ctx)?
+    };
+    let offsets = (0..=rows).map(|row| nested_step::list_offset(row, items)).collect::<Vec<_>>();
+    let offsets = OffsetBuffer::new(ScalarBuffer::from(offsets));
+    let array = ListArray::try_new(Arc::clone(child), offsets, values, None).map_err(rtdb_columnar::arrow_error)?;
+    Vector::new(ChargedColumn::built(Arc::new(array), ctx.budget)?, list_type).map(BatchValue::Array)
+}
+
+/// The elements of all lists, row by row. There is at least one vector.
+fn list_values(vectors: Vec<Vector>, element: &LogicalType, cells: usize, ctx: &EvalContext<'_>) -> Result<ArrayRef> {
+    let vectors = vectors
+        .into_iter()
+        .map(|value| value.conform(element, ctx))
+        .collect::<Result<Vec<_>>>()?;
+    let arrays = vectors
+        .iter()
+        .map(|value| value.column.array().as_ref())
+        .collect::<Vec<_>>();
+    let picks = (0..cells).map(|place| nested_step::pick_of(place, arrays.len())).collect::<Vec<_>>();
+    let bound = kernel::interleave_arrays_bound(&arrays, &picks)?;
+    let values = kernel::run_bounded_array(&[], bound, ctx.budget, || {
+        rtdb_columnar::copy_selected_cells(&arrays, &picks)
+    })?;
+    Ok(Arc::clone(values.array()))
 }
 
 fn struct_column(
@@ -210,38 +224,43 @@ impl ProgramRun<'_> {
         if let BatchValue::Array(vector) = &input
             && let Some((list, element)) = scalar_list(vector)
         {
-            let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(
-                mask.len(),
-                size_of::<Option<u64>>(),
-            )?)?;
-            let mut indices = arrow_array::builder::UInt64Builder::with_capacity(mask.len());
-            for row in 0..mask.len() {
-                if row & 0x3ff == 0 {
-                    ctx.check_cancelled()?;
-                }
-                let selected = if list.array().is_null(row) {
-                    None
-                } else {
-                    let range = list.elements(row);
-                    subscript_index(&index.read(row)?, offset, range.len())?.map(|index| (range.start + index) as u64)
-                };
-                indices.append_option(selected);
-            }
-            let indices = indices.finish();
-            let values =
-                kernel::take_from_any_indices(list.values().as_ref(), &indices, ctx.budget)?;
-            let element = if values.array().logical_null_count() == 0 {
-                element
-            } else {
-                element.maybe()
-            };
-            return Vector::new(ChargedColumn::shared(Arc::clone(values.array())), element)
-                .map(BatchValue::Array);
+            return subscript_list(&list, element, &index, offset, mask.len(), ctx);
         }
         evaluate_rows(ty, mask.len(), ctx, |row| {
             subscript_value(&input.read(row)?, &index.read(row)?, offset)
         })
     }
+}
+
+/// The element that `index` names in the list of each row.
+fn subscript_list(
+    list: &ListVector<'_>, element: LogicalType, index: &BatchValue, offset: i128, rows: usize, ctx: &EvalContext<'_>,
+) -> Result<BatchValue> {
+    let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(rows, size_of::<Option<u64>>())?)?;
+    let mut places = arrow_array::builder::UInt64Builder::with_capacity(rows);
+    for row in 0..rows {
+        if column_step::read_vector_cancel_due(row) {
+            ctx.check_cancelled()?;
+        }
+        places.append_option(subscript_place(list, index, offset, row)?);
+    }
+    let values = kernel::take_from_any_indices(list.values().as_ref(), &places.finish(), ctx.budget)?;
+    let element = if column_step::field_is_nullable(values.array().logical_null_count()) {
+        element.maybe()
+    } else {
+        element
+    };
+    Vector::new(ChargedColumn::shared(Arc::clone(values.array())), element).map(BatchValue::Array)
+}
+
+/// Where the element that `index` names in the list of `row` stands among those of all lists.
+fn subscript_place(list: &ListVector<'_>, index: &BatchValue, offset: i128, row: usize) -> Result<Option<u64>> {
+    if list.array().is_null(row) {
+        return Ok(None);
+    }
+    let range = list.elements(row);
+    let place = subscript_index(&index.read(row)?, offset, range.len())?;
+    Ok(place.map(|index| nested_step::list_place(range.start, index)))
 }
 
 enum ListVector<'a> {
@@ -271,25 +290,33 @@ impl ListVector<'_> {
                 array.value_offsets()[row] as usize..array.value_offsets()[row + 1] as usize
             }
             Self::Fixed(array) => {
-                let start = array.value_offset(row) as usize;
-                start..start + array.value_length() as usize
+                let (start, end) = nested_step::fixed_range(array.value_offset(row) as usize, array.value_length() as usize);
+                start..end
             }
         }
     }
 }
 
-fn scalar_list(vector: &Vector) -> Option<(ListVector<'_>, LogicalType)> {
-    let logical = vector.logical.unencoded();
-    let logical = match logical {
+fn without_maybe(logical: LogicalType) -> LogicalType {
+    match logical {
         LogicalType::Maybe(inner) => *inner,
         other => other,
-    };
-    let LogicalType::List { kind, element } = logical else {
+    }
+}
+
+fn holds_scalars(element: &LogicalType) -> bool {
+    nested_step::admits_element(
+        matches!(element, LogicalType::Scalar(_)),
+        matches!(element, LogicalType::Null),
+        matches!(element, LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(_))),
+    )
+}
+
+fn scalar_list(vector: &Vector) -> Option<(ListVector<'_>, LogicalType)> {
+    let LogicalType::List { kind, element } = without_maybe(vector.logical.unencoded()) else {
         return None;
     };
-    if !matches!(element.as_ref(), LogicalType::Scalar(_) | LogicalType::Null)
-        && !matches!(element.as_ref(), LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(_)))
-    {
+    if !holds_scalars(&element) {
         return None;
     }
     let array = vector.column.array().as_any();

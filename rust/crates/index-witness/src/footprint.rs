@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::{cover::encloses, reach::candidates, spans::Spans, written::{Measure, Written}};
 use rtdb_index::section::{Sign, SignedEntry};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod footprint_step;
+
 /// A read's candidate key ranges and, for text, the ranges supplying its corpus statistics.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Footprint {
@@ -27,7 +30,7 @@ impl Footprint {
         documents: Vec<KeyRange>, terms: Vec<Vec<KeyRange>>, dictionary: &[KeyRange], every_document: bool,
         stability: TextStability,
     ) -> Self {
-        assert_eq!(terms.len(), stability.center().frequencies.len());
+        assert!(footprint_step::axes_agree(terms.len(), stability.center().frequencies.len()), "Each frequency axis has its own term");
         Self {
             candidates: Self::text_candidates(&documents, &terms, dictionary, every_document),
             text: Some(TextFootprint { documents: documents.into(), terms: terms.into_iter().map(Spans::from).collect(), stability }),
@@ -57,9 +60,10 @@ impl Footprint {
     /// Merge one pair per adjacent pair in a place, without crossing a place boundary.
     pub(crate) fn merge_neighbours(&mut self) -> bool {
         let joined = self.candidates.paired(|range, next| {
-            containing_place(range).is_some_and(|place| Some(place) == containing_place(next))
+            let place = containing_place(range);
+            footprint_step::joins_in_place(place.is_some(), place == containing_place(next))
         });
-        if joined.len() == self.candidates.len() { return false; }
+        if !footprint_step::joined_any(self.candidates.len(), joined.len()) { return false; }
         self.candidates = joined;
         true
     }
@@ -82,7 +86,7 @@ impl Footprint {
 fn containing_place(range: &KeyRange) -> Option<KeyRange> {
     let (place, _) = split_ordered_place(&range.0)?;
     let place = prefix_range(ordered_place(&place));
-    encloses(&place, range).then_some(place)
+    footprint_step::holding_place(encloses(&place, range), place)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +94,23 @@ struct TextFootprint {
     documents: Spans,
     terms: Vec<Spans>,
     stability: TextStability,
+}
+
+impl TextFootprint {
+    /// Adds what a commit wrote to the statistics, and tells whether each sum fits. Sums that do not fit say nothing, so
+    /// their answer is read again.
+    fn fold(&self, statistics: &mut TextStatistics, written: &[Written<'_>]) -> bool {
+        let mut fits = true;
+        let mut add = |total: &mut i128, ranges: &Spans, by| {
+            let sum = ranges.totalled(*total, written, by);
+            *total = footprint_step::tallied(*total, sum);
+            fits = footprint_step::still_fits(fits, sum);
+        };
+        add(&mut statistics.documents, &self.documents, Measure::Rows);
+        add(&mut statistics.length, &self.documents, Measure::Length);
+        for (ranges, frequency) in self.terms.iter().zip(&mut statistics.frequencies) { add(frequency, ranges, Measure::Rows); }
+        fits
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,25 +144,17 @@ impl Matcher {
         }).collect();
         let before = self.statistics.clone();
         let candidate = self.footprint.candidates.met_by(&written);
-        // Sums that do not fit say nothing, so their answer is read again.
-        let mut fits = true;
-        if let (Some(text), Some(statistics)) = (&self.footprint.text, &mut self.statistics) {
-            let mut add = |total: &mut i128, ranges: &Spans, by| match ranges.totalled(*total, &written, by) {
-                Some(sum) => *total = sum,
-                None => fits = false,
-            };
-            add(&mut statistics.documents, &text.documents, Measure::Rows);
-            add(&mut statistics.length, &text.documents, Measure::Length);
-            for (ranges, frequency) in text.terms.iter().zip(&mut statistics.frequencies) {
-                add(frequency, ranges, Measure::Rows);
-            }
-        }
+        let fits = match (&self.footprint.text, &mut self.statistics) {
+            (Some(text), Some(statistics)) => text.fold(statistics, &written),
+            _ => true,
+        };
         let drifted = match self.use_as {
             Use::Unchanged => self.statistics != before,
-            Use::Live => self.footprint.text.as_ref().zip(self.statistics.as_ref())
-                .is_some_and(|(text, now)| !text.stability.contains(now)),
+            Use::Live => footprint_step::left_band(
+                self.footprint.text.as_ref().zip(self.statistics.as_ref()).map(|(text, now)| text.stability.contains(now)),
+            ),
         };
-        if candidate || drifted || !fits { Effect::Recheck } else { Effect::Stable }
+        if footprint_step::rechecks(candidate, drifted, fits) { Effect::Recheck } else { Effect::Stable }
     }
 }
 

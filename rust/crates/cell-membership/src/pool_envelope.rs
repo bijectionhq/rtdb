@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 use rtdb_cell_records::records::CensusCoverage;
 use crate::membership::{Membership, PoolView};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod envelope_step;
+
 /// Protects room for rising load while distributing births across the eligible pools.
 const ADMISSION_FREE_SHARE: f64 = 0.15;
 
@@ -29,13 +32,13 @@ pub enum PlacementCapacity {
 impl PoolHeadroom {
     /// Whether a fresh view holds a live node that is not draining, however full the pool is.
     fn has_placeable_node(&self, now: Millis) -> bool {
-        now < self.refresh_by_millis && self.live_nodes > self.draining_nodes
+        envelope_step::shows_placeable(now, self.refresh_by_millis, self.live_nodes, self.draining_nodes)
     }
 
     fn placement_capacity(&self, now: Millis) -> PlacementCapacity {
         if now >= self.refresh_by_millis { return PlacementCapacity::Unknown; }
         let CensusCoverage::Enumerated(unreadable) = self.coverage else { return PlacementCapacity::Unknown; };
-        let available_nodes = f64::from(self.live_nodes.saturating_sub(self.draining_nodes));
+        let available_nodes = f64::from(envelope_step::placeable_nodes(self.live_nodes, self.draining_nodes));
         let saturated_bound = available_nodes + unreadable as f64;
         if available_nodes > 0.0 && self.free_node_capacity >= saturated_bound * ADMISSION_FREE_SHARE {
             PlacementCapacity::Available(self.free_node_capacity)
@@ -62,8 +65,7 @@ pub fn placement_pool(database: Db, pools: Vec<(Pool, f64)>) -> Option<Pool> {
     pools.into_iter().min_by(|(a, aw), (b, bw)| {
         let rank = |pool: &Pool, weight: f64| {
             let hash = rtdb_domain::rendezvous::score(b"rtdb.cell.pool-placement.v1\0", &id, pool.as_str());
-            let bits = crate::rank::leading_bits(&hash) >> 11;
-            let unit = (bits + 1) as f64 / ((1u64 << 53) as f64);
+            let unit = envelope_step::unit_place(crate::rank::leading_bits(&hash)) as f64 / ((1u64 << 53) as f64);
             -libm::log(unit) / weight
         };
         rank(a, *aw).total_cmp(&rank(b, *bw)).then_with(|| a.cmp(b))
@@ -119,30 +121,27 @@ pub struct PoolWriterCapacity {
 impl PoolWriterCapacity {
     /// Capacity at the observed grouping, in whole submits per second for one writer.
     pub fn submits_per_second(&self) -> Option<u64> {
-        let grouping = u128::from(self.submits_per_batch_milli?);
-        let rate = u128::from(self.appends_per_second) * grouping / u128::from(SUBMITS_PER_BATCH_SCALE);
-        Some(rate.min(u128::from(u64::MAX)) as u64)
+        Some(envelope_step::submits_per_second(self.appends_per_second, self.submits_per_batch_milli?, SUBMITS_PER_BATCH_SCALE))
     }
 }
 
 impl PoolView {
     pub fn writer_capacity(&self, now: Millis) -> Option<PoolWriterCapacity> {
-        if !self.coverage().is_complete() || !self.is_fresh(now) {
+        if !envelope_step::states_capacity(self.coverage().is_complete(), self.is_fresh(now)) {
             return None;
         }
         self.live_nodes(now)
-            .filter(|candidate| !candidate.record.draining())
-            .filter_map(|candidate| candidate.record.writer_append_capacity)
-            .filter(|estimate| estimate.valid_until_millis > now)
-            .map(|estimate| PoolWriterCapacity {
-                appends_per_second: estimate.appends_per_second,
-                submits_per_batch_milli: estimate.grouping
-                    .filter(|grouping| grouping.valid_until_millis > now)
+            .filter_map(|candidate| candidate.record.writer_append_capacity
+                .filter(|sample| envelope_step::counts_sample(candidate.record.draining(), sample.valid_until_millis, now)))
+            .map(|sample| PoolWriterCapacity {
+                appends_per_second: sample.appends_per_second,
+                submits_per_batch_milli: sample.grouping
+                    .filter(|grouping| envelope_step::counts_grouping(grouping.valid_until_millis, now))
                     .map(|grouping| grouping.submits_per_batch_milli),
             })
             .reduce(|left, right| PoolWriterCapacity {
-                appends_per_second: left.appends_per_second.min(right.appends_per_second),
-                submits_per_batch_milli: left.submits_per_batch_milli.into_iter().chain(right.submits_per_batch_milli).min(),
+                appends_per_second: envelope_step::lower_rate(left.appends_per_second, right.appends_per_second),
+                submits_per_batch_milli: envelope_step::lower_grouping(left.submits_per_batch_milli, right.submits_per_batch_milli),
             })
     }
 
@@ -150,9 +149,9 @@ impl PoolView {
     pub(crate) fn headroom(&self, now: Millis) -> PoolHeadroom {
         let (mut live_nodes, mut draining_nodes, mut free_node_capacity) = (0u32, 0u32, 0.0f64);
         for candidate in self.live_nodes(now) {
-            live_nodes = live_nodes.saturating_add(1);
+            live_nodes = envelope_step::counted(live_nodes);
             if candidate.record.draining() {
-                draining_nodes = draining_nodes.saturating_add(1);
+                draining_nodes = envelope_step::counted(draining_nodes);
             } else {
                 free_node_capacity += 1.0 - candidate.record.utilization().clamp(0.0, 1.0);
             }

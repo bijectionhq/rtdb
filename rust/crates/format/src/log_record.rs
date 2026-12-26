@@ -2,8 +2,11 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_step;
 mod wire;
 
+use record_step::Refusal;
 use reservation::ReservationRecord;
 use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
 
@@ -16,16 +19,24 @@ pub enum Record {
     Extension { tag: u32, bytes: Vec<u8> },
 }
 
+impl Record {
+    /// The stated tag and the payload. A Beacon has neither.
+    fn operation(&self) -> Option<(u32, &[u8])> {
+        match self {
+            Self::Beacon => None,
+            Self::Extension { tag, bytes } => Some((*tag, bytes.as_slice())),
+        }
+    }
+}
+
 impl Schema for Record {
     const NAME: &'static str = "rtdb.format.ShardOperation";
     const ID: SchemaId = SchemaId(*b"RTDB shard operation section v1\0");
 
     fn encode(&self) -> Result<Vec<u8>> {
-        match self {
-            Self::Beacon => Err(invalid("A Beacon carries no operation section")),
-            Self::Extension { tag, bytes } if extension_tag(bytes)? == *tag => Ok(bytes.clone()),
-            Self::Extension { .. } => Err(invalid("The operation tag disagrees with its payload")),
-        }
+        let (tag, bytes) = record_step::operation(self.operation()).map_err(refused)?;
+        record_step::agrees(tag, extension_tag(bytes)?).map_err(refused)?;
+        Ok(bytes.to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -83,10 +94,9 @@ impl RecordProjection {
     /// Refuses a commit whose `local` names no transaction of it.
     pub fn local_transaction(&self) -> Result<Option<TransactionPayloadRef<'_>>> {
         Ok(match self {
-            Self::Commit { local, transactions } => local.map(|index| {
-                transactions.get(index).map(TransactionPayload::as_ref)
-                    .ok_or_else(|| invalid("A commit names a local transaction that it does not hold"))
-            }).transpose()?,
+            Self::Commit { local, transactions } => {
+                record_step::local_of(transactions, *local).map_err(refused)?.map(TransactionPayload::as_ref)
+            }
             Self::Copy(local) => local.as_ref().map(TransactionPayload::as_ref),
             Self::None | Self::Structural { .. } => None,
         })
@@ -136,6 +146,16 @@ pub fn extension_unsupported() -> Anomaly {
 pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_LOG_ENVELOPE, message)
 }
+
+fn reason(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::Beacon => "A Beacon carries no operation section",
+        Refusal::Tag => "The operation tag disagrees with its payload",
+        Refusal::Local => "A commit names a local transaction that it does not hold",
+    }
+}
+
+fn refused(refusal: Refusal) -> Anomaly { invalid(reason(refusal)) }
 
 #[cfg(test)]
 mod tests;

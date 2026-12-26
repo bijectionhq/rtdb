@@ -14,6 +14,11 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{errors, invalid};
 
+#[path = "temporal_join_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod temporal_join_step;
+use temporal_join_step as step;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoinKind {
     Inner,
@@ -63,7 +68,7 @@ enum Value<'a> {
 
 impl<'a> Key<'a> {
     fn new(array: &'a dyn Array) -> Result<Self> {
-        if array.null_count() != 0 {
+        if !step::non_null(array.null_count()) {
             return Err(input("Null partition key"));
         }
         match array.data_type() {
@@ -95,14 +100,14 @@ impl<'a> Sorted<'a> {
         time: usize,
         ends: Option<&Int64Array>,
     ) -> Result<Self> {
-        if batch.num_rows() > u32::MAX as usize {
+        if !step::indexable(batch.num_rows()) {
             return Err(invalid(
                 errors::JOIN_SIZE,
                 "Temporal input exceeds UInt32 index range",
             ));
         }
         let times: &Int64Array = typed(column(batch, time)?)?;
-        if times.null_count() != 0 {
+        if !step::non_null(times.null_count()) {
             return Err(input("Null temporal instant or start"));
         }
         let keys = keys
@@ -112,30 +117,36 @@ impl<'a> Sorted<'a> {
             keys,
             times: times.values().as_ref(),
         };
-        let mut previous = None;
-        for (i, &t) in sorted.times.iter().enumerate() {
-            if let Some(end) = ends
-                && end.is_valid(i)
-                && end.value(i) <= t
-            {
+        sorted.validate(ends)?;
+        Ok(sorted)
+    }
+
+    fn validate(&self, ends: Option<&Int64Array>) -> Result<()> {
+        for (i, &t) in self.times.iter().enumerate() {
+            if ends.is_some_and(|end| step::past_end(interval_end(end, i), t)) {
                 return Err(input(format!("Nonpositive interval at row {i}")));
             }
-            let Some(previous) = previous.replace(t) else { continue };
-            match sorted.compare(i - 1, &sorted, i) {
-                Ordering::Less => continue,
-                Ordering::Greater => return Err(input(format!("Descending partition at row {i}"))),
-                Ordering::Equal => {}
-            }
-            if previous > t {
-                return Err(input(format!("Descending time at row {i}")));
-            }
-            if let Some(end) = ends
-                && (end.is_null(i - 1) || end.value(i - 1) > t)
-            {
-                return Err(input(format!("Overlapping intervals at row {i}")));
+            if let Some(previous) = step::predecessor(i) {
+                self.validate_pair(previous, i, t, ends)?;
             }
         }
-        Ok(sorted)
+        Ok(())
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "The previous row precedes the enumerated row.")]
+    fn validate_pair(&self, previous: usize, i: usize, t: i64, ends: Option<&Int64Array>) -> Result<()> {
+        match self.compare(previous, self, i) {
+            Ordering::Less => return Ok(()),
+            Ordering::Greater => return Err(input(format!("Descending partition at row {i}"))),
+            Ordering::Equal => {}
+        }
+        if !step::in_order(self.times[previous], t) {
+            return Err(input(format!("Descending time at row {i}")));
+        }
+        if ends.is_some_and(|end| step::overlaps(interval_end(end, previous), t)) {
+            return Err(input(format!("Overlapping intervals at row {i}")));
+        }
+        Ok(())
     }
 
     fn compare(&self, i: usize, other: &Self, j: usize) -> Ordering {
@@ -146,6 +157,10 @@ impl<'a> Sorted<'a> {
             .find(|o| !o.is_eq())
             .unwrap_or(Ordering::Equal)
     }
+}
+
+fn interval_end(ends: &Int64Array, row: usize) -> Option<i64> {
+    ends.is_valid(row).then(|| ends.value(row))
 }
 
 enum Predicate<'a> {
@@ -167,9 +182,8 @@ pub fn asof_join(
     kind: JoinKind,
 ) -> Result<RecordBatch> {
     let tolerance = tolerance
-        .map(u64::try_from)
-        .transpose()
-        .map_err(|_| input("Negative ASOF tolerance"))?;
+        .map(|value| step::tolerance_limit(value).ok_or_else(|| input("Negative ASOF tolerance")))
+        .transpose()?;
     merge(
         left,
         right,
@@ -203,7 +217,64 @@ pub fn interval_containment_join(
     )
 }
 
-#[allow(clippy::indexing_slicing, reason = "Each row of `rhs` is below its length, or one before a row that is.")]
+fn asof_candidate(
+    times: &[i64], instant: i64, cursor: usize, same: impl Fn(usize) -> bool,
+    direction: AsofDirection, tolerance: Option<u64>,
+) -> Option<usize> {
+    let before = step::predecessor(cursor).filter(|&k| same(k));
+    let after = (cursor < times.len() && same(cursor)).then_some(cursor);
+    #[allow(clippy::indexing_slicing, reason = "Candidates lie inside the current partition.")]
+    let distance = |k: usize| instant.abs_diff(times[k]);
+    let candidate = match direction {
+        AsofDirection::Backward => before,
+        AsofDirection::Forward => after,
+        AsofDirection::Nearest => match (before, after) {
+            (Some(a), Some(b)) => Some(step::nearest((a, distance(a)), (b, distance(b)))),
+            _ => before.or(after),
+        },
+    };
+    limit_candidate(candidate, tolerance, distance)
+}
+
+fn limit_candidate(candidate: Option<usize>, tolerance: Option<u64>, distance: impl Fn(usize) -> u64) -> Option<usize> {
+    candidate.filter(|&k| tolerance.is_none_or(|limit| step::within(distance(k), limit)))
+}
+
+fn containment_candidate(
+    times: &[i64], j: &mut usize, t: i64, same: impl Fn(usize) -> bool, end: &Int64Array,
+) -> Option<usize> {
+    while *j < times.len() && same(*j) && step::past_end(interval_end(end, *j), t) {
+        *j += 1;
+    }
+    times.get(*j).filter(|&&start| same(*j) && start <= t).map(|_| *j)
+}
+
+fn match_row(
+    rhs: &Sorted<'_>, j: &mut usize, t: i64, same: impl Fn(usize) -> bool, predicate: &Predicate<'_>,
+) -> Option<usize> {
+    match predicate {
+        Predicate::Contains(end) => containment_candidate(rhs.times, j, t, same, end),
+        Predicate::Asof(direction, tolerance) => {
+            // Forward stops before equals. Backward and nearest consume the entire tie.
+            let forward = *direction == AsofDirection::Forward;
+            while let Some(&time) = rhs.times.get(*j) {
+                if !same(*j) || !step::consume(time, t, forward) { break; }
+                *j += 1;
+            }
+            asof_candidate(rhs.times, t, *j, same, *direction, *tolerance)
+        }
+    }
+}
+
+fn check_partition_columns(left: &RecordBatch, right: &RecordBatch, keys: &[(usize, usize)]) -> Result<()> {
+    for &(l, r) in keys {
+        if column(left, l)?.data_type() != column(right, r)?.data_type() {
+            return Err(input(format!("Incompatible partition columns {l} and {r}")));
+        }
+    }
+    Ok(())
+}
+
 fn merge(
     left: &RecordBatch,
     right: &RecordBatch,
@@ -213,11 +284,7 @@ fn merge(
     predicate: Predicate<'_>,
     kind: JoinKind,
 ) -> Result<RecordBatch> {
-    for &(l, r) in keys {
-        if column(left, l)?.data_type() != column(right, r)?.data_type() {
-            return Err(input(format!("Incompatible partition columns {l} and {r}")));
-        }
-    }
+    check_partition_columns(left, right, keys)?;
     let lhs = Sorted::new(left, keys.iter().map(|p| p.0), left_time, None)?;
     let ends = match predicate {
         Predicate::Contains(end) => Some(end),
@@ -232,41 +299,18 @@ fn merge(
         while j < rhs.times.len() && lhs.compare(i, &rhs, j).is_gt() {
             j += 1;
         }
-        let matched = match predicate {
-            Predicate::Contains(end) => {
-                while j < rhs.times.len() && same(j) && end.is_valid(j) && end.value(j) <= t {
-                    j += 1;
-                }
-                (j < rhs.times.len() && same(j) && rhs.times[j] <= t).then_some(j)
-            }
-            Predicate::Asof(direction, tolerance) => {
-                // Forward stops before equals. Backward and nearest consume the entire tie.
-                while j < rhs.times.len()
-                    && same(j)
-                    && (rhs.times[j] < t
-                        || (direction != AsofDirection::Forward && rhs.times[j] == t))
-                {
-                    j += 1;
-                }
-                let before = j.checked_sub(1).filter(|&k| same(k));
-                let after = (j < rhs.times.len() && same(j)).then_some(j);
-                let distance = |k: usize| t.abs_diff(rhs.times[k]);
-                let candidate = match direction {
-                    AsofDirection::Backward => before,
-                    AsofDirection::Forward => after,
-                    AsofDirection::Nearest => match (before, after) {
-                        (Some(a), Some(b)) if distance(b) < distance(a) => Some(b),
-                        _ => before.or(after),
-                    },
-                };
-                candidate.filter(|&k| tolerance.is_none_or(|limit| distance(k) <= limit))
-            }
-        };
-        if matched.is_some() || kind == JoinKind::LeftOuter {
+        let matched = match_row(&rhs, &mut j, t, same, &predicate);
+        if step::emit(matched.is_some(), kind == JoinKind::LeftOuter) {
             li.append_value(i as u32);
             ri.append_option(matched.map(|k| k as u32));
         }
     }
+    gather_join(left, right, li, ri, kind)
+}
+
+fn gather_join(
+    left: &RecordBatch, right: &RecordBatch, mut li: UInt32Builder, mut ri: UInt32Builder, kind: JoinKind,
+) -> Result<RecordBatch> {
     let mut columns = gather_columns(left, &li.finish())?;
     columns.extend(gather_columns(right, &ri.finish())?);
     let mut fields = left.schema().fields().to_vec();

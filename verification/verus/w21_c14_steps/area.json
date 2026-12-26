@@ -1,0 +1,763 @@
+{
+  "summary": "EDN type forms, membership, LIKE matching, deadline sweeps, regional enrollment and spatial evaluation.",
+  "caller_sources": [
+    "rust/crates/value/src/compat/type_edn.rs",
+    "rust/crates/cell-membership/src/membership/agent.rs",
+    "rust/crates/lang/src/like.rs",
+    "rust/crates/row-deadlines/src/page_sweep.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs",
+    "rust/crates/geometry/src/predicates/evaluation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::type_edn_step::separator": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::delimiters": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::short_escape": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::escape": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::after_escape": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::instant": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::decimal_fields": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::needs_conjunction": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::agent_step::heartbeat_divisor": "rust/crates/cell-membership/src/membership/agent_step.rs",
+    "proof::agent_step::heartbeat_floor": "rust/crates/cell-membership/src/membership/agent_step.rs",
+    "proof::agent_step::heartbeat_ns": "rust/crates/cell-membership/src/membership/agent_step.rs",
+    "proof::agent_step::duration_parts": "rust/crates/cell-membership/src/membership/agent_step.rs",
+    "proof::agent_step::pool_matches": "rust/crates/cell-membership/src/membership/agent_step.rs",
+    "proof::agent_step::advertisement": "rust/crates/cell-membership/src/membership/agent_step.rs",
+    "proof::agent_step::drain_update": "rust/crates/cell-membership/src/membership/agent_step.rs",
+    "proof::agent_step::withdraw_tag": "rust/crates/cell-membership/src/membership/agent_step.rs",
+    "proof::like_step::run_flags": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::i_variant": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::case_mode": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::needs_class": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::admits_literal": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::in_class": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::retained_size": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::compile_needed": "rust/crates/lang/src/like_step.rs",
+    "proof::page_sweep_step::add_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::page_sweep_step::entry_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::page_sweep_step::checkpoint_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::page_sweep_step::state_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::page_sweep_step::in_grace": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::page_sweep_step::resume_listing": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::page_sweep_step::held_count": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::page_sweep_step::protected": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::enrollment_step::write_answer": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::enrollment_step::micros": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::enrollment_step::observation": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::enrollment_step::covered_version": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::enrollment_step::census_time": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::enrollment_step::open_erase": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::enrollment_step::coverage": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::enrollment_step::initial": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::evaluation_step::arity": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::allowed_space": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::space_matches": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::unknown": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::missing": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::distance_defined": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::box_shape": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+    "proof::evaluation_step::circle_shape": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+    "proof::laws::short_escapes_take_precedence": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::unlisted_controls_use_hex": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::only_matching_roles_are_checked": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::even_early_renewals_respect_the_floor": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::the_four_i_forms_fold_together": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::a_second_root_never_loses_protection": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::an_older_round_cannot_reenter_grace": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::saturation_survives_the_fixed_charge": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::cut_fields_have_one_source": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::an_unknown_or_overflowing_age_never_looks_fresh": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::only_a_serving_generation_of_this_cell_writes": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::an_absent_subject_is_unknown_in_every_space": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::either_empty_geometry_rules_out_distance": "verification/verus/w21_c14_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c14_type_edn_separator": {
+      "defect": "Omits the first separator.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "    index != 0\n",
+          "replace": "    index > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_type_edn_delimiters": {
+      "defect": "Closes a set as a vector.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "    if set { ('{', '}') } else { ('[', ']') }\n",
+          "replace": "    if set { ('{', ']') } else { ('[', ']') }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "delimiters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_type_edn_short_escape": {
+      "defect": "Loses the short escape for line feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "        '\\n' => Some('n'),\n",
+          "replace": "        '\\n' => Some('r'),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "short_escape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_type_edn_escape": {
+      "defect": "Escapes an ordinary space as a control.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "        None if (ch as u32) < 32 => Escape::Hex,\n",
+          "replace": "        None if (ch as u32) <= 32 => Escape::Hex,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "escape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_type_edn_after_escape": {
+      "defect": "Repeats an escaped character in the next span.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "    index + width\n",
+          "replace": "    index\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "after_escape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_type_edn_instant": {
+      "defect": "Collapses local-unit or non-UTC timestamps to instants.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "    micros && utc\n",
+          "replace": "    micros || utc\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_type_edn_decimal_fields": {
+      "defect": "Interchanges precision and scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "    (precision as i64, scale as i64, bits as i64)\n",
+          "replace": "    (scale as i64, precision as i64, bits as i64)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "decimal_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_type_edn_needs_conjunction": {
+      "defect": "Omits the conjunction between two types.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "    preceding != 0\n",
+          "replace": "    preceding > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "needs_conjunction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_agent_heartbeat_divisor": {
+      "defect": "Reverses the early renewal choice.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "find": "    if early { 6 } else { 3 }\n",
+          "replace": "    if early { 3 } else { 6 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "function": "heartbeat_divisor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_agent_heartbeat_floor": {
+      "defect": "Allows an immediate heartbeat below the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "find": "    if nanos < 100_000_000 { 100_000_000 } else { nanos }\n",
+          "replace": "    if nanos < 100_000_000 { 0 } else { nanos }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "function": "heartbeat_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_agent_heartbeat_ns": {
+      "defect": "Ignores early renewal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "find": "    heartbeat_floor(ttl_ns / heartbeat_divisor(early) as u128)\n",
+          "replace": "    heartbeat_floor(ttl_ns / 3)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "function": "heartbeat_ns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_agent_duration_parts": {
+      "defect": "Loses subsecond renewal precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "find": "    ((ns / 1_000_000_000) as u64, (ns % 1_000_000_000) as u32)\n",
+          "replace": "    ((ns / 1_000_000_000) as u64, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "function": "duration_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_agent_pool_matches": {
+      "defect": "Admits the wrong pool for a role.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "find": "    control == control_pool\n",
+          "replace": "    control != control_pool\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "function": "pool_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_agent_advertisement": {
+      "defect": "Treats a pool mismatch as data membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "find": "    if !pool_matches(control.is_some(), control_pool) { return Admission::Refuse; }\n",
+          "replace": "    if !pool_matches(control.is_some(), control_pool) { return Admission::Data; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "function": "advertisement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_agent_drain_update": {
+      "defect": "Keeps the old draining bit after a change.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "find": "    if current == requested { None } else { Some(requested) }\n",
+          "replace": "    if current == requested { None } else { Some(current) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "function": "drain_update",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_agent_withdraw_tag": {
+      "defect": "Leaves a lapsed advertisement behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "find": "        None => last,\n",
+          "replace": "        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent_step.rs",
+          "function": "withdraw_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_page_sweep_add_bytes": {
+      "defect": "Drops the overflow from a saturated charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "find": "    if left > usize::MAX - right { usize::MAX } else { left + right }\n",
+          "replace": "    if left > usize::MAX - right { left } else { left + right }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "function": "add_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_page_sweep_entry_bytes": {
+      "defect": "Makes an overflowing listing free.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "find": "        None => usize::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "function": "entry_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_page_sweep_checkpoint_bytes": {
+      "defect": "Halves the charge for checkpoint names.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "find": "    entry_bytes(add_bytes(roots, pages), 64)\n",
+          "replace": "    entry_bytes(add_bytes(roots, pages), 32)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "function": "checkpoint_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_page_sweep_state_bytes": {
+      "defect": "Omits the fixed state reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "find": "    add_bytes(add_bytes(listing, checkpoints), 4_096)\n",
+          "replace": "    add_bytes(listing, checkpoints)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "function": "state_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_page_sweep_in_grace": {
+      "defect": "Holds the round at the grace boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "find": "    elapsed_ns < grace_ns\n",
+          "replace": "    elapsed_ns <= grace_ns\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "function": "in_grace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_page_sweep_resume_listing": {
+      "defect": "Abandons the last listed object.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "function": "resume_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_page_sweep_held_count": {
+      "defect": "Bills a listing round for a phantom object.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "function": "held_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_page_sweep_protected": {
+      "defect": "Drops objects reached through only one root set.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "find": "    live || checkpoint\n",
+          "replace": "    live && checkpoint\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "function": "protected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_write_answer": {
+      "defect": "Grants writes to a retired generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "        Some(false) => Answer::Fenced,\n",
+          "replace": "        Some(false) => Answer::Allow,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "write_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_micros": {
+      "defect": "Turns an overflowing age into a fresh observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "    if value > u64::MAX as u128 { u64::MAX } else { value as u64 }\n",
+          "replace": "    if value > u64::MAX as u128 { 0 } else { value as u64 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_observation": {
+      "defect": "Treats an unknown age as witnessed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "        Some(value) => (true, micros(value)),\n        None => (false, u64::MAX),\n",
+          "replace": "        Some(value) => (true, micros(value)),\n        None => (true, u64::MAX),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_covered_version": {
+      "defect": "Ascribes a covered version to a missing cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "        Some(item) => Some(item.version),\n        None => None,\n",
+          "replace": "        Some(item) => Some(item.version),\n        None => Some(0),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "covered_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_census_time": {
+      "defect": "Gives an absent census an epoch timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "        Some(item) => Some(item.census_us),\n        None => None,\n",
+          "replace": "        Some(item) => Some(item.census_us),\n        None => Some(0),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "census_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_open_erase": {
+      "defect": "Confuses the covered version with the open erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "        Some(item) => item.open_erase,\n",
+          "replace": "        Some(item) => Some(item.version),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "open_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_coverage": {
+      "defect": "Swaps erase and version in the coverage report.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "    (covered_version(cut), open_erase(cut), census_time(cut))\n",
+          "replace": "    (open_erase(cut), covered_version(cut), census_time(cut))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_initial": {
+      "defect": "Forgets that a generation was already retired at startup.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "    if serving { (false, Some(begun)) } else { (true, None) }\n",
+          "replace": "    if serving { (false, Some(begun)) } else { (false, None) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_evaluation_arity": {
+      "defect": "Accepts extra operands.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "find": "    actual == expected\n",
+          "replace": "    actual >= expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "function": "arity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_evaluation_allowed_space": {
+      "defect": "Requires a ground projection for ordinary distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "find": "    unknown || distance || ground\n",
+          "replace": "    unknown || ground\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "function": "allowed_space",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_evaluation_space_matches": {
+      "defect": "Rejects operands without an embedded geometry space.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "function": "space_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_evaluation_unknown": {
+      "defect": "Reverses the meaning of reported accuracy.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "find": "        Subject::Geometry => Some(false),\n        Subject::Position(accurate) => Some(!accurate),\n",
+          "replace": "        Subject::Geometry => Some(false),\n        Subject::Position(accurate) => Some(accurate),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "function": "unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_evaluation_missing": {
+      "defect": "Ignores a single missing operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "find": "    left || right\n",
+          "replace": "    left && right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "function": "missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_evaluation_distance_defined": {
+      "defect": "Measures against one empty geometry.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "find": "    !empty_left && !empty_right\n",
+          "replace": "    !empty_left || !empty_right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "function": "distance_defined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_evaluation_box_shape": {
+      "defect": "Admits reversed latitudes.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "find": "        Some(4) => west && east && south && north && ordered,\n",
+          "replace": "        Some(4) => west && east && south && north,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "function": "box_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_evaluation_circle_shape": {
+      "defect": "Requires an extra circle field.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "find": "    matches!(fields, Some(2))\n",
+          "replace": "    matches!(fields, Some(3))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
+          "function": "circle_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

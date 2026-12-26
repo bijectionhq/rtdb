@@ -22,13 +22,37 @@ use super::{
     read_selector::{ReadPoint, ReadSelector},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod visibility_step;
+use visibility_step::RowRule;
+
 /// Refuses a floor in projected coordinates that the head does not hold. One that a restore undid is refused with that restore.
 async fn scoped_floor(
     head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, labels: &LabelScope, floor: Basis,
 ) -> Result<()> {
     storage.source_cut(head, memory, labels, floor).await.map(drop).map_err(|refusal| {
-        if refusal.is(&Kind::Conflict(ConflictKind::CutUndone)) { refusal.with_context("floor", floor.position().into()) } else { refusal }
+        match visibility_step::undone_floor(refusal.is(&Kind::Conflict(ConflictKind::CutUndone)), floor.position()) {
+            Some(position) => refusal.with_context("floor", position.into()),
+            None => refusal,
+        }
     })
+}
+
+fn refuse_before_floor(cut: Basis, floor: Option<Basis>) -> Result<()> {
+    match visibility_step::missed_floor(cut.position(), floor.map(|floor| (floor.position(), floor))) {
+        Some(floor) => Err(read_capture::snapshot_before_floor(cut, floor)),
+        None => Ok(()),
+    }
+}
+
+/// The raw selector of a read in projected coordinates. Its floor is checked here, so the selector carries none.
+async fn scoped_selector(
+    head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, labels: &LabelScope, at: ReadSelector,
+) -> Result<ReadSelector> {
+    if let Some(floor) = at.floor { scoped_floor(head, storage, memory, labels, floor).await?; }
+    let ReadPoint::Exact(projected) = at.point else { return Ok(at.with_floor(None)) };
+    refuse_before_floor(projected, at.floor)?;
+    Ok(ReadSelector::exact(storage.source_cut(head, memory, labels, projected).await?.basis))
 }
 
 /// A label-filtered read admitted at the raw cut that `at`, in projected coordinates, selects (Pass J §3.2: the
@@ -39,34 +63,15 @@ pub async fn admit_scoped(
     head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, labels: &LabelScope,
     receipt_namespace: [u8; 32], hold: Option<[u8; 16]>, at: ReadSelector, now: Timestamp,
 ) -> Result<(HeldRead, ReadCut, Basis)> {
-    let selector = match at.point {
-        ReadPoint::Exact(projected) => {
-            if let Some(floor) = at.floor {
-                scoped_floor(head, storage, memory, labels, floor).await?;
-                if rtdb_value::cut_selection::cut_ahead(projected.position(), floor.position()) {
-                    return Err(read_capture::snapshot_before_floor(projected, floor));
-                }
-            }
-            let source = storage.source_cut(head, memory, labels, projected).await?;
-            ReadSelector::exact(source.basis)
-        }
-        ReadPoint::Head | ReadPoint::Linearizable | ReadPoint::AsOf(_) => {
-            if let Some(floor) = at.floor {
-                scoped_floor(head, storage, memory, labels, floor).await?;
-            }
-            at.with_floor(None)
-        }
-    };
-    let admitted = read_capture::admit(head, storage, selector).await?;
+    let admitted = read_capture::admit(head, storage, scoped_selector(head, storage, memory, labels, at).await?).await?;
     let raw = admitted.cut();
-    let basis = match raw.timed() {
-        Some(cut) => storage.projected(head, memory, labels, cut).await?,
-        None => Basis::new(raw.basis.database_id(), 0),
+    let projected = match raw.timed() {
+        Some(cut) => Some(storage.projected(head, memory, labels, cut).await?),
+        None => None,
     };
+    let basis = visibility_step::reply_basis(projected, Basis::new(raw.basis.database_id(), 0));
     // The head covers the floor, so only a time that the caller asked for lies before it.
-    if let Some(floor) = at.floor && rtdb_value::cut_selection::cut_ahead(basis.position(), floor.position()) {
-        return Err(read_capture::snapshot_before_floor(basis, floor));
-    }
+    refuse_before_floor(basis, at.floor)?;
     if let Some(id) = hold {
         check_hold(head, storage, labels, receipt_namespace, id, now, raw, basis).await?;
     }
@@ -77,20 +82,23 @@ pub async fn check_hold(
     head: &CapturedHead, storage: &DatabaseFiles, labels: &LabelScope, receipt_namespace: [u8; 32],
     id: [u8; 16], now: Timestamp, raw: ReadCut, basis: Basis,
 ) -> Result<()> {
-    let publication = match (head.fold().meta.scoped_hold(id, receipt_namespace), raw.timed()) {
-        (Some(hold), Some(cut)) => scoped_hold_publication(head, storage, hold, cut, labels).await?,
-        _ => None,
+    let publication = match visibility_step::sought_publication(head.fold().meta.scoped_hold(id, receipt_namespace), raw.timed()) {
+        Some((hold, cut)) => scoped_hold_publication(head, storage, hold, cut, labels).await?,
+        None => None,
     };
     head.fold().meta.check_scoped_hold_view(id, receipt_namespace, now, basis, publication.as_ref())
 }
 
-pub fn event_visible(head: &CapturedHead, table: &TableRef, at: Basis, event: &StoredEvent, labels: &LabelScope) -> bool {
-    visible_to_labels(
-        Visibility::builtin(table).or_else(|| head.fold().meta.definition_at_version(table, at.version())
-            .filter(|definition| !definition.dropped)?.visibility.as_ref()),
-        event,
-        labels,
+/// What governs the rows of `table` at `at`.
+fn declared_rule<'a>(head: &'a CapturedHead, table: &TableRef, at: Basis) -> RowRule<&'a Visibility> {
+    let definition = head.fold().meta.definition_at_version(table, at.version());
+    visibility_step::row_rule(
+        Visibility::builtin(table), definition.map(|definition| (definition.dropped, definition.visibility.as_ref())),
     )
+}
+
+pub fn event_visible(head: &CapturedHead, table: &TableRef, at: Basis, event: &StoredEvent, labels: &LabelScope) -> bool {
+    visible_to_labels(visibility_step::governing(declared_rule(head, table, at)), event, labels)
 }
 
 pub fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp) -> Option<&'a Visibility> {
@@ -108,14 +116,7 @@ pub fn project_event_at_cut(head: &CapturedHead, table: &TableRef, at: Basis, ev
 
 /// Authorizes a winning row image using the declaration at the admitted cut.
 pub fn readable_row_image(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &rtdb_value::labels::ReaderScope) -> bool {
-    let visibility = match Visibility::builtin(table) {
-        Some(visibility) => Some(visibility),
-        None => {
-            let Some(declaration) = head.fold().meta.definition_at_version(table, head.cut().basis.version())
-                .filter(|definition| !definition.dropped) else { return false };
-            declaration.visibility.as_ref()
-        }
-    };
+    let Some(visibility) = visibility_step::image_rule(declared_rule(head, table, head.cut().basis)) else { return false };
     let StoredOperation::Put(cells) = &event.operation else { return false };
     readable_cells(cells, scope, visibility)
 }
@@ -125,7 +126,7 @@ pub(crate) fn readable_cells(
     scope: &rtdb_value::labels::ReaderScope,
     visibility: Option<&Visibility>,
 ) -> bool {
-    if visibility.is_none() && matches!(scope, rtdb_value::labels::ReaderScope::Scoped { .. }) {
+    if visibility_step::hides_unlabelled(visibility.is_some(), matches!(scope, rtdb_value::labels::ReaderScope::Scoped { .. })) {
         return false;
     }
     scope.for_table(visibility.is_some()).admits(visibility.and_then(|column| column.label(cells)))

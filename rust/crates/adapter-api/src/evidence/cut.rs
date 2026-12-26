@@ -12,6 +12,9 @@
 //! `ReadRequest.require_audit_proof`, because no log record holds what a proof for a single row would need.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod judge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -56,25 +59,13 @@ impl ReplyVerifier<'_> {
     /// `held` is a segment an earlier check returned; it serves a reply that omits the genesis.
     pub fn signed_cut(&self, signed: &proto::SignedCut, cut: &proto::Cut, held: Option<&CertifiedSegment>) -> Result<SignedThrough> {
         let cut = told_cut(cut)?;
-        if cut.database != self.database { return Err(Invalid::Identity.anomaly()); }
+        if !cut_step::same_database(u128::from_be_bytes(cut.database), u128::from_be_bytes(self.database)) { return Err(Invalid::Identity.anomaly()); }
         let segment = match held.filter(|held| held.id().as_slice() == signed.segment_id.as_ref()) {
             Some(held) => held.clone(),
             None => CertifiedSegment::decode(&signed.segment_id, &signed.genesis, self.writers).map_err(Invalid::anomaly)?,
         };
-        if segment.cell() != self.cell || segment.database() != self.database { return Err(Invalid::Identity.anomaly()); }
-        let tip = match signed.seal.is_empty() {
-            true if signed.frame.is_some() => return Err(Invalid::Malformed.anomaly()),
-            true => None,
-            false => {
-                let (last, commit) = match &signed.frame {
-                    Some(frame) => segment.signed_versions(
-                        &signed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
-                    ),
-                    None => segment.signed_version_floor(&signed.seal),
-                }.map_err(Invalid::anomaly)?;
-                Some(SignedTip { last: last.0, commit: commit.0 })
-            }
-        };
+        if !cut_step::segment_matches(segment.cell() == self.cell, segment.database() == self.database) { return Err(Invalid::Identity.anomaly()); }
+        let tip = signed_tip(signed, &segment)?;
         let standing = reaches(tip, segment.opened_after(), cut.position).ok_or_else(|| Invalid::Downgrade.anomaly())?;
         Ok(SignedThrough { segment, standing, committed: tip.map(|tip| tip.commit) })
     }
@@ -102,7 +93,7 @@ impl ReplyVerifier<'_> {
         &self, reply: &'p proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot,
     ) -> Result<(&'p proto::EraseUnproven, [u8; 16])> {
         let Some(proto::erase_status_reply::Outcome::Unproven(unproven)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
-        if unproven.missing.is_empty() { return Err(Invalid::Malformed.anomaly()); }
+        if !cut_step::names_missing(unproven.missing.len()) { return Err(Invalid::Malformed.anomaly()); }
         let issuer = self.erase_issuer(reply, required(&unproven.erased)?, erasure)?;
         answer::verify_unproven(unproven, &self.database, erasure, self.origin(pool), slot)?;
         self.answer_cut(&unproven.evidence)?;
@@ -120,7 +111,7 @@ impl ReplyVerifier<'_> {
         let Some(Outcome::Purged(receipt) | Outcome::Retired(receipt)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
         let issuer = self.erase_issuer(reply, required(&receipt.erased)?, erasure)?;
         let sealed = super::purge::verify_accepting(receipt, slot, homes)?;
-        if receipt.erasure.as_ref() != erasure || sealed.cell != self.cell || sealed.pool != pool {
+        if !cut_step::receipt_matches(receipt.erasure.as_ref() == erasure, sealed.cell == self.cell, sealed.pool == pool) {
             return Err(Invalid::Identity.anomaly());
         }
         Ok((receipt, issuer))
@@ -133,8 +124,9 @@ impl ReplyVerifier<'_> {
         if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
         let erased = told_cut(erased)?;
         let issuer = erased.database;
-        let (position, _) = erasure.try_into().ok().and_then(rtdb_typed::submit::erasure_of).ok_or_else(malformed)?;
-        if erased.position != position.0 { return Err(malformed()); }
+        let key = erasure.try_into().map_err(|_| malformed())?;
+        let (position, _) = rtdb_typed::submit::erasure_of(key).ok_or_else(malformed)?;
+        if !cut_step::erased_at(erased.position, position.0) { return Err(malformed()); }
         let mut child = self.database;
         let mut births = Vec::with_capacity(reply.issuer_lineage.len());
         for evidence in &reply.issuer_lineage {
@@ -155,7 +147,7 @@ impl ReplyVerifier<'_> {
         let Some(proto::read_pin_register_reply::Outcome::Register(register)) = &reply.outcome else {
             return Err(Invalid::Malformed.anomaly());
         };
-        if reply.database_id.as_ref() != self.database || request.database_id.as_ref() != self.database {
+        if !cut_step::pin_scope(request.database_id.as_ref() == self.database, reply.database_id.as_ref() == self.database) {
             return Err(Invalid::Identity.anomaly());
         }
         answer::verify_register(required(&reply.evidence)?, register, &self.database, &request.accounts, self.origin(pool), slot)?;
@@ -207,6 +199,21 @@ impl ReplyVerifier<'_> {
     }
 }
 
+fn signed_tip(signed: &proto::SignedCut, segment: &CertifiedSegment) -> Result<Option<SignedTip>> {
+    match cut_step::signed_tip(!signed.seal.is_empty(), signed.frame.is_some()) {
+        None => return Err(Invalid::Malformed.anomaly()),
+        Some(false) => return Ok(None),
+        Some(true) => {}
+    }
+    let (last, commit) = match &signed.frame {
+        Some(frame) => segment.signed_versions(
+            &signed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
+        ),
+        None => segment.signed_version_floor(&signed.seal),
+    }.map_err(Invalid::anomaly)?;
+    Ok(Some(SignedTip { last: last.0, commit: commit.0 }))
+}
+
 /// Verifies the next page of a pool feed and returns the position to hold for the page after it.
 ///
 /// `registered` is the request the feed was opened with. `held` is the position this function returned last, or the one the
@@ -222,7 +229,7 @@ pub fn pool_page<'p>(
     origin: Origin<'_>, slot: &PoolSignerSlot,
 ) -> Result<&'p cell::PoolWatchPosition> {
     let position = required(&page.position)?;
-    if registered.pool != origin.pool || position.pool != origin.pool || position.cell != origin.cell {
+    if !cut_step::feed_matches(registered.pool == origin.pool, position.cell == origin.cell, position.pool == origin.pool) {
         return Err(Invalid::Identity.anomaly());
     }
     let point = |position: &[u8]| answer::digest([position]);

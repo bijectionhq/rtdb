@@ -1,0 +1,758 @@
+{
+  "summary": "Pure steps for database end statements, member reads, flat sort words, scan fragments, census timelines and row address histories.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/database_end.rs",
+    "rust/crates/adapter-api/src/evidence/member_read.rs",
+    "rust/crates/query-operators/src/sort/flat_order.rs",
+    "rust/crates/query-scan/src/fragment.rs",
+    "rust/crates/fold-persisted/src/census/timeline.rs",
+    "rust/crates/fold-persisted/src/history/address_history.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::end_statement_step::end_items": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
+    "proof::end_statement_step::cut_items": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
+    "proof::end_statement_step::end_header": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
+    "proof::end_statement_step::cut_header": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
+    "proof::end_statement_step::drop_times": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
+    "proof::end_statement_step::named_order": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
+    "proof::end_statement_step::nullable": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
+    "proof::end_statement_step::answers_birth": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
+    "proof::member_read_step::statement_items": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+    "proof::member_read_step::statement_header": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+    "proof::member_read_step::signing_scope": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+    "proof::member_read_step::wire_fields": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+    "proof::member_read_step::digest_width": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+    "proof::member_read_step::copy_digest": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+    "proof::member_read_step::read_digest": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+    "proof::member_read_step::complete": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+    "proof::flat_order_step::word_decides": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::flat_order_step::kind_fits": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::flat_order_step::present": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::flat_order_step::boolean_word": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::flat_order_step::widen": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::flat_order_step::compare_words": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::flat_order_step::prefix_byte": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::flat_order_step::prefix": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::fragment_step::prefix_fits": "rust/crates/query-scan/src/fragment_step.rs",
+    "proof::fragment_step::valid_bucket": "rust/crates/query-scan/src/fragment_step.rs",
+    "proof::fragment_step::split_depth": "rust/crates/query-scan/src/fragment_step.rs",
+    "proof::fragment_step::call_can_travel": "rust/crates/query-scan/src/fragment_step.rs",
+    "proof::fragment_step::keep_predicate": "rust/crates/query-scan/src/fragment_step.rs",
+    "proof::fragment_step::needs_cap": "rust/crates/query-scan/src/fragment_step.rs",
+    "proof::fragment_step::capped_start": "rust/crates/query-scan/src/fragment_step.rs",
+    "proof::fragment_step::can_serve": "rust/crates/query-scan/src/fragment_step.rs",
+    "proof::timeline_step::can_advance": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+    "proof::timeline_step::change_due": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+    "proof::timeline_step::contribution_at": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+    "proof::timeline_step::future_boundary": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+    "proof::timeline_step::in_segment": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+    "proof::timeline_step::index_bytes": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+    "proof::timeline_step::committed": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+    "proof::timeline_step::unversioned": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+    "proof::address_history_step::fork_line": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+    "proof::address_history_step::can_continue": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+    "proof::address_history_step::add_turn": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+    "proof::address_history_step::keep_turn": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+    "proof::address_history_step::search_erases": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+    "proof::address_history_step::can_wake": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+    "proof::address_history_step::unnamed_erase": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+    "proof::address_history_step::last_receipt": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+    "proof::laws::evidence_headers_are_disjoint": "verification/verus/w21_c19_steps/laws.rs",
+    "proof::laws::one_birth_cannot_answer_for_two_databases": "verification/verus/w21_c19_steps/laws.rs",
+    "proof::laws::boolean_words_order_false_first": "verification/verus/w21_c19_steps/laws.rs",
+    "proof::laws::every_split_fits_the_prefix_limit": "verification/verus/w21_c19_steps/laws.rs",
+    "proof::laws::a_nonportable_call_keeps_the_whole_conjunction_local": "verification/verus/w21_c19_steps/laws.rs",
+    "proof::laws::clipping_at_a_committed_cut_keeps_the_cut_in_the_interval": "verification/verus/w21_c19_steps/laws.rs",
+    "proof::laws::an_index_boundary_is_due_exactly_when_reached": "verification/verus/w21_c19_steps/laws.rs",
+    "proof::laws::a_retained_window_keeps_its_unnamed_erases": "verification/verus/w21_c19_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c19_member_read_statement_items": {
+      "defect": "Leaves the digest out of the signed array length.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "find": "    4\n",
+          "replace": "    3\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "function": "statement_items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_member_read_statement_header": {
+      "defect": "Permits extra fields in the signed array.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "find": "    count == statement_items()\n",
+          "replace": "    count >= statement_items()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "function": "statement_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_member_read_signing_scope": {
+      "defect": "Signs the cell as the pool and the pool as the cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "find": "    (cell, pool, version)\n",
+          "replace": "    (pool, cell, version)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "function": "signing_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_member_read_wire_fields": {
+      "defect": "Exchanges the two names on the wire.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "find": "    (scope.0, scope.1, binding.0, binding.1)\n",
+          "replace": "    (scope.1, scope.0, binding.0, binding.1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "function": "wire_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_member_read_digest_width": {
+      "defect": "Admits a truncated digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "find": "    bytes == 32\n",
+          "replace": "    bytes <= 32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "function": "digest_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_member_read_copy_digest": {
+      "defect": "Returns a zero digest after copying the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "find": "    digest\n",
+          "replace": "    [0u8; 32]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "function": "copy_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_member_read_read_digest": {
+      "defect": "Rejects a digest of exactly the signed width.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "find": "    Some(copy_digest(bytes))\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "function": "read_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_member_read_complete": {
+      "defect": "Accepts trailing bytes after the statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "find": "    if finished { Some(statement) } else { None }\n",
+          "replace": "    Some(statement)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_flat_order_word_decides": {
+      "defect": "Trusts a fixed binary prefix even on ties.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "    !variable_bytes && !fixed_bytes\n",
+          "replace": "    !variable_bytes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "word_decides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_flat_order_kind_fits": {
+      "defect": "Rejects an untyped null column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "    match agreement {\n        None => true,\n",
+          "replace": "    match agreement {\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "kind_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_flat_order_present": {
+      "defect": "Reverses the null bitmap.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "        Some(valid) => valid,\n",
+          "replace": "        Some(valid) => !valid,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_flat_order_boolean_word": {
+      "defect": "Sorts true before false.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "    if value { 1 } else { 0 }\n",
+          "replace": "    if value { 0 } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "boolean_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_flat_order_widen": {
+      "defect": "Collapses every signed key to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "    value as i64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "widen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_flat_order_compare_words": {
+      "defect": "Reverses unequal words before direction is applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "    if left == right { 0 } else if left < right { -1 } else { 1 }\n",
+          "replace": "    if left == right { 0 } else if left < right { 1 } else { -1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "compare_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_flat_order_prefix_byte": {
+      "defect": "Pads a short prefix with a nonzero byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "    if at < bytes.len() { bytes[at] } else { 0 }\n",
+          "replace": "    if at < bytes.len() { bytes[at] } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "prefix_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_flat_order_prefix": {
+      "defect": "Drops all bytes in the short prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "    word\n",
+          "replace": "    [0u8; 8]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_fragment_prefix_fits": {
+      "defect": "Rejects a prefix at maximum depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "find": "    length <= maximum as usize\n",
+          "replace": "    length < maximum as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "function": "prefix_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_fragment_valid_bucket": {
+      "defect": "Accepts a fifth bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "find": "    bucket < 4\n",
+          "replace": "    bucket <= 4\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "function": "valid_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_fragment_split_depth": {
+      "defect": "Admits the root as a split depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "find": "    depth > 0 && depth <= maximum\n",
+          "replace": "    depth <= maximum\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "function": "split_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_fragment_call_can_travel": {
+      "defect": "Ships an immutable call that names an object.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "find": "    !names && immutable\n",
+          "replace": "    immutable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "function": "call_can_travel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_fragment_keep_predicate": {
+      "defect": "Forgets a previous nonportable expression.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "find": "    local && held\n",
+          "replace": "    local\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "function": "keep_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_fragment_needs_cap": {
+      "defect": "Clips an interval that already ends at the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "find": "    upper > limit\n",
+          "replace": "    upper >= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "function": "needs_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_fragment_capped_start": {
+      "defect": "Leaves an empty interval when the start is past the basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "find": "    if cut < lower { cut } else { lower }\n",
+          "replace": "    lower\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "function": "capped_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_fragment_can_serve": {
+      "defect": "Ignores the exact snapshot cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "find": "    !overlays && match cap { Some(time) => time == basis, None => false }\n",
+          "replace": "    !overlays\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "function": "can_serve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_timeline_can_advance": {
+      "defect": "Allows a timeline to move backwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "find": "    time >= at && committed(time)\n",
+          "replace": "    committed(time)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "function": "can_advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_timeline_change_due": {
+      "defect": "Delays a change at the exact transaction time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "find": "    time >= change\n",
+          "replace": "    time > change\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "function": "change_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_timeline_contribution_at": {
+      "defect": "Loses the current contribution before the first edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "find": "        None => current,\n",
+          "replace": "        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "function": "contribution_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_timeline_future_boundary": {
+      "defect": "Adds a future change at the current time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "find": "    start > at\n",
+          "replace": "    start >= at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "function": "future_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_timeline_in_segment": {
+      "defect": "Extends a segment through its exclusive endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "find": "    start <= time && time < end\n",
+          "replace": "    start <= time && time <= end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "function": "in_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_timeline_index_bytes": {
+      "defect": "Charges index bytes outside all segments.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "function": "index_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_timeline_committed": {
+      "defect": "Confuses the beginning and end of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "find": "    time != i64::MAX\n",
+          "replace": "    time != i64::MIN\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "function": "committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_timeline_unversioned": {
+      "defect": "Discards the transaction time of a measured write.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "find": "    (0, system_from, 0, 0)\n",
+          "replace": "    (0, 0, 0, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+          "function": "unversioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_address_history_fork_line": {
+      "defect": "Begins a signed fork at zero regardless of its birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "find": "    if signed { Some((birth, 0)) } else { None }\n",
+          "replace": "    if signed { Some((0, 0)) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "function": "fork_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_address_history_can_continue": {
+      "defect": "Rejects an unsigned continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "function": "can_continue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_address_history_add_turn": {
+      "defect": "Adds a turn for a replacement that signed nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "find": "    signed && advances\n",
+          "replace": "    signed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "function": "add_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_address_history_keep_turn": {
+      "defect": "Drops the signer at the retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "find": "    through >= floor\n",
+          "replace": "    through > floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "function": "keep_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_address_history_search_erases": {
+      "defect": "Searches for an erase without the always-present row id.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "find": "    !row_id && after < through\n",
+          "replace": "    after < through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "function": "search_erases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_address_history_can_wake": {
+      "defect": "Wakes a lane on retired postings.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "find": "    !retired\n",
+          "replace": "    retired\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "function": "can_wake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_address_history_unnamed_erase": {
+      "defect": "Returns the version of a named erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "find": "    if named { None } else { Some(version) }\n",
+          "replace": "    if named { Some(version) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "function": "unnamed_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c19_address_history_last_receipt": {
+      "defect": "Ends the commit window at its lowest receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "find": "    [u8::MAX; 32]\n",
+          "replace": "    [0; 32]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
+          "function": "last_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

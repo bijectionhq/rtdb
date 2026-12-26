@@ -10,17 +10,25 @@
 //! therefore decided on the auxiliary sphere for both frames (`arcs`), and
 //! only the metric here differs: lengths are R times an angle and areas R²
 //! times a spherical excess.
+#[path = "sphere_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sphere_step;
+
 use crate::Pos;
 
 /// The unit vector of a position on the sphere.
 pub(crate) fn unit(p: Pos) -> [f64; 3] {
     let (sin_lon, cos_lon) = crate::geodesy::sincosd(p[0]);
-    let (sin_lat, cos_lat) = crate::geodesy::sincosd(p[1].clamp(-90.0, 90.0));
+    let lat = sphere_step::bounded(p[1] < -90.0, p[1] > 90.0, -90.0, p[1], 90.0);
+    let (sin_lat, cos_lat) = crate::geodesy::sincosd(lat);
     [cos_lat * cos_lon, cos_lat * sin_lon, sin_lat]
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    sphere_step::axes().map(|i| {
+        let (j, k) = sphere_step::cross_axes(i);
+        a[j] * b[k] - a[k] * b[j]
+    })
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -63,13 +71,14 @@ pub(crate) fn direct(p: Pos, azimuth: f64, sigma: f64) -> (Pos, f64) {
     let (s1, c1) = (libm::sin(phi1), libm::cos(phi1));
     let (ss, cs) = (libm::sin(sigma), libm::cos(sigma));
     let (st, ct) = (libm::sin(theta), libm::cos(theta));
-    let s2 = (s1 * cs + c1 * ss * ct).clamp(-1.0, 1.0);
+    let sine = s1 * cs + c1 * ss * ct;
+    let s2 = sphere_step::bounded(sine < -1.0, sine > 1.0, -1.0, sine, 1.0);
     let phi2 = libm::asin(s2);
     let lon2 = lon1 + libm::atan2(st * ss * c1, cs - s1 * s2);
     let azi2 = libm::atan2(st * c1, c1 * cs * ct - s1 * ss).to_degrees();
     let mut lon = lon2.to_degrees();
     lon = (lon + 180.0).rem_euclid(360.0) - 180.0;
-    if lon == -180.0 && lon2 > 0.0 {
+    if sphere_step::east_dateline(lon == -180.0, lon2 > 0.0) {
         lon = 180.0;
     }
     ([lon + 0.0, phi2.to_degrees()], azi2)
@@ -81,17 +90,17 @@ pub(crate) fn point_arc_angle(p: Pos, a: Pos, b: Pos) -> f64 {
     let ends = angle_between(pv, av).min(angle_between(pv, bv));
     let n = cross(av, bv);
     let length = norm(n);
-    if length == 0.0 {
+    if !sphere_step::can_project(length == 0.0) {
         return ends;
     }
     let n = n.map(|x| x / length);
     // The foot of p on the arc's circle lies inside the arc when it is on
     // the inner side of both end planes.
-    let foot = [0, 1, 2].map(|i| pv[i] - dot(pv, n) * n[i]);
-    if norm(foot) == 0.0 {
+    let foot = sphere_step::axes().map(|i| pv[i] - dot(pv, n) * n[i]);
+    if !sphere_step::can_project(norm(foot) == 0.0) {
         return ends;
     }
-    if dot(cross(av, foot), n) >= 0.0 && dot(cross(foot, bv), n) >= 0.0 {
+    if sphere_step::between_planes(dot(cross(av, foot), n) >= 0.0, dot(cross(foot, bv), n) >= 0.0) {
         let off = libm::asin(dot(pv, n).abs().min(1.0));
         return off.min(ends);
     }

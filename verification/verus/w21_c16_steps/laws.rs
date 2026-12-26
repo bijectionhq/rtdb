@@ -1,0 +1,88 @@
+//! Composition laws for the decisions shared with the six callers.
+
+use crate::{census_step, diagnostics_step, floats_step, operator_step, reach_step, terminal_register_step};
+use vstd::prelude::*;
+
+verus! {
+
+proof fn the_last_allowed_node_has_no_serializable_child()
+    ensures
+        diagnostics_step::child(128) == Some(129usize),
+        diagnostics_step::child(129) is None,
+{
+}
+
+proof fn transit_arity_distinguishes_tagged_values(a: bool, b: bool)
+    requires diagnostics_step::arity(a) == diagnostics_step::arity(b),
+    ensures a == b,
+{
+}
+
+proof fn a_node_can_also_name_a_database(id: u128, canonical: bool)
+    requires operator_step::canonical_node(id, canonical),
+    ensures operator_step::nonzero(id),
+{
+}
+
+proof fn recording_keeps_the_reply_revision(revision: u64)
+    requires revision > 0,
+    ensures
+        operator_step::edited(Ok(revision)).0,
+        operator_step::revision_of(operator_step::edited(Ok(revision)).1) == revision,
+        operator_step::revision_of(operator_step::edited::<u64>(Err(None)).1) != revision,
+{
+}
+
+proof fn a_successor_binds_the_original_digest(db: u128, cut: u64, digest: u128)
+    ensures
+        terminal_register_step::memo(
+            Some(terminal_register_step::terms(db, cut, digest).0),
+            terminal_register_step::terms(db, cut, digest).2,
+        ) == Some((db, digest)),
+        terminal_register_step::terms(db, cut, digest).3 == 0,
+{
+}
+
+proof fn a_bad_envelope_is_distinct_from_absence(error: u64)
+    ensures terminal_register_step::opened::<u64, u64>(Some(Err(error)))
+        != terminal_register_step::opened::<u64, u64>(None),
+{
+}
+
+proof fn interning_twice_keeps_the_first_number(first: usize, later: usize)
+    ensures reach_step::assigned(Some(reach_step::assigned(None, first)), later) == first as u64,
+{
+}
+
+proof fn only_the_named_member_is_excluded(db: u128, member: u128)
+    ensures
+        reach_step::excluded(reach_step::Readers::OtherThan(db), member) <==> db == member,
+        !reach_step::excluded(reach_step::Readers::Live, member),
+{
+}
+
+proof fn a_variable_list_never_pads_a_missing_row(width: Option<usize>)
+    requires floats_step::offsets(width),
+    ensures floats_step::advance(width) == 0,
+{
+}
+
+proof fn one_more_row_costs_one_cell(rows: int, size: int)
+    ensures floats_step::allocation(rows + 1, size) == floats_step::allocation(rows, size) + size,
+{
+    assert((rows + 1) * size == rows * size + size) by (nonlinear_arith);
+}
+
+proof fn the_ungrouped_bucket_is_bounded(groups: usize, counters: usize, limit: usize)
+    requires census_step::fits(groups as int, counters as int, limit as int),
+    ensures census_step::bucket(None, groups) + counters <= limit,
+{
+}
+
+proof fn a_found_bucket_precedes_the_remainder(index: usize, count: usize)
+    requires index < count,
+    ensures census_step::bucket(Some(index), count) < census_step::bucket(None, count),
+{
+}
+
+}

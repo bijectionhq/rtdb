@@ -1,10 +1,8 @@
-use std::time::Duration;
+#[path = "rollover_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rollover_step;
 
-pub(crate) const STEP: Duration = Duration::from_secs(60);
-
-fn step_index(now_millis: i64) -> i64 {
-    now_millis / (STEP.as_millis() as i64)
-}
+use rollover_step::{Rollover, counted, growth, highest, next_position, rollover, step_index, wrapping_sum};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Counter { total: f64, current: f64, previous: f64, position: i64 }
@@ -12,13 +10,13 @@ impl Counter {
     pub(crate) fn new(now: i64) -> Self { Self { total: 0.0, current: 0.0, previous: 0.0, position: step_index(now) } }
     pub(crate) fn add(&mut self, amount: u64) { self.total += amount as f64; self.current += amount as f64; }
     pub(crate) fn poll(&mut self, now: i64, closing: bool) {
-        if self.position == i64::MAX { return; }
         let step = step_index(now);
-        if closing || step > self.position {
-            let current = std::mem::take(&mut self.current);
-            self.previous = if closing || self.position == step - 1 { current } else { 0.0 };
-            self.position = if closing { i64::MAX } else { step };
-        }
+        self.previous = match rollover(self.position, step, closing) {
+            Rollover::Stay => return,
+            Rollover::Carry => std::mem::take(&mut self.current),
+            Rollover::Skip => { self.current = 0.0; 0.0 }
+        };
+        self.position = next_position(step, closing);
     }
     pub(crate) fn value(&mut self, now: i64, step: bool) -> f64 { if step { self.poll(now, false); self.previous } else { self.total } }
 }
@@ -29,27 +27,29 @@ pub(crate) struct ObservedCounter { observed: u64, counter: Counter }
 impl ObservedCounter {
     pub(crate) fn new(now: i64) -> Self { Self { observed: 0, counter: Counter::new(now) } }
     pub(crate) fn observe(&mut self, total: u64) {
-        self.counter.add(total.saturating_sub(self.observed));
-        self.observed = self.observed.max(total);
+        self.counter.add(growth(self.observed, total));
+        self.observed = highest(self.observed, total);
     }
     pub(crate) fn poll(&mut self, now: i64, closing: bool) { self.counter.poll(now, closing); }
     pub(crate) fn value(&mut self, now: i64, step: bool) -> f64 { self.counter.value(now, step) }
 }
 
 pub(crate) trait Number: Copy + Default { fn add(self, other: Self) -> Self; }
-impl Number for i64 { fn add(self, other: Self) -> Self { self.wrapping_add(other) } }
+impl Number for i64 { fn add(self, other: Self) -> Self { wrapping_sum(self, other) } }
 impl Number for f64 { fn add(self, other: Self) -> Self { self + other } }
 pub(crate) struct Pair<T> { current: (i64, T), previous: (i64, T), position: i64 }
 impl<T: Number> Pair<T> {
     pub(crate) fn new(now: i64) -> Self { Self { current: (0, T::default()), previous: (0, T::default()), position: step_index(now) } }
-    pub(crate) fn add(&mut self, value: T) { self.current.0 = self.current.0.wrapping_add(1); self.current.1 = self.current.1.add(value); }
+    pub(crate) fn add(&mut self, value: T) { self.current.0 = counted(self.current.0); self.current.1 = self.current.1.add(value); }
     pub(crate) fn poll(&mut self, now: i64, closing: bool) {
-        if self.position == i64::MAX { return; }
         let step = step_index(now);
-        if closing || step > self.position {
-            self.previous = if closing || self.position == step - 1 { std::mem::replace(&mut self.current, (0, T::default())) } else { (0, T::default()) };
-            self.position = if closing { i64::MAX } else { step };
-        }
+        self.previous = match rollover(self.position, step, closing) {
+            Rollover::Stay => return,
+            Rollover::Carry => std::mem::replace(&mut self.current, (0, T::default())),
+            // What the pair has counted stays for the next whole step.
+            Rollover::Skip => (0, T::default()),
+        };
+        self.position = next_position(step, closing);
     }
     pub(crate) fn value(&mut self, now: i64) -> (i64, T) { self.poll(now, false); self.previous }
 }

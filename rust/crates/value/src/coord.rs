@@ -1,12 +1,14 @@
 //! Logical history versions and physical log positions.
 
-use crate::{error::{Anomaly, Result}, timestamp::Timestamp};
+use crate::{domain_hash, error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Ordinal of the sole owner on the aligned Home log.
 pub const HOME_OWNER: u32 = 0;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod coord_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -53,7 +55,7 @@ impl fmt::Display for DatabaseId {
 }
 
 impl From<uuid::Uuid> for DatabaseId {
-    fn from(id: uuid::Uuid) -> Self { Self(*id.as_bytes()) }
+    fn from(id: uuid::Uuid) -> Self { Self::from_uuid(id) }
 }
 
 impl From<DatabaseId> for uuid::Uuid {
@@ -67,18 +69,11 @@ pub struct SpaceId(pub [u8; 32]);
 
 impl SpaceId {
     pub fn catalog(database: DatabaseId) -> Self {
-        use sha2::{Digest, Sha256};
-
-        let mut digest = Sha256::new();
-        digest.update(b"rtdb.db.catalog-database-id.v1");
-        digest.update(database.0);
-        Self(digest.finalize().into())
+        Self(domain_hash::of(b"rtdb.db.catalog-database-id.v1", &database.0))
     }
 
     pub fn producer(allocation: uuid::Uuid) -> Self {
-        let mut bytes = [0; 32];
-        bytes[16..].copy_from_slice(allocation.as_bytes());
-        Self(bytes)
+        Self(coord_step::producer_name(allocation.into_bytes()))
     }
 }
 
@@ -88,12 +83,7 @@ pub struct LogId([u8; 32]);
 
 impl LogId {
     pub fn of(database: DatabaseId) -> Self {
-        use sha2::{Digest, Sha256};
-
-        let mut digest = Sha256::new();
-        digest.update(b"rtdb.adapter.v1.log\0");
-        digest.update(database.0);
-        Self(digest.finalize().into())
+        Self(domain_hash::of(b"rtdb.adapter.v1.log\0", &database.0))
     }
 
     pub const fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }

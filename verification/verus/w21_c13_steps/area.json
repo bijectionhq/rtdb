@@ -1,0 +1,898 @@
+{
+  "summary": "Publication and recovery, route refresh, erase scope, retry framing, genesis declarations and spherical projection.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/desk/genesis.rs",
+    "rust/crates/cell-membership/src/routing.rs",
+    "rust/crates/geometry/src/sphere.rs",
+    "rust/crates/keys/src/lineage.rs",
+    "rust/crates/tx/src/request.rs",
+    "rust/crates/unit-store/src/memory.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::genesis_step::same_database": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+    "proof::genesis_step::same_name": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+    "proof::genesis_step::check_access": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+    "proof::genesis_step::exact_terms": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+    "proof::genesis_step::declaration": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+    "proof::genesis_step::in_pool": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+    "proof::genesis_step::required": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+    "proof::genesis_step::pending": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+    "proof::routing_step::cache_age": "rust/crates/cell-membership/src/routing_step.rs",
+    "proof::routing_step::within_ttl": "rust/crates/cell-membership/src/routing_step.rs",
+    "proof::routing_step::read_cache": "rust/crates/cell-membership/src/routing_step.rs",
+    "proof::routing_step::can_resolve": "rust/crates/cell-membership/src/routing_step.rs",
+    "proof::routing_step::after_lookup": "rust/crates/cell-membership/src/routing_step.rs",
+    "proof::routing_step::binding": "rust/crates/cell-membership/src/routing_step.rs",
+    "proof::routing_step::unbound": "rust/crates/cell-membership/src/routing_step.rs",
+    "proof::routing_step::route_target": "rust/crates/cell-membership/src/routing_step.rs",
+    "proof::sphere_step::axes": "rust/crates/geometry/src/sphere_step.rs",
+    "proof::sphere_step::next_axis": "rust/crates/geometry/src/sphere_step.rs",
+    "proof::sphere_step::previous_axis": "rust/crates/geometry/src/sphere_step.rs",
+    "proof::sphere_step::cross_axes": "rust/crates/geometry/src/sphere_step.rs",
+    "proof::sphere_step::bounded": "rust/crates/geometry/src/sphere_step.rs",
+    "proof::sphere_step::east_dateline": "rust/crates/geometry/src/sphere_step.rs",
+    "proof::sphere_step::can_project": "rust/crates/geometry/src/sphere_step.rs",
+    "proof::sphere_step::between_planes": "rust/crates/geometry/src/sphere_step.rs",
+    "proof::lineage_step::place_reached": "rust/crates/keys/src/lineage_step.rs",
+    "proof::lineage_step::row_reached": "rust/crates/keys/src/lineage_step.rs",
+    "proof::lineage_step::no_rows": "rust/crates/keys/src/lineage_step.rs",
+    "proof::lineage_step::same_lineage": "rust/crates/keys/src/lineage_step.rs",
+    "proof::lineage_step::matches_row": "rust/crates/keys/src/lineage_step.rs",
+    "proof::lineage_step::placed_digest": "rust/crates/keys/src/lineage_step.rs",
+    "proof::lineage_step::home_digest": "rust/crates/keys/src/lineage_step.rs",
+    "proof::lineage_step::place_length": "rust/crates/keys/src/lineage_step.rs",
+    "proof::request_step::resolution_part": "rust/crates/tx/src/request_step.rs",
+    "proof::request_step::append": "rust/crates/tx/src/request_step.rs",
+    "proof::request_step::resolution_suffix": "rust/crates/tx/src/request_step.rs",
+    "proof::request_step::held_fields": "rust/crates/tx/src/request_step.rs",
+    "proof::request_step::router_erases": "rust/crates/tx/src/request_step.rs",
+    "proof::request_step::receipt_domain": "rust/crates/tx/src/request_step.rs",
+    "proof::request_step::fingerprint_domain": "rust/crates/tx/src/request_step.rs",
+    "proof::request_step::key_prefix": "rust/crates/tx/src/request_step.rs",
+    "proof::memory_step::leaf_namespace": "rust/crates/unit-store/src/memory_step.rs",
+    "proof::memory_step::writer_lineage": "rust/crates/unit-store/src/memory_step.rs",
+    "proof::memory_step::writer_database": "rust/crates/unit-store/src/memory_step.rs",
+    "proof::memory_step::first_unit": "rust/crates/unit-store/src/memory_step.rs",
+    "proof::memory_step::following_unit": "rust/crates/unit-store/src/memory_step.rs",
+    "proof::memory_step::image_bytes": "rust/crates/unit-store/src/memory_step.rs",
+    "proof::memory_step::recovery_seals": "rust/crates/unit-store/src/memory_step.rs",
+    "proof::memory_step::retired": "rust/crates/unit-store/src/memory_step.rs",
+    "proof::laws::a_conflicting_birth_cannot_be_selected": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::only_unfinished_declarations_can_resume": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::later_observations_cannot_revive_expired_routes": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::only_the_first_lookup_can_refresh": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::cross_axes_are_distinct_and_cyclic": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::reversing_the_arc_keeps_the_projection_test": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::missing_place_evidence_covers_every_matching_row": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::placed_bytes_skip_exactly_the_locality_prefix": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::first_part_is_implicit_only_for_resolutions": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::held_work_is_distinct_at_every_part": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::traversal_ends_exactly_after_the_last_unit": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::restaging_keeps_the_certified_seal": "verification/verus/w21_c13_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c13_genesis_same_database": {
+      "defect": "Accepts a foreign database identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    declared == requested\n",
+          "replace": "    declared != requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_genesis_same_name": {
+      "defect": "Exchanges matching and conflicting names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    actual == expected\n",
+          "replace": "    actual != expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_genesis_check_access": {
+      "defect": "Checks access under the wrong name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    id && name\n",
+          "replace": "    id\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "check_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_genesis_exact_terms": {
+      "defect": "Ignores a conflicting birth statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    access && statement\n",
+          "replace": "    access\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "exact_terms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_genesis_declaration": {
+      "defect": "Keeps a declaration with conflicting terms.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    if exact { Some(record) } else { None }\n",
+          "replace": "    Some(record)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_genesis_in_pool": {
+      "defect": "Retains declarations from other pools.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    actual == requested\n",
+          "replace": "    actual != requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "in_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_genesis_required": {
+      "defect": "Refuses a matching declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    match found { Some(record) => Ok(record), None => Err(()) }\n",
+          "replace": "    Err(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_genesis_pending": {
+      "defect": "Restarts a finished genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    if created { Err(()) } else { Ok(database) }\n",
+          "replace": "    Ok(database)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_routing_cache_age": {
+      "defect": "Hides the elapsed time for ordinary entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    else { delta as i64 }\n",
+          "replace": "    else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "function": "cache_age",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_routing_within_ttl": {
+      "defect": "Keeps a route at exact expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    elapsed < ttl\n",
+          "replace": "    elapsed <= ttl\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "function": "within_ttl",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_routing_read_cache": {
+      "defect": "Reads the cache during bypass.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    !bypass\n",
+          "replace": "    bypass\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "function": "read_cache",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_routing_can_resolve": {
+      "defect": "Allows a third route lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    completed < 2\n",
+          "replace": "    completed <= 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "function": "can_resolve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_routing_after_lookup": {
+      "defect": "Fails to charge a lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    completed + 1\n",
+          "replace": "    completed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "function": "after_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_routing_binding": {
+      "defect": "Accepts a stale database binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    if db == routed { Binding::Serve } else { Binding::Refresh }\n",
+          "replace": "    Binding::Serve\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_routing_unbound": {
+      "defect": "Treats a move as a missing name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    if moved { Binding::Refresh } else { Binding::Stop }\n",
+          "replace": "    Binding::Stop\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "function": "unbound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_routing_route_target": {
+      "defect": "Refuses a serving route target.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    match serving { Some(db) => Ok(db), None => Err(()) }\n",
+          "replace": "    Err(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "function": "route_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_sphere_axes": {
+      "defect": "Permutes the last two vector components.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "find": "    [0, 1, 2]\n",
+          "replace": "    [0, 2, 1]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "axes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_sphere_next_axis": {
+      "defect": "Reuses the component being expanded.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "find": "    if i == 2 { 0 } else { i + 1 }\n",
+          "replace": "    i\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "next_axis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_sphere_previous_axis": {
+      "defect": "Drops the preceding component.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "find": "    if i == 0 { 2 } else { i - 1 }\n",
+          "replace": "    i\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "previous_axis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_sphere_cross_axes": {
+      "defect": "Reverses the cross product orientation.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "find": "    (next_axis(i), previous_axis(i))\n",
+          "replace": "    (previous_axis(i), next_axis(i))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "cross_axes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_sphere_bounded": {
+      "defect": "Leaves out-of-range latitude or sine unclamped.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "find": "    if below { low } else if above { high } else { value }\n",
+          "replace": "    value\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_sphere_east_dateline": {
+      "defect": "Maps a negative crossing to positive longitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "find": "    west_limit && positive\n",
+          "replace": "    west_limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "east_dateline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_sphere_can_project": {
+      "defect": "Projects a degenerate vector.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "find": "    !zero_length\n",
+          "replace": "    zero_length\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "can_project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_sphere_between_planes": {
+      "defect": "Accepts a foot beyond the second end.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "find": "    after_start && before_end\n",
+          "replace": "    after_start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "between_planes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_lineage_place_reached": {
+      "defect": "Loses the conservative scope of an unrecorded erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "find": "    match recorded { Some(found) => found, None => true }\n",
+          "replace": "    recorded.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "function": "place_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_lineage_row_reached": {
+      "defect": "Accepts a missed row of a known table.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "find": "    match found { Some(hit) => hit, None => false }\n",
+          "replace": "    found.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "function": "row_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_lineage_no_rows": {
+      "defect": "Drops single-table erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "find": "    tables == 0\n",
+          "replace": "    tables <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "function": "no_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_lineage_same_lineage": {
+      "defect": "Mistakes a common key type for key equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "find": "    match comparison { Some(same) => same, None => false }\n",
+          "replace": "    comparison.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "function": "same_lineage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_lineage_matches_row": {
+      "defect": "Discards every placed match.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "find": "    placed || home\n",
+          "replace": "    home\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "function": "matches_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_lineage_placed_digest": {
+      "defect": "Includes the locality prefix in the placed digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "find": "    &iid[4..]\n",
+          "replace": "    &iid[..12]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "function": "placed_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_lineage_home_digest": {
+      "defect": "Takes the wrong end of the home digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "find": "    &iid[..12]\n",
+          "replace": "    &iid[4..]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "function": "home_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_lineage_place_length": {
+      "defect": "Omits the length of a nonempty statistics place.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "find": "    bytes as u64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lineage_step.rs",
+          "function": "place_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_request_resolution_part": {
+      "defect": "Encodes an explicit zero resolution part.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "find": "    if part != 0 { Some(part) } else { None }\n",
+          "replace": "    Some(part)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "function": "resolution_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_request_append": {
+      "defect": "Omits a field from the receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "find": "    let mut result = payload;\n    result.extend_from_slice(field);\n    result\n",
+          "replace": "    payload\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_request_resolution_suffix": {
+      "defect": "Reserves a suffix even on the first part.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "find": "    if part.is_some() { 8 } else { 0 }\n",
+          "replace": "    8\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "function": "resolution_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_request_held_fields": {
+      "defect": "Exchanges held-copy writes and removals.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "find": "    (Some(part), Some(removes))\n",
+          "replace": "    (Some(part), Some(!removes))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "function": "held_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_request_router_erases": {
+      "defect": "Misclassifies retirement as a write.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "find": "    taint || retire\n",
+          "replace": "    taint\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "function": "router_erases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_request_receipt_domain": {
+      "defect": "Merges the two receipt namespaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "find": "    if resolution { \"rtdb/v1/family-erase-receipt\\0\" } else { \"rtdb/v1/held-copies-receipt\\0\" }\n",
+          "replace": "    \"rtdb/v1/held-copies-receipt\\0\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "function": "receipt_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_request_fingerprint_domain": {
+      "defect": "Uses the resolution domain for held copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "find": "    if resolution { \"rtdb/family-erase/v1\\0\" } else { \"rtdb/held-copies/v1\\0\" }\n",
+          "replace": "    \"rtdb/family-erase/v1\\0\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "function": "fingerprint_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_request_key_prefix": {
+      "defect": "Labels a resolution as held copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "find": "    if resolution { \"family-erase\\0\" } else { \"held-copies\\0\" }\n",
+          "replace": "    \"held-copies\\0\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/request_step.rs",
+          "function": "key_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_memory_leaf_namespace": {
+      "defect": "Stages recovery under the ordinary leaf namespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "find": "    if recovery { \"recovery-image\" } else { \"memory-units\" }\n",
+          "replace": "    \"memory-units\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "function": "leaf_namespace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_memory_writer_lineage": {
+      "defect": "Loses the default fork family.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "find": "    [0x5a; 16]\n",
+          "replace": "    [0; 16]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "function": "writer_lineage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_memory_writer_database": {
+      "defect": "Drops an explicit publication database.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "find": "    match database { Some(id) => id, None => 0 }\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "function": "writer_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_memory_first_unit": {
+      "defect": "Skips the first image unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "find": "    if count == 0 { None } else { Some(0) }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "function": "first_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_memory_following_unit": {
+      "defect": "Replays the current unit instead of progressing.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "find": "    if at + 1 < count { Some(at + 1) } else { None }\n",
+          "replace": "    Some(at)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "function": "following_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_memory_image_bytes": {
+      "defect": "Drops the recovery plaintext.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "find": "    copied\n",
+          "replace": "    Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "function": "image_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_memory_recovery_seals": {
+      "defect": "Reverses the certified and replacement seals.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "find": "    (certified, replacement)\n",
+          "replace": "    (replacement, certified)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "function": "recovery_seals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_memory_retired": {
+      "defect": "Silently accepts failed retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "find": "    match result { Ok(_) => Ok(()), Err(error) => Err(error) }\n",
+          "replace": "    Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/memory_step.rs",
+          "function": "retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,3 +1,7 @@
+#[path = "fragment_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fragment_step;
+
 use crate::invalid;
 use std::{io::Write, sync::Arc};
 
@@ -31,7 +35,8 @@ pub struct TriePrefix(Vec<u8>);
 
 impl TriePrefix {
     pub fn new(buckets: Vec<u8>) -> Result<Self> {
-        if buckets.len() > usize::from(MAXIMUM_DEPTH) || buckets.iter().any(|bucket| *bucket > 3) {
+        if !fragment_step::prefix_fits(buckets.len(), MAXIMUM_DEPTH)
+            || !buckets.iter().copied().all(fragment_step::valid_bucket) {
             return Err(invalid(crate::errors::TRIE_PREFIX, format!("A fragment prefix is at most {MAXIMUM_DEPTH} buckets of 0 to 3")));
         }
         Ok(Self(buckets))
@@ -60,7 +65,7 @@ pub struct FragmentDepth(u8);
 
 impl FragmentDepth {
     pub fn new(depth: u8) -> Result<Self> {
-        if depth == 0 || depth > MAXIMUM_DEPTH { return Err(invalid(crate::errors::FRAGMENT_DEPTH, format!("A scan splits by 1 to {MAXIMUM_DEPTH} trie buckets"))); }
+        if !fragment_step::split_depth(depth, MAXIMUM_DEPTH) { return Err(invalid(crate::errors::FRAGMENT_DEPTH, format!("A scan splits by 1 to {MAXIMUM_DEPTH} trie buckets"))); }
         Ok(Self(depth))
     }
     pub fn prefixes(self) -> Vec<TriePrefix> {
@@ -95,17 +100,25 @@ pub struct ScanFragment {
 fn portable(predicate: &rtdb_plan::Expr) -> bool {
     let mut portable = true;
     // A value comes from a constant, a column, a call or a cast, so no other expression has to be asked for its type.
-    predicate.visit(&mut |expr| match expr {
-        rtdb_plan::Expr::Parameter { .. } | rtdb_plan::Expr::Correlated { .. } => portable = false,
-        rtdb_plan::Expr::Call { dispatch, .. } if dispatch.volatility() != rtdb_plan::Volatility::Immutable => portable = false,
-        rtdb_plan::Expr::Cast { plan, .. } if plan.reads_names() => portable = false,
-        rtdb_plan::Expr::Literal(value) if names_object(&value.logical_type()) => portable = false,
-        rtdb_plan::Expr::Column { data_type, .. } | rtdb_plan::Expr::Field { data_type, .. }
-        | rtdb_plan::Expr::Call { return_type: data_type, .. } if names_object(data_type) => portable = false,
-        rtdb_plan::Expr::RowCopy(fields) if fields.iter().any(|field| names_object(&field.data_type)) => portable = false,
-        _ => {}
+    predicate.visit(&mut |expr| {
+        portable = fragment_step::keep_predicate(portable, portable_node(expr));
     });
     portable
+}
+
+fn portable_node(expr: &rtdb_plan::Expr) -> bool {
+    use rtdb_plan::Expr;
+    match expr {
+        Expr::Parameter { .. } | Expr::Correlated { .. } => false,
+        Expr::Call { dispatch, return_type, .. } => fragment_step::call_can_travel(
+            dispatch.volatility() == rtdb_plan::Volatility::Immutable, names_object(return_type),
+        ),
+        Expr::Cast { plan, .. } => !plan.reads_names(),
+        Expr::Literal(value) => !names_object(&value.logical_type()),
+        Expr::Column { data_type, .. } | Expr::Field { data_type, .. } => !names_object(data_type),
+        Expr::RowCopy(fields) => !fields.iter().any(|field| names_object(&field.data_type)),
+        _ => true,
+    }
 }
 
 impl ScanFragment {
@@ -124,8 +137,9 @@ impl ScanFragment {
         // The wire bounds are limited by the coordinator's admitted transaction head.
         let t_cut = basis.system_time;
         let upper = t_cut.following_or_last();
-        if bounds.system_time.upper() > upper {
-            bounds.system_time = Interval::new(bounds.system_time.lower().min(t_cut), upper).expect("a nonempty interval up to the basis");
+        if fragment_step::needs_cap(bounds.system_time.upper().0, upper.0) {
+            let start = fragment_step::capped_start(bounds.system_time.lower().0, t_cut.0);
+            bounds.system_time = Interval::new(rtdb_value::timestamp::Timestamp(start), upper).expect("a nonempty interval up to the basis");
         }
         Self { scan, prefix, basis, origin, bounds, timezone: timezone.to_owned() }
     }
@@ -171,8 +185,9 @@ pub async fn evaluate_fragment_batches<F>(
 where
     F: FnOnce() -> Result<BoxBatchCursor>,
 {
-    if snapshot.has_overlays()
-        || snapshot.system_time_cap() != Some(fragment.basis.system_time)
+    if !fragment_step::can_serve(
+        snapshot.has_overlays(), snapshot.system_time_cap().map(|time| time.0), fragment.basis.system_time.0,
+    )
         || !snapshot.records_transaction(storage, memory, cancellation, fragment.basis).await?
     {
         return Err(Anomaly::from_code(crate::errors::FRAGMENT_BASIS, format!("This node cannot serve the fragment's basis {:?}", fragment.basis)));

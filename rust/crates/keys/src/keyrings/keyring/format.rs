@@ -1,5 +1,10 @@
 //! The stored keyring format and its decoded fields.
 
+#[path = "format_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod format_step;
+use format_step as step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use keyhome::{Error, Key32, Result, open as open_sealed, seal as seal_bytes};
@@ -40,7 +45,7 @@ pub(super) fn seal(key: &Key32, path: &str, keyring: &Keyring, entropy: &dyn bij
     let body = encode(keyring)?;
     // A keyring that does not open again would lose its databases, so none is stored.
     decode(&body)?;
-    let mut out = KEYRING_FORMAT.to_be_bytes().to_vec();
+    let mut out = step::format_bytes(KEYRING_FORMAT).to_vec();
     out.extend(seal_bytes(key, &aad(path), &body, entropy)?);
     Ok(out)
 }
@@ -49,8 +54,8 @@ pub(super) fn sealed_payload(payload: &[u8]) -> Result<&[u8]> {
     let (format, sealed) = payload
         .split_first_chunk::<4>()
         .ok_or_else(|| Error::Corrupt("a keyring lacks its format".into()))?;
-    let format = u32::from_be_bytes(*format);
-    if format != KEYRING_FORMAT {
+    let format = step::read_format(*format);
+    if !step::supported(format, KEYRING_FORMAT) {
         return Err(Error::Unsupported(format!(
             "keyring format {format}, this build reads {KEYRING_FORMAT}"
         )));
@@ -69,7 +74,7 @@ fn exclude_punctures(cover: &Cover, punctures: &BTreeSet<Subtree>) -> Result<()>
 }
 
 fn aad(path: &str) -> Vec<u8> {
-    [&KEYRING_FORMAT.to_be_bytes()[..], path.as_bytes()].concat()
+    [&step::format_bytes(KEYRING_FORMAT)[..], path.as_bytes()].concat()
 }
 
 fn corrupt(what: &str) -> Error { Error::Corrupt(what.into()) }
@@ -77,18 +82,16 @@ fn corrupt(what: &str) -> Error { Error::Corrupt(what.into()) }
 /// Appends the count of a run and its entries.
 fn put_run<'a>(out: &mut Vec<u8>, shape: Shape, count: usize, mut entries: impl Iterator<Item = Entry<'a>>) -> Result<()> {
     let too_much = || Error::Invalid("a keyring holds more than its format can count".into());
-    out.extend(u32::try_from(count).map_err(|_| too_much())?.to_be_bytes());
+    out.extend(step::run_count(count).ok_or_else(too_much)?.to_be_bytes());
     if entries.all(|entry| entry.write(shape, out)) { Ok(()) } else { Err(too_much()) }
 }
 
 fn subtree_head(at: Subtree) -> [u8; 9] {
-    let mut head = [at.depth; 9];
-    head[1..].copy_from_slice(&at.prefix.to_be_bytes());
-    head
+    step::subtree_bytes(at.depth, at.prefix.to_be_bytes())
 }
 
 fn encode(keyring: &Keyring) -> Result<Vec<u8>> {
-    let mut out = vec![OBJECT_BITS, PAGE_BITS];
+    let mut out = step::leaf_layout(OBJECT_BITS, PAGE_BITS).to_vec();
     let nodes: Vec<_> = keyring.cover.nodes.iter().map(|node| (subtree_head(node.at), node)).collect();
     put_run(&mut out, NODES, nodes.len(), nodes.iter()
         .map(|(head, node)| Entry { head, text: &[], tail: node.seed.as_bytes() }))?;
@@ -115,8 +118,8 @@ fn encode(keyring: &Keyring) -> Result<Vec<u8>> {
 }
 
 fn read_subtree(entry: &Entry<'_>) -> std::result::Result<Subtree, Misread> {
-    let mut head = Reader::new(entry.head);
-    Ok(Subtree { depth: head.u8()?, prefix: head.u64_be()? })
+    let (depth, prefix) = step::subtree_fields(Reader::new(entry.head).array()?);
+    Ok(Subtree { depth, prefix: u64::from_be_bytes(prefix) })
 }
 
 fn read_successor(entry: &Entry<'_>) -> std::result::Result<(Leaf, PatchPage), ImageError> {
@@ -128,11 +131,34 @@ fn text(entry: &Entry<'_>, what: &str) -> Result<String> {
     String::from_utf8(entry.text.to_vec()).map_err(|_| corrupt(what))
 }
 
+fn read_nodes(entries: &[Entry<'_>]) -> Result<Vec<Node>> {
+    let cut = |_: Misread| corrupt("a keyring body is truncated");
+    let mut nodes = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let at = read_subtree(entry).map_err(cut)?;
+        let seed = Reader::new(entry.tail).array().map_err(cut)?;
+        if !at.valid() { return Err(corrupt("a cover node outside the tree")); }
+        nodes.push(Node { at, seed: Key32::new(seed) });
+    }
+    Ok(nodes)
+}
+
+fn read_punctures(entries: &[Entry<'_>]) -> Result<BTreeSet<Subtree>> {
+    let cut = |_: Misread| corrupt("a keyring body is truncated");
+    let mut punctures = BTreeSet::new();
+    for entry in entries {
+        let gone = read_subtree(entry).map_err(cut)?;
+        if !gone.valid() { return Err(corrupt("a puncture outside the tree")); }
+        punctures.insert(gone);
+    }
+    Ok(punctures)
+}
+
 /// The one keyring that is stored as `bytes`. Entries in another order than [`encode`] writes, or twice, are refused.
 fn decode(bytes: &[u8]) -> Result<Keyring> {
     let cut = |_: Misread| corrupt("a keyring body is truncated");
     let mut input = Reader::new(bytes);
-    if input.array::<2>().map_err(cut)? != [OBJECT_BITS, PAGE_BITS] {
+    if !step::reads_layout(input.array().map_err(cut)?, OBJECT_BITS, PAGE_BITS) {
         return Err(Error::Unsupported(
             "a keyring leaf layout this build does not read".into(),
         ));
@@ -143,19 +169,8 @@ fn decode(bytes: &[u8]) -> Result<Keyring> {
         Unsound::Order => "a keyring's entries are out of order or stand there twice",
     }))?;
 
-    let mut nodes = Vec::with_capacity(stored.nodes.len());
-    for entry in &stored.nodes {
-        let at = read_subtree(entry).map_err(cut)?;
-        let seed = Reader::new(entry.tail).array().map_err(cut)?;
-        if !at.valid() { return Err(corrupt("a cover node outside the tree")); }
-        nodes.push(Node { at, seed: Key32::new(seed) });
-    }
-    let mut punctures = BTreeSet::new();
-    for entry in &stored.punctures {
-        let gone = read_subtree(entry).map_err(cut)?;
-        if !gone.valid() { return Err(corrupt("a puncture outside the tree")); }
-        punctures.insert(gone);
-    }
+    let nodes = read_nodes(&stored.nodes)?;
+    let punctures = read_punctures(&stored.punctures)?;
     let mut successors: BTreeMap<Leaf, BTreeSet<Successor>> = BTreeMap::new();
     for entry in &stored.successors {
         let (leaf, PatchPage { page, scope, segment }) = read_successor(entry)

@@ -1,0 +1,731 @@
+{
+  "summary": "Pure decisions for change feed pages, Flight uploads, step meters, summary witnesses, unit sets and side-index registries.",
+  "caller_sources": [
+    "rust/crates/database/src/feeds/feed.rs",
+    "rust/crates/flight-sql/src/upload.rs",
+    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/typed/src/summary_witness.rs",
+    "rust/crates/catalog/src/unit_set.rs",
+    "rust/crates/query/src/side_indexes.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::feed_step::admits_groups": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::shows_before": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::shows_after": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::has_image": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::outlives_image": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::cut_below": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::follows_table": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::ends_rows": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::passes_no_erase": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::earliest": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::ended_by": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::starts_empty": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::resumes_at": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::feed_step::image_cut": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::upload_step::transport_charge": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::command_charge": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::query_charge": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::names_charge": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::shared_charge": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::binds_nothing": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::loses_arguments": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::rows_to_admit": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::replaces_kept": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::total_rows": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::acknowledged": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::upload_step::is_foreign_catalog": "rust/crates/flight-sql/src/upload_step.rs",
+    "proof::rollover_step::step_index": "rust/crates/host/src/metrics/rollover_step.rs",
+    "proof::rollover_step::is_closed": "rust/crates/host/src/metrics/rollover_step.rs",
+    "proof::rollover_step::rollover": "rust/crates/host/src/metrics/rollover_step.rs",
+    "proof::rollover_step::next_position": "rust/crates/host/src/metrics/rollover_step.rs",
+    "proof::rollover_step::growth": "rust/crates/host/src/metrics/rollover_step.rs",
+    "proof::rollover_step::highest": "rust/crates/host/src/metrics/rollover_step.rs",
+    "proof::rollover_step::wrapping_sum": "rust/crates/host/src/metrics/rollover_step.rs",
+    "proof::rollover_step::counted": "rust/crates/host/src/metrics/rollover_step.rs",
+    "proof::witness_step::fields_before": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::witness_step::ends_first": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::witness_step::entry_role": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::witness_step::minimum_moved": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::witness_step::anchors": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::witness_step::column_is_quiet": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::witness_step::net_count": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::witness_step::count_stands": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::witness_step::moves": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::unit_set_step::expected_bytes": "rust/crates/catalog/src/unit_set_step.rs",
+    "proof::unit_set_step::least_following": "rust/crates/catalog/src/unit_set_step.rs",
+    "proof::unit_set_step::ascends": "rust/crates/catalog/src/unit_set_step.rs",
+    "proof::unit_set_step::distance": "rust/crates/catalog/src/unit_set_step.rs",
+    "proof::unit_set_step::fingerprint_at": "rust/crates/catalog/src/unit_set_step.rs",
+    "proof::unit_set_step::is_committed": "rust/crates/catalog/src/unit_set_step.rs",
+    "proof::side_indexes_step::ports_agree": "rust/crates/query/src/side_indexes_step.rs",
+    "proof::side_indexes_step::registration": "rust/crates/query/src/side_indexes_step.rs",
+    "proof::side_indexes_step::serves_scan": "rust/crates/query/src/side_indexes_step.rs",
+    "proof::laws::the_cut_of_an_image_ignores_the_order_of_drops": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::an_image_is_shown_before_every_drop": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::the_end_of_a_feed_ignores_the_order_of_tables": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::a_position_is_passed_by_one_page": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::a_command_takes_no_less_than_its_frame": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::a_shorter_command_fits_too": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::steps_never_go_back": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::a_wrapped_sum_ignores_the_order_of_its_parts": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::growth_leads_to_the_highest_total": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::an_undone_change_leaves_the_count": "verification/verus/w21_c05_steps/laws.rs",
+    "proof::laws::a_read_fingerprint_moves_the_bound": "verification/verus/w21_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c05_upload_transport_charge": {
+      "defect": "Reserves half of the fixed part of a frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "encoded.checked_add(8192)",
+          "replace": "encoded.checked_add(4096)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "transport_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_command_charge": {
+      "defect": "Reserves half of what a decoded command can take.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "length.checked_mul(32)",
+          "replace": "length.checked_mul(16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "command_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_query_charge": {
+      "defect": "Leaves the fixed part of a kept statement out.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "query.checked_add(128)",
+          "replace": "Some(query)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "query_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_names_charge": {
+      "defect": "Reserves the names of a target once.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "length.checked_mul(2)",
+          "replace": "length.checked_mul(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "names_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_shared_charge": {
+      "defect": "Gives the bytes of a command back while a transaction ID shares them.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "    if shares { retained.checked_add(command) } else { Some(retained) }\n",
+          "replace": "    Some(retained)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "shared_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_binds_nothing": {
+      "defect": "Takes a batch of one column for one without arguments.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "    columns == 0\n",
+          "replace": "    columns <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "binds_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_loses_arguments": {
+      "defect": "Refuses an empty batch behind the kept one.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "    writes && held != 0 && more != 0\n",
+          "replace": "    writes && held != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "loses_arguments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_rows_to_admit": {
+      "defect": "Judges the rows of each batch by themselves.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "        Some(held + more)\n",
+          "replace": "        Some(more)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "rows_to_admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_replaces_kept": {
+      "defect": "Gives up a row of arguments for the next batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "    held == 0\n",
+          "replace": "    held <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "replaces_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_total_rows": {
+      "defect": "Leaves the rows of a batch out of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "rows.checked_add(batch)",
+          "replace": "Some(rows)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "total_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_acknowledged": {
+      "defect": "Tells the largest count where the count is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "{ rows as i64 } else { -1 }",
+          "replace": "{ rows as i64 } else { i64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_upload_is_foreign_catalog": {
+      "defect": "Refuses a command that names no catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "find": "    !empty && !same\n",
+          "replace": "    !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/upload_step.rs",
+          "function": "is_foreign_catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_rollover_step_index": {
+      "defect": "Counts steps of half a minute.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "find": "(now_millis as u64 / 60_000)",
+          "replace": "(now_millis as u64 / 30_000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "function": "step_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_rollover_is_closed": {
+      "defect": "Takes a closed meter for an open one.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "find": "    position == i64::MAX\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "function": "is_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_rollover_rollover": {
+      "defect": "Loses the open step at the close.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "find": "    } else if closing {\n        Rollover::Carry\n",
+          "replace": "    } else if closing {\n        Rollover::Skip\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "function": "rollover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_rollover_next_position": {
+      "defect": "Leaves a meter open at its close.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "find": "    if closing { i64::MAX } else { step }\n",
+          "replace": "    step\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "function": "next_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_rollover_growth": {
+      "defect": "Counts a total that went back as growth.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "find": "    if total > observed { total - observed } else { 0 }\n",
+          "replace": "    if total > observed { total - observed } else { observed }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "function": "growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_rollover_highest": {
+      "defect": "Follows a total that went back.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "find": "    if observed < total { total } else { observed }\n",
+          "replace": "    total\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "function": "highest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_rollover_wrapping_sum": {
+      "defect": "Stops a sum at the highest number.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "find": "        (sum - 0x1_0000_0000_0000_0000) as i64\n",
+          "replace": "        i64::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "function": "wrapping_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_rollover_counted": {
+      "defect": "Stops a count at the highest number.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "find": "    if count == i64::MAX { i64::MIN } else { count + 1 }\n",
+          "replace": "    if count == i64::MAX { i64::MAX } else { count + 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_witness_fields_before": {
+      "defect": "Counts the measured column among those before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "    if width > 0 { width - 1 } else { 0 }\n",
+          "replace": "    width\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "function": "fields_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_witness_ends_first": {
+      "defect": "Leaves the least value's rows open past the end of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "    !range_open && (value_open || range_first)\n",
+          "replace": "    !range_open && range_first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "function": "ends_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_witness_entry_role": {
+      "defect": "Counts a value that can't move the least.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "    if null || !watched {\n",
+          "replace": "    if null {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "function": "entry_role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_witness_minimum_moved": {
+      "defect": "Passes over a change of who contributes the least value.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "    ties != 0 || !same_contributors || lower\n",
+          "replace": "    ties != 0 || lower\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "function": "minimum_moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_witness_anchors": {
+      "defect": "Lets a tuple without rows keep its group.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "    same_group && rows > 0\n",
+          "replace": "    same_group && rows >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "function": "anchors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_witness_column_is_quiet": {
+      "defect": "Passes over a value that the anchor does not outdo.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "Some(quiet) => !valued || quiet,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "function": "column_is_quiet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_witness_net_count": {
+      "defect": "Leaves an added row out of the net count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "if count <= i128::MAX - delta { Some(count + delta) } else { None }",
+          "replace": "if count <= i128::MAX - delta { Some(count) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "function": "net_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_witness_count_stands": {
+      "defect": "Judges a count that the answer does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "    net == 0 || !counted\n",
+          "replace": "    net == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "function": "count_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_witness_moves": {
+      "defect": "Passes over rows that went.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "    net != 0\n",
+          "replace": "    net > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "function": "moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_unit_set_expected_bytes": {
+      "defect": "Sets one byte aside for a distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "{ 6 + count * 2 } else { usize::MAX }",
+          "replace": "{ 6 + count } else { usize::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "function": "expected_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_unit_set_least_following": {
+      "defect": "Lets a fingerprint follow itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "{ Some(at + 1) } else { None }",
+          "replace": "{ Some(at) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "function": "least_following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_unit_set_ascends": {
+      "defect": "Takes a duplicate for the next fingerprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "Some(at) => at < fingerprint,",
+          "replace": "Some(at) => at <= fingerprint,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "function": "ascends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_unit_set_distance": {
+      "defect": "Counts from the fingerprint before instead of the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "Some(at) => fingerprint - at - 1,",
+          "replace": "Some(at) => fingerprint - at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "function": "distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_unit_set_fingerprint_at": {
+      "defect": "Reads every distance as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "{ Some(least + distance) } else { None }",
+          "replace": "{ Some(least) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "function": "fingerprint_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_unit_set_is_committed": {
+      "defect": "Takes a set with more fingerprints than its descriptor states.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "    held as u64 == committed\n",
+          "replace": "    held as u64 >= committed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "function": "is_committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_side_indexes_ports_agree": {
+      "defect": "Takes a reader of another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/side_indexes_step.rs",
+          "find": "    claims && reader\n",
+          "replace": "    claims\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/side_indexes_step.rs",
+          "function": "ports_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_side_indexes_registration": {
+      "defect": "Tells a mismatched plug-in that it is registered twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/side_indexes_step.rs",
+          "find": "    } else if !agree {\n        Registration::Mismatched\n",
+          "replace": "    } else if !agree {\n        Registration::Duplicate\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/side_indexes_step.rs",
+          "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_side_indexes_serves_scan": {
+      "defect": "Lets the spatial index decide a write.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/side_indexes_step.rs",
+          "find": "Acceleration::Decisions => !spatial,",
+          "replace": "Acceleration::Decisions => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/side_indexes_step.rs",
+          "function": "serves_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

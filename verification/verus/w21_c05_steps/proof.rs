@@ -1,0 +1,16 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/flight-sql/src/upload_step.rs"]
+mod upload_step;
+#[path = "../../../rust/crates/host/src/metrics/rollover_step.rs"]
+mod rollover_step;
+#[path = "../../../rust/crates/typed/src/summary_witness/witness_step.rs"]
+mod witness_step;
+#[path = "../../../rust/crates/catalog/src/unit_set_step.rs"]
+mod unit_set_step;
+#[path = "../../../rust/crates/query/src/side_indexes_step.rs"]
+mod side_indexes_step;
+
+mod laws;
+
+fn main() {}

@@ -13,11 +13,9 @@ use rustls::{
 
 use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{leaf, parse_certificate, parse_leaf, chain_end, valid_from}, peer_step, subject::invalid};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Usage {
-    Client,
-    Server,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod trust_step;
+pub use trust_step::Usage;
 
 #[derive(Clone)]
 pub struct Trust {
@@ -28,7 +26,7 @@ pub struct Trust {
 
 impl Trust {
     pub fn new(roots: &[CertificateDer<'_>], codec: Arc<dyn SubjectCodec>) -> Result<Self> {
-        if roots.is_empty() {
+        if !trust_step::has_anchor(roots.len()) {
             return Err(invalid("No trust anchors"));
         }
         let verifier = PeerChainVerifier::new(roots).map_err(|_| invalid("Invalid trust anchor"))?;
@@ -72,10 +70,12 @@ impl Trust {
         let at = WallTime::from_system_time(now);
         let now = UnixTime::since_unix_epoch(since);
         let (leaf, intermediates) = chain.split_first().ok_or_else(|| invalid("An empty certificate chain"))?;
-        match usage {
-            Usage::Client => self.verifier.verify_client(leaf, intermediates, now),
-            Usage::Server => self.verifier.verify_server(leaf, intermediates, now, None),
-        }.map_err(|_| invalid("The certificate does not chain to the regional root"))?;
+        let verified = if trust_step::checks_client(usage) {
+            self.verifier.verify_client(leaf, intermediates, now)
+        } else {
+            self.verifier.verify_server(leaf, intermediates, now, None)
+        };
+        verified.map_err(|_| invalid("The certificate does not chain to the regional root"))?;
         let cutoff = chain_end(chain)?;
         if !peer_step::is_valid_until(at.as_micros(), WallTime::from_system_time(cutoff).as_micros()) {
             return Err(invalid("The peer certificate lifetime has ended"));
@@ -91,9 +91,8 @@ impl Trust {
 
     /// Whether an anchor of `other` has the key of an anchor of this trust, under whatever name.
     pub fn shares_a_key_with(&self, other: &Self) -> bool {
-        let other = other.verifier.root_store();
-        self.verifier.root_store().roots.iter()
-            .any(|anchor| other.roots.iter().any(|held| held.subject_public_key_info == anchor.subject_public_key_info))
+        let (own, other) = (self.root_store(), other.root_store());
+        trust_step::shares_key(&anchor_keys(&own), &anchor_keys(&other))
     }
 
     /// Authenticates the signer of an already committed record.
@@ -101,7 +100,8 @@ impl Trust {
     pub fn historical_client(&self, chain: &[CertificateDer<'_>]) -> Result<Certified> {
         let mut valid_from_all = UNIX_EPOCH;
         for certificate in chain {
-            valid_from_all = valid_from_all.max(valid_from(certificate)?);
+            let start = valid_from(certificate)?;
+            if trust_step::starts_later(valid_from_all.cmp(&start)) { valid_from_all = start; }
         }
         self.verify(chain, valid_from_all, Usage::Client)
     }
@@ -115,9 +115,14 @@ impl Trust {
     }
 }
 
+/// The public keys of the anchors, as each states its own.
+fn anchor_keys(store: &rustls::RootCertStore) -> Vec<&[u8]> {
+    store.roots.iter().map(|anchor| anchor.subject_public_key_info.as_ref()).collect()
+}
+
 /// The name of the CA that a chain ends under, as its last certificate states it. Nothing is verified.
 pub fn stated_issuer(chain: &[Vec<u8>]) -> Option<String> {
-    let last = CertificateDer::from(chain.last()?.as_slice());
+    let last = CertificateDer::from(chain.get(trust_step::last_place(chain.len())?)?.as_slice());
     let issuer = parse_certificate(&last).ok()?.issuer().to_string();
     Some(issuer)
 }

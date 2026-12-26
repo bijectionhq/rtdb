@@ -1,5 +1,9 @@
 //! What a walk over a family has read so far, by database.
 
+#[path = "readings_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod readings_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::Dated;
@@ -51,14 +55,14 @@ impl Readings {
     }
 
     /// Whether `member` was read.
-    pub fn contains(&self, member: Uuid) -> bool { self.reading(member).is_some() }
+    pub fn contains(&self, member: Uuid) -> bool { readings_step::visited(self.reading(member)) }
 
     /// How many databases were read.
     pub fn len(&self) -> usize { self.read }
 
-    pub fn is_empty(&self) -> bool { self.read == 0 }
+    pub fn is_empty(&self) -> bool { readings_step::empty(self.read) }
 
-    fn reading(&self, member: Uuid) -> Option<Reading> { self.ids.get(&member).and_then(|&id| self.readings.get(id).copied().flatten()) }
+    fn reading(&self, member: Uuid) -> Option<Reading> { self.ids.get(&member).and_then(|&id| readings_step::lookup(self.readings.get(id).copied())) }
 
     fn place(&mut self, database: Uuid) -> usize {
         *self.ids.entry(database).or_insert_with(|| {
@@ -74,7 +78,9 @@ impl Readings {
     /// still names.
     pub fn unread(&mut self) -> Option<Uuid> {
         while let Some(id) = self.pending.pop() {
-            if let (Some(None), Some(&member)) = (self.readings.get(id), self.members.get(id)) { return Some(member); }
+            if let Some(member) = readings_step::pending(self.readings.get(id), self.members.get(id).copied()) {
+                return Some(member);
+            }
         }
         None
     }
@@ -82,14 +88,16 @@ impl Readings {
     /// Records `member`, or replaces its reading. `relatives` were read with the births of `reading`.
     pub fn record(&mut self, member: Uuid, reading: Reading, relatives: Relatives) {
         let id = self.place(member);
-        if self.readings.get_mut(id).is_some_and(|slot| slot.replace(reading).is_none()) { self.read += 1; }
+        if let Some(slot) = self.readings.get_mut(id) {
+            self.read = readings_step::recorded(self.read, slot.replace(reading).is_none());
+        }
         if let Some(parent) = relatives.parent {
             let owner = self.place(parent);
-            self.births.insert((owner, id));
+            self.births.insert(readings_step::birth(id, owner, readings_step::Relative::Parent));
         }
         for child in relatives.children {
             let child = self.place(child);
-            self.births.insert((id, child));
+            self.births.insert(readings_step::birth(id, child, readings_step::Relative::Child));
         }
     }
 
@@ -105,8 +113,10 @@ impl Readings {
     pub fn next_round(&mut self) -> Result<Again<Uuid>, StillChanging> {
         let again = self.again();
         if let Again::List(due) | Again::Read(due) = &again {
-            if let (true, Some(&database)) = (self.rounds >= MAX_ROUNDS, due.first()) { return Err(StillChanging { database }); }
-            self.rounds += 1;
+            if let Some(database) = readings_step::unsettled(self.rounds, MAX_ROUNDS, due.first().copied()) {
+                return Err(StillChanging { database });
+            }
+            self.rounds = readings_step::next_round_count(self.rounds);
         }
         Ok(again)
     }

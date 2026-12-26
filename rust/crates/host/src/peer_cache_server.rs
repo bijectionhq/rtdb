@@ -19,11 +19,14 @@ use rtdb_domain::{names::NodeId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use rtdb_identity::network_caps::{Cache, MemberAcceptor, MemberChannel, MemberDialer, MemberRoute, NamedMember};
 
+#[path = "peer_cache_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod peer_cache_step;
+use peer_cache_step::{Answered, Asked, Stated};
+
 const MAX_KEY_BYTES: usize = 1024;
 const IDLE_PER_PEER: usize = 4;
 const WHOLE_OBJECT: u64 = u64::MAX;
-const MISS: u8 = 0;
-const HIT: u8 = 1;
 
 struct PeerCacheTransport {
     dialer: MemberDialer<Cache>,
@@ -60,7 +63,7 @@ impl PeerCacheTransport {
         if pool.route != route {
             *pool = IdlePeer { route, channels: Vec::new() };
         }
-        if pool.channels.len() < IDLE_PER_PEER { pool.channels.push(channel); }
+        if peer_cache_step::keeps_channel(pool.channels.len(), IDLE_PER_PEER) { pool.channels.push(channel); }
         Ok(())
     }
 
@@ -97,35 +100,53 @@ async fn request(
     maximum_bytes: usize,
 ) -> BlobResult<Option<Bytes>> {
     let key = key.as_str().as_bytes();
-    let key_length = u32::try_from(key.len())
-        .ok()
-        .filter(|length| *length as usize <= MAX_KEY_BYTES)
+    let key_length = peer_cache_step::key_length(key.len(), MAX_KEY_BYTES)
         .ok_or_else(|| Error::InvalidKey(String::from_utf8_lossy(key).into_owned()))?;
-    let mut frame = Vec::with_capacity(4 + key.len() + 16);
+    let mut frame = Vec::with_capacity(peer_cache_step::request_bytes(key.len()));
     frame.extend_from_slice(&key_length.to_be_bytes());
     frame.extend_from_slice(key);
     frame.extend_from_slice(&range.start.to_be_bytes());
     frame.extend_from_slice(&range.end.to_be_bytes());
     stream.write_all(&frame).await.map_err(wire_error)?;
     stream.flush().await.map_err(wire_error)?;
-    match stream.read_u8().await.map_err(wire_error)? {
-        MISS => Ok(None),
-        HIT => {
-            let stated = stream.read_u32().await.map_err(wire_error)?;
-            let length = u64::from(stated);
-            if length > maximum_bytes as u64 {
-                return Err(Error::MessageTooLarge { size: length as usize, maximum: maximum_bytes });
-            }
-            if range != (0..WHOLE_OBJECT) && length != range.end - range.start {
-                return Err(Error::Task(format!(
-                    "A peer answered {length} bytes for a range of {}",
-                    range.end - range.start
-                )));
-            }
-            Ok(Some(read_stated(stream, stated, maximum_bytes).await.map_err(wire_error)?.into()))
-        }
-        other => Err(Error::Task(format!("A peer answered with unknown tag {other}"))),
+    let tag = stream.read_u8().await.map_err(wire_error)?;
+    match peer_cache_step::answered(tag) {
+        Answered::Miss => Ok(None),
+        Answered::Hit => read_hit(stream, range, maximum_bytes).await.map(Some),
+        Answered::Unknown => Err(Error::Task(format!("A peer answered with unknown tag {tag}"))),
     }
+}
+
+async fn read_hit(stream: &mut MemberChannel<Cache>, range: Range<u64>, maximum_bytes: usize) -> BlobResult<Bytes> {
+    let stated = stream.read_u32().await.map_err(wire_error)?;
+    match peer_cache_step::stated_length(stated, maximum_bytes, range.start, range.end) {
+        Stated::Fits => Ok(read_stated(stream, stated, maximum_bytes).await.map_err(wire_error)?.into()),
+        Stated::TooLarge => Err(Error::MessageTooLarge { size: stated as usize, maximum: maximum_bytes }),
+        Stated::Mismatch(wanted) => Err(Error::Task(format!("A peer answered {stated} bytes for a range of {wanted}"))),
+    }
+}
+
+/// The length of the next key. A peer that closes the connection between two requests asks nothing more.
+async fn next_request(stream: &mut MemberChannel<Cache>) -> BlobResult<Option<u32>> {
+    match stream.read_u32().await {
+        Ok(length) => Ok(Some(length)),
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(error) => Err(wire_error(error)),
+    }
+}
+
+async fn read_request(stream: &mut MemberChannel<Cache>, key_length: u32) -> BlobResult<(ObjectKey, Range<u64>)> {
+    if !peer_cache_step::key_fits(key_length, MAX_KEY_BYTES) {
+        return Err(Error::Task("A peer cache request named an oversized key".into()));
+    }
+    let key = read_stated(stream, key_length, MAX_KEY_BYTES).await.map_err(wire_error)?;
+    let start = stream.read_u64().await.map_err(wire_error)?;
+    let end = stream.read_u64().await.map_err(wire_error)?;
+    let key = String::from_utf8(key)
+        .ok()
+        .and_then(|key| ObjectKey::new(key).ok())
+        .ok_or_else(|| Error::Task("A peer cache request named an invalid key".into()))?;
+    Ok((key, start..end))
 }
 
 async fn serve_peer_connection(
@@ -133,43 +154,31 @@ async fn serve_peer_connection(
     cache: &Arc<DiskCache>,
     peers: &RosterPeers,
 ) -> BlobResult<()> {
-    loop {
-        let key_length = match stream.read_u32().await {
-            Ok(length) => length,
-            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
-            Err(error) => return Err(wire_error(error)),
-        };
-        if key_length as usize > MAX_KEY_BYTES {
-            return Err(Error::Task("A peer cache request named an oversized key".into()));
-        }
-        let key = read_stated(stream, key_length, MAX_KEY_BYTES).await.map_err(wire_error)?;
-        let start = stream.read_u64().await.map_err(wire_error)?;
-        let end = stream.read_u64().await.map_err(wire_error)?;
-        let key = String::from_utf8(key)
-            .ok()
-            .and_then(|key| ObjectKey::new(key).ok())
-            .ok_or_else(|| Error::Task("A peer cache request named an invalid key".into()))?;
+    while let Some(key_length) = next_request(stream).await? {
+        let (key, range) = read_request(stream, key_length).await?;
         stream.check_live().map_err(|error| Error::Task(error.to_string()))?;
-        // A process that left the pool still has a certificate. It is told nothing, not even that.
-        let cached = if !peers.admits(stream.peer()) {
-            None
-        } else if start == 0 && end == WHOLE_OBJECT {
-            cache.cached_object_within(&key, MAX_PEER_RANGE_BYTES as u64).await
-        } else if start < end && end - start <= MAX_PEER_RANGE_BYTES as u64 {
-            cache.cached(&key, start..end).await
-        } else {
-            None
-        };
-        match cached {
-            Some(bytes) => {
-                stream.write_u8(HIT).await.map_err(wire_error)?;
-                stream.write_u32(bytes.len() as u32).await.map_err(wire_error)?;
-                stream.write_all(&bytes).await.map_err(wire_error)?;
-            }
-            None => stream.write_u8(MISS).await.map_err(wire_error)?,
-        }
-        stream.flush().await.map_err(wire_error)?;
+        let admitted = peers.admits(stream.peer());
+        let cached = read_cache(cache, admitted, &key, range).await;
+        write_answer(stream, cached).await?;
     }
+    Ok(())
+}
+
+async fn read_cache(cache: &DiskCache, admitted: bool, key: &ObjectKey, range: Range<u64>) -> Option<Bytes> {
+    match peer_cache_step::asked(admitted, range.start, range.end, MAX_PEER_RANGE_BYTES as u64) {
+        Asked::Whole => cache.cached_object_within(key, MAX_PEER_RANGE_BYTES as u64).await,
+        Asked::Part => cache.cached(key, range).await,
+        Asked::Nothing => None,
+    }
+}
+
+async fn write_answer(stream: &mut MemberChannel<Cache>, cached: Option<Bytes>) -> BlobResult<()> {
+    stream.write_u8(peer_cache_step::answer_tag(cached.is_some())).await.map_err(wire_error)?;
+    if let Some(bytes) = cached {
+        stream.write_u32(bytes.len() as u32).await.map_err(wire_error)?;
+        stream.write_all(&bytes).await.map_err(wire_error)?;
+    }
+    stream.flush().await.map_err(wire_error)
 }
 
 pub(crate) fn attach_peer_cache(

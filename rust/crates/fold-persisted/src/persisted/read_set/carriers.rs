@@ -11,6 +11,9 @@ use rtdb_value::unit_digest::{UNITS, UnitDigest};
 
 use super::{*, carried_step::{Listed, takes}, given_up::{GivenUp, is_over}, later::{Precedence, is_later}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod carriers_step;
+
 /// Which units of a version a [`CarrierRead`] tells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Told {
@@ -74,44 +77,71 @@ impl<'r> Gathered<'r> {
         Self { read, floor, held: BTreeMap::new(), later: BTreeSet::new(), given_up: GivenUp::default(), bytes: 0, visited: 0 }
     }
 
+    /// The units that a version lists. None for an erase of the row, which is no version.
+    fn units_of(&self, event: &StoredEvent) -> Result<Option<BTreeSet<Vec<u8>>>> {
+        Ok(match &event.operation {
+            StoredOperation::Erase => None,
+            StoredOperation::Put(cells) => Some(listed_units(&self.read.table, UNITS, cells)?.into_iter().collect()),
+            StoredOperation::Delete(units) => Some(units.iter().map(<[u8]>::to_vec).collect()),
+            StoredOperation::Redacted => Some(BTreeSet::new()),
+        })
+    }
+
+    fn seeks(&self, unit: &[u8]) -> bool { self.read.units.contains(&UnitDigest::of(unit).0) }
+
+    fn listed(&self, event: &StoredEvent, units: &BTreeSet<Vec<u8>>) -> Listed {
+        let sought = |unit: &Vec<u8>| self.seeks(unit);
+        if carriers_step::lists_nothing(units.len(), matches!(event.operation, StoredOperation::Put(_))) { Listed::Nothing } else {
+            Listed::Units { sought: units.iter().any(sought) }
+        }
+    }
+
     /// `named` says whether an entry names a version.
     fn take(&mut self, event: &StoredEvent, named: impl FnOnce(&EventHeader) -> bool) -> Result<()> {
-        self.visited = self.visited.saturating_add(event_bytes(event)? as u64);
+        self.visited = carriers_step::visited_bytes(self.visited, event_bytes(event)? as u64);
         let header = event.header();
         let precedence = header.precedence();
         if !is_later(self.floor, precedence) { return Ok(()); }
-        let units = match &event.operation {
-            StoredOperation::Erase => {
-                self.floor = Some(precedence);
-                self.given_up.erased();
-                self.held.retain(|_, held| is_later(Some(precedence), held.precedence));
-                return Ok(());
-            }
-            StoredOperation::Put(cells) => listed_units(&self.read.table, UNITS, cells)?.into_iter().collect(),
-            StoredOperation::Delete(units) => units.iter().map(<[u8]>::to_vec).collect(),
-            StoredOperation::Redacted => BTreeSet::new(),
+        let Some(units) = self.units_of(event)? else {
+            self.erase(precedence);
+            return Ok(());
         };
-        let sought = |unit: &Vec<u8>| self.read.units.contains(&UnitDigest::of(unit).0);
-        let listed = if units.is_empty() && !matches!(event.operation, StoredOperation::Put(_)) { Listed::Nothing } else {
-            Listed::Units { sought: units.iter().any(sought) }
-        };
+        let listed = self.listed(event, &units);
         // Only a version that lists nothing can be one that an entry names: the read hides the content of those.
         if !takes(listed, self.read.emptied, matches!(listed, Listed::Nothing) && named(&header)) { return Ok(()); }
-        let told: BTreeSet<Vec<u8>> = match self.read.told {
+        let held = Held { precedence, units: self.told(units), end: end_of(event) };
+        self.hold(version_at(&header), held);
+        Ok(())
+    }
+
+    /// Nothing at or below an erase of the row counts, whether it came before or comes later.
+    fn erase(&mut self, precedence: Precedence) {
+        self.floor = Some(precedence);
+        self.given_up.erased();
+        self.held.retain(|_, held| is_later(Some(precedence), held.precedence));
+    }
+
+    /// The units that the read tells of a version.
+    fn told(&self, units: BTreeSet<Vec<u8>>) -> BTreeSet<Vec<u8>> {
+        let sought = |unit: &Vec<u8>| self.seeks(unit);
+        match self.read.told {
             Told::Sought => units.into_iter().filter(sought).collect(),
             Told::Every => units,
-        };
-        self.bytes = self.bytes.saturating_add(held_bytes(&told));
-        self.held.insert(version_at(&header), Held { precedence, units: told, end: end_of(event) });
+        }
+    }
+
+    /// Holds one more version, and lets the newest go where that is one too many.
+    fn hold(&mut self, at: VersionAt, held: Held) {
+        self.bytes = carriers_step::grown(self.bytes, held_bytes(&held.units));
+        self.held.insert(at, held);
         if is_over(self.held.len(), self.read.most) && let Some((_, Held { units, .. })) = self.held.pop_last() {
             self.given_up.one(units.is_empty());
-            self.bytes = self.bytes.saturating_sub(held_bytes(&units));
+            self.bytes = carriers_step::shrunk(self.bytes, held_bytes(&units));
             for unit in units {
                 let bytes = unit_bytes(&unit);
-                if self.later.insert(unit) { self.bytes = self.bytes.saturating_add(bytes); }
+                if self.later.insert(unit) { self.bytes = carriers_step::grown(self.bytes, bytes); }
             }
         }
-        Ok(())
     }
 
     /// The ends of the versions it holds.
@@ -145,7 +175,8 @@ impl<'g> KeptEnds<'g> {
     fn take(&mut self, event: &StoredEvent) {
         let header = event.header();
         if !is_later(self.floor, header.precedence()) { return; }
-        if let Some(end) = end_of(event) && self.sought.contains(&end) && !self.held.contains_key(&version_at(&header)) {
+        if let Some(end) = end_of(event)
+            && carriers_step::shares_end(self.sought.contains(&end), self.held.contains_key(&version_at(&header))) {
             self.kept.insert(end);
         }
     }
@@ -163,10 +194,10 @@ fn end_of(event: &StoredEvent) -> Option<i64> {
     }
 }
 
-fn unit_bytes(unit: &[u8]) -> usize { unit.len().saturating_add(size_of::<Vec<u8>>() * 2) }
+fn unit_bytes(unit: &[u8]) -> usize { carriers_step::entry_bytes(unit.len(), size_of::<Vec<u8>>()) }
 
 fn held_bytes(units: &BTreeSet<Vec<u8>>) -> usize {
-    units.iter().fold(EVENT_OVERHEAD, |bytes, unit| bytes.saturating_add(unit_bytes(unit)))
+    units.iter().fold(EVENT_OVERHEAD, |bytes, unit| carriers_step::grown(bytes, unit_bytes(unit)))
 }
 
 impl Reader<'_> {
@@ -183,8 +214,9 @@ impl Reader<'_> {
             // Every read of rows applies the masks there, so a version that an earlier part named carries nothing here.
             self.visit_selected(&read.table, EventSelection::Span(read.iid, read.iid), Some(&columns), &mut |event| {
                 gathered.take(&event, named)?;
-                if gathered.bytes > charged {
-                    charge.hold(gathered.bytes - charged)?;
+                let owed = carriers_step::owed(gathered.bytes, charged);
+                if owed != 0 {
+                    charge.hold(owed)?;
                     charged = gathered.bytes;
                 }
                 Ok(())
@@ -196,7 +228,7 @@ impl Reader<'_> {
             }
             // Which versions it holds is known only now, so the versions that share an end with one of them take a second visit.
             let mut ends = KeptEnds::of(&gathered);
-            if !ends.sought.is_empty() {
+            if carriers_step::seeks_ends(ends.sought.len()) {
                 self.visit_selected(&read.table, EventSelection::Span(read.iid, read.iid), Some(&columns), &mut |event| {
                     ends.take(&event);
                     Ok(())

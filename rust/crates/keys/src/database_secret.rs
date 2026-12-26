@@ -6,6 +6,11 @@
 //! database lives, the erase of one row destroys nothing here, so a sealed copy of its key has to be deleted.
 //! Lean `RTDB.Erase.SealedCopies`.
 
+#[path = "database_secret_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod database_secret_step;
+use database_secret_step as step;
+
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -58,7 +63,7 @@ pub struct DatabaseSubkeys {
 impl DatabaseSubkeys {
     fn derive(secret: &DataKey, database: Uuid) -> Result<Self> {
         let subkey = |info: &[u8]| -> Result<Zeroizing<[u8; 32]>> {
-            hkdf_sha256::<32>(&[], secret.as_slice(), &[info, database.as_bytes()])
+            hkdf_sha256::<32>(&[], secret.as_slice(), &step::derivation_parts(info, database.as_bytes().as_slice()))
                 .map_err(|_| Anomaly::from_code(crate::errors::KEY_DERIVATION, "Could not derive a key from the database secret"))
         };
         Ok(Self {
@@ -80,9 +85,7 @@ impl DatabaseSubkeys {
 
     /// The name that `id` has outside the database's sealed pages. It says nothing about `id` to a reader without the key.
     pub fn keyed_name(&self, id: &[u8]) -> [u8; 16] {
-        let mut name = [0; 16];
-        name.copy_from_slice(&self.names.sign(id)[..16]);
-        name
+        step::public_name(&self.names.sign(id))
     }
 }
 
@@ -115,18 +118,11 @@ impl DatabaseSecrets {
             Source::Memory => return crate::memory::database_subkeys(database).map(|keys| Some(Arc::new(keys))),
         };
         let name = record.name();
-        if let Some((held, _)) = leases.live_cached(&name) { return Ok(Some(held)); }
+        if let Some(held) = step::cached_key(leases.live_cached(&name)) { return Ok(Some(held)); }
         let slot = leases.slot(name.clone());
         let _guard = slot.lock().await;
-        match slot.serve(&SecretReads { keys, database, record, name: &name }, LeaseUse::Now).await {
-            Ok((opened, _)) => Ok(Some(opened)),
-            Err(lease_run::Refusal::Absent) => Ok(None),
-            Err(lease_run::Refusal::Failed(error)) => Err(error),
-            Err(lease_run::Refusal::Destroyed) => Err(crate::KeyFailure::Destroyed.into()),
-            Err(lease_run::Refusal::Late) => Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
-                "The database secret did not open within its serving lease")),
-            Err(lease_run::Refusal::Stray) => Err(unordered()),
-        }
+        let answer = slot.serve(&SecretReads { keys, database, record, name: &name }, LeaseUse::Now).await;
+        step::served(answer.map_err(lease_failure))
     }
 
     /// [`Self::open`], and the creation of the secret where none stands. Of two first writers one record stands and both
@@ -137,13 +133,23 @@ impl DatabaseSecrets {
             let told = port.answer(ask).await.unwrap_or_else(secret_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
-        end.map_err(|refusal| match refusal {
-            secret_run::Refusal::Failed(error) => error,
-            secret_run::Refusal::Gone =>
+        step::finish(end, port.opened).map_err(|refusal| match refusal {
+            Some(secret_run::Refusal::Failed(error)) => error,
+            Some(secret_run::Refusal::Gone) =>
                 Anomaly::from_code(crate::errors::KEY_OBJECT, "The database secret is absent after its creation"),
-            secret_run::Refusal::Stray => unordered(),
-        })?;
-        port.opened.ok_or_else(unordered)
+            Some(secret_run::Refusal::Stray) | None => unordered(),
+        })
+    }
+}
+
+fn lease_failure(refusal: lease_run::Refusal<Anomaly>) -> Option<Anomaly> {
+    match refusal {
+        lease_run::Refusal::Absent => None,
+        lease_run::Refusal::Failed(error) => Some(error),
+        lease_run::Refusal::Destroyed => Some(crate::KeyFailure::Destroyed.into()),
+        lease_run::Refusal::Late => Some(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
+            "The database secret did not open within its serving lease")),
+        lease_run::Refusal::Stray => Some(unordered()),
     }
 }
 
@@ -165,8 +171,8 @@ impl KeyReads for SecretReads<'_> {
     type Error = Anomaly;
 
     async fn read(&self) -> Result<Held<Bytes>> {
-        Ok(match self.record.read().await? {
-            Some(wrapped) => Held::Live(wrapped),
+        Ok(match step::read_record(self.record.read().await) {
+            Some(wrapped) => Held::Live(wrapped?),
             None => Held::Absent,
         })
     }
@@ -219,7 +225,8 @@ fn series(keys: &Arc<dyn KeyService>, database: Uuid) -> DatabaseKeys {
 }
 
 fn wrapping(database: Uuid, name: &str) -> Vec<u8> {
-    Binding::new(WRAP_PURPOSE).with_part(database.as_bytes()).with_str(name).as_bytes().to_vec()
+    let (id, record) = step::wrapping_parts(database.as_bytes().as_slice(), name.as_bytes());
+    Binding::new(WRAP_PURPOSE).with_part(id).with_part(record).as_bytes().to_vec()
 }
 
 /// The keys of `database` under a fixed secret, for memory media.

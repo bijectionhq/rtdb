@@ -1,3 +1,7 @@
+#[path = "address_history_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod address_history_step;
+
 use std::{ops::{Bound, RangeBounds, RangeInclusive}, sync::Arc};
 
 use prost::Message;
@@ -44,16 +48,20 @@ impl RowAddressHistory {
 
     /// What a fork inherits at `birth`: that its writer signs. The addresses are the parent's, and none is carried.
     pub(crate) fn born(&self, birth: Version) -> Result<Self> {
-        if self.signed_from.is_some() { Self::begun(birth, Version(0)) } else { Ok(Self::default()) }
+        match address_history_step::fork_line(self.signed_from.is_some(), birth.0) {
+            Some((head, inherited)) => Self::begun(Version(head), Version(inherited)),
+            None => Ok(Self::default()),
+        }
     }
 
     /// The same line continued by another database after `cut`, which `previous` signed until then.
     pub(crate) fn continued_after(&mut self, previous: [u8; 16], cut: Version) -> Result<()> {
-        if self.signed_from.is_some_and(|from| !signed_line::possible(from.0, cut.0, 0, 0)) {
+        let possible = self.signed_from.map(|from| signed_line::possible(from.0, cut.0, 0, 0));
+        if !address_history_step::can_continue(possible) {
             return Err(super::invalid("The continued line signs from a version past its cut"));
         }
         // A replacement that committed nothing signed nothing.
-        if self.signed_from.is_some() && signers::takes_turn(&self.continued, cut) {
+        if address_history_step::add_turn(self.signed_from.is_some(), signers::takes_turn(&self.continued, cut)) {
             self.continued.push(Continuation { database: previous, through: cut });
         }
         Ok(())
@@ -133,8 +141,8 @@ impl RowAddressHistory {
         retired: impl Fn(Version, [u8; 32]) -> bool,
     ) -> Option<(Version, &KeyedRowAddress)> {
         let postings = self.keyed.get(table)?.get(key)?.get(&place)?;
-        let (version, receipt) = postings.newest_in_windows(windows, (through, [u8::MAX; 32]),
-            |(version, receipt)| !retired(version, receipt))?;
+        let (version, receipt) = postings.newest_in_windows(windows, (through, address_history_step::last_receipt()),
+            |(version, receipt)| address_history_step::can_wake(retired(version, receipt)))?;
         Some((version, self.posted(version, receipt)))
     }
 
@@ -142,12 +150,15 @@ impl RowAddressHistory {
     pub(crate) fn newest_unnamed_erase(
         &self, table: &TableRef, place: Iid, key: &KeySelector, after: Version, through: Version,
     ) -> Option<Version> {
-        if after >= through || *key == KeySelector::RowId { return None; }
+        if !address_history_step::search_erases(after.0, through.0, *key == KeySelector::RowId) { return None; }
         let erases = self.erases.get(table)?.get(&place)?;
-        let window = (Bound::Excluded((after, [u8::MAX; 32])), Bound::Included((through, [u8::MAX; 32])));
-        erases.range(window).rev().map(|(erase, ())| *erase)
-            .find(|(version, receipt)| self.posted(*version, *receipt).coordinate(key).is_none())
-            .map(|(version, _)| version)
+        let last = address_history_step::last_receipt();
+        let window = (Bound::Excluded((after, last)), Bound::Included((through, last)));
+        erases.range(window).rev().find_map(|(position, ())| {
+            let (version, receipt) = *position;
+            let named = self.posted(version, receipt).coordinate(key).is_some();
+            address_history_step::unnamed_erase(version.0, named).map(Version)
+        })
     }
 
     #[allow(clippy::expect_used, reason = "`record` posts every coordinate of a commit's rows, and an entry goes only with its last posting. A posting left behind would wake a lane for a commit that is gone.")]
@@ -175,7 +186,7 @@ impl RowAddressHistory {
 
     pub(crate) fn trim_below(&mut self, floor: Version) {
         self.signed_from = self.signed_from.map(|from| Version(signed_line::trimmed(from.0, floor.0)));
-        self.continued.retain(|held| held.through >= floor);
+        self.continued.retain(|held| address_history_step::keep_turn(held.through.0, floor.0));
         self.remove_all(..floor);
     }
 

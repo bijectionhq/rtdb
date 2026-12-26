@@ -1,5 +1,9 @@
 //! Pool authority for one delegated member read.
 
+#[path = "member_read_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod member_read_step;
+
 use rtdb_crypto::cbor::Reader;
 use prost::Message;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
@@ -23,21 +27,24 @@ impl Signable for Statement {
     const MAX_PAYLOAD_BYTES: usize = 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4).str(&self.cell).str(&self.pool).u64(self.activation).bytes(&self.digest))
+        let (cell, pool, activation, digest) = member_read_step::wire_fields(
+            (&self.cell, &self.pool), (self.activation, &self.digest),
+        );
+        super::cbor(|b| b.array(member_read_step::statement_items()).str(cell).str(pool).u64(activation).bytes(digest))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 4 {
+        if !member_read_step::statement_header(decoder.array()?) {
             return None;
         }
         let statement = Self {
             cell: decoder.str()?.into(),
             pool: decoder.str()?.into(),
             activation: decoder.u64()?,
-            digest: decoder.bytes()?.try_into().ok()?,
+            digest: member_read_step::read_digest(decoder.bytes()?)?,
         };
-        decoder.finished().then_some(statement)
+        member_read_step::complete(statement, decoder.finished())
     }
 }
 
@@ -70,12 +77,8 @@ pub fn seal(
 ) -> Result<()> {
     let realm = CellName::try_from(cell.to_owned()).map_err(|_| invalid())?;
     rtdb_wire::admission::open_proved_actor(delegation.admission.as_ref().ok_or_else(invalid)?, &realm)?;
-    let statement = Statement {
-        cell: cell.into(),
-        pool: pool.into(),
-        activation: signer.version(),
-        digest: digest(delegation),
-    };
+    let (cell, pool, activation) = member_read_step::signing_scope(cell, pool, signer.version());
+    let statement = Statement { cell: cell.into(), pool: pool.into(), activation, digest: digest(delegation) };
     delegation.signature = Signed::sign(&statement, signer)?.into_bytes().into();
     Ok(())
 }

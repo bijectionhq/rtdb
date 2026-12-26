@@ -1,4 +1,9 @@
 //! The complete operator service. Every route binds its request to the operator proved by TLS.
+#[path = "operator_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operator_step;
+use operator_step as step;
+
 use std::sync::Arc;
 use prost::Message;
 use rtdb_adapter_api::{operator::v1 as proto, operator_paths as path, status::invalid_request_status};
@@ -36,13 +41,13 @@ fn digest<M: Message + prost::Name>(body: &M) -> [u8; 32] {
 
 fn node(target: &Option<proto::NodeTarget>) -> Result<Target, Status> {
     let target = target.as_ref().ok_or_else(|| invalid_request_status("A node target is required"))?;
-    uuid::Uuid::parse_str(&target.node).ok().filter(|id| !id.is_nil() && id.to_string() == target.node)
+    uuid::Uuid::parse_str(&target.node).ok().filter(|id| step::node(id.as_u128(), id.to_string() == target.node))
         .ok_or_else(|| invalid_request_status("Expected a canonical node UUID"))?;
     Ok(Target::Node { pool: target.pool.clone(), node: target.node.clone() })
 }
 
 fn database_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
-    bytes.try_into().ok().filter(|id| *id != [0; 16]).ok_or_else(|| invalid_request_status("Expected a nonzero database UUID"))
+    bytes.try_into().ok().filter(|id| step::database(u128::from_be_bytes(*id))).ok_or_else(|| invalid_request_status("Expected a nonzero database UUID"))
 }
 
 fn store_admission(cell: &str, record: Option<StoreAdmissionRecord>) -> proto::StoreAdmission {
@@ -51,6 +56,33 @@ fn store_admission(cell: &str, record: Option<StoreAdmissionRecord>) -> proto::S
     proto::StoreAdmission {
         cell, generation: record.generation, revisions: record.revisions.iter().map(str::to_owned).collect(), floor: record.floor,
     }
+}
+
+fn retirement_mode(body: &proto::RetirePoolRequest) -> Result<rtdb_cell::lifecycle::desk::PoolRetirement, crate::protocol::status::Refused> {
+    use proto::PoolRetirementMode as Mode;
+    use rtdb_cell::lifecycle::desk::PoolRetirement;
+    use rtdb_adapter_api::data::v1::refusal::Reason;
+    let invalid = || crate::protocol::status::Refused::before_order(Reason::InvalidRequest(Default::default()));
+    if !step::current_request(body.writer_epoch.is_some()) { return Err(invalid()); }
+    match step::begin_drain(body.mode, Mode::RetireIfEmpty as i32, Mode::BeginDrain as i32) {
+        Some(false) => Ok(PoolRetirement::RetireIfEmpty),
+        Some(true) => Ok(PoolRetirement::BeginDrain),
+        None => Err(invalid()),
+    }
+}
+
+fn retirement_chain(headers: &http::HeaderMap) -> Result<Vec<u8>, crate::protocol::status::Refused> {
+    use crate::protocol::status::{Refused, decode_status_refusal};
+    use rtdb_adapter_api::data::v1::refusal::Reason;
+    let unauthorized = || Reason::Unauthorized(Default::default());
+    if !step::chain_only(headers.contains_key("authorization")) {
+        return Err(Refused::before_order(unauthorized()));
+    }
+    let chain = rtdb_grpc::login::capability_chain(headers).map_err(|status| {
+        let decoded = decode_status_refusal(&status).and_then(|refusal| refusal.reason);
+        Refused::before_order(step::refusal(decoded, unauthorized()))
+    })?;
+    Ok(chain.ok_or_else(|| Refused::before_order(unauthorized()))?.to_vec())
 }
 
 impl OperatorService {
@@ -219,12 +251,12 @@ impl OperatorService {
         let db = Db(uuid::Uuid::from_bytes(told(|| database_id(&body.database_id))?));
         let desk = self.cell.plane.desk();
         let edit = desk.records().set_reservation_limits(desk.cell(), db, body.expected_revision, limits).await.map_err(WriteStatus::edited)?;
-        let (recorded, record) = match edit {
-            ReservationLimitEdit::Recorded(record) => (true, Some(record)),
-            ReservationLimitEdit::Conflict(record) => (false, record),
-        };
+        let (recorded, record) = step::edit_reply(match edit {
+            ReservationLimitEdit::Recorded(record) => Ok(record),
+            ReservationLimitEdit::Conflict(record) => Err(record),
+        });
         Ok(proto::SetReservationLimitsReply {
-            recorded, revision: record.map_or(0, |r| r.revision.get()),
+            recorded, revision: step::reply_revision(record.map(|r| r.revision.get())),
             limits: record.and_then(|r| r.limits).map(|l| proto::ReservationLimits {
                 attempt_lease_micros: l.attempt_lease_micros.get(), count: l.stock.count.get(), lease_micros: l.stock.lease_micros.get(),
             }),
@@ -235,37 +267,27 @@ impl OperatorService {
         let revisions = rtdb_domain::revision::RevisionSet::new(body.revisions)
             .ok_or_else(|| WriteStatus::refused(invalid_request_status("Expected one to eight full lowercase commits")))?;
         let edit = self.cell.plane.set_store_admission(body.expected_generation, revisions).await.map_err(WriteStatus::edited)?;
-        let (recorded, record) = match edit {
-            StoreAdmissionEdit::Recorded(record) => (true, Some(record)),
-            StoreAdmissionEdit::Conflict(record) => (false, record),
-        };
+        let (recorded, record) = step::edit_reply(match edit {
+            StoreAdmissionEdit::Recorded(record) => Ok(record),
+            StoreAdmissionEdit::Conflict(record) => Err(record),
+        });
         Ok(proto::SetStoreAdmissionReply { recorded, admission: Some(store_admission(self.cell.plane.desk().cell().as_str(), record)) })
     }
 
     async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, WriteStatus> {
         use proto::retire_pool_reply::Outcome;
         use rtdb_adapter_api::data::v1::{Empty, Refusal, refusal::Reason};
-        use rtdb_cell::lifecycle::desk::PoolRetirement;
         use rtdb_cell_records::records::LifecycleOutcome;
         use crate::protocol::{anomaly_refusal, status::{RefusalVerbExt, Refused}};
         let (metadata, _, body) = request.into_parts();
         let headers = metadata.into_headers();
         let before = Refused::before_order;
         let result: Result<Outcome, Refused> = async {
-            if body.writer_epoch.is_some() { return Err(before(Reason::InvalidRequest(Default::default()))); }
-            let mode = match proto::PoolRetirementMode::try_from(body.mode) {
-                Ok(proto::PoolRetirementMode::RetireIfEmpty) => PoolRetirement::RetireIfEmpty,
-                Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
-                Ok(proto::PoolRetirementMode::Unspecified) | Err(_) => return Err(before(Reason::InvalidRequest(Default::default()))),
-            };
+            let mode = retirement_mode(&body)?;
             let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Default::default())))?;
-            if headers.contains_key("authorization") { return Err(before(Reason::Unauthorized(Default::default()))); }
-            let chain = rtdb_grpc::login::capability_chain(&headers)
-                .map_err(|status| before(crate::protocol::status::decode_status_refusal(&status)
-                    .and_then(|refusal| refusal.reason).unwrap_or_else(|| Reason::Unauthorized(Default::default()))))?
-                .ok_or_else(|| before(Reason::Unauthorized(Default::default())))?.to_vec();
+            let chain = retirement_chain(&headers)?;
             let state = self.cell.plane.retire_pool(permit, pool, mode, body.retry_key, chain).await
-                .map_err(|error| Refused::of(anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})), &error))?;
+                .map_err(|error| Refused::of(step::refusal(anomaly_refusal(&error), Reason::Unavailable(Empty {})), &error))?;
             match state {
                 LifecycleOutcome::PoolRetired { pool, position } => Ok(Outcome::Retired(proto::PoolRetired { pool: pool.to_string(), position: position.0 })),
                 LifecycleOutcome::PoolDraining { pool, position } => Ok(Outcome::Draining(proto::PoolDraining { pool: pool.to_string(), position: position.0 })),

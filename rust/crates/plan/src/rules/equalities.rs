@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 use rtdb_value::logical::{LogicalType, ScalarType};
 use crate::{BinaryOp, ColumnId, Expr, JoinKind, Relation, RelationNode, Schema, equal_columns, implied_constants::implied};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod equality_step;
+
 fn exact_equality_type(ty: &LogicalType) -> Option<ScalarType> {
     let ty = match ty { LogicalType::Maybe(inner) => inner, ty => ty };
     match ty {
@@ -17,11 +20,8 @@ fn exact_equality_type(ty: &LogicalType) -> Option<ScalarType> {
 
 pub(super) fn constant_equality(expr: &Expr) -> Option<(ColumnId, &Expr)> {
     let Expr::Binary { op: BinaryOp::Eq, left, right } = expr else { return None; };
-    let (column, constant) = if matches!(left.as_ref(), Expr::Column { .. }) {
-        (left.as_ref(), right.as_ref())
-    } else {
-        (right.as_ref(), left.as_ref())
-    };
+    let left_is_column = matches!(left.as_ref(), Expr::Column { .. });
+    let (column, constant) = equality_step::column_first(left_is_column, left.as_ref(), right.as_ref());
     let Expr::Column { id, data_type } = column else { return None; };
     let ty = exact_equality_type(data_type)?;
     let constant_type = match constant {
@@ -32,23 +32,30 @@ pub(super) fn constant_equality(expr: &Expr) -> Option<(ColumnId, &Expr)> {
     (constant_type == Some(ty)).then_some((*id, constant))
 }
 
+/// The position of a column that `schema` holds under the very type that an equation names.
+fn typed_position(schema: &Schema, id: ColumnId, data_type: &LogicalType) -> Option<usize> {
+    let at = schema.position(id);
+    let same_type = at.and_then(|at| schema.fields().get(at)).is_some_and(|field| field.data_type == *data_type);
+    equality_step::typed_position(at, same_type)
+}
+
+/// The two positions that `atom` equates without a coercion.
+fn equation(atom: &Expr, schema: &Schema) -> Option<(usize, usize)> {
+    let Expr::Binary { op: BinaryOp::Eq, left, right } = atom else { return None; };
+    let (Expr::Column { id: a, data_type: a_type }, Expr::Column { id: b, data_type: b_type }) =
+        (left.as_ref(), right.as_ref()) else { return None; };
+    if exact_equality_type(a_type)? != exact_equality_type(b_type)? { return None; }
+    equality_step::equation(typed_position(schema, *a, a_type), typed_position(schema, *b, b_type))
+}
+
 /// The class of each column whose declared equality is transitive without a coercion. Empty without an equation.
 #[derive(Default)]
 pub(crate) struct EqualityClasses(BTreeMap<ColumnId, usize>);
 
 impl EqualityClasses {
     pub(crate) fn new<'a>(atoms: impl IntoIterator<Item = &'a Expr>, schema: &Schema) -> Self {
-        let equations: Vec<_> = atoms.into_iter().filter_map(|atom| {
-            let Expr::Binary { op: BinaryOp::Eq, left, right } = atom else { return None; };
-            let (Expr::Column { id: a, data_type: a_type }, Expr::Column { id: b, data_type: b_type }) =
-                (left.as_ref(), right.as_ref()) else { return None; };
-            if exact_equality_type(a_type)? != exact_equality_type(b_type)? { return None; }
-            let position = |id: &ColumnId, data_type: &LogicalType| {
-                schema.position(*id).filter(|at| schema.fields().get(*at).is_some_and(|field| field.data_type == *data_type))
-            };
-            Some((position(a, a_type)?, position(b, b_type)?))
-        }).collect();
-        if equations.is_empty() { return Self::default(); }
+        let equations: Vec<_> = atoms.into_iter().filter_map(|atom| equation(atom, schema)).collect();
+        if !equality_step::has_classes(equations.len()) { return Self::default(); }
         let labels = equal_columns::classes(schema.fields().len(), &equations);
         Self(schema.fields().iter().zip(labels).map(|(field, label)| (field.id, label)).collect())
     }
@@ -60,11 +67,11 @@ impl EqualityClasses {
     pub(super) fn imply(&self, condition: &Expr) -> bool {
         let Expr::Binary { op: BinaryOp::Eq, left, right } = condition else { return false };
         let (Expr::Column { id: a, .. }, Expr::Column { id: b, .. }) = (left.as_ref(), right.as_ref()) else { return false };
-        a != b && self.class(*a).is_some_and(|class| self.class(*b) == Some(class))
+        equality_step::implies(a == b, equality_step::same_class(self.class(*a), self.class(*b)))
     }
 
     pub(crate) fn connection(&self, left: &Schema, right: &Schema) -> Option<Expr> {
-        if self.0.is_empty() { return None; }
+        if !equality_step::has_classes(self.0.len()) { return None; }
         let classes: BTreeMap<_, _> = left.fields().iter().filter_map(|field| Some((self.class(field.id)?, field))).collect();
         right.fields().iter().find_map(|field| {
             let other = classes.get(&self.class(field.id)?)?;
@@ -85,9 +92,8 @@ pub(super) fn equality_constants(atoms: &[Expr], schema: &Schema) -> Vec<Expr> {
     let mut derived = Vec::new();
     for (column, by) in implied(&labels, &columns) {
         let (Some(field), Some((_, constant))) = (schema.fields().get(column), known.get(by)) else { continue };
-        if known.contains(&(column, *constant)) { continue; }
         let predicate = Expr::binary(BinaryOp::Eq, field.expression(), (*constant).clone());
-        if !derived.contains(&predicate) { derived.push(predicate); }
+        if equality_step::is_fresh(known.contains(&(column, *constant)), derived.contains(&predicate)) { derived.push(predicate); }
     }
     derived
 }
@@ -99,7 +105,7 @@ pub(super) fn input_equalities(relation: &Relation, known: &mut Vec<Expr>) {
         while let Some(expr) = pending.pop() {
             if let Expr::Binary { op: BinaryOp::And, left, right } = expr {
                 pending.extend([left.as_ref(), right.as_ref()]);
-            } else if constant_equality(expr).is_some() && !known.contains(expr) {
+            } else if equality_step::is_new_constant(constant_equality(expr).is_some(), known.contains(expr)) {
                 known.push(expr.clone());
             }
         }

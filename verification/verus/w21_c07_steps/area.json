@@ -1,0 +1,666 @@
+{
+  "summary": "Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/drop.rs",
+    "rust/crates/eval/src/run/column/nested.rs",
+    "rust/crates/identity/src/trust.rs",
+    "rust/crates/query-operators/src/flat_keys.rs",
+    "rust/crates/query-operators/src/sort/mod.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::order_step::refuses": "rust/crates/query-operators/src/sort/order_step.rs",
+    "proof::order_step::is_exact": "rust/crates/query-operators/src/sort/order_step.rs",
+    "proof::order_step::is_inexact": "rust/crates/query-operators/src/sort/order_step.rs",
+    "proof::order_step::no_legs": "rust/crates/query-operators/src/sort/order_step.rs",
+    "proof::order_step::with_leg": "rust/crates/query-operators/src/sort/order_step.rs",
+    "proof::order_step::stands_after": "rust/crates/query-operators/src/sort/order_step.rs",
+    "proof::order_step::joins_types": "rust/crates/query-operators/src/sort/order_step.rs",
+    "proof::nested_step::offsets_fit": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+    "proof::nested_step::list_offset": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+    "proof::nested_step::is_empty_list": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+    "proof::nested_step::pick_of": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+    "proof::nested_step::list_place": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+    "proof::nested_step::fixed_range": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+    "proof::nested_step::reads_null": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+    "proof::nested_step::reads_children": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+    "proof::nested_step::admits_element": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+    "proof::trust_step::has_anchor": "rust/crates/identity/src/trust/trust_step.rs",
+    "proof::trust_step::checks_client": "rust/crates/identity/src/trust/trust_step.rs",
+    "proof::trust_step::starts_later": "rust/crates/identity/src/trust/trust_step.rs",
+    "proof::trust_step::last_place": "rust/crates/identity/src/trust/trust_step.rs",
+    "proof::trust_step::same_key": "rust/crates/identity/src/trust/trust_step.rs",
+    "proof::trust_step::holds_key": "rust/crates/identity/src/trust/trust_step.rs",
+    "proof::trust_step::shares_key": "rust/crates/identity/src/trust/trust_step.rs",
+    "proof::address::address_step::end_agrees": "rust/crates/typed/src/owner_counter/address_step.rs",
+    "proof::drop_step::label_fits": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+    "proof::flat_keys_step::place_word": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::place_number": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::fixed_hash": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::is_missing": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::is_flat": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::holds_cells": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::kind_stands": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::reads_nulls": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::address::Tenure::opened_all": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::address::Address::cmp": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::address::Address::partial_cmp": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::address::Address::eq": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::address::Key::cmp": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::address::Key::eq": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::address::Key::partial_cmp": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::address::Tenure::eq": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::address::Tenure::partial_cmp": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::address::Tenure::cmp": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::laws::the_order_of_legs_does_not_count": "verification/verus/w21_c07_steps/laws.rs",
+    "proof::laws::a_ruled_out_type_stays_out": "verification/verus/w21_c07_steps/laws.rs",
+    "proof::laws::fixed_cells_never_share_a_hash": "verification/verus/w21_c07_steps/laws.rs",
+    "proof::laws::a_pick_names_one_place": "verification/verus/w21_c07_steps/laws.rs",
+    "proof::laws::a_shared_key_is_shared_back": "verification/verus/w21_c07_steps/laws.rs",
+    "proof::laws::sharing_a_key_is_mutual": "verification/verus/w21_c07_steps/laws.rs",
+    "proof::laws::one_counter_has_one_tenure_and_actor": "verification/verus/w21_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c07_order_refuses": {
+      "defect": "Takes legs that can refuse for harmless ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "matches!(class, LegClass::Refusing)",
+          "replace": "matches!(class, LegClass::Plain)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "function": "refuses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_order_is_exact": {
+      "defect": "Overlooks whole numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "matches!(class, LegClass::Exact)",
+          "replace": "matches!(class, LegClass::Plain)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "function": "is_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_order_is_inexact": {
+      "defect": "Overlooks the other numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "matches!(class, LegClass::Inexact)",
+          "replace": "matches!(class, LegClass::Plain)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "function": "is_inexact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_order_no_legs": {
+      "defect": "Finds whole numbers in a type without legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "Legs { may_refuse: false, exact: false, inexact: false }",
+          "replace": "Legs { may_refuse: false, exact: true, inexact: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "function": "no_legs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_order_with_leg": {
+      "defect": "Forgets the whole numbers of the earlier legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "exact: legs.exact || is_exact(class),",
+          "replace": "exact: is_exact(class),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "function": "with_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_order_stands_after": {
+      "defect": "Moves a row back that ties.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "matches!(order, Ordering::Greater)",
+          "replace": "!matches!(order, Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "function": "stands_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_order_joins_types": {
+      "defect": "Never joins a new tuple of types.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "function": "joins_types",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_nested_offsets_fit": {
+      "defect": "Admits elements that an offset cannot name.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "find": "cells <= 0x7fff_ffff",
+          "replace": "cells <= 0xffff_ffff"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "function": "offsets_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_nested_list_offset": {
+      "defect": "Begins every list at the first element.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "find": "(row * items) as i32",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "function": "list_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_nested_is_empty_list": {
+      "defect": "Drops the only element of a list.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "find": "    items == 0\n",
+          "replace": "    items <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "function": "is_empty_list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_nested_pick_of": {
+      "defect": "Takes the row for the item.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "find": "(place % items, place / items)",
+          "replace": "(place / items, place % items)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "function": "pick_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_nested_list_place": {
+      "defect": "Takes the first element of a list for every other.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "find": "(start + index) as u64",
+          "replace": "start as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "function": "list_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_nested_fixed_range": {
+      "defect": "Gives every list of a fixed width no element.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "find": "(start, start + width)",
+          "replace": "(start, start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "function": "fixed_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_nested_reads_null": {
+      "defect": "Reads no payload where one is selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "find": "    scalar && !selects\n",
+          "replace": "    scalar\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "function": "reads_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_nested_reads_children": {
+      "defect": "Reads the children below a null struct.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "find": "    null_count == 0\n",
+          "replace": "    null_count <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "function": "reads_children",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_nested_admits_element": {
+      "defect": "Refuses elements that can be missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "find": "    scalar || null || maybe_scalar\n",
+          "replace": "    scalar || null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/nested/nested_step.rs",
+          "function": "admits_element",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_trust_has_anchor": {
+      "defect": "Trusts without an anchor.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "find": "    anchors > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "function": "has_anchor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_trust_checks_client": {
+      "defect": "Verifies a server as a client.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "find": "matches!(usage, Usage::Client)",
+          "replace": "matches!(usage, Usage::Server)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "function": "checks_client",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_trust_starts_later": {
+      "defect": "Takes a start that is no later.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "find": "matches!(held, Ordering::Less)",
+          "replace": "!matches!(held, Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "function": "starts_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_trust_last_place": {
+      "defect": "Looks behind the last certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "find": "else { Some(count - 1) }",
+          "replace": "else { Some(count) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "function": "last_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_trust_same_key": {
+      "defect": "Takes keys of two lengths for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "find": "if left.len() != right.len() {\n        return false;",
+          "replace": "if left.len() != right.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "function": "same_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_trust_holds_key": {
+      "defect": "Overlooks a key that it found.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "find": "assert(keys@[at as int]@ == key@); }\n            return true;",
+          "replace": "assert(keys@[at as int]@ == key@); }\n            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "function": "holds_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_trust_shares_key": {
+      "defect": "Overlooks a shared key.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "find": "assert(holds(right@, left@[at as int]@)); }\n            return true;",
+          "replace": "assert(holds(right@, left@[at as int]@)); }\n            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/trust/trust_step.rs",
+          "function": "shares_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_address_end_agrees": {
+      "defect": "Finds another tenure in a set without counters.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address_step.rs",
+          "function": "end_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_drop_label_fits": {
+      "defect": "Refuses a label at the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "find": "    bytes <= limit\n",
+          "replace": "    bytes < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "function": "label_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_a_counter_of_an_older_tenure_is_overlooked": {
+      "defect": "Overlooks a counter that an older tenure opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "        from && through\n",
+          "replace": "        through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "opened_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_address_cmp_ignores_key": {
+      "defect": "Orders two counters of one actor as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "                Ordering::Equal => self.key.cmp(&other.key),",
+          "replace": "                Ordering::Equal => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_address_partial_cmp_answers_none": {
+      "defect": "Leaves two addresses without an order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
+          "replace": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_counters_of_two_actors_are_one": {
+      "defect": "Meets the adds of two actors in one counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "self.tenure == other.tenure && one_actor && self.key == other.key",
+          "replace": "self.tenure == other.tenure && self.key == other.key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_counters_of_two_windows_are_one": {
+      "defect": "Orders two windows as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "match self.window_end_micros.cmp(&other.window_end_micros) {",
+          "replace": "match Ordering::Equal {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_key_eq_is_inverted": {
+      "defect": "Takes different keys for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "        matches!(self.cmp(other), Ordering::Equal)",
+          "replace": "        !matches!(self.cmp(other), Ordering::Equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_key_partial_cmp_answers_none": {
+      "defect": "Leaves two keys without an order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
+          "replace": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_tenure_eq_ignores_epoch": {
+      "defect": "Takes two epochs for one tenure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "        same && self.owner == other.owner && self.epoch == other.epoch",
+          "replace": "        same && self.owner == other.owner"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_tenure_partial_cmp_answers_none": {
+      "defect": "Leaves two tenures without an order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
+          "replace": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_the_epoch_of_a_tenure_does_not_count": {
+      "defect": "Orders two epochs as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "Ordering::Equal => self.epoch.cmp(&other.epoch),",
+          "replace": "Ordering::Equal => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

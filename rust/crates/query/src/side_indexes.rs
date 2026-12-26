@@ -7,6 +7,12 @@ use rtdb_plan::ClaimProvider;
 use rtdb_query_scan::side_index::{IndexReader, SideIndexPlugin};
 use rtdb_value::error::{Anomaly, Result};
 
+#[path = "side_indexes_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod side_indexes_step;
+
+use side_indexes_step::{Acceleration, Registration, ports_agree, registration, serves_scan};
+
 /// Immutable side-index registry built once at host assembly, keyed by [`KindId`].
 #[derive(Clone, Default)]
 pub struct SideIndexes {
@@ -25,17 +31,9 @@ impl SideIndexes {
         let mut specs = BTreeMap::new();
         for plugin in plugins {
             let id = plugin.spec.kind();
-            if id == ENTITY_HISTORY_DESCRIPTOR.id {
-                return Err(Anomaly::from_code(crate::errors::RESERVED_KIND, format!("Intrinsic derived kind {id} cannot be registered as a side-index plug-in")));
-            }
-            if plugin.claims.kind() != id || plugin.reader.kind() != id
-            {
-                return Err(Anomaly::from_code(crate::errors::KIND_MISMATCH, format!("All ports of plug-in {id} must report the same kind identity")));
-            }
+            require_registrable(&plugin, &id, by_kind.contains_key(&id))?;
             specs.insert(id.clone(), Arc::clone(&plugin.spec));
-            if by_kind.insert(id.clone(), plugin).is_some() {
-                return Err(Anomaly::from_code(crate::errors::DUPLICATE_KIND, format!("Side-index kind {id} is registered twice")));
-            }
+            by_kind.insert(id, plugin);
         }
         Ok(Self {
             plugins: Arc::new(by_kind),
@@ -73,14 +71,14 @@ impl SideIndexes {
 
     /// This registry with scan claims and readers switched off, keeping spec codecs intact.
     pub fn without_acceleration(&self) -> Self {
-        self.retaining(|_| false)
+        self.retaining(|kind| serves_scan(Acceleration::Off, *kind == SPATIAL_KIND))
     }
 
     /// This registry for a statement that writes, or whose answer decides a write. That a spatial
     /// index leaves out no stored area rests on rounding bounds that are not proved (`spec/spatial.allium`). An erase or a
     /// guard must not rest on them, so a spatial condition there reads the table. Don't give it the index to make it faster.
     pub fn for_decisions(&self) -> Self {
-        self.retaining(|kind| *kind != SPATIAL_KIND)
+        self.retaining(|kind| serves_scan(Acceleration::Decisions, *kind == SPATIAL_KIND))
     }
 
     pub fn get(&self, kind: &KindId) -> Option<&SideIndexPlugin> { self.plugins.get(kind) }
@@ -99,6 +97,17 @@ impl SideIndexes {
 
     pub fn plugins(&self) -> impl Iterator<Item = (&KindId, &SideIndexPlugin)> {
         self.plugins.iter()
+    }
+}
+
+/// Refuses a plug-in that the registry can't take under `id`. `registered` says that it has one of that kind.
+fn require_registrable(plugin: &SideIndexPlugin, id: &KindId, registered: bool) -> Result<()> {
+    let agree = ports_agree(plugin.claims.kind() == *id, plugin.reader.kind() == *id);
+    match registration(*id == ENTITY_HISTORY_DESCRIPTOR.id, agree, registered) {
+        Registration::Admitted => Ok(()),
+        Registration::Reserved => Err(Anomaly::from_code(crate::errors::RESERVED_KIND, format!("Intrinsic derived kind {id} cannot be registered as a side-index plug-in"))),
+        Registration::Mismatched => Err(Anomaly::from_code(crate::errors::KIND_MISMATCH, format!("All ports of plug-in {id} must report the same kind identity"))),
+        Registration::Duplicate => Err(Anomaly::from_code(crate::errors::DUPLICATE_KIND, format!("Side-index kind {id} is registered twice"))),
     }
 }
 

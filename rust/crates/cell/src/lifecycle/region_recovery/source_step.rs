@@ -1,0 +1,80 @@
+//! Capture admission, writer continuity and half-open witness bucket coverage.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn bound(start: i64, width: u64) -> Option<i64> {
+    if width > i64::MAX || start + width > i64::MAX { None } else { Some((start + width) as i64) }
+}
+
+pub open spec fn covers(start: i64, end: Option<i64>, time: i64) -> bool {
+    start <= time && match end { Some(stop) => time < stop, None => false }
+}
+
+pub open spec fn lends(epoch: u64, wanted: u64, transient: bool) -> bool {
+    epoch == wanted && !transient
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == bound(start, width),
+))]
+pub(crate) fn bucket_end(start: i64, width: u64) -> Option<i64> {
+    if width > i64::MAX as u64 { return None; }
+    let span = width as i64;
+    if start > i64::MAX - span { None } else { Some(start + span) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (covers(start, end, time)),
+))]
+pub(crate) fn in_bucket(start: i64, end: Option<i64>, time: i64) -> bool {
+    match end { Some(stop) => start <= time && time < stop, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (database == wanted && founder == family && class_matches),
+))]
+pub(crate) fn bucket_identity(database: u128, wanted: u128, founder: u128, family: u128, class_matches: bool) -> bool {
+    database == wanted && founder == family && class_matches
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (lends(epoch, wanted, transient)),
+))]
+pub(crate) fn seat_can_lend(epoch: u64, wanted: u64, transient: bool) -> bool {
+    !transient && epoch == wanted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same && lends(epoch, wanted, transient)),
+))]
+pub(crate) fn still_seated(same: bool, epoch: u64, wanted: u64, transient: bool) -> bool {
+    same && seat_can_lend(epoch, wanted, transient)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (through == final_position),
+))]
+pub(crate) fn park_matches(through: u64, final_position: u64) -> bool {
+    through == final_position
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (length != 0),
+))]
+pub(crate) fn has_class(length: usize) -> bool {
+    length != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (own_database && recorded),
+))]
+pub(crate) fn serving_cut(own_database: bool, recorded: bool) -> bool {
+    own_database && recorded
+}

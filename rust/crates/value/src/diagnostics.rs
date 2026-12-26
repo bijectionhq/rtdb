@@ -1,3 +1,8 @@
+#[path = "diagnostics_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod diagnostics_step;
+use diagnostics_step as step;
+
 use std::{collections::BTreeMap, fmt};
 
 use crate::error::{Anomaly, AnomalyCategory};
@@ -20,13 +25,13 @@ pub struct JsonAnomaly<'a> {
 impl<'a> From<&'a Anomaly> for JsonAnomaly<'a> {
     fn from(error: &'a Anomaly) -> Self {
         Self { category: error.category(), code: error_code(error), message: error.message.as_deref(),
-            data: (!error.context.is_empty()).then_some(JsonContext { entries: &error.context }) }
+            data: step::include_context(error.context.len()).then_some(JsonContext { entries: &error.context }) }
     }
 }
 
 fn error_code(error: &Anomaly) -> Option<&str> {
     let code = error.diagnostic_code();
-    (!code.is_empty()).then_some(code)
+    step::include_code(code.len()).then_some(code)
 }
 
 struct JsonContext<'a> { entries: &'a BTreeMap<String, Value> }
@@ -45,39 +50,60 @@ struct JsonValue<'a> { value: &'a Value, depth: usize }
 
 impl Serialize for JsonValue<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        if self.depth > 128 { return Err(serde::ser::Error::custom("Diagnostic context nesting exceeds its limit")); }
-        let node = |value| JsonValue { value, depth: self.depth + 1 };
-        match wrapped(self.value) {
-            Some(Wrapped::Keyword(value) | Wrapped::Symbol(value)) => return value.serialize(serializer),
-            Some(Wrapped::Set(value)) if value.is_array() => return node(value).serialize(serializer),
-            Some(Wrapped::VectorType(value)) if write_type(value, &mut Discard, 0).is_ok() => {
-                return serializer.collect_str(&VectorTypeDisplay(value));
-            }
-            Some(Wrapped::Map(entries)) if entries.iter().all(|entry| map_entry(entry).and_then(|(key, _)| map_key(key)).is_some()) => {
-                let mut map = serializer.serialize_map(Some(entries.len()))?;
-                for entry in entries {
-                    let Some((key, value)) = map_entry(entry).and_then(|(key, value)| Some((map_key(key)?, value))) else {
-                        return Err(serde::ser::Error::custom("A Transit map entry has no text key"));
-                    };
-                    map.serialize_entry(key, &node(value))?;
-                }
-                return map.end();
-            }
-            _ => (),
+        let depth = step::child_depth(self.depth)
+            .ok_or_else(|| <S::Error as serde::ser::Error>::custom("Diagnostic context nesting exceeds its limit"))?;
+        match projected(self.value) {
+            Some(Wrapped::Keyword(value) | Wrapped::Symbol(value)) => value.serialize(serializer),
+            Some(Wrapped::Set(value)) => JsonValue { value, depth }.serialize(serializer),
+            Some(Wrapped::VectorType(value)) => serializer.collect_str(&VectorTypeDisplay(value)),
+            Some(Wrapped::Map(entries)) => serialize_entries(entries, depth, serializer),
+            None => serialize_plain(self.value, depth, serializer),
         }
-        match self.value {
-            Value::Object(fields) if !fields.contains_key("$transit/type") => {
-                let mut map = serializer.serialize_map(Some(fields.len()))?;
-                for (key, value) in fields { map.serialize_entry(key, &node(value))?; }
-                map.end()
-            }
-            Value::Array(values) => {
-                let mut sequence = serializer.serialize_seq(Some(values.len()))?;
-                for value in values { sequence.serialize_element(&node(value))?; }
-                sequence.end()
-            }
-            value => value.serialize(serializer),
+    }
+}
+
+fn projected(value: &Value) -> Option<Wrapped<'_>> {
+    let wrapper = wrapped(value)?;
+    let valid = match &wrapper {
+        Wrapped::Keyword(_) | Wrapped::Symbol(_) => true,
+        Wrapped::Set(set) => set.is_array(),
+        Wrapped::VectorType(form) => write_type(form, &mut Discard, 0).is_ok(),
+        Wrapped::Map(entries) => {
+            let keys = entries.iter().take_while(|entry| text_entry(entry).is_some()).count();
+            step::project_map(entries.len(), keys)
         }
+    };
+    valid.then_some(wrapper)
+}
+
+fn text_entry(entry: &Value) -> Option<(&str, &Value)> {
+    let (key, value) = map_entry(entry)?;
+    Some((map_key(key)?, value))
+}
+
+fn serialize_entries<S: Serializer>(entries: &[Value], depth: usize, serializer: S) -> Result<S::Ok, S::Error> {
+    let mut map = serializer.serialize_map(Some(entries.len()))?;
+    for entry in entries {
+        let (key, value) = text_entry(entry)
+            .ok_or_else(|| <S::Error as serde::ser::Error>::custom("A Transit map entry has no text key"))?;
+        map.serialize_entry(key, &JsonValue { value, depth })?;
+    }
+    map.end()
+}
+
+fn serialize_plain<S: Serializer>(value: &Value, depth: usize, serializer: S) -> Result<S::Ok, S::Error> {
+    match value {
+        Value::Object(fields) if step::plain_object(fields.contains_key("$transit/type")) => {
+            let mut map = serializer.serialize_map(Some(fields.len()))?;
+            for (key, value) in fields { map.serialize_entry(key, &JsonValue { value, depth })?; }
+            map.end()
+        }
+        Value::Array(values) => {
+            let mut sequence = serializer.serialize_seq(Some(values.len()))?;
+            for value in values { sequence.serialize_element(&JsonValue { value, depth })?; }
+            sequence.end()
+        }
+        value => value.serialize(serializer),
     }
 }
 
@@ -92,11 +118,13 @@ enum Wrapped<'a> {
 fn wrapped(value: &Value) -> Option<Wrapped<'_>> {
     let fields = value.as_object()?;
     let representation = fields.get("value")?;
-    match (fields.get("$transit/type")?.as_str()?, fields.len()) {
-        ("keyword", 2) => Some(Wrapped::Keyword(representation.as_str()?)),
-        ("symbol", 2) => Some(Wrapped::Symbol(representation.as_str()?)),
-        ("map", 2) => Some(Wrapped::Map(representation.as_array()?)),
-        ("tagged", 3) => match fields.get("tag")?.as_str()? {
+    let kind = fields.get("$transit/type")?.as_str()?;
+    if !step::wrapper_size(fields.len(), kind == "tagged") { return None; }
+    match kind {
+        "keyword" => Some(Wrapped::Keyword(representation.as_str()?)),
+        "symbol" => Some(Wrapped::Symbol(representation.as_str()?)),
+        "map" => Some(Wrapped::Map(representation.as_array()?)),
+        "tagged" => match fields.get("tag")?.as_str()? {
             "set" => Some(Wrapped::Set(representation)),
             "rtdb/type" => Some(Wrapped::VectorType(representation)),
             _ => None,
@@ -106,8 +134,9 @@ fn wrapped(value: &Value) -> Option<Wrapped<'_>> {
 }
 
 fn map_entry(value: &Value) -> Option<(&Value, &Value)> {
-    let [key, value] = value.as_array()?.as_slice() else { return None; };
-    Some((key, value))
+    let pair = value.as_array()?;
+    if !step::entry_size(pair.len()) { return None; }
+    Some((pair.first()?, pair.last()?))
 }
 
 fn map_key(value: &Value) -> Option<&str> {
@@ -129,36 +158,42 @@ impl fmt::Display for VectorTypeDisplay<'_> {
 }
 
 fn write_type(value: &Value, output: &mut impl fmt::Write, depth: usize) -> fmt::Result {
-    if depth > 128 { return Err(fmt::Error); }
+    let child = step::child_depth(depth).ok_or(fmt::Error)?;
     match wrapped(value) {
         Some(Wrapped::Keyword(keyword)) => write!(output, "{}", TypeForm::Keyword(keyword)),
-        Some(Wrapped::Set(set)) => write_type_sequence(set.as_array().ok_or(fmt::Error)?, "#{", "}", output, depth),
-        Some(Wrapped::Map(entries)) => {
-            output.write_str("{")?;
-            for (index, entry) in entries.iter().enumerate() {
-                if index != 0 { output.write_str(", ")?; }
-                let (key, value) = map_entry(entry).ok_or(fmt::Error)?;
-                write_type(key, output, depth + 1)?;
-                output.write_str(" ")?;
-                write_type(value, output, depth + 1)?;
-            }
-            output.write_str("}")
-        }
-        _ => match value {
-            Value::String(text) => write!(output, "{}", TypeForm::Text(text)),
-            Value::Number(number) if number.is_i64() => write!(output, "{number}"),
-            Value::Bool(boolean) => write!(output, "{boolean}"),
-            Value::Array(values) => write_type_sequence(values, "[", "]", output, depth),
-            _ => Err(fmt::Error),
-        },
+        Some(Wrapped::Set(set)) => write_type_sequence(set.as_array().ok_or(fmt::Error)?, "#{", "}", output, child),
+        Some(Wrapped::Map(entries)) => write_type_map(entries, output, child),
+        _ => write_plain_type(value, output, child),
     }
+}
+
+fn write_plain_type(value: &Value, output: &mut impl fmt::Write, child: usize) -> fmt::Result {
+    match value {
+        Value::String(text) => write!(output, "{}", TypeForm::Text(text)),
+        Value::Number(number) if number.is_i64() => write!(output, "{number}"),
+        Value::Bool(boolean) => write!(output, "{boolean}"),
+        Value::Array(values) => write_type_sequence(values, "[", "]", output, child),
+        _ => Err(fmt::Error),
+    }
+}
+
+fn write_type_map(entries: &[Value], output: &mut impl fmt::Write, child: usize) -> fmt::Result {
+    output.write_str("{")?;
+    for (index, entry) in entries.iter().enumerate() {
+        if step::needs_separator(index) { output.write_str(", ")?; }
+        let (key, value) = map_entry(entry).ok_or(fmt::Error)?;
+        write_type(key, output, child)?;
+        output.write_str(" ")?;
+        write_type(value, output, child)?;
+    }
+    output.write_str("}")
 }
 
 fn write_type_sequence(values: &[Value], open: &str, close: &str, output: &mut impl fmt::Write, depth: usize) -> fmt::Result {
     output.write_str(open)?;
     for (index, value) in values.iter().enumerate() {
-        if index != 0 { output.write_str(" ")?; }
-        write_type(value, output, depth + 1)?;
+        if step::needs_separator(index) { output.write_str(" ")?; }
+        write_type(value, output, depth)?;
     }
     output.write_str(close)
 }

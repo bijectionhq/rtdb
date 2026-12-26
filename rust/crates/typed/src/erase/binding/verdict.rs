@@ -5,6 +5,11 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "verdict_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verdict_step;
+use verdict_step as step;
+
 use rtdb_value::hash::Digest;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -246,9 +251,8 @@ pub(crate) fn asks_attachment(intent: BindingIntent, decision: BindingDecision) 
 }))]
 pub(crate) fn reads_attachment(intent: BindingIntent, table: AttachmentTable) -> Option<bool> {
     match table {
-        AttachmentTable::Exact => Some(true),
         AttachmentTable::Absent => if intent.attach_only() { None } else { Some(false) },
-        AttachmentTable::Other => None,
+        AttachmentTable::Exact | AttachmentTable::Other => step::present_table(matches!(table, AttachmentTable::Exact)),
     }
 }
 
@@ -259,12 +263,12 @@ pub(crate) fn reads_attachment(intent: BindingIntent, table: AttachmentTable) ->
     out matches Some(write) ==> forall|live: bool| #[trigger] fits(write, intent, decision, live, attached),
 ))]
 pub(crate) fn point_write(intent: BindingIntent, decision: BindingDecision, attached: bool, in_time: bool) -> Option<PointWrite> {
-    if intent.attach_only() {
-        return Some(if attached { PointWrite::Nothing } else { PointWrite::Attach });
-    }
-    match decision {
-        BindingDecision::Existing(_) => Some(PointWrite::Nothing),
-        BindingDecision::Create(_) => if in_time { Some(PointWrite::Bind { ends_attachment: attached }) } else { None },
+    let creates = matches!(decision, BindingDecision::Create(_));
+    match step::point_effect(intent.attach_only(), creates, attached, in_time) {
+        Some(step::Effect::Keep) => Some(PointWrite::Nothing),
+        Some(step::Effect::Attach) => Some(PointWrite::Attach),
+        Some(step::Effect::Bind(attached)) => Some(PointWrite::Bind { ends_attachment: attached }),
+        None => None,
     }
 }
 
@@ -286,8 +290,10 @@ pub(super) fn minted_by(minted: i128, at: i64, skew: u64) -> bool { minted <= at
 ))]
 pub(crate) fn opened(intent: BindingIntent, decided: Result<BindingDecision, BindingRefusal>) -> Opened {
     match decided {
-        Ok(BindingDecision::Existing(_)) => Opened::Open,
-        Ok(BindingDecision::Create(unit)) => if intent.attach_only() { Opened::Open } else { Opened::Issues(unit) },
+        Ok(decision) => match step::issued_unit(intent.attach_only(), matches!(decision, BindingDecision::Create(_)), decision.unit()) {
+            Some(unit) => Opened::Issues(unit),
+            None => Opened::Open,
+        },
         Err(BindingRefusal::Conflict { current }) => match intent {
             BindingIntent::Existing(_) => Opened::Conflict { current },
             _ => Opened::Open,

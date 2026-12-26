@@ -9,35 +9,13 @@ use crate::history::{
     Definitions, Erasure, GlobalGenerations, IndexHead, InstantSeriesManifest, OwnerCounterSnapshot, RowAddressHistory, TextEpochs,
 };
 
-/// Where a section lies. The statistics page must fit [`ROOT_PAGE_BYTES`](crate::catalog::roots::ROOT_PAGE_BYTES).
-/// The schema and registers are split over bounded pages. Openers still pay for the entire image.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RootPage {
-    Schema,
-    Statistics,
-    Registers,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod section_step;
+
+pub use section_step::{RootPage, RootSection};
 
 impl RootPage {
     pub const ALL: [Self; 3] = [Self::Schema, Self::Statistics, Self::Registers];
-}
-
-/// A part of the root that grows by itself. The set is fixed, so its names are safe as metric labels.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum RootSection {
-    RowAddresses,
-    TextCounts,
-    InstantSeries,
-    Globals,
-    OwnerCounters,
-    Erases,
-    Definitions,
-    /// Pins, holds, forks, restores and the summaries of archived files.
-    Retention,
-    /// The names, columns and index declarations of the tables in the catalog.
-    Tables,
-    Statistics,
-    Other,
 }
 
 impl RootSection {
@@ -59,11 +37,8 @@ impl RootSection {
 
     /// The section that counts the register snapshot `family`.
     fn of(family: &str) -> Self {
-        match Self::REGISTERS.into_iter().find(|(name, _)| *name == family) {
-            Some((_, section)) => section,
-            None if IndexHead::NAMED_SNAPSHOTS.contains(&family) => Self::Retention,
-            None => Self::Other,
-        }
+        let own = Self::REGISTERS.into_iter().find(|(name, _)| *name == family).map(|(_, section)| section);
+        section_step::register_section(own, IndexHead::NAMED_SNAPSHOTS.contains(&family))
     }
 
     pub fn name(self) -> &'static str {
@@ -82,13 +57,7 @@ impl RootSection {
         }
     }
 
-    pub fn page(self) -> RootPage {
-        match self {
-            Self::RowAddresses | Self::InstantSeries | Self::Definitions | Self::Retention | Self::Tables => RootPage::Schema,
-            Self::Statistics => RootPage::Statistics,
-            Self::TextCounts | Self::Globals | Self::OwnerCounters | Self::Erases | Self::Other => RootPage::Registers,
-        }
-    }
+    pub fn page(self) -> RootPage { section_step::section_page(self) }
 }
 
 /// The bytes of each section of a root, without the few that frame a section on its page.
@@ -112,25 +81,25 @@ impl SectionSizes {
 
     fn add(&mut self, section: RootSection, bytes: usize) {
         let held = self.0.entry(section).or_default();
-        *held = held.saturating_add(bytes);
+        *held = section_step::grown(*held, bytes);
     }
 
     pub fn bytes(&self, section: RootSection) -> usize { self.0.get(&section).copied().unwrap_or(0) }
 
     pub fn on(&self, page: RootPage) -> usize {
-        self.0.iter().filter(|(section, _)| section.page() == page).fold(0, |sum, (_, &bytes)| sum.saturating_add(bytes))
+        self.0.iter().fold(0, |held, (&section, &bytes)| section_step::page_bytes(held, section, bytes, page))
     }
 
     /// The section that takes the most of all, `None` while nothing does.
     pub fn largest(&self) -> Option<(RootSection, usize)> {
-        RootPage::ALL.into_iter().filter_map(|page| self.largest_on(page)).max_by_key(|&(_, bytes)| bytes)
+        RootPage::ALL.into_iter().fold(None, |held, page| section_step::larger(held, self.largest_on(page)))
     }
 
     /// The section that takes the most of `page`, `None` while nothing does.
     pub fn largest_on(&self, page: RootPage) -> Option<(RootSection, usize)> {
-        self.0.iter().map(|(&section, &bytes)| (section, bytes))
-            .filter(|(section, bytes)| section.page() == page && *bytes > 0)
-            .max_by_key(|&(_, bytes)| bytes)
+        self.0.iter().fold(None, |held, (&section, &bytes)| {
+            section_step::larger(held, section_step::takes_of(section, bytes, page))
+        })
     }
 
     #[cfg(any(test, feature = "test-support"))]

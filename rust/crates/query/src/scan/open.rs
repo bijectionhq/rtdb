@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod open_step;
+
 use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 
 use async_trait::async_trait;
@@ -27,15 +30,9 @@ fn intersect_confined(
     share: Option<(Iid, Iid)>,
     slice: Option<(Iid, Iid)>,
 ) -> Option<Option<(Iid, Iid)>> {
-    match (share, slice) {
-        (None, None) => Some(None),
-        (Some(range), None) | (None, Some(range)) => Some(Some(range)),
-        (Some((a_lo, a_hi)), Some((b_lo, b_hi))) => {
-            let lo = a_lo.max(b_lo);
-            let hi = a_hi.min(b_hi);
-            (lo <= hi).then_some(Some((lo, hi)))
-        }
-    }
+    let bounds = |(lo, hi): (Iid, Iid)| (u128::from_be_bytes(lo.0), u128::from_be_bytes(hi.0));
+    let confined = open_step::confine(share.map(bounds), slice.map(bounds))?;
+    Some(confined.map(|(lo, hi)| (Iid(lo.to_be_bytes()), Iid(hi.to_be_bytes()))))
 }
 
 fn partition_read(
@@ -265,7 +262,13 @@ fn ordered_text_scorer<'a>(
 ) -> Result<Option<&'a Arc<rtdb_text::score::Scorer>>> {
     let ClaimShape::Ordered { order_key: Expr::Call { dispatch, args, .. }, .. } = &claim.shape else { return Ok(None); };
     if dispatch.scalar_id() != ScalarId::SearchScore { return Ok(None); }
-    let [Expr::Column { id, .. }, probe, ..] = args.as_slice() else {
+    text_scorer(args, execution)
+}
+
+fn text_scorer<'a>(
+    args: &[Expr], execution: &'a Execution,
+) -> Result<Option<&'a Arc<rtdb_text::score::Scorer>>> {
+    let [Expr::Column { id, .. }, probe, ..] = args else {
         return Err(invalid(rtdb_lang::errors::REQUIRES_INDEX, "An ordered text claim requires a stored column"));
     };
     let probe = match probe {
@@ -325,53 +328,63 @@ async fn resolve_window(part: &mut impl BatchCursor) -> Result<std::vec::IntoIte
     Ok(resolved.into_iter())
 }
 
+impl OrderedPartitionHead {
+    async fn window_batches(&mut self, window: BTreeSet<Iid>) -> Result<std::vec::IntoIter<ColumnBatch>> {
+        let candidates = CandidateIids::from_set(window, &self.execution.context.memory)?;
+        let mut read = partition_read(
+            self.scan.clone(),
+            &self.execution,
+            &self.snapshot,
+            &self.storage,
+            self.bounds,
+            self.pushdowns.clone(),
+            self.canonical_entity_iids,
+        )?;
+        read.confined = self.confined;
+        let mut part = PartitionScan::projected(
+            read, Arc::clone(&self.observation), Some(candidates), self.join_filter.clone(),
+        );
+        resolve_window(&mut part).await
+    }
+
+    async fn read_window(&mut self) -> Result<Option<(OrderBound, BTreeSet<Iid>)>> {
+        let mut window = BTreeSet::new();
+        let mut window_bound: Option<OrderBound> = None;
+        while open_step::window_has_room(window.len(), ORDERED_HEAD_WINDOW) {
+            let next = match self.buffered.take() {
+                Some(entry) => Some(entry),
+                None => self.stream.next().await.transpose()?,
+            };
+            let Some(entry) = next else {
+                self.stream_exhausted = true;
+                break;
+            };
+            window_bound.get_or_insert(entry.bound);
+            window.insert(entry.iid);
+        }
+        if open_step::prefetch(self.stream_exhausted, self.buffered.is_some()) {
+            match self.stream.next().await.transpose()? {
+                Some(next) => self.buffered = Some(next),
+                None => self.stream_exhausted = true,
+            }
+        }
+        Ok(window_bound.map(|bound| (bound, window)))
+    }
+}
+
 #[async_trait]
 impl OrderedHeadSource for OrderedPartitionHead {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         if let Some((_, batches)) = &mut self.pending {
             let batch = batches.next();
-            if batches.len() == 0 { self.pending = None; }
+            if !open_step::keep_pending(batches.len()) { self.pending = None; }
             return Ok(batch);
         }
         while !self.stream_exhausted {
-            let mut window = BTreeSet::new();
-            let mut window_bound: Option<OrderBound> = None;
-            while window.len() < ORDERED_HEAD_WINDOW {
-                let next = match self.buffered.take() {
-                    Some(entry) => Some(entry),
-                    None => self.stream.next().await.transpose()?,
-                };
-                let Some(entry) = next else {
-                    self.stream_exhausted = true;
-                    break;
-                };
-                window_bound.get_or_insert(entry.bound);
-                window.insert(entry.iid);
-            }
-            if !self.stream_exhausted && self.buffered.is_none() {
-                match self.stream.next().await.transpose()? {
-                    Some(next) => self.buffered = Some(next),
-                    None => self.stream_exhausted = true,
-                }
-            }
-            let Some(bound) = window_bound else { break; };
-            let candidates = CandidateIids::from_set(window, &self.execution.context.memory)?;
-            let mut read = partition_read(
-                self.scan.clone(),
-                &self.execution,
-                &self.snapshot,
-                &self.storage,
-                self.bounds,
-                self.pushdowns.clone(),
-                self.canonical_entity_iids,
-            )?;
-            read.confined = self.confined;
-            let mut part = PartitionScan::projected(
-                read, Arc::clone(&self.observation), Some(candidates), self.join_filter.clone(),
-            );
-            let mut batches = resolve_window(&mut part).await?;
+            let Some((bound, window)) = self.read_window().await? else { break; };
+            let mut batches = self.window_batches(window).await?;
             if let Some(first) = batches.next() {
-                if batches.len() != 0 { self.pending = Some((bound, batches)); }
+                if open_step::keep_pending(batches.len()) { self.pending = Some((bound, batches)); }
                 return Ok(Some(first));
             }
         }
@@ -386,7 +399,7 @@ impl OrderedHeadSource for OrderedPartitionHead {
     }
 
     fn is_exhausted(&self) -> bool {
-        self.stream_exhausted && self.pending.is_none()
+        open_step::exhausted(self.stream_exhausted, self.pending.is_some())
     }
 }
 

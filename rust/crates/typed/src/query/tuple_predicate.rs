@@ -8,6 +8,9 @@ use super::tuple_expr::{Kind, MAX_EXPR_DEPTH, ScalarError, ScalarExpr, compare_t
 use crate::{errors::INVALID_PREDICATE, filter::Compare, model::{MAX_FILTER_TERMS, Value}};
 use rtdb_value::{error::{Anomaly, Result}, truth};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod predicate_step;
+
 /// What a column compares with. Both sides share one codec, which the caller has agreed before any read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Operand<C> {
@@ -29,7 +32,10 @@ pub enum TuplePredicate<C> {
 impl<C> TuplePredicate<C> {
     /// Whether every tuple passes without a test.
     pub fn is_trivial(&self) -> bool {
-        matches!(self, Self::All(terms) if terms.is_empty())
+        predicate_step::is_trivial(match self {
+            Self::All(terms) => Some(terms.len()),
+            _ => None,
+        })
     }
 
     /// Refuses a predicate of more terms than a row filter may hold, excessive nesting
@@ -40,44 +46,25 @@ impl<C> TuplePredicate<C> {
     }
 
     fn check_within(&self, terms: &mut usize, depth: usize) -> Result<()> {
-        if depth > MAX_EXPR_DEPTH {
-            return Err(Anomaly::from_code(
-                INVALID_PREDICATE,
-                format!("A tuple predicate exceeds maximum nesting depth {MAX_EXPR_DEPTH}"),
-            ));
-        }
-        *terms = terms.saturating_add(1);
-        if *terms > MAX_FILTER_TERMS {
-            return Err(Anomaly::from_code(INVALID_PREDICATE, "A tuple predicate holds too many terms"));
-        }
-        let next_depth = depth.saturating_add(1);
+        check_size(terms, depth)?;
+        let below = predicate_step::nested_depth(depth);
         match self {
-            Self::Compare { right, .. } => {
-                if let Operand::Value(value) = right
-                    && !is_comparable_scalar(value)
-                {
-                    return Err(Anomaly::from_code(
-                        INVALID_PREDICATE,
-                        format!("A tuple comparison does not apply to non-comparable value {value:?}"),
-                    ));
-                }
-                Ok(())
-            }
+            Self::Compare { right, .. } => check_operand(right),
             Self::Expr(expr) => expr.check_depth(depth).map_err(ScalarError::into_anomaly),
             Self::All(children) | Self::Any(children) => {
-                children.iter().try_for_each(|child| child.check_within(terms, next_depth))
+                children.iter().try_for_each(|child| child.check_within(terms, below))
             }
-            Self::Not(term) => term.check_within(terms, next_depth),
+            Self::Not(term) => term.check_within(terms, below),
         }
     }
 
     /// Whether the predicate can fail for a tuple, where `kinds` says what a column can hold ([`ScalarExpr::can_fail`]).
     pub fn can_fail(&self, kinds: &impl Fn(&C) -> Kind) -> bool {
         match self {
-            Self::Compare { left, right, .. } => !kinds(left).compares(match right {
+            Self::Compare { left, right, .. } => predicate_step::comparison_fails(kinds(left).compares(match right {
                 Operand::Value(value) => Kind::of_value(value),
                 Operand::Column(column) => kinds(column),
-            }),
+            })),
             Self::Expr(expr) => expr.can_fail_as_truth(kinds),
             Self::All(terms) | Self::Any(terms) => terms.iter().any(|term| term.can_fail(kinds)),
             Self::Not(term) => term.can_fail(kinds),
@@ -148,10 +135,10 @@ impl<C> TuplePredicate<C> {
         match self {
             Self::All(terms) => {
                 let held = connected(Connective::and(), terms.iter().map(|term| term.holds_checked(value).map(Some)))?;
-                Ok(held == Some(true))
+                Ok(predicate_step::keeps(held))
             }
             Self::Expr(expr) => expr.keeps(value),
-            term => Ok(term.truth(value)? == Some(true)),
+            term => Ok(predicate_step::keeps(term.truth(value)?)),
         }
     }
 
@@ -159,6 +146,31 @@ impl<C> TuplePredicate<C> {
     #[cfg(test)]
     pub(crate) fn holds<'v>(&self, value: &impl Fn(&C) -> &'v Value) -> bool {
         self.holds_checked(value).unwrap()
+    }
+}
+
+/// Counts one more term at `depth`, and refuses a predicate that is too deep or holds too many.
+fn check_size(terms: &mut usize, depth: usize) -> Result<()> {
+    if !predicate_step::within_depth(depth, MAX_EXPR_DEPTH) {
+        return Err(Anomaly::from_code(
+            INVALID_PREDICATE,
+            format!("A tuple predicate exceeds maximum nesting depth {MAX_EXPR_DEPTH}"),
+        ));
+    }
+    *terms = predicate_step::counted(*terms);
+    if !predicate_step::within_terms(*terms, MAX_FILTER_TERMS) {
+        return Err(Anomaly::from_code(INVALID_PREDICATE, "A tuple predicate holds too many terms"));
+    }
+    Ok(())
+}
+
+fn check_operand<C>(right: &Operand<C>) -> Result<()> {
+    match right {
+        Operand::Value(value) if predicate_step::refuses_constant(is_comparable_scalar(value)) => Err(Anomaly::from_code(
+            INVALID_PREDICATE,
+            format!("A tuple comparison does not apply to non-comparable value {value:?}"),
+        )),
+        Operand::Value(_) | Operand::Column(_) => Ok(()),
     }
 }
 

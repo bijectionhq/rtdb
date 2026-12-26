@@ -12,6 +12,8 @@ mod operator;
 mod operator_reads;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod account_state_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admin_step;
 mod cell_operator;
 pub mod maintenance;
 
@@ -40,7 +42,7 @@ use crate::protocol::{
     status::{WriteStatus, status_from_anomaly, status_from_external, unsupported_status, write_of},
 };
 
-const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+const MAX_MESSAGE_BYTES: usize = admin_step::message_limit();
 
 
 /// What the installation administration drives; an absent part refuses its calls `Unsupported`.
@@ -112,10 +114,7 @@ impl NamedService for AdminService {
 
 impl AdmittedRoutes for AdminService {
     fn route(path: &str) -> Option<Route> {
-        match path {
-            admin_paths::CREATE_INSTALLATION | admin_paths::DELETE_INSTALLATION => Some(Route::Ordinary),
-            _ => None,
-        }
+        call_at(path).map(|_| Route::Ordinary)
     }
 
     fn refusal(path: &str, status: Status) -> Status {
@@ -132,6 +131,11 @@ impl AdmittedRoutes for AdminService {
     fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
 }
 
+/// The one reading of a path, by which a call is both admitted and dispatched.
+fn call_at(path: &str) -> Option<admin_step::Call> {
+    admin_step::call_named(path == admin_paths::CREATE_INSTALLATION, path == admin_paths::DELETE_INSTALLATION)
+}
+
 fn unimplemented() -> http::Response<Body> {
     unsupported_status("admin.method", "Unknown installation method").into_http()
 }
@@ -144,12 +148,12 @@ impl AdminService {
             return Box::pin(async move { Ok(status.into_http()) });
         }
         let service = self.clone();
-        match request.uri().path() {
-            admin_paths::CREATE_INSTALLATION =>
+        match call_at(request.uri().path()) {
+            Some(admin_step::Call::Create) =>
                 unary_route!(service, request, create_installation, proto::CreateInstallationRequest, proto::Installation, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            admin_paths::DELETE_INSTALLATION =>
+            Some(admin_step::Call::Delete) =>
                 unary_route!(service, request, delete_installation, proto::DeleteInstallationRequest, proto::ErasureProof, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            _ => {
+            None => {
                 let answer = unimplemented();
                 Box::pin(async move { Ok(answer) })
             }

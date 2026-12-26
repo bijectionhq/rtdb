@@ -9,6 +9,11 @@ use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 use crate::size_error;
 
+#[path = "layout_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod layout_step;
+use layout_step as step;
+
 pub fn can_interleave_layout(array: &dyn Array, include_fixed_lists_and_maps: bool) -> bool {
     if flat(array.data_type()) { return true; }
     if let (DataType::Union(legs, arrow_schema::UnionMode::Dense), Some(union)) =
@@ -18,8 +23,13 @@ pub fn can_interleave_layout(array: &dyn Array, include_fixed_lists_and_maps: bo
     if let Some(structs) = array.as_any().downcast_ref::<StructArray>() {
         return structs.columns().iter().all(|child| can_interleave_layout(child.as_ref(), include_fixed_lists_and_maps));
     }
+    interleave_list_or_map(array, include_fixed_lists_and_maps)
+}
+
+fn interleave_list_or_map(array: &dyn Array, include_fixed_lists_and_maps: bool) -> bool {
     if let (DataType::List(field), Some(lists)) = (array.data_type(), array.as_any().downcast_ref::<ListArray>()) {
-        return (field.is_nullable() || !lists.values().is_nullable()) && can_interleave_layout(lists.values().as_ref(), include_fixed_lists_and_maps);
+        return step::list_nullability(field.is_nullable(), lists.values().is_nullable())
+            && can_interleave_layout(lists.values().as_ref(), include_fixed_lists_and_maps);
     }
     if include_fixed_lists_and_maps {
         if let Some(lists) = array.as_any().downcast_ref::<FixedSizeListArray>() {
@@ -33,16 +43,20 @@ pub fn can_interleave_layout(array: &dyn Array, include_fixed_lists_and_maps: bo
 }
 
 pub fn flat(data_type: &DataType) -> bool {
-    scalar_layout(data_type) || matches!(data_type, DataType::Union(fields, arrow_schema::UnionMode::Dense) if fields.iter().all(|(_, field)| scalar_layout(field.data_type())))
+    let dense = match data_type {
+        DataType::Union(fields, UnionMode::Dense) => Some(fields.iter().all(|(_, field)| scalar_layout(field.data_type()))),
+        _ => None,
+    };
+    step::flat_layout(scalar_layout(data_type), dense)
 }
 
 /// Layouts with no child arrays, whose cells interleave without any validation that could reject them.
 pub fn scalar_layout(data_type: &DataType) -> bool {
-    ColumnKind::of(data_type).is_some_and(is_flat)
+    step::known_layout(ColumnKind::of(data_type).map(is_flat))
 }
 
 pub fn nested_layout(data_type: &DataType) -> bool {
-    ColumnKind::of(data_type).is_some_and(is_nested)
+    step::known_layout(ColumnKind::of(data_type).map(is_nested))
 }
 
 pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iterator<Item = usize> + Clone,
@@ -53,7 +67,7 @@ pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iter
         crate::rows_only::cell_charge(bytes, cell).ok_or_else(size_error)
     })?;
     let mut reservation = memory.reserve(bound)?;
-    let picks = rows.map(|row| (0, row)).collect::<Vec<_>>();
+    let picks = rows.map(step::compact_pick).collect::<Vec<_>>();
     let output = copy_selected_cells(&[array], &picks)?;
     let lease = crate::memory::sole_charge(&mut reservation)?;
     lease.settle_to(output.get_array_memory_size())?;
@@ -63,9 +77,10 @@ pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iter
 pub fn primitive_numeric(ty: &LogicalType) -> bool {
     match ty {
         LogicalType::Null => true,
-        LogicalType::Scalar(ty) => matches!(ty,
-            ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 |
-            ScalarType::F16 | ScalarType::F32 | ScalarType::F64),
+        LogicalType::Scalar(ty) => step::numeric_scalar(
+            matches!(ty, ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64),
+            matches!(ty, ScalarType::F16 | ScalarType::F32 | ScalarType::F64),
+        ),
         LogicalType::Maybe(ty) => primitive_numeric(ty),
         LogicalType::Union(legs) => legs.iter().all(primitive_numeric),
         _ => false,
@@ -74,18 +89,25 @@ pub fn primitive_numeric(ty: &LogicalType) -> bool {
 
 pub fn readable_numeric_union(field: &ArrowField) -> bool {
     let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return false; };
-    rtdb_value::list_value::ListValue::supports_numeric_arrow(field) && legs.iter().all(|(_, leg)| {
-        crate::from_field(leg).is_ok_and(|ty| {
-            let ty = match &ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => &ty };
-            primitive_numeric(ty) && crate::leg_name(ty).is_ok_and(|name| name == *leg.name())
-        })
+    rtdb_value::list_value::ListValue::supports_numeric_arrow(field)
+        && legs.iter().all(|(_, leg)| readable_leg(leg))
+}
+
+fn readable_leg(leg: &ArrowField) -> bool {
+    crate::from_field(leg).is_ok_and(|ty| {
+        let ty = match &ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => &ty };
+        let numeric = primitive_numeric(ty);
+        let canonical = numeric.then(|| crate::leg_name(ty).is_ok_and(|name| name == *leg.name()));
+        step::readable_leg(numeric, canonical)
     })
 }
 
 pub fn captured_list_child(field: &ArrowField) -> bool {
-    crate::lendable_list_child(field) || readable_numeric_union(field)
-        || (field.metadata().is_empty()
-            && matches!(field.data_type(), DataType::List(child) if crate::lendable_list_child(child.as_ref())))
+    let direct = crate::lendable_list_child(field);
+    let numeric = !direct && readable_numeric_union(field);
+    let nested = !direct && !numeric && matches!(field.data_type(), DataType::List(child)
+        if crate::lendable_list_child(child.as_ref()));
+    step::capture_child(direct, numeric, step::nested_list(field.metadata().len(), nested))
 }
 
 pub fn may_have_date64(ty: &LogicalType) -> bool {

@@ -2,6 +2,11 @@
 //!
 //! No `async`, no IO, and no `why`/`Explanation`/`PathStep`.
 
+#[path = "reach_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reach_step;
+use reach_step as step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::{Dated, Listing, ReadSince, Walked, key::ObjectKey};
@@ -39,7 +44,12 @@ pub enum ReachReaders {
 impl ReachReaders {
     /// Which roots of `member` count for these readers.
     pub fn counted(self, member: Uuid, disposed: bool) -> Counted {
-        counted(matches!(self, Self::OtherThan(excluded) if excluded == member), matches!(self, Self::Live), disposed)
+        let scope = match self {
+            Self::Any => step::Readers::Any,
+            Self::Live => step::Readers::Live,
+            Self::OtherThan(db) => step::Readers::OtherThan(db.as_u128()),
+        };
+        counted(step::exclude_member(scope, member.as_u128()), step::only_living(scope), disposed)
     }
 }
 
@@ -71,9 +81,9 @@ pub struct ReachEvidence {
 impl ReachEvidence {
     /// The place from which every projected root and birth holds; `None` while no member is projected.
     pub fn since(&self) -> Option<ReadSince> {
-        self.member_roots.values().map(|roots| roots.since())
-            .chain(self.outgoing_births.values().map(|births| births.since()))
-            .reduce(ReadSince::earliest)
+        let roots = self.member_roots.values().map(|roots| roots.since()).reduce(ReadSince::earliest);
+        let births = self.outgoing_births.values().map(|births| births.since()).reduce(ReadSince::earliest);
+        step::reading_bounds(roots, births).map(|(a, b)| a.earliest(b))
     }
 
     /// Records a live `ColdManifest` object and every cold data, metadata, and overlay object
@@ -203,11 +213,16 @@ struct Seen {
 
 /// The walk's integer id of `database`, interning it on first sight.
 fn member_id(members: &mut Vec<Uuid>, ids: &mut BTreeMap<Uuid, u64>, database: Uuid) -> u64 {
-    *ids.entry(database).or_insert_with(|| {
-        let id = members.len() as u64;
-        members.push(database);
-        id
-    })
+    use std::collections::btree_map::Entry;
+    let entry = ids.entry(database);
+    let known = match &entry {
+        Entry::Occupied(slot) => Some(*slot.get()),
+        Entry::Vacant(_) => None,
+    };
+    let (id, added) = step::assignment(known, members.len(), database);
+    if let Some(member) = added { members.push(member); }
+    entry.or_insert(id);
+    id
 }
 
 /// Whether the owner of the leaf's birth catalog answers for every still-stored object in `kept`. `answered` holds those

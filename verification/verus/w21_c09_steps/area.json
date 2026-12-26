@@ -1,0 +1,535 @@
+{
+  "summary": "Pure decisions for owner-time sessions, answer egress, router generations, speculative costing, revoked principals and peer caches.",
+  "caller_sources": [
+    "rust/crates/cell/src/peer/idle_owner.rs",
+    "rust/crates/database/src/delivery/egress.rs",
+    "rust/crates/index/src/generation.rs",
+    "rust/crates/typed/src/optimizer.rs",
+    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs",
+    "rust/crates/host/src/peer_cache_server.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::idle_owner_step::session_failure": "rust/crates/cell/src/peer/idle_owner_step.rs",
+    "proof::egress_step::meeting": "rust/crates/database/src/delivery/egress_step.rs",
+    "proof::egress_step::either": "rust/crates/database/src/delivery/egress_step.rs",
+    "proof::egress_step::falls_short": "rust/crates/database/src/delivery/egress_step.rs",
+    "proof::egress_step::stands": "rust/crates/database/src/delivery/egress_step.rs",
+    "proof::egress_step::while_live": "rust/crates/database/src/delivery/egress_step.rs",
+    "proof::egress_step::timer_act": "rust/crates/database/src/delivery/egress_step.rs",
+    "proof::generation_step::holds_routers": "rust/crates/index/src/generation_step.rs",
+    "proof::generation_step::committed_row": "rust/crates/index/src/generation_step.rs",
+    "proof::generation_step::surfaces": "rust/crates/index/src/generation_step.rs",
+    "proof::optimizer_step::narrowed": "rust/crates/typed/src/optimizer_step.rs",
+    "proof::optimizer_step::seek_cost": "rust/crates/typed/src/optimizer_step.rs",
+    "proof::optimizer_step::may_cost": "rust/crates/typed/src/optimizer_step.rs",
+    "proof::optimizer_step::ranges_after": "rust/crates/typed/src/optimizer_step.rs",
+    "proof::optimizer_step::ceiling": "rust/crates/typed/src/optimizer_step.rs",
+    "proof::optimizer_step::without": "rust/crates/typed/src/optimizer_step.rs",
+    "proof::optimizer_step::ended": "rust/crates/typed/src/optimizer_step.rs",
+    "proof::revocations_step::may_act": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "proof::revocations_step::settled_row": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "proof::peer_cache_step::key_length": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::peer_cache_step::key_fits": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::peer_cache_step::request_bytes": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::peer_cache_step::answer_tag": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::peer_cache_step::answered": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::peer_cache_step::is_whole": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::peer_cache_step::stated_length": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::peer_cache_step::asked": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::peer_cache_step::keeps_channel": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::laws::only_a_present_cutoff_can_lapse": "verification/verus/w21_c09_steps/laws.rs",
+    "proof::laws::the_first_bound_ignores_the_grouping": "verification/verus/w21_c09_steps/laws.rs",
+    "proof::laws::another_schema_holds_no_router": "verification/verus/w21_c09_steps/laws.rs",
+    "proof::laws::an_empty_window_is_the_cheapest": "verification/verus/w21_c09_steps/laws.rs",
+    "proof::laws::a_capped_step_keeps_the_allowance": "verification/verus/w21_c09_steps/laws.rs",
+    "proof::laws::a_revocation_is_never_taken_back": "verification/verus/w21_c09_steps/laws.rs",
+    "proof::laws::a_tag_is_read_as_it_was_written": "verification/verus/w21_c09_steps/laws.rs",
+    "proof::laws::a_served_range_is_taken": "verification/verus/w21_c09_steps/laws.rs",
+    "proof::laws::an_outsider_learns_nothing": "verification/verus/w21_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c09_idle_owner_session_failure": {
+      "defect": "Ends a broken session as if it went well.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/idle_owner_step.rs",
+          "find": "        Err(error) => Some(error),\n",
+          "replace": "        Err(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/idle_owner_step.rs",
+          "function": "session_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_egress_meeting": {
+      "defect": "Swaps the two cutoffs that hold at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "find": "Meet::Both(one, other),",
+          "replace": "Meet::Both(other, one),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "function": "meeting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_egress_either": {
+      "defect": "Drops the only bound of an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "find": "        None => other,\n",
+          "replace": "        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "function": "either",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_egress_falls_short": {
+      "defect": "Admits custody that ends before the relayed cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "find": "Some(enough) => !enough,",
+          "replace": "Some(enough) => enough,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "function": "falls_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_egress_stands": {
+      "defect": "Lapses a stream that has no cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_egress_while_live": {
+      "defect": "Tells the cutoff of a stream that lapsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "find": "    if !live { return None; }\n    Some(value)\n",
+          "replace": "    Some(value)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "function": "while_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_egress_timer_act": {
+      "defect": "Keeps a timer that waits for an older cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "find": "Some(false) => TimerAct::Reset,",
+          "replace": "Some(false) => TimerAct::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "function": "timer_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_generation_holds_routers": {
+      "defect": "Shows the models of routers in the catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/generation_step.rs",
+          "find": "    (generations || models) && schema\n",
+          "replace": "    generations && schema\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/generation_step.rs",
+          "function": "holds_routers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_generation_committed_row": {
+      "defect": "Takes a router row that is out of order.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/generation_step.rs",
+          "find": "    if !in_order { return None; }\n    Some(row)\n",
+          "replace": "    Some(row)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/generation_step.rs",
+          "function": "committed_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_generation_surfaces": {
+      "defect": "Leaves the router of a vector index out of a purge.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/generation_step.rs",
+          "find": "if vector { Surfaces::Routed } else",
+          "replace": "if vector { Surfaces::Plain } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/generation_step.rs",
+          "function": "surfaces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_optimizer_narrowed": {
+      "defect": "Counts no candidates where there are too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "find": "{ 0xffff } else { count as u16 }",
+          "replace": "{ 0 } else { count as u16 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_optimizer_seek_cost": {
+      "defect": "Leaves the starts of ranges out of the cost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "find": "(entries as u128 + ranges as u128, entries)",
+          "replace": "(entries as u128, entries)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "function": "seek_cost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_optimizer_may_cost": {
+      "defect": "Goes on with costing after memory ran out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "find": "    !exhausted && ranges > 0\n",
+          "replace": "    ranges > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "function": "may_cost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_optimizer_ranges_after": {
+      "defect": "Takes range slots without spending them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "find": "Some(ranges - width)",
+          "replace": "Some(ranges)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "function": "ranges_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_optimizer_ceiling": {
+      "defect": "Leaves no allowance near the largest count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "find": "{ u64::MAX } else { charged + allowance }\n}\n\n#[cfg_attr",
+          "replace": "{ charged } else { charged + allowance }\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "function": "ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_optimizer_without": {
+      "defect": "Keeps an allowance that is spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "find": "if taken >= held { 0 } else",
+          "replace": "if taken >= held { held } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "function": "without",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_optimizer_ended": {
+      "defect": "Fails a read because an alternative had no memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "find": "Err(error) => if memory { Ended::Released } else { Ended::Failed(error) },",
+          "replace": "Err(error) => Ended::Failed(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_revocations_may_act": {
+      "defect": "Lets a revoked principal act.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "find": "    !revoked && member\n",
+          "replace": "    member\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "function": "may_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_revocations_settled_row": {
+      "defect": "Loses the row of the create that won.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "find": "        Found::Other(held) => held,\n",
+          "replace": "        Found::Other(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "function": "settled_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_peer_cache_key_length": {
+      "defect": "Sends a key that no peer takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "find": "if bytes <= limit && bytes <= 0xffff_ffff {",
+          "replace": "if bytes <= 0xffff_ffff {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "function": "key_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_peer_cache_key_fits": {
+      "defect": "Refuses the longest key.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "find": "    stated as usize <= limit\n",
+          "replace": "    (stated as usize) < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "function": "key_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_peer_cache_request_bytes": {
+      "defect": "Makes no room for the end of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "find": "    4 + key + 16\n",
+          "replace": "    4 + key + 8\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "function": "request_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_peer_cache_answer_tag": {
+      "defect": "Marks a miss as a hit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "find": "    if !hit { 0 } else { 1 }\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "function": "answer_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_peer_cache_answered": {
+      "defect": "Reads a hit as a miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "find": "        1 => Answered::Hit,\n",
+          "replace": "        1 => Answered::Miss,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_peer_cache_is_whole": {
+      "defect": "Takes the tail of an object for all of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "find": "    end == u64::MAX && start == 0\n",
+          "replace": "    end == u64::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_peer_cache_stated_length": {
+      "defect": "Takes a short answer for a whole range.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "find": "    if stated as u64 == wanted { Stated::Fits } else { Stated::Mismatch(wanted) }\n",
+          "replace": "    Stated::Fits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "function": "stated_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_peer_cache_asked": {
+      "defect": "Reads a range above the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "find": "start < end && end - start <= limit {\n        Asked::Part",
+          "replace": "start < end {\n        Asked::Part"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_peer_cache_keeps_channel": {
+      "defect": "Keeps one idle channel too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "find": "    limit > idle\n",
+          "replace": "    limit >= idle\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "function": "keeps_channel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

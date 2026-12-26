@@ -18,6 +18,11 @@ use super::{
     writer::fewer_rows,
 };
 
+#[path = "bound_seed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound_seed_step;
+use bound_seed_step as step;
+
 /// The least time between two pages that go ahead of fresh writes.
 pub(super) const TURN: Duration = Duration::from_millis(20);
 
@@ -39,18 +44,20 @@ pub(super) struct BoundSeeding {
 /// Whether a decided transaction writes a seed row.
 pub(super) fn begins_seed(tx: &ResolvedTransact) -> bool {
     let seeds = bound::bound_seeds_table().table.table_ref();
-    tx.effects().iter().any(|effect| matches!(effect, Effect::Put { table, .. } if *table == seeds))
+    tx.effects().iter().any(|effect| step::writes_seed(match effect {
+        Effect::Put { table, .. } => Some(*table == seeds),
+        _ => None,
+    }))
 }
 
 impl BoundSeeding {
     /// A commit wrote a seed row. A new one waits for no seed that is stuck.
     pub(super) fn arm(&mut self) {
-        self.armed = true;
-        self.clean = false;
+        (self.armed, self.clean) = step::armed_walk();
         self.retry_at = None;
     }
 
-    pub(super) fn restart(&mut self) { *self = Self { armed: true, ..Self::default() }; }
+    pub(super) fn restart(&mut self) { *self = Self::default(); self.arm(); }
 }
 
 impl WriterCore {
@@ -72,11 +79,10 @@ impl WriterCore {
     pub(in crate::pipeline) async fn seed_bound_page(&mut self) -> Result<bool> {
         self.require_admitted(RequestKind::Write)?;
         self.settled_prefix()?;
-        if !self.bound_seed.armed { return Ok(false); }
+        let Some(mut wanted) = step::first_request(self.bound_seed.armed, SEED_PAGE_SIZE) else { return Ok(false) };
         self.bound_seed.retry_at = None;
         let Some((key, seed)) = self.next_seed().await? else { return Ok(false) };
         // The size of a page is known only once it is decided. What a smaller one leaves is read by the next.
-        let mut wanted = SEED_PAGE_SIZE;
         let refused = loop {
             let refused = match self.count_seed_page(&seed, wanted).await {
                 Ok(whole) => {
@@ -115,18 +121,18 @@ impl WriterCore {
         let from = seed.reached.as_deref().map_or_else(Vec::new, after);
         let found = self.ledger_keys(&seed.table, &from, &[], wanted).await?;
         // The page reaches past retired keys too, so tombstones cannot hold the walk.
-        let through = (found.len() == wanted).then(|| found.last().map(|(key, _)| key.clone())).flatten();
+        let cursor = step::page_cursor(found.len(), wanted);
+        let through = cursor.and_then(|i| found.get(i)).map(|(key, _)| key.clone());
         let keys = found.into_iter().filter(|(_, live)| *live).map(|(key, _)| key).collect();
-        let whole = through.is_none();
         let page = BoundSeedPage {
             table: seed.table.clone(), index: seed.index.clone(), generation: seed.generation, basis, after: seed.reached.clone(),
             through, keys,
         };
-        match self.order_bound_seed(page).await?.adapter {
-            Some(Evidence::Applied { .. }) => Ok(whole),
-            // The page followed another decision than the one it was read at. It is read again after a delay.
-            other => Err(Anomaly::from_code(crate::errors::BOUND_SEED, format!("Bound seeding at {basis} answered {other:?}"))),
-        }
+        let answer = self.order_bound_seed(page).await?.adapter;
+        // A page ordered against a different decision must be read again after a delay.
+        step::page_result(matches!(&answer, Some(Evidence::Applied { .. })), cursor).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::BOUND_SEED, format!("Bound seeding at {basis} answered {answer:?}"))
+        })
     }
 
     /// The next unfinished seed from the walk's place. A walk that began past the first key starts over before it can disarm.
@@ -166,7 +172,7 @@ impl WriterCore {
         let end = bound::end_key(&bound::bound_seeds_table().table, key)
             .ok_or_else(|| Anomaly::from_code(crate::errors::BOUND_SEED, "A bound's seed row is not one"))?;
         let found = self.ledger_keys(&bound::bound_ends_table().table, &end, &after(&end), 1).await?;
-        Ok(found.iter().any(|(_, live)| *live))
+        Ok(found.iter().fold(false, |ended, (_, live)| step::generation_ended(ended, *live)))
     }
 
     /// A page of `sys.bound_seeds` from `from`: each key with the seed stored there, `None` where it was deleted.
@@ -174,7 +180,7 @@ impl WriterCore {
         let invalid = || Anomaly::from_code(crate::errors::BOUND_SEED, "A bound's seed row is not one");
         let defined = Defined::fresh(bound::bound_seeds_table());
         let (head, table) = (self.applied_head()?, defined.def.table.table_ref());
-        if !head.snapshot().contains_table(&table) && head.catalog().flushed(&table).is_none() { return Ok(Vec::new()); }
+        if !step::seed_table_present(head.snapshot().contains_table(&table), head.catalog().flushed(&table).is_some()) { return Ok(Vec::new()); }
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;
         let range = TypedRange::between(&EntityId::Binary(from.to_vec()), None)?;
         let seek = KeySeek { range: &range, reverse: false, wanted: Some(SWEEP_PAGE_SIZE) };
@@ -182,10 +188,9 @@ impl WriterCore {
         let found = seek_ranges(&resident, &self.buffers, &table, head.cut(), &[seek], &|_: &[StoredEvent]| true, &mut admission).await?;
         found.entries.into_iter().flatten().map(|(id, events)| {
             let EntityId::Binary(key) = id else { return Err(invalid()) };
-            let seed = match cells::visible_rows(&defined, &key, events.iter())?.first() {
-                Some(row) => Some(SeedRow::read(row).ok_or_else(invalid)?),
-                None => None,
-            };
+            let rows = cells::visible_rows(&defined, &key, events.iter())?;
+            let seed = step::visible_seed(rows.len()).and_then(|i| rows.get(i))
+                .map(|row| SeedRow::read(row).ok_or_else(invalid)).transpose()?;
             Ok((key, seed))
         }).collect()
     }

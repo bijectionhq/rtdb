@@ -3,6 +3,10 @@
 //! A [`SortColumn`] gives each present cell a word that orders as the cell does. For text and binary cells the word is
 //! the first eight bytes, so equal words leave the order to the whole cells.
 
+#[path = "flat_order_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod flat_order_step;
+
 use std::cmp::Ordering;
 
 use arrow_array::types::{Float32Type, Float64Type, Int32Type};
@@ -45,7 +49,10 @@ impl SortKind {
     /// Equal words are equal cells.
     #[inline]
     fn is_word(self) -> bool {
-        !matches!(self, Self::Key(KeyKind::Utf8 | KeyKind::Binary) | Self::FixedSizeBinary)
+        flat_order_step::word_decides(
+            matches!(self, Self::Key(KeyKind::Utf8 | KeyKind::Binary)),
+            matches!(self, Self::FixedSizeBinary),
+        )
     }
 }
 
@@ -64,7 +71,9 @@ impl SortKey {
 
     /// The order of two cells by their words. For a kind that is no word, `Equal` decides nothing.
     #[inline]
-    pub(super) fn words(self, left: Option<u64>, right: Option<u64>) -> Ordering { self.directed(left, right, |left, right| left.cmp(right)) }
+    pub(super) fn words(self, left: Option<u64>, right: Option<u64>) -> Ordering {
+        self.directed(left, right, |left, right| flat_order_step::compare_words(*left, *right).cmp(&0))
+    }
 
     #[inline]
     pub(super) fn cells(self, left: SortColumn<'_>, left_row: usize, right: SortColumn<'_>, right_row: usize) -> Ordering {
@@ -98,10 +107,10 @@ impl<'a> SortColumn<'a> {
     /// The cells of a flat column of `len` rows that has this kind or the null type.
     pub(super) fn bind(column: &'a Column, len: usize, kind: SortKind) -> Option<Self> {
         if let Some((held, cells)) = KeyColumn::bind(column, len) {
-            return held.is_none_or(|held| SortKind::Key(held) == kind).then_some(Self::Key(cells));
+            return flat_order_step::kind_fits(held.map(|held| SortKind::Key(held) == kind)).then_some(Self::Key(cells));
         }
         let (array, logical) = flat(column, len)?;
-        if logical.is_some_and(|logical| SortKind::of(logical) != Some(kind)) { return None; }
+        if !flat_order_step::kind_fits(logical.map(|logical| SortKind::of(logical) == Some(kind))) { return None; }
         match kind {
             SortKind::Key(_) => None,
             SortKind::I32 => words::<Int32Type>(array).map(|(values, nulls)| Self::I32(values, nulls)),
@@ -116,18 +125,13 @@ impl<'a> SortColumn<'a> {
     #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of its page.")]
     pub(super) fn word(self, row: usize) -> Option<u64> {
         use rtdb_value::index_key::signed_order;
-        let present = |nulls: Option<&NullBuffer>| nulls.is_none_or(|nulls| nulls.is_valid(row));
+        let present = |nulls: Option<&NullBuffer>| flat_order_step::present(nulls.map(|nulls| nulls.is_valid(row)));
         match self {
-            Self::Key(column) => match column.cell(row) {
-                KeyCell::Null => None,
-                KeyCell::I64(value) => Some(signed_order(value)),
-                KeyCell::Bool(value) => Some(u64::from(value)),
-                KeyCell::Bytes(bytes) => Some(first_word(bytes)),
-            },
-            Self::I32(values, nulls) => present(nulls).then(|| signed_order(i64::from(values[row]))),
+            Self::Key(column) => key_word(column.cell(row)),
+            Self::I32(values, nulls) => present(nulls).then(|| signed_order(flat_order_step::widen(values[row]))),
             Self::F64(values, nulls) => present(nulls).then(|| f64_key(TotalF64::new(values[row]).get())),
             Self::F32(values, nulls) => present(nulls).then(|| f64_key(TotalF64::new(f64::from(values[row])).get())),
-            Self::FixedSizeBinary(array) => (!array.is_null(row)).then(|| first_word(array.value(row))),
+            Self::FixedSizeBinary(array) => fixed_bytes(array, row).map(first_word),
         }
     }
 
@@ -141,9 +145,24 @@ impl<'a> SortColumn<'a> {
                 KeyCell::Bytes(bytes) => Some(bytes),
                 KeyCell::I64(_) | KeyCell::Bool(_) => unreachable!("a word kind orders by its words"),
             },
-            Self::FixedSizeBinary(array) => (!array.is_null(row)).then(|| array.value(row)),
+            Self::FixedSizeBinary(array) => fixed_bytes(array, row),
             Self::I32(..) | Self::F64(..) | Self::F32(..) => unreachable!("a word kind orders by its words"),
         }
+    }
+}
+
+#[inline]
+fn fixed_bytes(array: &FixedSizeBinaryArray, row: usize) -> Option<&[u8]> {
+    (!array.is_null(row)).then(|| array.value(row))
+}
+
+#[inline]
+fn key_word(cell: KeyCell<'_>) -> Option<u64> {
+    match cell {
+        KeyCell::Null => None,
+        KeyCell::I64(value) => Some(rtdb_value::index_key::signed_order(value)),
+        KeyCell::Bool(value) => Some(flat_order_step::boolean_word(value)),
+        KeyCell::Bytes(bytes) => Some(first_word(bytes)),
     }
 }
 
@@ -151,9 +170,7 @@ impl<'a> SortColumn<'a> {
 #[inline]
 fn first_word(bytes: &[u8]) -> u64 {
     if let Some(word) = bytes.first_chunk() { return u64::from_be_bytes(*word); }
-    let mut word = [0u8; 8];
-    for (slot, byte) in word.iter_mut().zip(bytes) { *slot = *byte; }
-    u64::from_be_bytes(word)
+    u64::from_be_bytes(flat_order_step::prefix(bytes))
 }
 
 #[cfg(test)]

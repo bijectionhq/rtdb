@@ -1,0 +1,79 @@
+//! Composition laws for the six production step modules.
+
+use vstd::prelude::*;
+
+verus! {
+
+proof fn short_escapes_take_precedence(ch: char, letter: char)
+    requires type_edn_step::short(ch) == Some(letter),
+    ensures type_edn_step::spelling(ch) == type_edn_step::Escape::Short(letter),
+{
+}
+
+proof fn unlisted_controls_use_hex(ch: char)
+    requires (ch as u32) < 32, type_edn_step::short(ch) is None,
+    ensures type_edn_step::spelling(ch) is Hex,
+{
+}
+
+proof fn only_matching_roles_are_checked(endpoint: Option<u64>, control_pool: bool)
+    ensures (agent_step::route(endpoint, control_pool) is Refuse)
+        <==> !agent_step::compatible(endpoint is Some, control_pool),
+{
+}
+
+proof fn even_early_renewals_respect_the_floor(ttl: u128, early: bool)
+    ensures agent_step::interval(ttl, early) >= 100_000_000,
+{
+}
+
+
+proof fn a_second_root_never_loses_protection(live: bool, checkpoint: bool)
+    requires page_sweep_step::kept(live, checkpoint),
+    ensures page_sweep_step::kept(checkpoint, live), page_sweep_step::kept(live, true),
+{
+}
+
+proof fn an_older_round_cannot_reenter_grace(first: u128, later: u128, grace: u128)
+    requires first <= later, !page_sweep_step::waiting(first, grace),
+    ensures !page_sweep_step::waiting(later, grace),
+{
+}
+
+proof fn saturation_survives_the_fixed_charge(bytes: int)
+    requires bytes >= usize::MAX,
+    ensures page_sweep_step::capped(page_sweep_step::capped(bytes) as int + 4096) == usize::MAX,
+{
+}
+
+proof fn cut_fields_have_one_source(cut: Option<enrollment_step::Cut>)
+    ensures
+        (enrollment_step::version(cut) is Some) <==> (enrollment_step::census(cut) is Some),
+        (enrollment_step::erase(cut) is Some) ==> (enrollment_step::version(cut) is Some),
+{
+}
+
+proof fn an_unknown_or_overflowing_age_never_looks_fresh(age: Option<u128>)
+    requires age is None || age->Some_0 > u64::MAX,
+    ensures enrollment_step::sample(age).1 == u64::MAX,
+{
+}
+
+proof fn only_a_serving_generation_of_this_cell_writes(same: bool, serving: Option<bool>)
+    ensures (enrollment_step::decision(same, serving) is Allow) <==> (same && serving == Some(true)),
+{
+}
+
+proof fn an_absent_subject_is_unknown_in_every_space(ground: bool)
+    ensures
+        evaluation_step::allowed(true, false, ground),
+        evaluation_step::unknown_result(evaluation_step::Subject::Absent) == Some(true),
+{
+}
+
+proof fn either_empty_geometry_rules_out_distance(a: bool, b: bool)
+    ensures evaluation_step::measurable(a, b) <==> !evaluation_step::absent(a, b),
+{
+}
+
+}

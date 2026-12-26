@@ -1,5 +1,10 @@
 //! Micrometer's `ProcessorMetrics` gauges, read from the operating system rather than a JVM bean.
 
+#[path = "processor_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod processor_step;
+use processor_step as step;
+
 use std::time::Duration;
 
 use bijection_effects::Tick;
@@ -25,11 +30,11 @@ impl CpuSampler {
         if self.previous.is_none() { self.previous = current; }
         let (system_cpu_usage, process_cpu_usage) = match (self.previous, current) {
             (Some(previous), Some(current)) if current.at > previous.at => {
-                let wall = current.at.saturating_duration_since(previous.at).as_secs_f64() * processors.max(1) as f64;
+                let wall = current.at.saturating_duration_since(previous.at).as_secs_f64() * step::processor_count(processors) as f64;
                 let process = current.process.saturating_sub(previous.process).as_secs_f64() / wall;
-                let system = previous.system.zip(current.system).and_then(|(previous, current)| {
-                    let total = current.total.checked_sub(previous.total).filter(|total| *total > 0)?;
-                    Some(current.busy.saturating_sub(previous.busy) as f64 / total as f64)
+                let system = previous.system.zip(current.system).and_then(|(old, new)| {
+                    let (busy, total) = step::usage_interval(old.busy, old.total, new.busy, new.total)?;
+                    Some(busy as f64 / total as f64)
                 });
                 self.previous = Some(current);
                 (system.map(|usage| usage.clamp(0.0, 1.0)), Some(process.clamp(0.0, 1.0)))
@@ -51,7 +56,10 @@ fn process_cpu_time() -> Option<Duration> {
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
     // SAFETY: as above.
     if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 { return None; }
-    let time = |value: libc::timeval| Duration::from_secs(value.tv_sec.max(0) as u64) + Duration::from_micros(value.tv_usec.max(0) as u64);
+    let time = |value: libc::timeval| {
+        Duration::from_secs(step::nonnegative(value.tv_sec as i64))
+            + Duration::from_micros(step::nonnegative(value.tv_usec as i64))
+    };
     Some(time(usage.ru_utime) + time(usage.ru_stime))
 }
 #[cfg(not(unix))]
@@ -67,9 +75,9 @@ fn parse_system_ticks(line: &str) -> Option<SystemTicks> {
     let mut fields = line.split_ascii_whitespace();
     if fields.next()? != "cpu" { return None; }
     let ticks = fields.take(8).map(|field| field.parse::<u64>().ok()).collect::<Option<Vec<_>>>()?;
-    let total = ticks.iter().try_fold(0u64, |total, tick| total.checked_add(*tick))?;
-    let idle = ticks.get(3)?.checked_add(ticks.get(4).copied().unwrap_or(0))?;
-    Some(SystemTicks { busy: total.checked_sub(idle)?, total })
+    let total = ticks.iter().try_fold(0u64, |total, tick| step::add_ticks(total, *tick))?;
+    let idle = step::idle_ticks(*ticks.get(3)?, ticks.get(4).copied())?;
+    Some(SystemTicks { busy: step::busy_ticks(total, idle)?, total })
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
@@ -77,7 +85,8 @@ fn parse_system_ticks(line: &str) -> Option<SystemTicks> {
 fn load_average() -> Option<f64> {
     let mut load = [0f64; 1];
     // SAFETY: the buffer holds the one sample requested.
-    (unsafe { libc::getloadavg(load.as_mut_ptr(), 1) } == 1 && load[0] >= 0.0).then_some(load[0])
+    let count = unsafe { libc::getloadavg(load.as_mut_ptr(), 1) };
+    step::load_available(count, load[0] >= 0.0).then_some(load[0])
 }
 #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 fn load_average() -> Option<f64> { None }

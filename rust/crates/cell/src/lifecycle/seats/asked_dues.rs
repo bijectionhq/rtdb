@@ -3,6 +3,10 @@
 //! The request is a hint. This pool decides from its own records whether the asker may ask, what is owed and when, and it
 //! arms that in its own queue. So a pool with wrong or stolen credentials can at worst cause runs that find nothing to do.
 
+#[path = "asked_dues_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod asked_dues_step;
+
 use super::*;
 use crate::node_dues::{LedgerSays, ledger_says};
 use rtdb_cell_due::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
@@ -45,27 +49,44 @@ impl Seats {
 
     /// What this pool's records say about the request.
     async fn asker(&self, from: &Pool, asked: &AskedDues) -> Result<Asker> {
-        if asked.asker != asked.database {
+        if asked_dues_step::relative(asked.asker.0.as_u128(), asked.database.0.as_u128()) {
             let held = self.observe(asked.asker).await?.is_some_and(|observed| observed.head.pool.name.as_str() == from.as_str());
-            // Read only for a pool that holds the asker. A disposed target has no family left, and nothing is armed for it.
-            let family = held && (self.disposed(asked.database).await? || self.same_family(asked.asker, asked.database).await?);
+            let family = match asked_dues_step::family_check(held) {
+                asked_dues_step::FamilyCheck::Reject => false,
+                asked_dues_step::FamilyCheck::Inspect => self.relative_family(asked).await?,
+            };
             return Ok(Asker::Relative { held, family });
         }
-        let ended = self.records.read_route(&self.cell, asked.database).await?.is_none()
-            && self.observe(asked.database).await?.is_some_and(|observed| {
-                observed.head.pool.name.as_str() == self.pool.as_str() && matches!(observed.head.value, Head::End { .. })
-            });
-        let departed = !ended && (self.records.has_move_from(&self.cell, from, asked.database).await?
-            || self.attached_from(from, asked.database).await?);
+        let routed = self.records.read_route(&self.cell, asked.database).await?.is_some();
+        let ended = !routed && self.ended_here(asked.database).await?;
+        let departed = if ended { false } else { self.departed(from, asked.database).await? };
         Ok(Asker::Itself { departed, ended })
+    }
+
+    async fn relative_family(&self, asked: &AskedDues) -> Result<bool> {
+        if self.disposed(asked.database).await? { return Ok(true); }
+        self.same_family(asked.asker, asked.database).await
+    }
+
+    async fn departed(&self, from: &Pool, database: Db) -> Result<bool> {
+        let moved = self.records.has_move_from(&self.cell, from, database).await?;
+        let attached = !moved && self.attached_from(from, database).await?;
+        Ok(asked_dues_step::departure(moved, attached))
+    }
+
+    async fn ended_here(&self, database: Db) -> Result<bool> {
+        Ok(self.observe(database).await?.is_some_and(|observed| {
+            asked_dues_step::local_end(
+                observed.head.pool.name.as_str() == self.pool.as_str(), matches!(observed.head.value, Head::End { .. }),
+            )
+        }))
     }
 
     /// Whether the disposal of `database`, which ended here, took its birth record, the last one. Nothing of it is owed then.
     async fn disposed(&self, database: Db) -> Result<bool> {
-        let ended = self.observe(database).await?.is_some_and(|observed| {
-            observed.head.pool.name.as_str() == self.pool.as_str() && matches!(observed.head.value, Head::End { .. })
-        });
-        Ok(ended && !self.has_birth(database).await?)
+        let ended = self.ended_here(database).await?;
+        let birth = if ended { Some(self.has_birth(database).await?) } else { None };
+        Ok(asked_dues_step::disposed(birth))
     }
 
     async fn has_birth(&self, database: Db) -> Result<bool> {
@@ -78,21 +99,29 @@ impl Seats {
 
     async fn same_family(&self, asker: Db, database: Db) -> Result<bool> {
         let store = self.databases.opener().store();
-        Ok(lineage_secrets::lineage_of(store.as_ref(), asker.0).await? == lineage_secrets::lineage_of(store.as_ref(), database.0).await?)
+        let first = lineage_secrets::lineage_of(store.as_ref(), asker.0).await?;
+        let second = lineage_secrets::lineage_of(store.as_ref(), database.0).await?;
+        Ok(asked_dues_step::same_founder(first.as_u128(), second.as_u128()))
     }
 
     /// Whether `member` is a relative of `issuer`, or ended and was disposed of, so that its family is no longer known. The
     /// review of such a one finds nothing left and records that.
     async fn reviewable(&self, member: Db, issuer: Db) -> Result<bool> {
-        if self.has_birth(member).await? { return self.same_family(member, issuer).await; }
-        Ok(self.observe(member).await?.is_some_and(|observed| matches!(observed.head.value, Head::End { .. })))
+        let evidence = if self.has_birth(member).await? {
+            asked_dues_step::Review::Family(self.same_family(member, issuer).await?)
+        } else {
+            asked_dues_step::Review::WithoutBirth(self.observe(member).await?.map(|observed| matches!(observed.head.value, Head::End { .. })))
+        };
+        Ok(asked_dues_step::reviewable(evidence))
     }
 
     /// Whether `from` prepared the fork `database` and gave it to another pool. The route of such a fork begins in the pool
     /// that attached it, so no move of the route says where it came from.
     async fn attached_from(&self, from: &Pool, database: Db) -> Result<bool> {
         Ok(self.records.fork_disposition(from, database).await?.is_some_and(|row| {
-            matches!(row.value, ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. })
+            asked_dues_step::attachment(
+                matches!(&row.value, ForkDisposition::Attaching { .. }), matches!(&row.value, ForkDisposition::Attached { .. }),
+            )
         }))
     }
 

@@ -5,6 +5,11 @@
 //! `terminal/<cell>/<db>` supplies historical evidence to retained reads and disposal.
 //! The terminal register port opens that record. After proven disposal it forgets the record and its `terminal-seal/<cell>/<db>`.
 
+#[path = "terminal_register_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_register_step;
+use terminal_register_step as step;
+
 use logkeeper_contract::{EndCause, Head};
 use rtdb_blob::RegisterSpace;
 use rtdb_store::register::{
@@ -21,7 +26,7 @@ const TERMINAL_REGISTER_FORMAT: u32 = 6;
 pub const FORMAT: u32 = 1;
 
 pub fn component(what: &str, value: &str) -> Result<()> {
-    if value.contains('/') {
+    if !step::single_component(value.as_bytes()) {
         return Err(Anomaly::from_code(rtdb_store::errors::KEY, format!("A {what} cannot contain '/'")));
     }
     check_component(value)
@@ -32,10 +37,10 @@ pub async fn read<T: DeserializeOwned>(store: &RegisterStore, key: &str) -> Resu
 }
 
 pub async fn read_at<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
-    match store.get_tagged(key).await? {
-        None => Ok(None),
-        Some((bytes, tag)) => Ok(Some(Tagged { value: decode_envelope(format, &bytes)?, tag })),
-    }
+    let record = store.get_tagged(key).await?.map(|(bytes, tag)| {
+        decode_envelope(format, &bytes).map(|value| Tagged { value, tag })
+    });
+    step::decoded(record)
 }
 
 /// Where a record of this module's format stands, for [`RegisterStore::exchange`]. A disposal may delete such a record, so a
@@ -97,12 +102,16 @@ pub enum TerminalCause {
 
 impl TerminalDecision {
     pub fn successor(successor: Db, expected: TerminalCut, capture_digest: [u8; 32]) -> Self {
-        Self { cause: TerminalCause::Successor(successor), expected, capture_digest, retain_for: 0 }
+        let (successor, expected, capture_digest, retain_for) = step::successor_terms(successor, expected, capture_digest);
+        Self { cause: TerminalCause::Successor(successor), expected, capture_digest, retain_for }
     }
 
     pub fn memo(&self) -> Option<TerminalMemo> {
-        let TerminalCause::Successor(successor) = &self.cause else { return None };
-        Some(TerminalMemo { successor: successor.0, capture_digest: self.capture_digest })
+        let next = match &self.cause {
+            TerminalCause::Successor(db) => Some(db.0),
+            TerminalCause::Split { .. } => None,
+        };
+        step::memo_parts(next, self.capture_digest).map(|(successor, capture_digest)| TerminalMemo { successor, capture_digest })
     }
 
     /// Whether `head` is the end that this decision asked for. A successor continues the log position that it expects.
@@ -198,27 +207,32 @@ pub struct TerminalRegisters<'a> {
 const TERMINALS: RemovableRoot = RemovableRoot::new("terminal/");
 const TERMINAL_SEALS: RemovableRoot = RemovableRoot::new("terminal-seal/");
 
+fn register_key(cell: &Cell, db: Db, seal: bool) -> Result<String> {
+    component("cell", cell.as_str())?;
+    let root = step::key_root(seal, "terminal", "terminal-seal");
+    Ok(format!("{root}/{cell}/{db}"))
+}
+
 impl TerminalRegisters<'_> {
     pub fn terminal_key(cell: &Cell, db: Db) -> Result<String> {
-        component("cell", cell.as_str())?;
-        Ok(format!("terminal/{cell}/{db}"))
+        register_key(cell, db, false)
     }
 
     /// `db`'s historical terminal register and its recorded retention terms.
     pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<ScopedTerminalRecord>>> {
         let record = read_at::<ScopedTerminalRecord>(self.store, &Self::terminal_key(cell, db)?, TERMINAL_REGISTER_FORMAT).await?;
-        if let Some(record) = &record { record.value.check_retention()?; }
-        Ok(record)
+        let Some(record) = record else { return Ok(None); };
+        let check = record.value.check_retention();
+        step::checked_record(record, check)
     }
 
     /// The drop `db`'s terminal register records, read now; `None` unless it records one.
     pub async fn terminal_dropped(&self, cell: &Cell, db: Db) -> Result<Option<TerminalDropped>> {
-        Ok(self.terminal(cell, db).await?.and_then(|record| record.value.dropped()))
+        Ok(step::drop_witness(self.terminal(cell, db).await?.map(|record| record.value.dropped())))
     }
 
     pub fn terminal_seal_key(cell: &Cell, db: Db) -> Result<String> {
-        component("cell", cell.as_str())?;
-        Ok(format!("terminal-seal/{cell}/{db}"))
+        register_key(cell, db, true)
     }
 
     pub async fn forget_decision(&self, cell: &Cell, db: Db) -> Result<()> {

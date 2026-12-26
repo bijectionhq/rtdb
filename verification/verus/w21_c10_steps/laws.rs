@@ -1,0 +1,81 @@
+//! Composition laws for admission, representation, forwarding and sample differences.
+
+use crate::{raw_cell_step as cell, total_step as total, verdict_step as binding};
+use vstd::prelude::*;
+
+verus! {
+
+proof fn a_planar_input_cannot_run_a_projection(rule: space::SpaceRule, ground: bool)
+    requires space::planar(rule), ground,
+    ensures
+        space::height_ok(rule, false),
+        space::plane_ok(false, ground),
+        !space::plane_ok(true, ground),
+{
+}
+
+proof fn a_mask_hides_both_bit_values()
+    ensures cell::visible(false, Some(false)) == cell::visible(true, Some(false)),
+{
+}
+
+proof fn every_signed_cell_fits_the_final_total(value: u64, sign: int, clamp: bool)
+    requires 1 <= sign <= 9223372036854775808, (value as int) < 2 * sign,
+    ensures
+        i64::MIN <= cell::signed_value(value as int, sign) <= i64::MAX,
+        total::observed(Some(cell::signed_value(value as int, sign) as i128), clamp, false)
+            == Some(cell::signed_value(value as int, sign) as i128),
+{
+}
+
+proof fn pending_carries_stay_outside_the_window(a: i64, b: i64, until: i64)
+    requires !total::admitted_at(a, until), !total::admitted_at(b, until),
+    ensures
+        !total::admitted_at(total::earliest(Some(a), b), until),
+        total::earliest(Some(a), b) == total::earliest(Some(b), a),
+{
+}
+
+proof fn overflow_is_resolved_only_at_observation(negative: bool)
+    ensures
+        total::observed(None, false, negative) is None,
+        total::observed(None, true, negative) == Some(total::limit(negative)),
+{
+}
+
+proof fn a_timely_issue_replaces_exactly_the_old_attachment(attach: bool, creates: bool, attached: bool)
+    requires binding::issuing(attach, creates),
+    ensures
+        binding::effect(attach, creates, attached, true) == Some(binding::Effect::Bind(attached)),
+        binding::effect(attach, creates, attached, false) is None,
+{
+}
+
+proof fn a_repeated_attachment_writes_nothing(creates: bool, in_time: bool)
+    ensures
+        !binding::issuing(true, creates),
+        binding::effect(true, creates, true, in_time) == Some(binding::Effect::Keep),
+{
+}
+
+proof fn an_answer_belongs_to_only_one_request_kind<A, R, E>(reply: pool::Reply<A, R, E>, not_here: bool)
+    requires !(reply is Refused),
+    ensures pool::act_result(reply, not_here) is None || pool::read_result(reply) is None,
+{
+}
+
+proof fn only_an_act_retries_a_writer_seat_loss<A, R, E>(error: E)
+    ensures
+        pool::act_result(pool::Reply::<A, R, E>::Refused(error), true) == Some(Ok(pool::Sent::NotHere(error))),
+        pool::read_result(pool::Reply::<A, R, E>::Refused(error)) == Some(Err(error)),
+{
+}
+
+proof fn a_busy_counter_reset_cannot_inflate_usage(old_busy: u64, old_total: u64, busy: u64, total: u64, sample: Option<(u64, u64)>)
+    requires cpu::measured(old_busy, old_total, busy, total, sample), busy <= old_busy, total > old_total,
+    ensures sample == Some((0u64, (total - old_total) as u64)),
+{
+    match sample { Some(_) => {}, None => {} }
+}
+
+}

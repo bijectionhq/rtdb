@@ -1,15 +1,29 @@
 use std::sync::Arc;
-use arrow_flight::{FlightData, PutResult, sql::{Command, CommandStatementIngest, CommandStatementUpdate, DoPutUpdateResult}};
+use arrow_flight::{FlightData, PutResult, sql::{Command, CommandPreparedStatementQuery, CommandPreparedStatementUpdate, CommandStatementIngest, CommandStatementUpdate, DoPutUpdateResult}};
 use prost::Message;
 use rtdb_columnar::{FundedBatch, arguments::{ARGUMENT_ROWS, require_one_row}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_session::{IngestDocuments, PreparedSql, PutDocuments, UploadedSqlArguments};
+use rtdb_session::{IngestDocuments, PreparedSql, PutDocuments, UploadedSqlArguments, session::Session};
 use rtdb_value::{ending::WriteState, error::Anomaly, id::TableRef};
 use tonic::{Response, Status, Streaming};
 use rtdb_grpc::status::{after_committed_rows, cancelled, invalid, flight_unsupported as unsupported, with_write};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
 use crate::{service::{Call, Output, Service, command, result_stream}, ticket::FlightReadHints};
+
+#[path = "upload_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod upload_step;
+
+use upload_step::{acknowledged, binds_nothing, command_charge, is_foreign_catalog, loses_arguments, names_charge, query_charge, replaces_kept, rows_to_admit, shared_charge, total_rows, transport_charge};
+
+/// The reply to a command: at most one count of rows.
+type Acknowledgement = Vec<Result<PutResult, Status>>;
+
+/// A size that `upload_step` answers, refused where no length holds it.
+fn allocation(bytes: Option<usize>) -> Result<usize, Status> {
+    bytes.ok_or_else(|| invalid("Flight allocation size overflow"))
+}
 
 struct UploadFrame {
     data: FlightData,
@@ -18,7 +32,7 @@ struct UploadFrame {
 
 impl UploadFrame {
     fn admit(data: FlightData, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
-        let transport = memory.reserve(wire::add(data.encoded_len(), 8192)?).map_err(status)?;
+        let transport = memory.reserve(allocation(transport_charge(data.encoded_len()))?).map_err(status)?;
         Ok(Self { data, _transport: transport })
     }
 
@@ -29,7 +43,7 @@ impl UploadFrame {
 }
 
 fn decode_upload_command(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, Command), Status> {
-    let charge = memory.reserve(wire::add(wire::mul(bytes.len(), 32)?, 8192)?).map_err(status)?;
+    let charge = memory.reserve(allocation(command_charge(bytes.len()))?).map_err(status)?;
     Ok((charge, command(bytes)?))
 }
 
@@ -57,7 +71,7 @@ impl Upload {
     async fn all_arguments(&mut self) -> Result<Option<UploadedSqlArguments>, Status> {
         let mut arguments: Option<UploadedSqlArguments> = None;
         while let Some(batch) = self.next().await? {
-            if batch.as_record_batch().num_columns() == 0 { return Ok(None); }
+            if binds_nothing(batch.as_record_batch().num_columns()) { return Ok(None); }
             let next = UploadedSqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?;
             match &mut arguments { Some(arguments) => arguments.append(next).map_err(status)?, None => arguments = Some(next) }
         }
@@ -73,108 +87,138 @@ impl Upload {
     async fn query_arguments(&mut self, writes: bool) -> Result<Option<FundedBatch>, Status> {
         let mut kept: Option<FundedBatch> = None;
         while let Some(batch) = self.next().await? {
-            if batch.num_columns() == 0 { return Ok(None); }
+            if binds_nothing(batch.num_columns()) { return Ok(None); }
             let held = kept.as_ref().map_or(0, FundedBatch::num_rows);
-            if writes && held != 0 && batch.num_rows() != 0 {
+            if loses_arguments(writes, held, batch.num_rows()) {
                 return Err(status(Anomaly::from_code(
                     ARGUMENT_ROWS,
                     "A prepared statement that GetFlightInfo runs takes its arguments in one Arrow batch; DoPut with CommandPreparedStatementUpdate takes several",
                 )));
             }
-            if !writes && batch.num_rows() != 0 { require_one_row(held.saturating_add(batch.num_rows())).map_err(status)?; }
-            if held == 0 { kept = Some(batch); }
+            if let Some(rows) = rows_to_admit(writes, held, batch.num_rows()) { require_one_row(rows).map_err(status)?; }
+            if replaces_kept(held) { kept = Some(batch); }
         }
         Ok(kept.or_else(|| self.decoder.empty_batch()))
     }
 }
 impl Service {
-    pub(crate) async fn upload(&self, call: Call, hints: FlightReadHints, mut input: Streaming<FlightData>) -> Result<Response<Output<PutResult>>, Status> {
+    pub(crate) async fn upload(&self, call: Call, hints: FlightReadHints, input: Streaming<FlightData>) -> Result<Response<Output<PutResult>>, Status> {
         // The rows of the batches that a bulk load outside a transaction has committed.
         let mut committed = None;
-        let work = async {
-            let first = input.message().await?.ok_or_else(|| invalid("Flight upload has no command"))?;
-            let first = UploadFrame::admit(first, self.memory())?;
-            let bytes = first.command_bytes()?;
-            let command_bytes = bytes.len();
-            let (mut charge, command) = decode_upload_command(bytes, call.memory())?;
-            // The hints of a query have no effect on a write. A query that only uploads its arguments may carry them.
-            if !matches!(command, Command::CommandPreparedStatementQuery(_)) { hints.reject_for_dml()?; }
-            let mut upload = Upload { input, first: Some(first), decoder: wire::Decoder::new(Arc::clone(self.memory())), service: self.clone() };
-            match command {
-                Command::CommandStatementUpdate(CommandStatementUpdate { query, transaction_id }) => {
-                    self.require_writable()?;
-                    drop(upload.first.take());
-                    let retained = wire::add(128, query.capacity())?;
-                    let grant = owned(&mut charge)?;
-                    // A decoded transaction ID can share the protobuf Any payload's backing.
-                    grant.settle_to(wire::add(retained, transaction_id.as_ref().map_or(0, |_| command_bytes))?).map_err(status)?;
-                    let connection = self.tx_or_session(&call, transaction_id.as_ref()).await?;
-                    drop(transaction_id);
-                    grant.settle_to(retained).map_err(status)?;
-                    Box::pin(self.execute_update(&connection, &query, None)).await?; Ok(update_ack(-1))
-                }
-                Command::CommandPreparedStatementQuery(command) => {
-                    let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
-                    drop(command);
-                    drop(charge);
-                    let params = upload.query_arguments(prepared.plan.as_ref().is_some_and(PreparedSql::is_dml)).await?
-                        .map(|batch| wire::BoundParameters::new(batch, self.memory())).transpose()?;
-                    *prepared.params() = params; Ok(Vec::new())
-                }
-                Command::CommandPreparedStatementUpdate(command) => {
-                    self.require_writable()?;
-                    let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
-                    drop(command);
-                    drop(charge);
-                    let arguments = upload.all_arguments().await?;
-                    let connection = self.scoped(&call, &prepared.scope).await?;
-                    Box::pin(self.execute_prepared_upload(&connection, &prepared.sql, prepared.plan.as_ref(), arguments)).await?;
-                    Ok(update_ack(-1))
-                }
-                Command::CommandStatementIngest(mut command) => {
-                    self.require_writable()?;
-                    validate_ingest(&command, &call.database)?;
-                    let (schema, table) = (command.schema.take(), std::mem::take(&mut command.table));
-                    let transaction_id = command.transaction_id.take();
-                    drop(command);
-                    let retained = wire::add(128, wire::mul(wire::add(schema.as_ref().map_or(0, String::capacity), table.capacity())?, 2)?)?;
-                    let grant = owned(&mut charge)?;
-                    grant.settle_to(wire::add(retained, transaction_id.as_ref().map_or(0, |_| command_bytes))?).map_err(status)?;
-                    let connection = self.tx_or_session(&call, transaction_id.as_ref()).await?;
-                    drop(transaction_id);
-                    grant.settle_to(retained).map_err(status)?;
-                    let mut native = connection.borrow().await?;
-                    let schema = schema.unwrap_or_else(|| rtdb_session::written_schema(native.state().settings().search_path()).to_owned());
-                    grant.settle_to(wire::add(128, wire::mul(wire::add(schema.capacity(), table.capacity())?, 2)?)?).map_err(status)?;
-                    let table = TableRef::new(schema, table);
-                    // Outside a transaction every batch commits by itself.
-                    let mut rows = 0u64;
-                    while let Some(batch) = upload.next().await? {
-                        rows = rows.checked_add(batch.as_record_batch().num_rows() as u64).ok_or_else(|| invalid("Flight upload has too many rows"))?;
-                        let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
-                        let operation = PutDocuments::arrow(table.clone(), documents);
-                        if rtdb_effects::buggify!("flight_sql::delay_ingest_batch") {
-                            rtdb_effects::yield_now().await;
-                        }
-                        if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)? {
-                            if let Some(error) = result.error() { return Err(status(error.clone())); }
-                            committed = Some(rows);
-                        }
-                    }
-                    Ok(update_ack(i64::try_from(rows).unwrap_or(-1)))
-                }
-                _ => Err(unsupported()),
-            }
-        };
+        let work = self.run_upload(&call, hints, input, &mut committed);
         let result = call.cancellation.run_until_cancelled(work).await.ok_or_else(|| with_write(cancelled(), WriteState::MaybeHeld)).and_then(|result| result);
         let result = result.map_err(|error| call.error(match committed { Some(rows) => after_committed_rows(error, rows), None => error }))?;
         result_stream(call, result)
+    }
+
+    async fn run_upload(
+        &self, call: &Call, hints: FlightReadHints, mut input: Streaming<FlightData>, committed: &mut Option<u64>,
+    ) -> Result<Acknowledgement, Status> {
+        let first = input.message().await?.ok_or_else(|| invalid("Flight upload has no command"))?;
+        let first = UploadFrame::admit(first, self.memory())?;
+        let bytes = first.command_bytes()?;
+        let command_bytes = bytes.len();
+        let (charge, command) = decode_upload_command(bytes, call.memory())?;
+        // The hints of a query have no effect on a write. A query that only uploads its arguments may carry them.
+        if !matches!(command, Command::CommandPreparedStatementQuery(_)) { hints.reject_for_dml()?; }
+        let upload = Upload { input, first: Some(first), decoder: wire::Decoder::new(Arc::clone(self.memory())), service: self.clone() };
+        match command {
+            Command::CommandStatementUpdate(command) => self.upload_statement(call, upload, charge, command_bytes, command).await,
+            Command::CommandPreparedStatementQuery(command) => self.upload_query_arguments(call, upload, charge, command).await,
+            Command::CommandPreparedStatementUpdate(command) => self.upload_prepared_update(call, upload, charge, command).await,
+            Command::CommandStatementIngest(command) => self.upload_ingest(call, upload, charge, command_bytes, command, committed).await,
+            _ => Err(unsupported()),
+        }
+    }
+
+    async fn upload_statement(
+        &self, call: &Call, mut upload: Upload, mut charge: Arc<MemoryReservation>, command_bytes: usize, command: CommandStatementUpdate,
+    ) -> Result<Acknowledgement, Status> {
+        let CommandStatementUpdate { query, transaction_id } = command;
+        self.require_writable()?;
+        drop(upload.first.take());
+        let retained = allocation(query_charge(query.capacity()))?;
+        let grant = owned(&mut charge)?;
+        // A decoded transaction ID can share the protobuf Any payload's backing.
+        grant.settle_to(allocation(shared_charge(retained, transaction_id.is_some(), command_bytes))?).map_err(status)?;
+        let connection = self.tx_or_session(call, transaction_id.as_ref()).await?;
+        drop(transaction_id);
+        grant.settle_to(retained).map_err(status)?;
+        Box::pin(self.execute_update(&connection, &query, None)).await?;
+        Ok(update_ack(-1))
+    }
+
+    async fn upload_query_arguments(
+        &self, call: &Call, mut upload: Upload, charge: Arc<MemoryReservation>, command: CommandPreparedStatementQuery,
+    ) -> Result<Acknowledgement, Status> {
+        let prepared = self.prepared(call, &command.prepared_statement_handle)?;
+        drop(command);
+        drop(charge);
+        let params = upload.query_arguments(prepared.plan.as_ref().is_some_and(PreparedSql::is_dml)).await?
+            .map(|batch| wire::BoundParameters::new(batch, self.memory())).transpose()?;
+        *prepared.params() = params;
+        Ok(Vec::new())
+    }
+
+    async fn upload_prepared_update(
+        &self, call: &Call, mut upload: Upload, charge: Arc<MemoryReservation>, command: CommandPreparedStatementUpdate,
+    ) -> Result<Acknowledgement, Status> {
+        self.require_writable()?;
+        let prepared = self.prepared(call, &command.prepared_statement_handle)?;
+        drop(command);
+        drop(charge);
+        let arguments = upload.all_arguments().await?;
+        let connection = self.scoped(call, &prepared.scope).await?;
+        Box::pin(self.execute_prepared_upload(&connection, &prepared.sql, prepared.plan.as_ref(), arguments)).await?;
+        Ok(update_ack(-1))
+    }
+
+    async fn upload_ingest(
+        &self, call: &Call, mut upload: Upload, mut charge: Arc<MemoryReservation>, command_bytes: usize,
+        mut command: CommandStatementIngest, committed: &mut Option<u64>,
+    ) -> Result<Acknowledgement, Status> {
+        self.require_writable()?;
+        validate_ingest(&command, &call.database)?;
+        let (schema, table) = (command.schema.take(), std::mem::take(&mut command.table));
+        let transaction_id = command.transaction_id.take();
+        drop(command);
+        let retained = allocation(names_charge(schema.as_ref().map_or(0, String::capacity), table.capacity()))?;
+        let grant = owned(&mut charge)?;
+        grant.settle_to(allocation(shared_charge(retained, transaction_id.is_some(), command_bytes))?).map_err(status)?;
+        let connection = self.tx_or_session(call, transaction_id.as_ref()).await?;
+        drop(transaction_id);
+        grant.settle_to(retained).map_err(status)?;
+        let mut native = connection.borrow().await?;
+        let schema = schema.unwrap_or_else(|| rtdb_session::written_schema(native.state().settings().search_path()).to_owned());
+        grant.settle_to(allocation(names_charge(schema.capacity(), table.capacity()))?).map_err(status)?;
+        let rows = self.ingest_batches(&mut native, &mut upload, &TableRef::new(schema, table), committed).await?;
+        Ok(update_ack(acknowledged(rows)))
+    }
+
+    /// Writes each batch of a bulk load and answers the rows of all. Outside a transaction every batch commits by itself.
+    async fn ingest_batches(
+        &self, native: &mut Session, upload: &mut Upload, table: &TableRef, committed: &mut Option<u64>,
+    ) -> Result<u64, Status> {
+        let mut rows = 0u64;
+        while let Some(batch) = upload.next().await? {
+            rows = total_rows(rows, batch.as_record_batch().num_rows() as u64).ok_or_else(|| invalid("Flight upload has too many rows"))?;
+            let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
+            let operation = PutDocuments::arrow(table.clone(), documents);
+            if rtdb_effects::buggify!("flight_sql::delay_ingest_batch") {
+                rtdb_effects::yield_now().await;
+            }
+            if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)? {
+                if let Some(error) = result.error() { return Err(status(error.clone())); }
+                *committed = Some(rows);
+            }
+        }
+        Ok(rows)
     }
 }
 
 #[test]
 fn a_large_upload_header_uses_transport_bytes_without_inflating_the_command_grant() {
-    use arrow_flight::{FlightDescriptor, sql::{CommandPreparedStatementQuery, ProstMessageExt}};
+    use arrow_flight::{FlightDescriptor, sql::ProstMessageExt};
     use bytes::Bytes;
 
     let handle = Bytes::from_static(b"prepared");
@@ -201,10 +245,10 @@ fn a_large_upload_header_uses_transport_bytes_without_inflating_the_command_gran
 }
 
 /// -1 is a count that is not known. A SQL write does not tell the rows that it touched.
-fn update_ack(record_count: i64) -> Vec<Result<PutResult, Status>> { vec![Ok(PutResult { app_metadata: DoPutUpdateResult { record_count }.encode_to_vec().into() })] }
+fn update_ack(record_count: i64) -> Acknowledgement { vec![Ok(PutResult { app_metadata: DoPutUpdateResult { record_count }.encode_to_vec().into() })] }
 fn validate_ingest(command: &CommandStatementIngest, database: &str) -> Result<crate::ingest::IngestMode, Status> {
     let mode = crate::ingest::IngestMode::from_options(command.table_definition_options)?;
-    if let Some(catalog) = command.catalog.as_deref().filter(|catalog| !catalog.is_empty() && *catalog != database) {
+    if let Some(catalog) = command.catalog.as_deref().filter(|catalog| is_foreign_catalog(catalog.is_empty(), *catalog == database)) {
         return Err(invalid(format!("Bulk ingest catalog must match the connection catalog (got '{catalog}', connection '{database}')")));
     }
     if command.table.contains('.') {

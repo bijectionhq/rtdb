@@ -1,3 +1,7 @@
+#[path = "terminal_segments_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_segments_step;
+
 use logkeeper_contract::{
     DbRef, EndCause, EndedKeys, Head, Lsn, Member, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef,
 };
@@ -25,7 +29,10 @@ impl EndedLog {
 /// Whether a keeper set leaves a segment undescribed. Silence counts, and it is never evidence that the segment was
 /// dropped: an ended log's keys are deleted by name, and a live log only reports the gap.
 pub(super) fn undescribed(refusal: &Refusal) -> bool {
-    matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. } | Refusal::Unreachable)
+    terminal_segments_step::no_description(
+        matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }),
+        matches!(refusal, Refusal::Lapsed | Refusal::Unreachable),
+    )
 }
 
 /// One local extent reached from the checked terminal head.
@@ -47,19 +54,22 @@ impl TerminalSegment {
         match &self.link { LocalLink::Opened(segment) => segment.db(), LocalLink::Named { db, .. } => db }
     }
 
-    pub fn id(&self) -> SegmentId {
-        match &self.link { LocalLink::Opened(segment) => segment.id, LocalLink::Named { id, .. } => *id }
+    fn evidence(&self) -> terminal_segments_step::Evidence<&SegmentRef> {
+        match &self.link {
+            LocalLink::Opened(segment) => terminal_segments_step::observed(segment, segment.id.0, segment.genesis.base.0),
+            LocalLink::Named { id, base, .. } => terminal_segments_step::named(id.0, base.0),
+        }
     }
 
-    pub fn base(&self) -> Lsn {
-        match &self.link { LocalLink::Opened(segment) => segment.genesis.base, LocalLink::Named { base, .. } => *base }
-    }
+    pub fn id(&self) -> SegmentId { SegmentId(terminal_segments_step::identity(self.evidence())) }
+
+    pub fn base(&self) -> Lsn { Lsn(terminal_segments_step::start(self.evidence())) }
 
     pub fn end(&self) -> Lsn { self.end }
 
     /// The segment, when a keeper still answered for its genesis.
     pub fn opened(&self) -> Option<&SegmentRef> {
-        match &self.link { LocalLink::Opened(segment) => Some(segment), LocalLink::Named { .. } => None }
+        terminal_segments_step::genesis(self.evidence())
     }
 
     /// The segment and the keepers that may store its bytes.
@@ -177,13 +187,18 @@ impl DatabaseLog {
 
     async fn describe_terminal_segment(&self, header: &SegmentHeader) -> ReadResult<LocalLink> {
         match self.segments.genesis(&header.db, header.id(), &header.members).await {
-            Ok(segment) if segment.genesis.header() == *header => Ok(LocalLink::Opened(segment)),
-            Ok(_) => Err(Refusal::Corrupted),
-            Err(refusal) if undescribed(&refusal) => Ok(LocalLink::Named {
-                db: header.db.clone(), id: header.id(), members: header.members.clone(), base: header.base,
-                issued_by_ms: header.issued_ms(),
-            }),
-            Err(error) => Err(error),
+            Ok(segment) => {
+                let matches = segment.genesis.header() == *header;
+                terminal_segments_step::checked(segment, matches).map(LocalLink::Opened).ok_or(Refusal::Corrupted)
+            }
+            Err(error) => {
+                let missing = undescribed(&error);
+                terminal_segments_step::fallback(error, missing)?;
+                Ok(LocalLink::Named {
+                    db: header.db.clone(), id: header.id(), members: header.members.clone(), base: header.base,
+                    issued_by_ms: header.issued_ms(),
+                })
+            }
         }
     }
 }

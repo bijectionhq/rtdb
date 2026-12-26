@@ -14,6 +14,11 @@ use tonic::Status;
 use super::{CellOperatorService, OperatorReads, not_applied, told};
 use crate::protocol::status::WriteStatus;
 
+#[path = "fence_rebuild_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_rebuild_step;
+use fence_rebuild_step as step;
+
 const MAX_CALLER_LABEL: usize = 256;
 
 impl CellOperatorService {
@@ -39,7 +44,7 @@ impl CellOperatorService {
         let (rebuild, database, order) = told(|| {
             let rebuild = rebuild_id(&body.rebuild_id)?;
             let database = database_id(&body.database_id)?;
-            if body.caller_label.is_empty() || body.caller_label.len() > MAX_CALLER_LABEL {
+            if !step::caller_label(body.caller_label.len(), MAX_CALLER_LABEL) {
                 return Err(invalid_request_status("A census disposal names a caller label of 1 to 256 bytes"));
             }
             Ok((rebuild, database, census_drop(body.frozen_writer_epoch, body.holds)?))
@@ -55,7 +60,7 @@ impl OperatorReads<'_> {
         &self, operator: OperatorActor, body: proto::ReadFenceRebuildRequest,
     ) -> Result<proto::FenceRebuildReply, Status> {
         let rebuild = rebuild_id(&body.rebuild_id)?;
-        let after = (!body.after_database_id.is_empty()).then(|| database_id(&body.after_database_id)).transpose()?;
+        let after = step::has_cursor(body.after_database_id.len()).then(|| database_id(&body.after_database_id)).transpose()?;
         let limit = page_limit(body.limit)?;
         let page = self.fence_rebuild(operator, rebuild, after, limit).await.map_err(not_applied)?;
         Ok(rebuild_reply(page, None))
@@ -66,22 +71,21 @@ impl OperatorReads<'_> {
 fn census_drop(
     frozen_writer_epoch: u64, holds: Option<rtdb_wire::admission::v1::HoldDecision>,
 ) -> Result<Option<CensusDrop>, Status> {
-    match (std::num::NonZeroU64::new(frozen_writer_epoch), holds) {
-        (None, None) => Ok(None),
-        (Some(writer_epoch), Some(holds)) => {
-            Ok(Some(CensusDrop { writer_epoch, holds: crate::protocol::decode::cell::hold_decision(Some(holds))? }))
-        }
-        _ => Err(invalid_request_status("A hold decision and the frozen writer epoch it was taken over come together")),
-    }
+    let unpaired = || invalid_request_status("A hold decision and the frozen writer epoch it was taken over come together");
+    if !step::valid_drop(frozen_writer_epoch, holds.is_some()) { return Err(unpaired()); }
+    holds.map(|holds| {
+        let writer_epoch = std::num::NonZeroU64::new(frozen_writer_epoch).ok_or_else(unpaired)?;
+        Ok(CensusDrop { writer_epoch, holds: crate::protocol::decode::cell::hold_decision(Some(holds))? })
+    }).transpose()
 }
 
 fn rebuild_id(wire: &[u8]) -> Result<uuid::Uuid, Status> {
-    uuid::Uuid::from_slice(wire).ok().filter(|id| !id.is_nil())
+    uuid::Uuid::from_slice(wire).ok().filter(|id| step::named_rebuild(id.as_u128()))
         .ok_or_else(|| invalid_request_status("A fence rebuild names a nonzero 16-byte rebuild id"))
 }
 
 fn database_id(wire: &[u8]) -> Result<DatabaseId, Status> {
-    <[u8; 16]>::try_from(wire).ok().map(DatabaseId).filter(|id| id.0 != [0; 16])
+    <[u8; 16]>::try_from(wire).ok().map(DatabaseId).filter(|id| step::named_database(u128::from_be_bytes(id.0)))
         .ok_or_else(|| invalid_request_status("A census member is a nonzero 16-byte database id"))
 }
 
@@ -91,10 +95,11 @@ fn page_limit(wire: u32) -> Result<usize, Status> {
 }
 
 fn rebuild_reply(page: CensusPage, stamp: Option<&LineageStamp>) -> proto::FenceRebuildReply {
-    let (census_state, member_count, frozen_at_millis) = match page.state {
-        CensusState::Taking => (proto::FenceCensusState::Taking, 0, 0),
-        CensusState::Frozen { members, taken_at_millis } => (proto::FenceCensusState::Frozen, members, taken_at_millis),
+    let (census_state, totals) = match page.state {
+        CensusState::Taking => (proto::FenceCensusState::Taking, None),
+        CensusState::Frozen { members, taken_at_millis } => (proto::FenceCensusState::Frozen, Some((members, taken_at_millis))),
     };
+    let (member_count, frozen_at_millis) = step::census_totals(totals);
     proto::FenceRebuildReply {
         rebuild_id: page.identity.rebuild.as_bytes().to_vec(),
         fence_actor: crate::protocol::fences::actor_to_wire(page.identity.actor).to_vec(),
@@ -119,26 +124,30 @@ fn member_end(end: MemberEnd) -> proto::FenceMemberEnd {
     proto::FenceMemberEnd { kind: kind as i32, successor_database_id }
 }
 
-fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
+fn member_standing(standing: &MemberStanding) -> (proto::FenceMemberStanding, String, Option<u64>) {
     use proto::FenceMemberStanding as Standing;
 
-    let (standing, pool, writer_epoch) = match &member.standing {
-        MemberStanding::Routed { pool, writer_epoch } => (Standing::Routed, pool.as_str().to_owned(), *writer_epoch),
-        MemberStanding::Unrouted { pool, writer_epoch } => (Standing::Unrouted, pool.as_str().to_owned(), *writer_epoch),
-        MemberStanding::Unborn => (Standing::Unborn, String::new(), 0),
-        MemberStanding::Ended { pool } => (Standing::Ended, pool.as_str().to_owned(), 0),
-        MemberStanding::Damaged { pool } => (Standing::Damaged, pool.as_str().to_owned(), 0),
-    };
+    match standing {
+        MemberStanding::Routed { pool, writer_epoch } => (Standing::Routed, pool.as_str().to_owned(), Some(*writer_epoch)),
+        MemberStanding::Unrouted { pool, writer_epoch } => (Standing::Unrouted, pool.as_str().to_owned(), Some(*writer_epoch)),
+        MemberStanding::Unborn => (Standing::Unborn, String::new(), None),
+        MemberStanding::Ended { pool } => (Standing::Ended, pool.as_str().to_owned(), None),
+        MemberStanding::Damaged { pool } => (Standing::Damaged, pool.as_str().to_owned(), None),
+    }
+}
+
+fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
+    let (standing, pool, epoch) = member_standing(&member.standing);
     let frozen = match &member.disposal {
         MemberDisposal::Frozen(frozen) => Some(proto::FrozenFenceMember {
             writer_epoch: frozen.writer_epoch, frozen_at_millis: frozen.frozen_at_millis, fence_version: frozen.fence_version.0,
         }),
         _ => None,
     };
-    let (disposal, disposal_pending) = match &member.disposal {
-        MemberDisposal::Pending => (None, false),
-        MemberDisposal::Disposing { .. } | MemberDisposal::Frozen(_) => (None, true),
-        MemberDisposal::Disposed(receipt) => (Some(proto::FenceDisposalReceipt {
+    let disposal_pending = step::disposal_pending(matches!(&member.disposal, MemberDisposal::Disposing { .. }), frozen.is_some());
+    let disposal = match &member.disposal {
+        MemberDisposal::Pending | MemberDisposal::Disposing { .. } | MemberDisposal::Frozen(_) => None,
+        MemberDisposal::Disposed(receipt) => Some(proto::FenceDisposalReceipt {
             kind: match receipt.kind {
                 DisposalKind::Dropped => proto::FenceDisposalKind::Dropped,
                 DisposalKind::AlreadyEnded => proto::FenceDisposalKind::AlreadyEnded,
@@ -148,13 +157,13 @@ fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
             caller_label: receipt.caller_label.to_vec(),
             disposed_at_millis: receipt.disposed_at_millis,
             end: receipt.end.map(member_end),
-        }), false),
+        }),
     };
     proto::FenceCensusMember {
         database_id: member.database.0.to_vec(),
         standing: standing as i32,
         pool,
-        writer_epoch,
+        writer_epoch: step::member_epoch(epoch),
         ledger_ids: member.ledgers.iter().map(|ledger| ledger.0.to_vec()).collect(),
         disposal,
         disposal_pending,

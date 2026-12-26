@@ -1,0 +1,800 @@
+{
+  "summary": "Pure decisions for believed rows, text operators, local certificates, tuple predicates, pool envelopes and query executions.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
+    "rust/crates/eval/src/run/column/text.rs",
+    "rust/crates/identity/src/local.rs",
+    "rust/crates/typed/src/query/tuple_predicate.rs",
+    "rust/crates/cell-membership/src/pool_envelope.rs",
+    "rust/crates/query/src/execution.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::held_step::capped_product": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::grown_by": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::checks_prefix": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::next_check": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::leaves_older": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::earlier_settled": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::position_of": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::archive_floor": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::may_add": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::page_route": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::open_mode": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::held_step::newest_time": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::text_step::cell_text": "rust/crates/eval/src/run/column/text/text_step.rs",
+    "proof::text_step::joined_row": "rust/crates/eval/src/run/column/text/text_step.rs",
+    "proof::text_step::is_null_like": "rust/crates/eval/src/run/column/text/text_step.rs",
+    "proof::text_step::like_holds": "rust/crates/eval/src/run/column/text/text_step.rs",
+    "proof::text_step::lacks_statistics": "rust/crates/eval/src/run/column/text/text_step.rs",
+    "proof::text_step::both_text": "rust/crates/eval/src/run/column/text/text_step.rs",
+    "proof::text_step::like_row": "rust/crates/eval/src/run/column/text/text_step.rs",
+    "proof::text_step::error_act": "rust/crates/eval/src/run/column/text/text_step.rs",
+    "proof::local_step::leaf_holder": "rust/crates/identity/src/local/local_step.rs",
+    "proof::local_step::signs_certificates": "rust/crates/identity/src/local/local_step.rs",
+    "proof::local_step::signs_revocations": "rust/crates/identity/src/local/local_step.rs",
+    "proof::local_step::signs_handshakes": "rust/crates/identity/src/local/local_step.rs",
+    "proof::local_step::authenticates_client": "rust/crates/identity/src/local/local_step.rs",
+    "proof::local_step::authenticates_server": "rust/crates/identity/src/local/local_step.rs",
+    "proof::local_step::first_serial": "rust/crates/identity/src/local/local_step.rs",
+    "proof::local_step::root_window": "rust/crates/identity/src/local/local_step.rs",
+    "proof::predicate_step::within_depth": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+    "proof::predicate_step::counted": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+    "proof::predicate_step::within_terms": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+    "proof::predicate_step::nested_depth": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+    "proof::predicate_step::refuses_constant": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+    "proof::predicate_step::is_trivial": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+    "proof::predicate_step::keeps": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+    "proof::predicate_step::comparison_fails": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+    "proof::envelope_step::placeable_nodes": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::envelope_step::shows_placeable": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::envelope_step::counted": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::envelope_step::states_capacity": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::envelope_step::counts_sample": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::envelope_step::counts_grouping": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::envelope_step::lower_rate": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::envelope_step::lower_grouping": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::envelope_step::submits_per_second": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::envelope_step::unit_place": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+    "proof::execution_step::width_with": "rust/crates/query/src/execution/execution_step.rs",
+    "proof::execution_step::layout_bytes": "rust/crates/query/src/execution/execution_step.rs",
+    "proof::execution_step::slot_bytes": "rust/crates/query/src/execution/execution_step.rs",
+    "proof::execution_step::owned_bytes": "rust/crates/query/src/execution/execution_step.rs",
+    "proof::execution_step::enters_operator": "rust/crates/query/src/execution/execution_step.rs",
+    "proof::execution_step::page_rows": "rust/crates/query/src/execution/execution_step.rs",
+    "proof::execution_step::gives_no_list": "rust/crates/query/src/execution/execution_step.rs",
+    "proof::execution_step::packed_bytes": "rust/crates/query/src/execution/execution_step.rs",
+    "proof::laws::a_size_is_capped_only_where_it_has_no_address": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::an_open_row_has_the_least_position": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::each_check_looks_further": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::a_null_decides_before_the_right_operand": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::a_negated_like_is_the_other_answer": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::a_leaf_never_issues": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::no_count_comes_back_into_bounds": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::draining_never_adds_room": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::the_lowest_rate_ignores_the_order_of_nodes": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::one_submit_in_each_append_gives_the_rate": "verification/verus/w21_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c06_text_cell_text": {
+      "defect": "Reads one row past the end of an array.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "find": "    if row >= rows || !bare {",
+          "replace": "    if row > rows || !bare {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "function": "cell_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_text_joined_row": {
+      "defect": "Declines a row whose left operand is null.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "find": "(Some(false), _) => JoinedRow::Null,",
+          "replace": "(Some(false), _) => JoinedRow::Decline,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "function": "joined_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_text_is_null_like": {
+      "defect": "Skips an input that selects a payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "find": "    null_pattern && !selects_input\n",
+          "replace": "    null_pattern\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "function": "is_null_like",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_text_like_holds": {
+      "defect": "Answers NOT LIKE as LIKE.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "find": "    matched != negated\n",
+          "replace": "    matched\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "function": "like_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_text_lacks_statistics": {
+      "defect": "Refuses a null probe for want of statistics.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "find": "    probed && !admitted\n",
+          "replace": "    !admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "function": "lacks_statistics",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_text_both_text": {
+      "defect": "Takes a pattern of another type for text.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "find": "    input && pattern\n",
+          "replace": "    input\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "function": "both_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_text_like_row": {
+      "defect": "Judges a null operand by its type.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "find": "    if !present {\n        LikeRow::Null\n",
+          "replace": "    if !present {\n        LikeRow::Values\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "function": "like_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_text_error_act": {
+      "defect": "Takes every error for an absent operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "find": "    if !mismatch {\n        ErrorAct::Raise\n",
+          "replace": "    if !mismatch {\n        ErrorAct::Absent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/text/text_step.rs",
+          "function": "error_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_local_leaf_holder": {
+      "defect": "Certifies an operator as a process.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "-> Holder {\n    if process { Holder::Process } else { Holder::Operator }\n}\n\n/// Whether the key may sign certificates",
+          "replace": "-> Holder {\n    if process { Holder::Process } else { Holder::Process }\n}\n\n/// Whether the key may sign certificates"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "function": "leaf_holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_local_signs_certificates": {
+      "defect": "Lets a process sign certificates.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "fn signs_certificates(holder: Holder) -> bool {\n    matches!(holder, Holder::Authority)",
+          "replace": "fn signs_certificates(holder: Holder) -> bool {\n    matches!(holder, Holder::Authority | Holder::Process)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "function": "signs_certificates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_local_signs_revocations": {
+      "defect": "Takes the revocation lists from the authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "fn signs_revocations(holder: Holder) -> bool {\n    matches!(holder, Holder::Authority)",
+          "replace": "fn signs_revocations(holder: Holder) -> bool {\n    matches!(holder, Holder::Operator)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "function": "signs_revocations",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_local_signs_handshakes": {
+      "defect": "Lets the root key sign a handshake.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "    !matches!(holder, Holder::Authority)\n",
+          "replace": "    matches!(holder, Holder::Authority)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "function": "signs_handshakes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_local_authenticates_client": {
+      "defect": "Refuses an operator as a client.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "matches!(holder, Holder::Process | Holder::Operator)",
+          "replace": "matches!(holder, Holder::Process)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "function": "authenticates_client",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_local_authenticates_server": {
+      "defect": "Lets an operator answer as a server.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "fn authenticates_server(holder: Holder) -> bool {\n    matches!(holder, Holder::Process)",
+          "replace": "fn authenticates_server(holder: Holder) -> bool {\n    matches!(holder, Holder::Process | Holder::Operator)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "function": "authenticates_server",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_local_first_serial": {
+      "defect": "Gives the first leaf the serial number of the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "Holder::Process | Holder::Operator => 2,",
+          "replace": "Holder::Process | Holder::Operator => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "function": "first_serial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_local_root_window": {
+      "defect": "Ends the root when it opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "find": "    (0, 0x10_0000_0000)\n",
+          "replace": "    (0, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/local/local_step.rs",
+          "function": "root_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_predicate_within_depth": {
+      "defect": "Refuses a term at the deepest nesting that is allowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "find": "    depth <= most\n",
+          "replace": "    depth < most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "function": "within_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_predicate_counted": {
+      "defect": "Counts no term.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "find": "usize::MAX } else { terms + 1 }",
+          "replace": "usize::MAX } else { terms }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_predicate_within_terms": {
+      "defect": "Refuses a predicate of as many terms as are allowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "find": "    terms <= most\n",
+          "replace": "    terms < most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "function": "within_terms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_predicate_nested_depth": {
+      "defect": "Leaves the terms below a connective at its own depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "find": "if depth < usize::MAX { depth + 1 } else { depth }",
+          "replace": "depth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "function": "nested_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_predicate_refuses_constant": {
+      "defect": "Refuses the constants that have an order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "find": "fn refuses_constant(comparable: bool) -> bool {\n    !comparable\n",
+          "replace": "fn refuses_constant(comparable: bool) -> bool {\n    comparable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "function": "refuses_constant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_predicate_is_trivial": {
+      "defect": "Passes every tuple under a condition of one term.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "find": "Some(terms) => terms == 0,",
+          "replace": "Some(terms) => terms <= 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "function": "is_trivial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_predicate_keeps": {
+      "defect": "Keeps a tuple whose truth is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "find": "        Some(held) => held,\n        None => false,\n",
+          "replace": "        Some(held) => held,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "function": "keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_predicate_comparison_fails": {
+      "defect": "Says that a comparison without an order can not fail.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "find": "fn comparison_fails(compares: bool) -> bool {\n    !compares\n",
+          "replace": "fn comparison_fails(compares: bool) -> bool {\n    compares\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
+          "function": "comparison_fails",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_placeable_nodes": {
+      "defect": "Counts the draining nodes for placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "live > draining { live - draining } else { 0 }\n}\n\n/// Whether a summary",
+          "replace": "live > draining { live } else { 0 }\n}\n\n/// Whether a summary"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "placeable_nodes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_shows_placeable": {
+      "defect": "Answers from a summary at its refresh deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "    now < refresh_by && live > draining\n",
+          "replace": "    now <= refresh_by && live > draining\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "shows_placeable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_counted": {
+      "defect": "Counts no node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "if nodes < u32::MAX { nodes + 1 } else { nodes }",
+          "replace": "nodes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_states_capacity": {
+      "defect": "States a capacity that leaves nodes out.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "    complete && fresh\n",
+          "replace": "    fresh\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "states_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_counts_sample": {
+      "defect": "Counts the sample of a draining node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "    !draining && valid_until > now\n",
+          "replace": "    valid_until > now\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "counts_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_counts_grouping": {
+      "defect": "Counts a grouping at the instant at which it expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "fn counts_grouping(valid_until: i64, now: i64) -> bool {\n    now < valid_until\n",
+          "replace": "fn counts_grouping(valid_until: i64, now: i64) -> bool {\n    now <= valid_until\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "counts_grouping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_lower_rate": {
+      "defect": "Keeps the higher of two rates.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "fn lower_rate(left: u64, right: u64) -> u64 {\n    if left <= right { left } else { right }",
+          "replace": "fn lower_rate(left: u64, right: u64) -> u64 {\n    if left <= right { right } else { left }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "lower_rate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_lower_grouping": {
+      "defect": "Drops a grouping that only one node observed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "        (None, other) => other,\n",
+          "replace": "        (None, _) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "lower_grouping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_submits_per_second": {
+      "defect": "States no capacity where it is too large for the number.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "{ u64::MAX } else { rate as u64 }",
+          "replace": "{ 0 } else { rate as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "submits_per_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_envelope_unit_place": {
+      "defect": "Starts at 0, whose logarithm is not finite.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "    bits / 2048 + 1\n",
+          "replace": "    bits / 2048\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "function": "unit_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_execution_width_with": {
+      "defect": "Lays out no slot for a parameter past the width.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "find": "        Some(index + 1)\n",
+          "replace": "        Some(index)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "function": "width_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_execution_layout_bytes": {
+      "defect": "Leaves out the fixed part of a layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "find": "Some(bytes) => bytes.checked_add(256),",
+          "replace": "Some(bytes) => Some(bytes),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "function": "layout_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_execution_slot_bytes": {
+      "defect": "Reserves nothing where the slots have no address.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "find": "    count.checked_mul(each)\n}",
+          "replace": "    match count.checked_mul(each) {\n        Some(bytes) => Some(bytes),\n        None => Some(0),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "function": "slot_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_execution_owned_bytes": {
+      "defect": "Charges the slot of a type twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "find": "    retained - inline\n",
+          "replace": "    retained\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "function": "owned_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_execution_enters_operator": {
+      "defect": "Enters an operator again.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "find": "    !rooted && (analysed || traced)\n",
+          "replace": "    analysed || traced\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "function": "enters_operator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_execution_page_rows": {
+      "defect": "Ignores the page that the caller asks for.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "find": "Some(rows) => rows,",
+          "replace": "Some(_) => standing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "function": "page_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_execution_gives_no_list": {
+      "defect": "Opens a list without elements for an expression without a type.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "find": "    !untyped && !lists\n",
+          "replace": "    !lists\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "function": "gives_no_list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c06_execution_packed_bytes": {
+      "defect": "Leaves out the fixed part of a packed list.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "find": "    field.checked_add(512)\n",
+          "replace": "    field.checked_add(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/execution/execution_step.rs",
+          "function": "packed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

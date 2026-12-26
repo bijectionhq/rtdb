@@ -1,9 +1,20 @@
+#[path = "timeline_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod timeline_step;
+
 use std::collections::BTreeMap;
 
 use rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{RowSize, overwrite, restated};
+
+fn index_at(segments: &[(Interval, u64)], time: i64) -> u64 {
+    let segment = segments.iter()
+        .find(|(interval, _)| timeline_step::in_segment(interval.lower().0, interval.upper().0, time))
+        .map(|(_, bytes)| *bytes);
+    timeline_step::index_bytes(segment)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Contribution {
@@ -17,7 +28,12 @@ pub(super) struct Contribution {
 // Also behind `Aggregate::replace`, which test recounts outside this crate call.
 impl Contribution {
     pub(super) fn measured(size: RowSize) -> Self {
-        Self { size, counter: 0, system_from: Timestamp(0), version: 0, ordinal: 0 }
+        Self::measured_at(size, Timestamp(0))
+    }
+
+    fn measured_at(size: RowSize, time: Timestamp) -> Self {
+        let (counter, system_from, version, ordinal) = timeline_step::unversioned(time.0);
+        Self { size, counter, system_from: Timestamp(system_from), version, ordinal }
     }
 }
 
@@ -41,14 +57,14 @@ impl RowTimeline {
     pub fn next_change(&self) -> Option<Timestamp> { self.changes.first_key_value().map(|(time, _)| *time) }
 
     fn value_at(&self, time: Timestamp) -> Option<Contribution> {
-        self.changes.range(..=time).next_back().map_or(self.current, |(_, size)| *size)
+        timeline_step::contribution_at(self.current, self.changes.range(..=time).next_back().map(|(_, size)| *size))
     }
 
     pub fn advance(&mut self, time: Timestamp) -> Result<()> {
-        if time < self.at || time == Timestamp::MAX {
+        if !timeline_step::can_advance(self.at.0, time.0) {
             return Err(Anomaly::from_code(crate::errors::TIMELINE_ORDER, "A census timeline must advance in committed time order"));
         }
-        if self.next_change().is_some_and(|change| change <= time) {
+        if self.next_change().is_some_and(|change| timeline_step::change_due(change.0, time.0)) {
             self.current = self.value_at(time);
             self.changes = self.changes.split_off(&time);
             self.changes.remove(&time);
@@ -59,7 +75,7 @@ impl RowTimeline {
 
     /// Applies a put or delete in event order at the transaction's system time.
     pub fn write(&mut self, time: Timestamp, valid: Interval, size: Option<RowSize>) -> Result<()> {
-        self.write_version(time, valid, size.map(|size| Contribution { size, counter: 0, system_from: time, version: 0, ordinal: 0 }))
+        self.write_version(time, valid, size.map(|size| Contribution::measured_at(size, time)))
     }
 
     pub(super) fn write_version(
@@ -70,7 +86,7 @@ impl RowTimeline {
         let (lower, upper) = (Timestamp(lower), Timestamp(upper));
 
         let after = self.value_at(upper);
-        let before = self.changes.range(..lower).next_back().map_or(self.current, |(_, size)| *size);
+        let before = timeline_step::contribution_at(self.current, self.changes.range(..lower).next_back().map(|(_, size)| *size));
         let edges = overwrite::edges(time.0, lower.0, upper.0, before != size, after != size);
         while let Some((&at, _)) = self.changes.range(lower..=upper).next() {
             self.changes.remove(&at);
@@ -90,24 +106,23 @@ impl RowTimeline {
 
     pub(super) fn reindex(&mut self, at: Timestamp, segments: &[(Interval, u64)]) -> Result<()> {
         self.advance(at)?;
-        for &(interval, _) in segments {
-            let start = interval.lower();
-            if start > at && !self.changes.contains_key(&start) {
-                let existing = self.value_at(start);
-                self.changes.insert(start, existing);
-            }
-        }
-        let lookup = |time: Timestamp| -> u64 {
-            segments.iter()
-                .find(|(interval, _)| interval.contains(time))
-                .map_or(0, |(_, bytes)| *bytes)
-        };
+        self.add_boundaries(at, segments);
         let measured = |time: i64, version: Option<Contribution>| version.map(|version| Contribution {
-            size: RowSize { index_bytes: lookup(Timestamp(time)), ..version.size }, ..version
+            size: RowSize { index_bytes: index_at(segments, time), ..version.size }, ..version
         });
         self.current = measured(at.0, self.current);
         self.set_changes(restated::restated(self.current, &self.listed_changes(), measured, |a, b| a == b));
         Ok(())
+    }
+
+    fn add_boundaries(&mut self, at: Timestamp, segments: &[(Interval, u64)]) {
+        for &(interval, _) in segments {
+            let start = interval.lower();
+            if timeline_step::future_boundary(start.0, at.0) && !self.changes.contains_key(&start) {
+                let existing = self.value_at(start);
+                self.changes.insert(start, existing);
+            }
+        }
     }
 
     /// Every version that contributes now or at a later valid time. One can come more than once.

@@ -1,5 +1,8 @@
 //! Register-family metadata for grants and guards narrower than a grant class.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod register_access_step;
+
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, accounts::CELL_ACCOUNTS};
 use rtdb_log::scoped_head::HeadCensus;
@@ -100,11 +103,14 @@ pub(super) fn issuer() -> Vec<Statement> {
 /// (e.g., `"receipt-sweep"` -> `"ReceiptSweep"`, `"principal-receipt-birth-floor"` -> `"PrincipalReceiptBirthFloor"`).
 pub(super) fn family_sid_stem(family: &str) -> String {
     let mut stem = String::with_capacity(family.len());
-    for part in family.split('-') {
-        let mut chars = part.chars();
-        if let Some(first) = chars.next() {
-            stem.extend(first.to_uppercase());
-            stem.push_str(chars.as_str());
+    let mut initial = true;
+    for ch in family.chars() {
+        let (next, letter) = register_access_step::sid_step(initial, ch as u32);
+        initial = next;
+        match letter {
+            Some(true) => stem.extend(ch.to_uppercase()),
+            Some(false) => stem.push(ch),
+            None => {}
         }
     }
     stem
@@ -120,24 +126,25 @@ pub(super) fn family_sid_stem(family: &str) -> String {
 /// - `Deny<Stem>Swap` denies conditional replacement whenever `!discipline.allows_replace()`;
 /// - `Deny<Stem>Removal` denies object and version deletion unconditionally whenever `!discipline.allows_delete()`.
 pub(super) fn cell_control_only_denials(family: RegisterFamily) -> Vec<Statement> {
-    if family.grant_class() != GrantClass::CellControlOnly {
-        return Vec::new();
-    }
+    let discipline = family.write_discipline();
+    let Some(denials) = register_access_step::denials(
+        family.grant_class() == GrantClass::CellControlOnly, discipline.allows_replace(), discipline.allows_delete(),
+    ) else { return Vec::new(); };
     let stem = family_sid_stem(family.family());
     let resource = cell_family(family).resource();
-    let discipline = family.write_discipline();
-    let foreign_actions = if discipline.allows_delete() {
+    let foreign_actions = if denials.foreign_deletes {
         vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
     } else {
         vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
     };
-    let mut out = vec![Statement::deny(
+    let mut out = Vec::with_capacity(register_access_step::statement_count(denials.swap, denials.removal));
+    out.push(Statement::deny(
         &format!("DenyForeign{stem}Access"),
         foreign_actions,
         vec![resource.clone()],
         Condition::OutsideControl,
-    )];
-    if !discipline.allows_replace() {
+    ));
+    if denials.swap {
         out.push(Statement::deny(
             &format!("Deny{stem}Swap"),
             vec!["s3:PutObject"],
@@ -145,7 +152,7 @@ pub(super) fn cell_control_only_denials(family: RegisterFamily) -> Vec<Statement
             Condition::CompareAndSwap,
         ));
     }
-    if !discipline.allows_delete() {
+    if denials.removal {
         out.push(Statement::deny(
             &format!("Deny{stem}Removal"),
             vec!["s3:DeleteObject", "s3:DeleteObjectVersion"],

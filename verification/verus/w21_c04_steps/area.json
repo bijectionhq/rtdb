@@ -1,0 +1,519 @@
+{
+  "summary": "Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle/reads.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs",
+    "rust/crates/host/src/driver.rs",
+    "rust/crates/value/src/canonical_size.rs",
+    "rust/crates/session/src/serving/multi.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::loss_form_step::is_set": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
+    "proof::loss_form_step::database_id": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
+    "proof::loss_form_step::statement_digest": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
+    "proof::loss_form_step::same_cell": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
+    "proof::loss_form_step::basis_of": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
+    "proof::loss_form_step::basis_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
+    "proof::fork_page_step::takes_more": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::passed_over": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::page_end": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::withheld": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::section_step::section_page": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+    "proof::section_step::lies_on": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+    "proof::section_step::register_section": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+    "proof::section_step::grown": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+    "proof::section_step::page_bytes": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+    "proof::section_step::takes_of": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+    "proof::section_step::larger": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+    "proof::ending_step::component_end": "rust/crates/host/src/driver/ending_step.rs",
+    "proof::ending_step::failure_of": "rust/crates/host/src/driver/ending_step.rs",
+    "proof::ending_step::first_failure": "rust/crates/host/src/driver/ending_step.rs",
+    "proof::ending_step::ending": "rust/crates/host/src/driver/ending_step.rs",
+    "proof::size_step::head_bytes": "rust/crates/value/src/canonical_size/size_step.rs",
+    "proof::size_step::grown": "rust/crates/value/src/canonical_size/size_step.rs",
+    "proof::size_step::field_grown": "rust/crates/value/src/canonical_size/size_step.rs",
+    "proof::size_step::entry_grown": "rust/crates/value/src/canonical_size/size_step.rs",
+    "proof::size_step::child_depth": "rust/crates/value/src/canonical_size/size_step.rs",
+    "proof::size_step::bound": "rust/crates/value/src/canonical_size/size_step.rs",
+    "proof::size_step::no_number": "rust/crates/value/src/canonical_size/size_step.rs",
+    "proof::cut_step::micros": "rust/crates/session/src/serving/multi/cut_step.rs",
+    "proof::laws::a_told_basis_is_read_back": "verification/verus/w21_c04_steps/laws.rs",
+    "proof::laws::a_digest_names_no_database": "verification/verus/w21_c04_steps/laws.rs",
+    "proof::laws::a_cursor_hands_its_trailing_forks_on": "verification/verus/w21_c04_steps/laws.rs",
+    "proof::laws::the_first_of_three_failures_stands": "verification/verus/w21_c04_steps/laws.rs",
+    "proof::laws::a_failure_outranks_the_recorded_cause": "verification/verus/w21_c04_steps/laws.rs",
+    "proof::laws::sections_add_up_in_any_order": "verification/verus/w21_c04_steps/laws.rs",
+    "proof::laws::an_empty_section_is_never_the_largest": "verification/verus/w21_c04_steps/laws.rs",
+    "proof::laws::an_exact_total_is_the_only_one": "verification/verus/w21_c04_steps/laws.rs",
+    "proof::laws::a_longer_cut_reports_no_less": "verification/verus/w21_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c04_fork_page_takes_more": {
+      "defect": "Keeps a closed answer once the list is open again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "find": "    !told || open\n",
+          "replace": "    !told\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "function": "takes_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_fork_page_passed_over": {
+      "defect": "Forgets the forks that were withheld just before the one named.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "find": "{ named_over + trailing } else { u64::MAX }\n}",
+          "replace": "{ named_over } else { u64::MAX }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "function": "passed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_fork_page_page_end": {
+      "defect": "Ends the list where forks follow that no cursor can reach.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "find": "        PageEnd::Unnamed\n    }",
+          "replace": "        PageEnd::Last\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_fork_page_withheld": {
+      "defect": "Counts on this page the forks that the next one counts again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "find": "        PageEnd::Cursor => Some(named_over),\n        PageEnd::Unnamed => None,\n",
+          "replace": "        PageEnd::Cursor => Some(passed_over(named_over, trailing)),\n        PageEnd::Unnamed => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "function": "withheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_section_section_page": {
+      "defect": "Counts the statistics among the registers.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "find": "        RootSection::Statistics => RootPage::Statistics,\n        RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        RootSection::Statistics => RootPage::Registers,\n        RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "function": "section_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_section_lies_on": {
+      "defect": "Finds no register on its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "find": "(RootPage::Registers, RootPage::Registers) => true,",
+          "replace": "(RootPage::Registers, RootPage::Schema) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "function": "lies_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_section_register_section": {
+      "defect": "Counts a register of the head among those that nobody knows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "find": "None if of_head => RootSection::Retention,",
+          "replace": "None if of_head => RootSection::Other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "function": "register_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_section_grown": {
+      "defect": "Drops the bytes that a section already holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "find": "{ held + bytes } else { usize::MAX }\n}\n\n/// The bytes of",
+          "replace": "{ bytes } else { usize::MAX }\n}\n\n/// The bytes of"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_section_page_bytes": {
+      "defect": "Counts every section on every page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "find": "if lies_on(section, page) { grown(held, bytes) } else { held }",
+          "replace": "grown(held, bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "function": "page_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_section_takes_of": {
+      "defect": "Names a section that takes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "find": "if bytes > 0 && lies_on(section, page)",
+          "replace": "if lies_on(section, page)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "function": "takes_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_section_larger": {
+      "defect": "Keeps the smaller section.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "find": "if first.1 > second.1 {",
+          "replace": "if first.1 < second.1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "function": "larger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_ending_component_end": {
+      "defect": "Takes a component that the stop interrupted for a failed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/ending_step.rs",
+          "find": "        Ok(Err(error)) => if interrupted { ComponentEnd::Ended } else { ComponentEnd::Failed(error) },\n        Err(lost) => ComponentEnd::Lost(lost),\n    }\n}",
+          "replace": "        Ok(Err(error)) => ComponentEnd::Failed(error),\n        Err(lost) => ComponentEnd::Lost(lost),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/ending_step.rs",
+          "function": "component_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_ending_failure_of": {
+      "defect": "Swallows the failure of a component.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/ending_step.rs",
+          "find": "ComponentEnd::Failed(error) => Some(error),",
+          "replace": "ComponentEnd::Failed(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/ending_step.rs",
+          "function": "failure_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_ending_first_failure": {
+      "defect": "A later failure takes the place of none.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/ending_step.rs",
+          "find": "        None => next,\n",
+          "replace": "        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/ending_step.rs",
+          "function": "first_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_ending_ending": {
+      "defect": "A process with nothing to say of its end hides the cause that it recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/ending_step.rs",
+          "find": "(None, Some(cause)) => Ending::Recorded(cause),",
+          "replace": "(None, Some(_)) => Ending::Unexplained,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/ending_step.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_size_head_bytes": {
+      "defect": "Counts no tag for a long value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "find": "Head::Long => 9,",
+          "replace": "Head::Long => 8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "function": "head_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_size_grown": {
+      "defect": "Refuses the largest total that fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "find": "if delta <= u64::MAX - total {",
+          "replace": "if delta < u64::MAX - total {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_size_field_grown": {
+      "defect": "Counts no byte for the name of a field.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "find": "match grown(total, 1) {",
+          "replace": "match grown(total, 0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "function": "field_grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_size_entry_grown": {
+      "defect": "Counts the key of an entry and not its value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "find": "Some(keyed) => grown(keyed, value),",
+          "replace": "Some(keyed) => Some(keyed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "function": "entry_grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_size_child_depth": {
+      "defect": "Gives a member the depth of what holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "find": "{ Some(depth + 1) } else { None }",
+          "replace": "{ Some(depth) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "function": "child_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_size_bound": {
+      "defect": "Shows the number that stands for an open end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "find": "if value != open { Some(value) } else { None }",
+          "replace": "Some(value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_size_no_number": {
+      "defect": "Reads the sign of a NaN.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "find": "    if nan {\n        NoNumber::NotANumber\n",
+          "replace": "    if nan && positive {\n        NoNumber::NotANumber\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "function": "no_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_cut_micros": {
+      "defect": "Reports no time for one that is too long to report.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "find": "{ u64::MAX } else { elapsed as u64 }\n}\n",
+          "replace": "{ 0 } else { elapsed as u64 }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "function": "micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_law_a_told_basis_is_read_back": {
+      "defect": "Reads the first number back as the other basis.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "find": "(to_end, true), (by_custody, false)",
+          "replace": "(to_end, false), (by_custody, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "function": "a_told_basis_is_read_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_law_the_first_of_three_failures_stands": {
+      "defect": "Lets the last failure go before the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "find": "ending_step::first_failure(ending_step::first_failure(Some(first), second), third)",
+          "replace": "ending_step::first_failure(third, ending_step::first_failure(Some(first), second))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "function": "the_first_of_three_failures_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_law_a_failure_outranks_the_recorded_cause": {
+      "defect": "Drops the failure before the end is decided.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "find": "ending_step::ending(Some(failure), cause)",
+          "replace": "ending_step::ending(None, cause)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "function": "a_failure_outranks_the_recorded_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c04_law_an_empty_section_is_never_the_largest": {
+      "defect": "Compares with a section that takes as much.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "find": "section_step::takes_of(empty, 0, page)",
+          "replace": "section_step::takes_of(empty, bytes, page)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "function": "an_empty_section_is_never_the_largest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

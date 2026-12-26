@@ -1,5 +1,9 @@
 //! The closed set of kernel requests admitted at the database's ordering point.
 
+#[path = "request_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod request_step;
+
 use std::collections::BTreeSet;
 
 pub use rtdb_catalog::{Decision as PublicationDecision, PublicationRequest};
@@ -68,13 +72,20 @@ impl FamilyResolution {
     /// Its receipt key, `family-erase\0`, the member, the issuer, the position and a part past the first, under the
     /// resolution namespace, and the digest of its canonical request.
     pub fn retry(&self) -> (TxKey, [u8; 32]) {
-        let mut payload = [b"family-erase\0".as_slice(), &self.member, &self.erase.issuer, &self.erase.position.to_be_bytes()].concat();
-        if self.part != 0 { payload.extend(self.part.to_be_bytes()); }
+        let part = request_step::resolution_part(self.part);
+        let mut payload = Vec::with_capacity(53 + request_step::resolution_suffix(part));
+        payload.extend_from_slice(request_step::key_prefix(true).as_bytes());
+        payload.extend_from_slice(&self.member);
+        payload.extend_from_slice(&self.erase.issuer);
+        payload.extend_from_slice(&self.erase.position.to_be_bytes());
+        if let Some(number) = part {
+            payload = request_step::append(payload, &number.to_be_bytes());
+        }
         #[allow(clippy::expect_used, reason = "The payload is 53 or 61 bytes and starts with text. A perpetual key takes 16 to 63 bytes that are not all zero.")]
         let key = rtdb_value::retry_identity::RetryIdentity::perpetual(payload)
             .expect("family-erase key has at most 61 non-zero bytes");
         let mut digest = Sha256::new();
-        digest.update(b"rtdb/family-erase/v1\0");
+        digest.update(request_step::fingerprint_domain(true).as_bytes());
         digest.update(self.admission());
         (TxKey { namespace: Some(resolution_namespace()), key }, digest.finalize().into())
     }
@@ -85,7 +96,7 @@ impl FamilyResolution {
             issuer: Some(self.erase.issuer.to_vec()),
             position: Some(self.erase.position),
             units: self.erase.units.iter().map(|unit| unit.to_vec()).collect(),
-            part: (self.part != 0).then_some(self.part),
+            part: request_step::resolution_part(self.part),
             member: Some(self.member.to_vec()),
         }.encode_to_vec()
     }
@@ -120,29 +131,32 @@ impl HeldCopies {
 }
 
 pub(crate) fn retry_held_copies(member: [u8; 16], unit: [u8; 32], part: u64, removes: bool) -> (TxKey, [u8; 32]) {
-    let fingerprint: [u8; 32] = Sha256::new_with_prefix(b"rtdb/held-copies/v1\0")
+    let fingerprint: [u8; 32] = Sha256::new_with_prefix(request_step::fingerprint_domain(false).as_bytes())
         .chain_update(held_copies_admission(member, unit, part, removes)).finalize().into();
     #[allow(clippy::expect_used, reason = "The payload is 44 bytes and starts with text. A perpetual key takes 16 to 63 bytes that are not all zero.")]
-    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([b"held-copies\0".as_slice(), &fingerprint].concat())
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual(request_step::append(
+        request_step::key_prefix(false).as_bytes().to_vec(), &fingerprint,
+    ))
         .expect("held-copies key has 44 bytes that start with text");
     (TxKey { namespace: Some(held_copies_namespace()), key }, fingerprint)
 }
 
 /// The canonical `rtdb.tx.HeldCopiesAdmission` message of one record. The rows are in its effects, which its step counts.
 pub(crate) fn held_copies_admission(member: [u8; 16], unit: [u8; 32], part: u64, removes: bool) -> Vec<u8> {
+    let (part, removes) = request_step::held_fields(part, removes);
     crate::family::proto::HeldCopiesAdmission {
-        member: Some(member.to_vec()), unit: Some(unit.to_vec()), part: Some(part), removes: Some(removes),
+        member: Some(member.to_vec()), unit: Some(unit.to_vec()), part, removes,
     }.encode_to_vec()
 }
 
 /// The receipt namespace of every record of held copies, which no client's namespace digests to.
 pub(crate) fn held_copies_namespace() -> [u8; 32] {
-    Sha256::digest(b"rtdb/v1/held-copies-receipt\0").into()
+    Sha256::digest(request_step::receipt_domain(false).as_bytes()).into()
 }
 
 /// The receipt namespace of every family erase resolution, which no client's namespace digests to.
 pub(crate) fn resolution_namespace() -> [u8; 32] {
-    Sha256::digest(b"rtdb/v1/family-erase-receipt\0").into()
+    Sha256::digest(request_step::receipt_domain(true).as_bytes()).into()
 }
 
 impl Request {
@@ -151,8 +165,10 @@ impl Request {
             Self::Write(_) => RequestKind::Write,
             Self::Publication(_) => RequestKind::Publication,
             Self::Resolve(_) | Self::HeldCopies(_) => RequestKind::Erasure,
-            Self::Router(router) if matches!(router.change,
-                crate::typed::routers::RouterChange::Taint { .. } | crate::typed::routers::RouterChange::Retire { .. }) => RequestKind::Erasure,
+            Self::Router(router) if request_step::router_erases(
+                matches!(router.change, crate::typed::routers::RouterChange::Taint { .. }),
+                matches!(router.change, crate::typed::routers::RouterChange::Retire { .. }),
+            ) => RequestKind::Erasure,
             Self::Router(_) | Self::RouterCalibration(_) => RequestKind::Write,
         }
     }

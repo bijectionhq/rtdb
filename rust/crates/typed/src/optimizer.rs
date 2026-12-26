@@ -16,6 +16,11 @@ use rtdb_value::error::{Anomaly, BusyKind, Code, Kind, Result};
 
 use crate::{read::Admission, seek::MAX_ORDERED_PREFIXES};
 
+#[path = "optimizer_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod optimizer_step;
+use optimizer_step::Ended;
+
 /// Refusal of a charge past the ceiling a speculative step set on the read's admission.
 pub const SPECULATION_ALLOWANCE: Code = Code::new("rtdb.typed/speculation-allowance", Kind::Busy(BusyKind::ResourceExhausted));
 
@@ -71,19 +76,17 @@ impl Choice {
     pub fn complete_zero(candidates: usize) -> Self {
         Self {
             estimate: Estimate::Exact(0), reason: Reason::CompleteZero, costed: 0,
-            uncosted: saturating_u16(candidates), discarded_bytes: 0,
+            uncosted: optimizer_step::narrowed(candidates), discarded_bytes: 0,
         }
     }
 
     pub fn uncosted(candidates: usize) -> Self {
         Self {
             estimate: Estimate::Withheld(Withheld::Uncosted), reason: Reason::StaticOrder, costed: 0,
-            uncosted: saturating_u16(candidates), discarded_bytes: 0,
+            uncosted: optimizer_step::narrowed(candidates), discarded_bytes: 0,
         }
     }
 }
-
-fn saturating_u16(count: usize) -> u16 { u16::try_from(count).unwrap_or(u16::MAX) }
 
 /// Planning units with a tie break on fetches. A complete zero is the least cost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -97,8 +100,8 @@ impl Cost {
 
     /// One unit per range start and one per committed candidate. The tie break favours fewer row fetches.
     pub fn seek(entries: u64, ranges: usize) -> Self {
-        if entries == 0 { return Self::ZERO; }
-        Self { units: u128::from(entries) + ranges as u128, fetches: entries }
+        let (units, fetches) = optimizer_step::seek_cost(entries, ranges as u64);
+        Self { units, fetches }
     }
 }
 
@@ -120,19 +123,19 @@ pub struct Mark(u64);
 
 impl Speculation {
     /// Whether costing may still proceed at all.
-    pub fn open(&self) -> bool { !self.exhausted && self.ranges > 0 }
+    pub fn open(&self) -> bool { optimizer_step::may_cost(self.exhausted, self.ranges) }
 
     /// Takes `width` range slots, or leaves them for a narrower candidate.
     pub fn admits_ranges(&mut self, width: usize) -> bool {
-        if self.exhausted || width > self.ranges { return false; }
-        self.ranges -= width;
+        let Some(left) = optimizer_step::ranges_after(self.exhausted, self.ranges, width) else { return false; };
+        self.ranges = left;
         true
     }
 
     /// Caps further charges at the bytes left, before anything is allocated.
     pub fn begin(&self, budget: &mut impl Admission) -> Mark {
         let before = budget.charged();
-        *budget.ceiling() = Some(before.saturating_add(self.bytes));
+        *budget.ceiling() = Some(optimizer_step::ceiling(before, self.bytes));
         Mark(before)
     }
 
@@ -140,16 +143,17 @@ impl Speculation {
     /// Any other failure propagates. On success, returns the bytes the step charged, all spent from the allowance.
     pub fn end<T>(&mut self, budget: &mut impl Admission, Mark(before): Mark, step: Result<T>) -> Result<Option<(T, u64)>> {
         *budget.ceiling() = None;
-        let used = budget.charged().saturating_sub(before);
-        self.bytes = self.bytes.saturating_sub(used);
-        match step {
-            Ok(value) => Ok(Some((value, used))),
-            Err(error) if error.is_memory_exhausted() => {
+        let used = optimizer_step::without(budget.charged(), before);
+        self.bytes = optimizer_step::without(self.bytes, used);
+        let memory = step.as_ref().is_err_and(Anomaly::is_memory_exhausted);
+        match optimizer_step::ended(step, memory) {
+            Ended::Kept(value) => Ok(Some((value, used))),
+            Ended::Released => {
                 budget.release(used);
                 self.exhausted = true;
                 Ok(None)
             }
-            Err(error) => Err(error),
+            Ended::Failed(error) => Err(error),
         }
     }
 }

@@ -1,0 +1,44 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/value/src/text_order.rs"]
+pub mod text_order;
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord { pub use crate::{cut::DatabaseId, line::Version}; }
+#[path = "../../../rust/crates/value/src/id/table.rs"]
+mod table;
+pub mod id { pub use crate::table::TableRef; }
+#[path = "../../../rust/crates/value/src/unit_digest/stored.rs"]
+pub mod unit_digest;
+#[path = "../../../rust/crates/value/src/lawful_keys.rs"]
+pub mod lawful_keys;
+pub mod hash { pub type Digest = [u8; 32]; }
+
+#[path = "../../../rust/crates/typed/src/fence/actor.rs"]
+mod actor;
+pub mod fence { pub use crate::actor::{FenceActor, actors_are_ordered}; }
+#[path = "../../../rust/crates/typed/src/owner_counter/address.rs"]
+pub mod address;
+
+#[path = "../../../rust/crates/cell-records/src/records/drop/drop_step.rs"]
+mod drop_step;
+#[path = "../../../rust/crates/eval/src/run/column/nested/nested_step.rs"]
+mod nested_step;
+#[path = "../../../rust/crates/query-operators/src/sort/order_step.rs"]
+mod order_step;
+#[path = "../../../rust/crates/identity/src/trust/trust_step.rs"]
+mod trust_step;
+
+mod laws;
+
+fn main() {}

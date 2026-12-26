@@ -1,3 +1,7 @@
+#[path = "decimal_text_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decimal_text_step;
+
 use crate::logical::ScalarType;
 use serde::{Deserialize, Serialize};
 use crate::error::{Anomaly, Result};
@@ -23,7 +27,7 @@ impl DecimalSpelling<'_> {
 /// Only Unicode 15.0 BMP decimal digits qualify; supplementary-plane digits return `None`.
 pub fn decimal_digit(character: char) -> Option<u8> {
     let code = u32::from(character);
-    if character.is_ascii_digit() { return Some(code as u8 - b'0'); }
+    if let Some(digit) = decimal_text_step::digit_at(code, 48) { return Some(digit); }
     // OpenJDK jdk-21+35 src/java.base/share/data/unicodedata/UnicodeData.txt, category Nd.
     const ZEROES: &[u32] = &[
         0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66, 0x0ae6, 0x0b66,
@@ -32,19 +36,13 @@ pub fn decimal_digit(character: char) -> Option<u8> {
         0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0,
         0xa9f0, 0xaa50, 0xabf0, 0xff10,
     ];
-    let digit = code - ZEROES.get(ZEROES.partition_point(|zero| *zero <= code).checked_sub(1)?)?;
-    (digit < 10).then_some(digit as u8)
+    let index = ZEROES.partition_point(|zero| *zero <= code).checked_sub(1)?;
+    decimal_text_step::digit_at(code, *ZEROES.get(index)?)
 }
 
 /// Returns the Java hexadecimal digit value for a BMP character.
 pub fn hexadecimal_digit(character: char) -> Option<u8> {
-    match character {
-        'a'..='f' => Some(character as u8 - b'a' + 10),
-        'A'..='F' => Some(character as u8 - b'A' + 10),
-        'ａ'..='ｆ' => Some((u32::from(character) - u32::from('ａ')) as u8 + 10),
-        'Ａ'..='Ｆ' => Some((u32::from(character) - u32::from('Ａ')) as u8 + 10),
-        _ => decimal_digit(character),
-    }
+    decimal_text_step::hex_letter(u32::from(character)).or_else(|| decimal_digit(character))
 }
 
 /// Normalizes Java decimal digits and validates the coefficient, exponent, and final scale.
@@ -73,26 +71,27 @@ fn invalid() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_DECIMAL, "In
 fn ascii_scale(text: &str) -> Result<i32> {
     let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
     let (mantissa, exponent) = unsigned.split_once(['e', 'E']).map_or((unsigned, None), |(mantissa, exponent)| (mantissa, Some(exponent)));
-    let (mut point, mut count, mut fraction) = (false, 0usize, 0i64);
+    let mut state = decimal_text_step::Coefficient { point: false, digits: false, fraction: 0 };
     for byte in mantissa.bytes() {
-        if byte.is_ascii_digit() { count += 1; if point { fraction = fraction.checked_add(1).ok_or_else(invalid)?; } }
-        else if byte == b'.' && !point { point = true; }
-        else { return Err(invalid()); }
+        state = decimal_text_step::consume(state, byte).ok_or_else(invalid)?;
     }
-    if count == 0 { return Err(invalid()); }
-    let exponent = if let Some(exponent) = exponent {
-        let digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) || digits.trim_start_matches('0').len() > 10 { return Err(invalid()); }
-        exponent.parse::<i64>().map_err(|_| invalid())?
-    } else { 0 };
-    i32::try_from(fraction.checked_sub(exponent).ok_or_else(invalid)?).map_err(|_| invalid())
+    if !state.digits { return Err(invalid()); }
+    decimal_text_step::scale(state.fraction, signed_exponent(exponent)?).ok_or_else(invalid)
+}
+
+fn signed_exponent(exponent: Option<&str>) -> Result<i64> {
+    let Some(exponent) = exponent else { return Ok(0) };
+    let digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+    if !decimal_text_step::valid_exponent(digits.len(), decimal_text_step::numeric(digits.as_bytes()), digits.trim_start_matches('0').len()) {
+        return Err(invalid());
+    }
+    exponent.parse::<i64>().map_err(|_| invalid())
 }
 
 /// Parses OpenJDK 21 decimal syntax with a signed 32-bit result scale.
 /// BMP decimal digits are normalized; supplementary-plane digits and non-ASCII signs are rejected.
 /// Normalization and coefficient allocation are proportional to input bytes and must be reserved by the caller.
 pub fn parse_decimal(text: &str) -> Result<bigdecimal::BigDecimal> {
-    let invalid = || Anomaly::from_code(crate::errors::INVALID_DECIMAL, "Invalid decimal text or scale");
     let spelling = decimal_spelling(text)?;
     let value = spelling.ascii().parse::<bigdecimal::BigDecimal>().map_err(|_| invalid())?;
     Ok(value)
@@ -116,32 +115,39 @@ pub fn decimal_parts_text(coefficient: &num_bigint::BigInt, scale: i32) -> Strin
 }
 
 pub fn write_decimal_digits(result: &mut impl fmt::Write, digits: &str, negative: bool, scale: i32) -> fmt::Result {
-    let adjusted = digits.len() as i64 - 1 - i64::from(scale);
+    let adjusted = decimal_text_step::adjusted(digits.len(), scale);
     if negative { result.write_char('-')?; }
     if scale == 0 { return result.write_str(digits); }
-    if scale >= 0 && adjusted >= -6 {
-        let point = digits.len() as i64 - i64::from(scale);
-        if point > 0 {
-            let (whole, fraction) = digits.split_at_checked(point as usize).ok_or(fmt::Error)?;
-            result.write_str(whole)?;
-            result.write_char('.')?;
-            result.write_str(fraction)
-        } else {
-            result.write_str("0.")?;
-            for _ in point..0 { result.write_char('0')?; }
-            result.write_str(digits)
-        }
+    if decimal_text_step::plain(scale, adjusted) {
+        write_plain(result, digits, adjusted + 1)
     } else {
-        let (first, rest) = digits.split_at_checked(1).ok_or(fmt::Error)?;
-        result.write_str(first)?;
-        if !rest.is_empty() {
-            result.write_char('.')?;
-            result.write_str(rest)?;
-        }
-        result.write_char('E')?;
-        if adjusted >= 0 { result.write_char('+')?; }
-        write!(result, "{adjusted}")
+        write_scientific(result, digits, adjusted)
     }
+}
+
+fn write_plain(result: &mut impl fmt::Write, digits: &str, point: i128) -> fmt::Result {
+    if point > 0 {
+        let (whole, fraction) = digits.split_at_checked(point as usize).ok_or(fmt::Error)?;
+        result.write_str(whole)?;
+        result.write_char('.')?;
+        result.write_str(fraction)
+    } else {
+        result.write_str("0.")?;
+        for _ in point..0 { result.write_char('0')?; }
+        result.write_str(digits)
+    }
+}
+
+fn write_scientific(result: &mut impl fmt::Write, digits: &str, adjusted: i128) -> fmt::Result {
+    let (first, rest) = digits.split_at_checked(1).ok_or(fmt::Error)?;
+    result.write_str(first)?;
+    if !rest.is_empty() {
+        result.write_char('.')?;
+        result.write_str(rest)?;
+    }
+    result.write_char('E')?;
+    if decimal_text_step::plus_sign(adjusted) { result.write_char('+')?; }
+    write!(result, "{adjusted}")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,7 +163,7 @@ impl DecimalValue {
     /// Preserves raw vector metadata and checks coefficient width; ordinary writes validate precision separately.
     pub fn new(unscaled: Vec<u8>, precision: i32, scale: i32, bit_width: u16) -> Result<Self> {
         ScalarType::Decimal { precision, scale, bit_width }.validate()?;
-        if unscaled.len() != usize::from(bit_width / 8) {
+        if !decimal_text_step::fits_width(unscaled.len(), bit_width) {
             return Err(Anomaly::from_code(crate::errors::INVALID_DECIMAL, "Decimal coefficient width does not match its type"));
         }
         Ok(Self { unscaled, precision, scale, bit_width })

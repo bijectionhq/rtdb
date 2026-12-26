@@ -1,0 +1,752 @@
+{
+  "summary": "Geometry admission, raw cell interpretation, group totals, binding effects, pool writer replies and CPU counters.",
+  "caller_sources": [
+    "rust/crates/geometry/src/operations.rs",
+    "rust/crates/columnar/src/raw_cell.rs",
+    "rust/crates/index/src/total.rs",
+    "rust/crates/typed/src/erase/binding/verdict.rs",
+    "rust/crates/cell/src/agent/pool_acts.rs",
+    "rust/crates/host/src/metrics/processor.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pool_acts_step::local_pair": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::pool_acts_step::read_target": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::pool_acts_step::read_writer": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::pool_acts_step::missing": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::pool_acts_step::resolve": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::pool_acts_step::refused": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::pool_acts_step::act_answer": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::pool_acts_step::read_answer": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::raw_cell_step::row_exists": "rust/crates/columnar/src/raw_cell_step.rs",
+    "proof::raw_cell_step::boolean_value": "rust/crates/columnar/src/raw_cell_step.rs",
+    "proof::raw_cell_step::digits_start": "rust/crates/columnar/src/raw_cell_step.rs",
+    "proof::raw_cell_step::decode_signed": "rust/crates/columnar/src/raw_cell_step.rs",
+    "proof::raw_cell_step::signed_byte": "rust/crates/columnar/src/raw_cell_step.rs",
+    "proof::raw_cell_step::signed_short": "rust/crates/columnar/src/raw_cell_step.rs",
+    "proof::raw_cell_step::signed_word": "rust/crates/columnar/src/raw_cell_step.rs",
+    "proof::raw_cell_step::signed_long": "rust/crates/columnar/src/raw_cell_step.rs",
+    "proof::operation_space_step::pipeline_size": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operation_space_step::resource_budget": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operation_space_step::increasing": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operation_space_step::requires_ground": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operation_space_step::spherical_frame": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operation_space_step::height_dimension": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operation_space_step::affine_frame": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operation_space_step::distance_allowed": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operation_space_step::quadrant_segments": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operation_space_step::kernel_plane": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::processor_step::processor_count": "rust/crates/host/src/metrics/processor_step.rs",
+    "proof::processor_step::nonnegative": "rust/crates/host/src/metrics/processor_step.rs",
+    "proof::processor_step::add_ticks": "rust/crates/host/src/metrics/processor_step.rs",
+    "proof::processor_step::idle_ticks": "rust/crates/host/src/metrics/processor_step.rs",
+    "proof::processor_step::busy_ticks": "rust/crates/host/src/metrics/processor_step.rs",
+    "proof::processor_step::busy_delta": "rust/crates/host/src/metrics/processor_step.rs",
+    "proof::processor_step::usage_interval": "rust/crates/host/src/metrics/processor_step.rs",
+    "proof::processor_step::load_available": "rust/crates/host/src/metrics/processor_step.rs",
+    "proof::total_step::needs_label": "rust/crates/index/src/total_step.rs",
+    "proof::total_step::carry_allowed": "rust/crates/index/src/total_step.rs",
+    "proof::total_step::in_window": "rust/crates/index/src/total_step.rs",
+    "proof::total_step::first_pending": "rust/crates/index/src/total_step.rs",
+    "proof::total_step::add_count": "rust/crates/index/src/total_step.rs",
+    "proof::total_step::row_count": "rust/crates/index/src/total_step.rs",
+    "proof::total_step::boundary": "rust/crates/index/src/total_step.rs",
+    "proof::total_step::observe": "rust/crates/index/src/total_step.rs",
+    "proof::verdict_step::present_table": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::issues": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::issued_unit": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::action": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::allowed": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::attachment": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::apply_action": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::point_effect": "rust/crates/typed/src/erase/binding/verdict_step.rs"
+  },
+  "controls": {
+    "w21_c10_pool_acts_local_pair": {
+      "defect": "Serves a different pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "    if same_pool { Some((acts, presence)) } else { None }\n",
+          "replace": "    if !same_pool { Some((acts, presence)) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "local_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_pool_acts_read_target": {
+      "defect": "Forwards terminal local read failures.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "    if not_here { db } else { None }\n",
+          "replace": "    db\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "read_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_pool_acts_read_writer": {
+      "defect": "Returns the local error even when the head names a writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "    match writer { Some(key) => Ok(key), None => Err(local) }\n",
+          "replace": "    Err(local)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "read_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_pool_acts_missing": {
+      "defect": "Reports a timeout as a missing address.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "    if expired { Missing::Expired } else { Missing::Unlisted }\n",
+          "replace": "    Missing::Unlisted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_pool_acts_resolve": {
+      "defect": "Inverts the deadline on failed lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "    match peer { Some(member) => Ok(member), None => Err(missing(expired)) }\n",
+          "replace": "    match peer { Some(member) => Ok(member), None => Err(missing(!expired)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "resolve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_pool_acts_refused": {
+      "defect": "Stops on a retryable seat loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "    if not_here { Ok(Sent::NotHere(error)) } else { Err(error) }\n",
+          "replace": "    Err(error)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_pool_acts_act_answer": {
+      "defect": "Rejects a successful act answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "    match reply {\n        Reply::Acted(outcome) => Some(Ok(Sent::Acted(outcome))),\n        Reply::Refused(error) => Some(refused(error, not_here)),\n        Reply::Read(_) | Reply::Other => None,\n    }\n",
+          "replace": "    match reply {\n        Reply::Acted(outcome) => None,\n        Reply::Refused(error) => Some(refused(error, not_here)),\n        Reply::Read(_) | Reply::Other => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "act_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_pool_acts_read_answer": {
+      "defect": "Loses a writer's read refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "    match reply {\n        Reply::Read(answer) => Some(Ok(answer)),\n        Reply::Refused(error) => Some(Err(error)),\n        Reply::Acted(_) | Reply::Other => None,\n    }\n",
+          "replace": "    match reply {\n        Reply::Read(answer) => Some(Ok(answer)),\n        Reply::Refused(error) => None,\n        Reply::Acted(_) | Reply::Other => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "read_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_raw_cell_row_exists": {
+      "defect": "Admits the first out-of-bounds offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "find": "    row < len\n",
+          "replace": "    row <= len\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "function": "row_exists",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_raw_cell_boolean_value": {
+      "defect": "Exposes a masked Boolean.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "find": "    match validity { Some(false) => None, _ => Some(value) }\n",
+          "replace": "    Some(value)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "function": "boolean_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_raw_cell_digits_start": {
+      "defect": "Drops every coefficient byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "find": "    if width > capacity { 0 } else { capacity - width }\n",
+          "replace": "    if width > capacity { 0 } else { capacity }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "function": "digits_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_raw_cell_decode_signed": {
+      "defect": "Decodes the sign bit as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "find": "    let wide = value as i128;\n    if wide >= sign { (wide - 2 * sign) as i64 } else { wide as i64 }\n",
+          "replace": "    let wide = value as i128;\n    if wide >= sign { (wide - sign) as i64 } else { wide as i64 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "function": "decode_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_raw_cell_signed_byte": {
+      "defect": "Erases the signed interpretation of a 8-bit integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "find": "    decode_signed(value as u64, 128)\n",
+          "replace": "    decode_signed(0, 128)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "function": "signed_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_raw_cell_signed_short": {
+      "defect": "Erases the signed interpretation of a 16-bit integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "find": "    decode_signed(value as u64, 32768)\n",
+          "replace": "    decode_signed(0, 32768)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "function": "signed_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_raw_cell_signed_word": {
+      "defect": "Erases the signed interpretation of a 32-bit integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "find": "    decode_signed(value as u64, 2147483648)\n",
+          "replace": "    decode_signed(0, 2147483648)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "function": "signed_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_raw_cell_signed_long": {
+      "defect": "Erases the signed interpretation of a 64-bit integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "find": "    decode_signed(value, 9223372036854775808)\n",
+          "replace": "    decode_signed(0, 9223372036854775808)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/raw_cell_step.rs",
+          "function": "signed_long",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_processor_processor_count": {
+      "defect": "Allows a zero divisor when no processor count is reported.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "find": "    if count == 0 { 1 } else { count }\n",
+          "replace": "    if count == 0 { 0 } else { count }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "function": "processor_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_processor_nonnegative": {
+      "defect": "Counts negative time as a positive tick.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "find": "    if value < 0 { 0 } else { value as u64 }\n",
+          "replace": "    if value < 0 { 1 } else { value as u64 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "function": "nonnegative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_processor_add_ticks": {
+      "defect": "Skips a CPU counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "find": "    if ticks > u64::MAX - total { None } else { Some(total + ticks) }\n",
+          "replace": "    if ticks > u64::MAX - total { None } else { Some(total) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "function": "add_ticks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_processor_idle_ticks": {
+      "defect": "Requires the optional iowait field.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "find": "    match wait { Some(w) => add_ticks(idle, w), None => Some(idle) }\n",
+          "replace": "    match wait { Some(w) => add_ticks(idle, w), None => None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "function": "idle_ticks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_processor_busy_ticks": {
+      "defect": "Charges idle time as busy.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "find": "    if idle > total { None } else { Some(total - idle) }\n",
+          "replace": "    if idle > total { None } else { Some(total) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "function": "busy_ticks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_processor_busy_delta": {
+      "defect": "Includes activity before the previous sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "find": "    if new > old { new - old } else { 0 }\n",
+          "replace": "    if new > old { new } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "function": "busy_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_processor_usage_interval": {
+      "defect": "Divides by lifetime ticks instead of interval ticks.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "find": "    if total > old_total {\n        Some((busy_delta(old_busy, busy), total - old_total))\n    } else {\n        None\n    }\n",
+          "replace": "    if total > old_total {\n        Some((busy_delta(old_busy, busy), total))\n    } else {\n        None\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "function": "usage_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_processor_load_available": {
+      "defect": "Exports negative load readings.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "find": "    samples == 1 && nonnegative\n",
+          "replace": "    samples == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "function": "load_available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_total_needs_label": {
+      "defect": "Looks up an unlabelled place.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "find": "    !all && labelled",
+          "replace": "    !all"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "function": "needs_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_total_carry_allowed": {
+      "defect": "Hides unlabelled carries from unrestricted readers.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "find": "    all || admitted",
+          "replace": "    admitted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "function": "carry_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_total_in_window": {
+      "defect": "Includes the exclusive end of the valid window.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "find": "    at < until",
+          "replace": "    at <= until"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "function": "in_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_total_first_pending": {
+      "defect": "Defers admission to the latest pending time.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "find": "    match pending {\n        Some(old) if old < at => old,\n        _ => at,\n    }",
+          "replace": "    match pending {\n        Some(old) if old > at => old,\n        _ => at,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "function": "first_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_total_add_count": {
+      "defect": "Drops the next admitted count.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "find": "    if kept > u64::MAX - count { None } else { Some(count + kept) }",
+          "replace": "    if kept > u64::MAX - count { None } else { Some(count) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "function": "add_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_total_row_count": {
+      "defect": "Rejects empty groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "find": "    if rows < 0 || rows > u64::MAX as i128 { None } else { Some(rows as u64) }",
+          "replace": "    if rows <= 0 || rows > u64::MAX as i128 { None } else { Some(rows as u64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "function": "row_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_total_boundary": {
+      "defect": "Clamps negative overflow to the positive end.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "find": "    if negative { i128::MIN } else { i128::MAX }",
+          "replace": "    i128::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "function": "boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_total_observe": {
+      "defect": "Exchanges refusal and clamping.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "find": "    match exact {\n        Some(value) => Some(value),\n        None if clamp => Some(boundary(negative)),\n        None => None,\n    }",
+          "replace": "    match exact {\n        Some(value) => Some(value),\n        None if !clamp => Some(boundary(negative)),\n        None => None,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/total_step.rs",
+          "function": "observe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_verdict_present_table": {
+      "defect": "Reads from a mismatched attachment table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "find": "    if exact { Some(true) } else { None }\n",
+          "replace": "    Some(true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "function": "present_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_verdict_issues": {
+      "defect": "Issues a unit for an attachment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "find": "    creates && !attach\n",
+          "replace": "    creates\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "function": "issues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_verdict_issued_unit": {
+      "defect": "Reissues an existing unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "find": "    if issues(attach, creates) { Some(unit) } else { None }\n",
+          "replace": "    Some(unit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "function": "issued_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_verdict_action": {
+      "defect": "Binds only existing units.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "find": "    if attach { Action::Attach } else if creates { Action::Bind } else { Action::Keep }\n",
+          "replace": "    if attach { Action::Attach } else if !creates { Action::Bind } else { Action::Keep }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "function": "action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_verdict_allowed": {
+      "defect": "Blocks a late attachment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "find": "    in_time || !matches!(plan, Action::Bind)\n",
+          "replace": "    in_time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "function": "allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_verdict_attachment": {
+      "defect": "Writes a second attachment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "find": "    if attached { Effect::Keep } else { Effect::Attach }\n",
+          "replace": "    Effect::Attach\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "function": "attachment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_verdict_apply_action": {
+      "defect": "Leaves an old attachment in place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "find": "    match plan {\n        Action::Keep => Effect::Keep,\n        Action::Attach => attachment(attached),\n        Action::Bind => Effect::Bind(attached),\n    }\n",
+          "replace": "    match plan {\n        Action::Keep => Effect::Keep,\n        Action::Attach => attachment(attached),\n        Action::Bind => Effect::Bind(false),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "function": "apply_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c10_verdict_point_effect": {
+      "defect": "Accepts a creation dated after its clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "find": "    let plan = action(attach, creates);\n    if allowed(plan, in_time) { Some(apply_action(plan, attached)) } else { None }\n",
+          "replace": "    let plan = action(attach, creates);\n    if allowed(plan, true) { Some(apply_action(plan, attached)) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "function": "point_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

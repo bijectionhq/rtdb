@@ -32,6 +32,11 @@ use crate::{
     grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeService, Output, changes_ipc},
 };
 
+#[path = "changes_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod changes_step;
+use changes_step as step;
+
 pub const PROGRESS_ONLY: &str = "changes.progress-only";
 
 impl NativeService {
@@ -226,10 +231,14 @@ fn write_change_image(
     .into_iter()
     .filter_map(|(name, value)| value.map(|value| (name, value)))
     .chain(cells.iter().filter_map(|(name, value)| {
-        (!matches!(name.as_str(), "_id" | "_valid_from" | "_valid_to"))
+        step::user_cell(name.as_str() == "_id", name.as_str() == "_valid_from", name.as_str() == "_valid_to")
             .then_some((name.as_str(), value))
     }));
     write_values(values, memory)
+}
+
+fn image_allocation(bytes: Option<usize>) -> Result<usize, Status> {
+    bytes.ok_or_else(|| status::map_status(status::invalid("Flight allocation size overflow")))
 }
 
 fn write_values<'a>(
@@ -239,11 +248,10 @@ fn write_values<'a>(
     let values = values.into_iter().collect::<Vec<_>>();
     let workspace = values.iter().try_fold(0, |size, (name, value)| {
         let bytes = value.retained_bytes().map_err(rtdb_wire::grpc::anomaly)?;
-        let field = wire::add(name.len(), bytes).map_err(status::map_status)?;
-        wire::add(size, field).map_err(status::map_status)
+        image_allocation(step::field_charge(size, name.len(), bytes))
     })?;
     let _workspace = memory
-        .reserve(wire::mul(workspace, 4).map_err(status::map_status)?)
+        .reserve(image_allocation(step::image_charge(workspace))?)
         .map_err(rtdb_wire::grpc::anomaly)?;
     let (fields, columns) = values
         .into_iter()
@@ -259,11 +267,9 @@ fn write_values<'a>(
         .unzip::<_, _, Vec<_>, Vec<_>>();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
         .map_err(|error| status::map_status(Status::internal(error.to_string())))?;
-    let size = wire::add(
-        wire::mul(batch.get_array_memory_size(), 4).map_err(status::map_status)?,
-        wire::schema_bound(batch.schema().as_ref()).map_err(status::map_status)?,
-    )
-    .map_err(status::map_status)?;
+    let arrays = image_allocation(step::image_charge(batch.get_array_memory_size()))?;
+    let schema = wire::schema_bound(batch.schema().as_ref()).map_err(status::map_status)?;
+    let size = image_allocation(step::stream_charge(arrays, schema))?;
     let charge = memory.reserve(size).map_err(rtdb_wire::grpc::anomaly)?;
     let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), memory)
         .map_err(rtdb_wire::grpc::anomaly)?;
@@ -271,19 +277,19 @@ fn write_values<'a>(
 }
 
 fn tables(names: &[String]) -> Result<BTreeSet<TableRef>, Status> {
-    if !(1..=16).contains(&names.len()) {
+    if !step::allows_tables(names.len()) {
         return Err(status::incorrect("Changes requires one to sixteen distinct tables"));
     }
     let tables = names
         .iter()
         .map(|name| {
-            if name.len() > 512 {
+            if !step::allows_name(name.len()) {
                 return Err(status::incorrect("Table name is too long"));
             }
             TableRef::parse(name).map_err(rtdb_wire::grpc::anomaly)
         })
         .collect::<Result<BTreeSet<_>, _>>()?;
-    if names.len() != tables.len() {
+    if !step::distinct(names.len(), tables.len()) {
         return Err(status::incorrect("Changes requires one to sixteen distinct tables"));
     }
     Ok(tables)
@@ -314,7 +320,7 @@ fn batch_error(error: ArrowError) -> Status {
 
 fn singleton_binary_array(values: Buffer) -> Result<BinaryArray, ArrowError> {
     let len = values.len();
-    let end = i32::try_from(len).map_err(|_| ArrowError::OffsetOverflowError(len))?;
+    let end = step::binary_end(len).ok_or(ArrowError::OffsetOverflowError(len))?;
     BinaryArray::try_new(OffsetBuffer::new(vec![0, end].into()), values, None)
 }
 

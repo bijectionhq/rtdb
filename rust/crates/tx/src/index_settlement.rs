@@ -14,7 +14,7 @@ use rtdb_fold_persisted::{
     index::sql,
     sections::{SqlTextWriteEdit, TextEraseCorrections, TextWriteEdit, TextWriteUpdates},
 };
-use rtdb_index::section::{IndexDelta, SectionKey};
+use rtdb_index::{router::CommittedRouter, section::{IndexDelta, SectionKey}};
 use rtdb_log::segment_log::{RecordRoom, record_excess};
 use rtdb_text_epochs::epochs::SourceDeltas;
 use rtdb_typed::model::TableName;
@@ -29,6 +29,11 @@ use crate::{
     },
 };
 
+#[path = "index_settlement_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod index_settlement_step;
+use index_settlement_step::RouterRead;
+
 /// The stored rows from which the SQL text indexes of `table` count `place` at `time`.
 pub(crate) fn needs_epoch_rows(
     meta: &DbHead,
@@ -40,6 +45,32 @@ pub(crate) fn needs_epoch_rows(
     text_writes: Option<&TextWriteUpdates>,
 ) -> Result<index_derive::EpochRows> {
     index_derive::needs_epoch_rows(meta, definition, table, place, time, text_erase, text_writes)
+}
+
+/// The committed vector routers that the index entries of `write` need.
+fn write_routers(write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead) -> Result<Vec<CommittedRouter>> {
+    let (generations, models) = (router_generations_table(), router_models_table());
+    let snapshot = base.snapshot();
+    let typed = write.tables().keys().any(|table| TableName::new(&table.schema, &table.table).is_some());
+    let reads = match index_settlement_step::router_read(snapshot.contains_table(&generations), typed) {
+        RouterRead::Skip => false,
+        RouterRead::Load => true,
+        RouterRead::IfSqlRoutes => routes_sql(write, meta),
+    };
+    if !reads { return Ok(Vec::new()); }
+    committed_routers(&histories.catalog_rows(&generations)?, &histories.catalog_rows(&models)?, snapshot)
+}
+
+/// Whether `write` reaches a vector index that SQL declares.
+fn routes_sql(write: &StagedWrite, meta: &DbHead) -> bool {
+    let time = write.tx_key().system_time.0;
+    write.tables().iter().any(|(table, written)| {
+        meta.table(table).is_some_and(|definition| {
+            index_settlement_step::changes_indexes(written.batch().is_some(), definition.dropped)
+                && definition.maintained_sql_indexes(time)
+                    .any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND)
+        })
+    })
 }
 
 /// Derives SQL and typed signed index entries together at one predecessor, loading committed
@@ -56,31 +87,7 @@ pub(crate) fn settle_write(
     automatic_expiries: Option<typed_derive::ExpiryChanges<'_>>,
 ) -> Result<IndexDelta> {
     let snapshot = base.snapshot();
-    let has_typed = write
-        .tables()
-        .keys()
-        .any(|table| TableName::new(&table.schema, &table.table).is_some());
-    let router_tables = [router_generations_table(), router_models_table()];
-    let sql_routes = || {
-        write.tables().iter().any(|(table, written)| {
-            written.batch().is_some()
-                && meta.table(table).is_some_and(|definition| {
-                    !definition.dropped
-                        && definition
-                            .maintained_sql_indexes(write.tx_key().system_time.0)
-                            .any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND)
-                })
-        })
-    };
-    let routers = if snapshot.contains_table(&router_tables[0]) && (has_typed || sql_routes()) {
-        committed_routers(
-            &histories.catalog_rows(&router_tables[0])?,
-            &histories.catalog_rows(&router_tables[1])?,
-            snapshot,
-        )?
-    } else {
-        Vec::new()
-    };
+    let routers = write_routers(write, histories, base, meta)?;
 
     let mut delta = index_derive::derive_write(
         write,
@@ -118,20 +125,16 @@ pub(crate) fn republish_erased_corpora(
 ) -> Result<()> {
     typed_derive::republish_erased_corpora(write, effects, histories, base, meta, corrected)?;
     for effect in effects.iter().filter(|effect| effect.is_erase()) {
-        if crate::text_erase::erased_epoch_place(effect).is_none()
-            && let Some(table) = effect.written_table()
-        {
+        let placed = crate::text_erase::erased_epoch_place(effect).is_some();
+        if let Some(table) = index_settlement_step::cleared_table(placed, effect.written_table()) {
             index_derive::clear_erased_epochs(table, effect, base.snapshot(), histories, meta, corrected)?;
         }
     }
     Ok(())
 }
 
-/// Refuses a write that records the counts of every row of a text index without statistics, where these counts alone fit no log
-/// record. Only an author asks. The refusal names the index, because a caller would otherwise repeat a write that never fits.
-pub(crate) fn require_counts_fit(
-    updates: &TextWriteUpdates, write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead,
-) -> Result<()> {
+/// The index of `updates` without statistics for which the most rows are counted, and how many.
+fn most_counted(updates: &TextWriteUpdates) -> Option<(&SectionKey, usize)> {
     let typed = updates.projections().iter().map(|(key, places)| (key, places.values().map(|edit| match edit {
         TextWriteEdit::Seed { sources, .. } => sources.len(),
         TextWriteEdit::Advance(_) => 0,
@@ -140,16 +143,28 @@ pub(crate) fn require_counts_fit(
         SqlTextWriteEdit::Initialize(sources) => sources.len(),
         SqlTextWriteEdit::Advance(_) => 0,
     }).sum::<usize>()));
-    let Some((key, rows)) = typed.chain(sql).max_by_key(|(_, rows)| *rows).filter(|(_, rows)| *rows > 0) else { return Ok(()) };
-    let Err(mut refused) = rtdb_log::segment_log::require_record_fits(Framed::encode(updates)?.bytes()) else { return Ok(()) };
+    let (key, rows) = typed.chain(sql).max_by_key(|(_, rows)| *rows)?;
+    Some((key, index_settlement_step::waiting_rows(rows)?))
+}
+
+/// Refuses a write that records the counts of every row of a text index without statistics, where these counts alone fit no log
+/// record. Only an author asks. The refusal names the index, because a caller would otherwise repeat a write that never fits.
+pub(crate) fn require_counts_fit(
+    updates: &TextWriteUpdates, write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead,
+) -> Result<()> {
+    let Some((key, rows)) = most_counted(updates) else { return Ok(()) };
+    let Err(refused) = rtdb_log::segment_log::require_record_fits(Framed::encode(updates)?.bytes()) else { return Ok(()) };
     if refused.code != rtdb_log::errors::RECORD_TOO_LARGE { return Err(refused); }
-    let name = counted_index(write, histories, meta, key)?;
+    Err(uncountable_write(refused, &counted_index(write, histories, meta, key)?, &key.table, rows))
+}
+
+fn uncountable_write(mut refused: Anomaly, name: &str, table: &TableRef, rows: usize) -> Anomaly {
     let limit = refused.message.take().unwrap_or_default();
     refused.message = Some(format!(
-        "Nothing was written. The text index {name} of {} has no counts here. A fork and a restored database begin without them, so the first write \
+        "Nothing was written. The text index {name} of {table} has no counts here. A fork and a restored database begin without them, so the first write \
         has to record the counts of all {rows} row versions, and they fit no log record ({limit}). No setting raises that. Drop the index, and the \
-        table takes writes again. Reads go on as they are. A smaller write helps only where most of these rows are its own", key.table));
-    Err(refused.with_context("index", name.into()).with_context("table", key.table.to_string().into()))
+        table takes writes again. Reads go on as they are. A smaller write helps only where most of these rows are its own"));
+    refused.with_context("index", name.into()).with_context("table", table.to_string().into())
 }
 
 /// What the first write after a definition may bring itself, beside the counts of the rows that were there: its rows and
@@ -163,17 +178,17 @@ const BESIDE_COUNTS: usize = 256 * 1024;
 /// because the record can hold the request too.
 pub(crate) fn leaves_room(write: &StagedWrite, updates: &TextWriteUpdates) -> Result<bool> {
     let rows = write.tables().values().filter_map(|written| written.batch())
-        .fold(0_usize, |bytes, batch| bytes.saturating_add(batch.arrow().get_array_memory_size()));
+        .fold(0_usize, |bytes, batch| index_settlement_step::grown(bytes, batch.arrow().get_array_memory_size()));
     let counts = Framed::encode(updates)?.bytes().len();
-    Ok(rows.saturating_mul(2).saturating_add(counts).saturating_add(BESIDE_COUNTS) <= RecordRoom::STORED)
+    Ok(index_settlement_step::fits_record(rows, counts, BESIDE_COUNTS, RecordRoom::STORED))
 }
 
 /// Refuses a SQL row that begins at a later valid time and whose own counts would then fit no record beside
 /// [`FIRST_WRITE_BYTES`]. A row that stands is counted in the record that writes it, which measures it. Only an author asks.
 pub(crate) fn require_later_counts_fit(write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead) -> Result<()> {
-    let room = RecordRoom::STORED - FIRST_WRITE_BYTES;
     let largest = index_derive::largest_later_counts(write, base.snapshot(), meta, meta.head().basis.position())?;
-    let Some((key, bytes)) = largest.filter(|(_, bytes)| *bytes > room) else { return Ok(()) };
+    let Some((key, bytes)) = largest else { return Ok(()) };
+    let Some(room) = index_settlement_step::exceeded_room(bytes, RecordRoom::STORED, FIRST_WRITE_BYTES) else { return Ok(()) };
     let name = counted_index(write, histories, meta, &key)?;
     Err(Anomaly::from_code(rtdb_log::errors::RECORD_TOO_LARGE, format!(
         "Nothing was written. A row of {} begins at a later time, and a write has to record its counts for the text index {name} then. They \

@@ -16,6 +16,11 @@ use rtdb_value::{
 use super::ordered_codec;
 use crate::{proto, schemas::{TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_NAME}};
 
+#[path = "text_erase_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_erase_step;
+use text_erase_step as step;
+
 pub type TextErasePartitions = BTreeMap<(SectionKey, Vec<u8>), BTreeMap<TextLabel, ErasePartition>>;
 pub type TextEraseSources = BTreeMap<(SectionKey, Vec<u8>), SourceErase>;
 
@@ -54,10 +59,11 @@ impl TextEraseCorrections {
 
     pub fn cut(&self) -> TimedCut { self.cut }
 
-    pub fn has_sources(&self) -> bool { !self.sources.is_empty() }
+    pub fn has_sources(&self) -> bool { step::has_sources(self.sources.len()) }
 
     pub fn covers(&self, section: &SectionKey, place: &[u8]) -> bool {
-        self.places.contains_key(&(section.clone(), place.to_vec()))
+        let labels = self.places.get(&(section.clone(), place.to_vec()));
+        step::covers_section(labels.map(BTreeMap::len))
     }
 
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> {
@@ -65,7 +71,7 @@ impl TextEraseCorrections {
     }
 
     pub fn covers_place(&self, table: &TableRef, place: &[u8]) -> bool {
-        self.covered.get(table).is_some_and(|places| places.contains(place))
+        step::covers_place(self.covered.get(table).map(|places| places.contains(place)))
     }
 
     pub fn source_transitions(&self) -> &TextEraseSources { &self.sources }
@@ -77,8 +83,8 @@ impl TextEraseCorrections {
     /// This evidence without the places that `leaves` names.
     pub fn without(&self, leaves: impl Fn(&SectionKey, &[u8]) -> bool) -> Result<Self> {
         let (mut places, mut sources) = self.clone().into_transitions();
-        places.retain(|(key, place), _| !leaves(key, place));
-        sources.retain(|(key, place), _| !leaves(key, place));
+        places.retain(|(key, place), _| step::keep_place(leaves(key, place)));
+        sources.retain(|(key, place), _| step::keep_place(leaves(key, place)));
         Self::from_transitions(self.cut, places, sources)
     }
 
@@ -104,20 +110,21 @@ impl Schema for TextEraseCorrections {
     const ID: SchemaId = TEXT_ERASE_CORRECTIONS_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
+        let (version, clock) = step::wire_cut(self.cut.basis.position(), self.cut.system_time.0);
         Ok(proto::TextEraseCorrections {
-            database: Some(self.cut.basis.database_id().to_vec()),
-            version: Some(self.cut.basis.position()),
-            clock: Some(self.cut.system_time.0),
-            source_identity_revision: Some(VersionId::ENCODING_REVISION),
+            database: step::wire_database(self.cut.basis.database_id()).map(|id| id.to_vec()),
+            version,
+            clock,
+            source_identity_revision: step::wire_revision(VersionId::ENCODING_REVISION),
             partitions: ordered_codec::encode(&self.places, invalid)?,
-            source_transitions: Some(if self.sources.is_empty() { Vec::new() }
+            source_transitions: Some(if !self.has_sources() { Vec::new() }
                 else { ordered_codec::encode(&self.sources, invalid)? }),
         }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let frame = proto::TextEraseCorrections::decode(bytes).map_err(|_| invalid())?;
-        if frame.source_identity_revision != Some(VersionId::ENCODING_REVISION) { return Err(invalid()); }
+        if !step::accept_revision(frame.source_identity_revision, VersionId::ENCODING_REVISION) { return Err(invalid()); }
         Self::decode_frame(frame)
     }
 }

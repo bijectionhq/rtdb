@@ -1,3 +1,7 @@
+#[path = "genesis_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod genesis_step;
+
 use std::collections::BTreeSet;
 
 use rtdb_database::attached::TenantAccess;
@@ -106,14 +110,14 @@ impl GenesisDatabase {
         statement: BirthStatement,
     ) -> Result<Self> {
         let declared = Self::declared(records, cell, name, db, access, statement).await?;
-        if let Some(record) = declared.filter(|record| record.database.pool == *pool) {
-            if record.created {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis already finished creating {name}")));
-            }
-            return Ok(record.database);
-        }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT,
-            format!("Genesis database {name} ({db}) conflicts with a prior binding or declaration")))
+        let matching = declared.filter(|record| genesis_step::in_pool(record.database.pool.as_str(), pool.as_str()));
+        let record = genesis_step::required(matching).map_err(|()| {
+            Anomaly::from_code(rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT,
+                format!("Genesis database {name} ({db}) conflicts with a prior binding or declaration"))
+        })?;
+        genesis_step::pending(record.created, record.database).map_err(|()| {
+            Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis already finished creating {name}"))
+        })
     }
 
     /// The deployment's declaration of this birth.
@@ -124,9 +128,13 @@ impl GenesisDatabase {
         let record = records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration()).read(&key).await?;
         let Some(record) = record.map(|record| record.value) else { return Ok(None) };
         let declaration = &record.database;
-        let exact = declaration.database_id == db && declaration.name == *name
-            && declaration.birth_access(cell)? == *access && declaration.statement == statement;
-        Ok(exact.then_some(record))
+        let same_id = genesis_step::same_database(declaration.database_id.0.as_u128(), db.0.as_u128());
+        let same_name = genesis_step::same_name(declaration.name.as_str(), name.as_str());
+        if !genesis_step::check_access(same_id, same_name) {
+            return Ok(None);
+        }
+        let exact = genesis_step::exact_terms(declaration.birth_access(cell)? == *access, declaration.statement == statement);
+        Ok(genesis_step::declaration(exact, record))
     }
 
     /// The pool in which genesis still has to finish `birth`. The declaration fixes name, id and pool for good, and the control

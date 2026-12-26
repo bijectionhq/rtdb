@@ -20,6 +20,10 @@ use rtdb_value::{
 };
 
 use crate::data::v1 as proto;
+use clock_bounds_step::Refusal;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod clock_bounds_step;
 
 const CLOCK_BOUNDS_SEAL: Code =
     Code::new("rtdb.adapter/clock-bounds-seal", Kind::Incorrect(IncorrectKind::Invalid));
@@ -51,7 +55,7 @@ impl Signable for ClockBoundsSeal {
 
     fn encode_cbor(&self) -> Vec<u8> {
         super::cbor(|b| {
-            b.array(9)
+            b.array(clock_bounds_step::field_count())
                 .u64(self.activation)
                 .str(&self.cell)
                 .str(&self.pool)
@@ -69,13 +73,13 @@ impl Signable for ClockBoundsSeal {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 9 {
+        if !clock_bounds_step::is_statement(decoder.array()?) {
             return None;
         }
         let activation = decoder.u64()?;
         let cell = decoder.str()?.to_owned();
         let pool = decoder.str()?.to_owned();
-        let database_id: [u8; 16] = decoder.bytes()?.try_into().ok()?;
+        let database_id = clock_bounds_step::database_id(decoder.bytes()?)?;
         let cut_position = decoder.u64()?;
         let cut_time_micros = if decoder.absent()? {
             None
@@ -85,7 +89,7 @@ impl Signable for ClockBoundsSeal {
         let max_behind_us = decoder.u64()?;
         let max_ahead_us = decoder.u64()?;
         let max_rate_ppm = decoder.u32()?;
-        decoder.finished().then_some(Self {
+        clock_bounds_step::whole(decoder.finished(), Self {
             activation,
             cell,
             pool,
@@ -103,17 +107,27 @@ fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(CLOCK_BOUNDS_SEAL, message)
 }
 
+fn reason(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::Carried => "Clock bounds evidence carries invalid X-7 bounds",
+        Refusal::Encoded => "Cannot encode invalid X-7 clock bounds",
+        Refusal::Sealed => "Cannot seal invalid X-7 clock bounds",
+        Refusal::Unbound => "The clock bounds seal does not bind the reply cut and bounds",
+        Refusal::Unexpected => "Unexpected pool seal on unsealed clock bounds evidence",
+    }
+}
+
+fn refused(refusal: Refusal) -> Anomaly { invalid(reason(refusal)) }
+
 /// Validates and decodes the scalar X-7 [`ClockBounds`] fields of `evidence`, without checking `seal`.
 pub fn decode_bounds(evidence: &proto::ClockBoundsEvidence) -> Result<ClockBounds> {
-    ClockBounds::new(evidence.max_behind_us, evidence.max_ahead_us, evidence.max_rate_ppm)
-        .ok_or_else(|| invalid("Clock bounds evidence carries invalid X-7 bounds"))
+    clock_bounds_step::carried(ClockBounds::new(evidence.max_behind_us, evidence.max_ahead_us, evidence.max_rate_ppm))
+        .map_err(refused)
 }
 
 /// Encodes validated `bounds` without a pool-signer seal (configured-principal routes only).
 pub fn encode_unsealed(bounds: ClockBounds) -> Result<proto::ClockBoundsEvidence> {
-    if !bounds.is_valid() {
-        return Err(invalid("Cannot encode invalid X-7 clock bounds"));
-    }
+    clock_bounds_step::encodes(bounds.is_valid()).map_err(refused)?;
     Ok(proto::ClockBoundsEvidence {
         max_behind_us: bounds.max_behind_us,
         max_ahead_us: bounds.max_ahead_us,
@@ -130,9 +144,7 @@ pub fn seal(
     pool: &str,
     signer: &PoolSigner,
 ) -> Result<proto::ClockBoundsEvidence> {
-    if !bounds.is_valid() {
-        return Err(invalid("Cannot seal invalid X-7 clock bounds"));
-    }
+    clock_bounds_step::seals(bounds.is_valid()).map_err(refused)?;
     let cut = cut.told().map_err(|refused| invalid(&format!("Clock bounds cut: {refused}")))?;
     let (cut_position, cut_time_micros, max_behind_us, max_ahead_us, max_rate_ppm) = super::pool_step::write_clock(
         (cut.position, cut.time_micros),
@@ -170,26 +182,23 @@ pub fn verify(
     let bounds = decode_bounds(evidence)?;
     let cut = cut.told().map_err(|refused| invalid(&format!("Clock bounds cut: {refused}")))?;
     let statement = Signed::<ClockBoundsSeal>::from_bytes(&evidence.seal)?.verify(slot.key())?;
-    if !super::pool_step::in_scope(statement.cell == cell, statement.pool == pool, statement.activation, slot.version())
-        || !super::pool_step::binds_clock(
+    clock_bounds_step::binds(
+        super::pool_step::in_scope(statement.cell == cell, statement.pool == pool, statement.activation, slot.version()),
+        super::pool_step::binds_clock(
             statement.database_id == cut.database,
             (statement.cut_position, statement.cut_time_micros, statement.max_behind_us,
              statement.max_ahead_us, statement.max_rate_ppm),
             (cut.position, cut.time_micros),
             (bounds.max_behind_us, bounds.max_ahead_us, bounds.max_rate_ppm),
-        )
-    {
-        return Err(invalid("The clock bounds seal does not bind the reply cut and bounds"));
-    }
+        ),
+    ).map_err(refused)?;
     Ok((bounds, statement))
 }
 
 /// Verifies an unsealed `evidence` payload on a configured-principal route, rejecting any
 /// unexpected seal bytes or invalid X-7 bounds.
 pub fn verify_unsealed(evidence: &proto::ClockBoundsEvidence) -> Result<ClockBounds> {
-    if !evidence.seal.is_empty() {
-        return Err(invalid("Unexpected pool seal on unsealed clock bounds evidence"));
-    }
+    clock_bounds_step::unsealed(evidence.seal.len()).map_err(refused)?;
     decode_bounds(evidence)
 }
 

@@ -1,3 +1,7 @@
+#[path = "lineage_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_step;
+
 use rtdb_crypto::{keyed_message, row_iid::RowIidKey, symmetric::{HmacSha256, hkdf_sha256}};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, LineageKeying, Place, PlacementClass, StatsSeed, TableIids, TableRef}};
 use std::{any::Any, collections::{BTreeMap, BTreeSet}, fmt};
@@ -32,9 +36,9 @@ impl ErasedPlaces {
 
     /// Whether the erase can have ended a row of `table` at `place`.
     pub fn names(&self, table: &TableRef, place: &[u8]) -> bool {
-        self.recorded.as_ref().is_none_or(|recorded| {
+        lineage_step::place_reached(self.recorded.as_ref().map(|recorded| {
             recorded.get(table).is_some_and(|places| places.contains(&self.keys.change_place(table, place)))
-        })
+        }))
     }
 }
 
@@ -52,16 +56,16 @@ impl ErasedRows {
         Self { keys, rows: named }
     }
 
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() }
+    pub fn is_empty(&self) -> bool { lineage_step::no_rows(self.rows.len()) }
 
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.rows.keys() }
 
     /// Whether the erase reached the row of `table` with the storage key `key`, at any place.
     pub fn names(&self, table: &TableRef, key: &[u8]) -> bool {
-        self.rows.get(table).is_some_and(|rows| {
+        lineage_step::row_reached(self.rows.get(table).map(|rows| {
             let names = self.keys.row_at_any_place(table, key);
             rows.iter().any(names)
-        })
+        }))
     }
 }
 
@@ -114,7 +118,8 @@ impl LineageKeying for LineageIdKeys {
     }
 
     fn same_iid_key(&self, other: &dyn LineageKeying) -> bool {
-        (other as &dyn Any).downcast_ref::<Self>().is_some_and(|other| self.iid.same_key(&other.iid))
+        let comparison = (other as &dyn Any).downcast_ref::<Self>().map(|other| self.iid.same_key(&other.iid));
+        lineage_step::same_lineage(comparison)
     }
 }
 
@@ -146,7 +151,9 @@ impl LineageKeys {
     /// key's digest at every place, so no placement has to be known.
     pub fn row_at_any_place(&self, table: &TableRef, key: &[u8]) -> impl Fn(&Iid) -> bool + use<> {
         let home = self.table(table).of(&rtdb_value::id::EntityId::Binary(key.to_vec()));
-        move |iid| *iid == home || iid.0[4..] == home.0[..12]
+        move |iid| lineage_step::matches_row(
+            *iid == home, lineage_step::placed_digest(&iid.0) == lineage_step::home_digest(&home.0),
+        )
     }
 
     pub fn row_coordinate(&self, table: &TableRef, key: &[u8]) -> u32 { self.0.ids.iid.row_coordinate(table, key) }
@@ -181,7 +188,7 @@ impl LineageKeys {
     pub fn text_statistics_term(&self, projection: &[u8; 32], place: &[u8], term: &[u8]) -> [u8; 32] {
         let mut context = self.0.text_statistics.hmac.context();
         context.update(projection);
-        context.update(&(place.len() as u64).to_be_bytes());
+        context.update(&lineage_step::place_length(place.len()).to_be_bytes());
         context.update(place);
         context.update(term);
         context.sign()

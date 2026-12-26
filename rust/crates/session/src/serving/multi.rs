@@ -18,6 +18,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{AdmittedQuery, ServingScope, connection::Writer, statement_read::MaterializedDelivery};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_step;
+
 /// The read a session write resolves against: either quorum-confirmed linearizable, or taken from
 /// the local seated writer's committed head without a pre-write quorum round.
 pub enum WriteRead {
@@ -60,7 +63,7 @@ impl Attachment {
             let start = self.placed.runtime_now();
             let read = self.placed.handle().admit_read(self.placed.files(), at).await?;
             tracing::debug!(target: "rtdb::session::commit",
-                query_cut_us = self.placed.runtime_now().saturating_duration_since(start).as_micros() as u64);
+                query_cut_us = cut_step::micros(self.placed.runtime_now().saturating_duration_since(start).as_micros()));
             Ok(HeldRead::from(read))
         }).await.ok_or_else(interrupted)?
     }
@@ -79,8 +82,8 @@ impl Attachment {
             let tables = head.all_tables()?;
             let read = admitted.open_read(&tables).await?;
             tracing::debug!(target: "rtdb::session::commit", resident_tables = tables.len(),
-                write_cut_us = cut.saturating_duration_since(start).as_micros() as u64,
-                residency_us = self.placed.runtime_now().saturating_duration_since(cut).as_micros() as u64);
+                write_cut_us = cut_step::micros(cut.saturating_duration_since(start).as_micros()),
+                residency_us = cut_step::micros(self.placed.runtime_now().saturating_duration_since(cut).as_micros()));
             Ok(DatabaseRead::from(read))
         }).await.ok_or_else(interrupted)?
     }
@@ -97,8 +100,8 @@ impl Attachment {
             let resident = CapturedHead::from(&admitted).all_tables()?;
             let read = admitted.open_read(&resident).await?;
             tracing::debug!(target: "rtdb::session::commit", resident_tables = resident.len(), local_write_cut = true,
-                write_cut_us = cut.saturating_duration_since(start).as_micros() as u64,
-                residency_us = self.placed.runtime_now().saturating_duration_since(cut).as_micros() as u64);
+                write_cut_us = cut_step::micros(cut.saturating_duration_since(start).as_micros()),
+                residency_us = cut_step::micros(self.placed.runtime_now().saturating_duration_since(cut).as_micros()));
             Ok::<_, Anomaly>(Some(DatabaseRead::from(read)))
         }).await.ok_or_else(interrupted)??;
         match local {

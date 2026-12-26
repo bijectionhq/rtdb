@@ -25,6 +25,10 @@ use crate::{
     issuance::{CertificateAuthority, IssuableSubject},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local_step;
+use local_step::Holder;
+
 /// Ordinary, always-compiled in-memory certificate authority bound to an injected [`WallClock`].
 pub struct LocalAuthority {
     issuer: Arc<Issuer<'static, KeyPair>>,
@@ -98,11 +102,11 @@ impl LocalAuthority {
             .distinguished_name
             .push(DnType::CommonName, "rtdb local regional root");
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-        params.not_before = OffsetDateTime::UNIX_EPOCH;
-        params.not_after =
-            OffsetDateTime::from(SystemTime::UNIX_EPOCH + Duration::from_secs(1 << 36));
-        params.serial_number = Some(SerialNumber::from(1u64));
+        params.key_usages = key_usages(Holder::Authority);
+        let (opens, ends) = local_step::root_window();
+        params.not_before = OffsetDateTime::from(SystemTime::UNIX_EPOCH + Duration::from_secs(opens));
+        params.not_after = OffsetDateTime::from(SystemTime::UNIX_EPOCH + Duration::from_secs(ends));
+        params.serial_number = Some(SerialNumber::from(local_step::first_serial(Holder::Authority)));
         let root = params.self_signed(&key).map_err(fault)?.der().clone();
         let codec: Arc<dyn SubjectCodec> = Arc::new(codec);
         let trust = Trust::new(std::slice::from_ref(&root), Arc::clone(&codec))?;
@@ -114,7 +118,7 @@ impl LocalAuthority {
             clients,
             wall,
             lifetime,
-            serial: AtomicU64::new(2),
+            serial: AtomicU64::new(local_step::first_serial(Holder::Process)),
         }))
     }
 
@@ -178,11 +182,9 @@ impl LocalAuthority {
                     .map(|host| Ia5String::try_from(host).map(SanType::DnsName).map_err(fault)),
             )
             .collect::<Result<_>>()?;
-        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
-        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
-        if identity.process().is_some() {
-            params.extended_key_usages.push(ExtendedKeyUsagePurpose::ServerAuth);
-        }
+        let holder = local_step::leaf_holder(identity.process().is_some());
+        params.key_usages = key_usages(holder);
+        params.extended_key_usages = extended_key_usages(holder);
         params.use_authority_key_identifier_extension = true;
         let now = self.wall.now().to_system_time()
             .ok_or_else(|| crate::subject::invalid("The local CA clock is outside its supported range"))?;
@@ -242,6 +244,29 @@ impl IdentityPort for LocalIdentityPort {
     fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified> {
         self.authority.trust.verify(chain, now, Usage::Client)
     }
+}
+
+/// What the key of `holder` may sign.
+fn key_usages(holder: Holder) -> Vec<KeyUsagePurpose> {
+    [
+        (local_step::signs_certificates(holder), KeyUsagePurpose::KeyCertSign),
+        (local_step::signs_revocations(holder), KeyUsagePurpose::CrlSign),
+        (local_step::signs_handshakes(holder), KeyUsagePurpose::DigitalSignature),
+    ]
+    .into_iter()
+    .filter_map(|(granted, purpose)| granted.then_some(purpose))
+    .collect()
+}
+
+/// The ends of a connection that a leaf of `holder` authenticates.
+fn extended_key_usages(holder: Holder) -> Vec<ExtendedKeyUsagePurpose> {
+    [
+        (local_step::authenticates_client(holder), ExtendedKeyUsagePurpose::ClientAuth),
+        (local_step::authenticates_server(holder), ExtendedKeyUsagePurpose::ServerAuth),
+    ]
+    .into_iter()
+    .filter_map(|(granted, purpose)| granted.then_some(purpose))
+    .collect()
 }
 
 fn fault(error: rcgen::Error) -> Anomaly {

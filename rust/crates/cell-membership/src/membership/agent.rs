@@ -15,6 +15,11 @@
 //! - Withdraws its own advertisement by observed `MemberTag` when stopping or draining.
 //! - Reads NO pool format floor (T41a).
 
+#[path = "agent_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod agent_step;
+use agent_step as step;
+
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Duration;
 
@@ -110,12 +115,9 @@ impl MembershipConfig {
     }
 
     pub fn heartbeat_interval(self) -> Duration {
-        let divisor = if rtdb_effects::buggify!("cell_membership.agent.early_heartbeat_renew", 120_000) {
-            6
-        } else {
-            3
-        };
-        (self.ttl / divisor).max(Duration::from_millis(100))
+        let early = rtdb_effects::buggify!("cell_membership.agent.early_heartbeat_renew", 120_000);
+        let (seconds, nanos) = step::duration_parts(step::heartbeat_ns(self.ttl.as_nanos(), early));
+        Duration::new(seconds, nanos)
     }
 }
 
@@ -159,13 +161,7 @@ impl MembershipAgent {
         drain: Arc<dyn DisplacedDrain>,
     ) -> Result<Self> {
         role.require_certified(certified)?;
-        if matches!(&role, MemberRole::Control { .. }) != (pool.as_str() == rtdb_identity::CONTROL_POOL) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "The membership role does not match the pool"));
-        }
-        match &role {
-            MemberRole::Control { addr } => rtdb_net::check_member_endpoint(addr)?,
-            _ => role.require_data_advertisement()?,
-        }
+        validate_role(&role, &pool)?;
         Ok(Self {
             monotonic,
             wall,
@@ -413,11 +409,12 @@ impl MembershipAgent {
     pub async fn withdraw(&self) {
         let mut withdrawn = self.withdrawn.lock().await;
         *withdrawn = true;
-        let tag = match self.state() {
-            PresenceState::Active { tag, .. } => Some(tag),
-            PresenceState::Lapsed { last_tag, .. } => last_tag,
-            _ => None,
+        let (active, last) = match self.state() {
+            PresenceState::Active { tag, .. } => (Some(tag), None),
+            PresenceState::Lapsed { last_tag, .. } => (None, last_tag),
+            PresenceState::Starting | PresenceState::Displaced => (None, None),
         };
+        let tag = step::withdraw_tag(active, last);
         // It has no advertisement any more, so it does not enter its pool on the one it had.
         *self.state.lock() = PresenceState::Starting;
         if let Some(tag) = tag {
@@ -515,12 +512,30 @@ impl MembershipAgent {
     }
 }
 
+fn validate_role(role: &MemberRole, pool: &Pool) -> Result<()> {
+    let control = match role {
+        MemberRole::Control { addr } => Some(addr),
+        MemberRole::Node { .. } | MemberRole::Worker { .. } | MemberRole::Follower { .. }
+        | MemberRole::AnalyticalReader { .. } => None,
+    };
+    match step::advertisement(control, pool.as_str() == rtdb_identity::CONTROL_POOL) {
+        step::Admission::Refuse => return Err(Anomaly::from_code(
+            rtdb_cell_records::errors::CONTROL_POOL, "The membership role does not match the pool",
+        )),
+        step::Admission::Endpoint(addr) => rtdb_net::check_member_endpoint(addr)?,
+        step::Admission::Data => role.require_data_advertisement()?,
+    }
+    Ok(())
+}
+
 fn mark_draining(role: &mut MemberRole, value: bool) {
     match role {
         MemberRole::Node { draining, .. }
         | MemberRole::Worker { draining, .. }
         | MemberRole::Follower { draining, .. }
-        | MemberRole::AnalyticalReader { draining, .. } => *draining = value,
+        | MemberRole::AnalyticalReader { draining, .. } => {
+            if let Some(next) = step::drain_update(*draining, value) { *draining = next; }
+        }
         MemberRole::Control { .. } => {}
     }
 }

@@ -11,6 +11,11 @@ use sha2::{Digest, Sha256};
 use super::{lifecycle::SectionCoverage, projection::Kind, router_rules::{self, NotActivated}};
 pub use super::router_rules::RouterGenerationState;
 
+#[path = "generation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod generation_step;
+use generation_step::Surfaces;
+
 const ROUTER_SCHEMA: &str = "xt";
 const ROUTER_GENERATIONS: &str = "index_router_generations";
 const ROUTER_MODELS: &str = "index_router_models";
@@ -20,7 +25,8 @@ pub fn router_models_table() -> TableRef { TableRef::new(ROUTER_SCHEMA, ROUTER_M
 
 /// Router rows carry internal lifecycle and training information outside the SQL relation catalog.
 pub fn is_router_table(table: &TableRef) -> bool {
-    table.schema == ROUTER_SCHEMA && matches!(table.table.as_str(), ROUTER_GENERATIONS | ROUTER_MODELS)
+    generation_step::holds_routers(
+        table.schema == ROUTER_SCHEMA, table.table == ROUTER_GENERATIONS, table.table == ROUTER_MODELS)
 }
 
 /// A learned section names the model row that routes every version in it.
@@ -96,8 +102,8 @@ impl RouterGeneration {
 
     /// Decode a committed state row without accepting an out-of-order lifecycle stamp.
     pub fn from_record(id: RouterGenerationId, state: RouterGenerationState) -> Result<Self> {
-        if !router_rules::in_order(state, id.staged_at) { return Err(invalid_router_transition()); }
-        Ok(Self { id, state })
+        let in_order = router_rules::in_order(state, id.staged_at);
+        generation_step::committed_row(in_order, Self { id, state }).ok_or_else(invalid_router_transition)
     }
 }
 
@@ -119,9 +125,13 @@ pub enum IndexSurface {
 impl IndexSurface {
     /// The surfaces an index of `kind` keeps.
     pub fn of(kind: &Kind) -> &'static [IndexSurface] {
-        match kind {
-            Kind::Vector { .. } => &[Self::Sections, Self::Head, Self::Router],
-            Kind::Ordered(_) | Kind::Text { .. } | Kind::SqlText { .. } | Kind::Spatial { .. } => &[Self::Sections, Self::Head],
+        let vector = match kind {
+            Kind::Vector { .. } => true,
+            Kind::Ordered(_) | Kind::Text { .. } | Kind::SqlText { .. } | Kind::Spatial { .. } => false,
+        };
+        match generation_step::surfaces(vector) {
+            Surfaces::Routed => &[Self::Sections, Self::Head, Self::Router],
+            Surfaces::Plain => &[Self::Sections, Self::Head],
         }
     }
 }

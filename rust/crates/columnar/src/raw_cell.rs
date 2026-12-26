@@ -1,9 +1,14 @@
 //! The cells of a column of single values, as its array holds them.
 //!
-//! [`Cells::open`] is the only place that goes from the kind of a column to the Rust type of its values. It judges the parts of
+//! [`Cells::open`] selects the Rust representation from the column kind. It judges the parts of
 //! the array once, and [`Cells::visit`] reads any rows of it. [`read`] opens a column for one row. So a loop over a column and
 //! a reader of one cell take the same step from a row to its value, and there is no second reading that could differ. A row
 //! outside the column is an error, a null shows nothing of what lies under it, and neither is ever another value.
+
+#[path = "raw_cell_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod raw_cell_step;
+use raw_cell_step as step;
 
 use arrow_array::{Array, BinaryArray, BooleanArray, FixedSizeBinaryArray, PrimitiveArray, StringArray, types::*};
 use arrow_buffer::{IntervalDayTime, IntervalMonthDayNano, i256};
@@ -46,144 +51,176 @@ pub enum Raw<'a> {
 #[derive(Clone, Copy)]
 pub struct Cells<'a> { kind: ColumnKind, rows: Rows<'a> }
 
-/// The rows of a column by the Rust type of their values. The bytes of texts are judged row by row, so that one cell is read
-/// without a look at the others.
-#[derive(Clone, Copy)]
-enum Rows<'a> {
-    Bool(Bits<'a>, Option<Bits<'a>>),
-    I8(Page<'a, i8>),
-    I16(Page<'a, i16>),
-    I32(Page<'a, i32>),
-    I64(Page<'a, i64>),
-    U8(Page<'a, u8>),
-    U16(Page<'a, u16>),
-    U32(Page<'a, u32>),
-    U64(Page<'a, u64>),
-    F16(Page<'a, half::f16>),
-    F32(Page<'a, f32>),
-    F64(Page<'a, f64>),
-    Count32(Page<'a, i32>),
-    Count64(Page<'a, i64>),
-    DayTime(Page<'a, IntervalDayTime>),
-    MonthDayNano(Page<'a, IntervalMonthDayNano>),
-    Decimal32(Page<'a, i32>),
-    Decimal64(Page<'a, i64>),
-    Decimal128(Page<'a, i128>),
-    Decimal256(Page<'a, i256>),
-    Text(&'a StringArray),
-    Bytes(&'a BinaryArray),
-    Fixed(&'a FixedSizeBinaryArray),
+// Each primitive page has one reader, even where several Arrow types share its storage.
+macro_rules! primitive_columns {
+    ($($variant:ident($native:ty) => $raw:expr, { $($kind:pat => $arrow:ty,)+ })+) => {
+        #[derive(Clone, Copy)]
+        enum Rows<'a> {
+            Bool(Bits<'a>, Option<Bits<'a>>),
+            $($variant(Page<'a, $native>),)+
+            Text(&'a StringArray),
+            Bytes(&'a BinaryArray),
+            Fixed(&'a FixedSizeBinaryArray),
+        }
+
+        impl<'a> Rows<'a> {
+            fn open_rows(kind: ColumnKind, array: &'a dyn Array) -> Result<Option<Self>> {
+                Ok(Some(match kind {
+                    $($($kind => Self::$variant(page(cast::<PrimitiveArray<$arrow>>(array)?)?),)+)+
+                    _ => return other_rows(kind, array),
+                }))
+            }
+
+            #[inline]
+            fn visit_rows<E>(
+                self, rows: impl IntoIterator<Item = Option<usize>>,
+                step: impl FnMut(Result<Option<Raw<'a>>>) -> std::result::Result<(), E>,
+            ) -> std::result::Result<(), E> {
+                match self {
+                    $(Self::$variant(page) => each(rows, step, |row| Ok(page.get(row).ok_or_else(layout)?.map($raw))),)+
+                    Self::Bool(bits, valid) => each(rows, step, |row| boolean(bits, valid, row)),
+                    Self::Text(array) => each(rows, step, |row| binary_row(array, row, |i| text(array, i))),
+                    Self::Bytes(array) => each(rows, step, |row| binary_row(array, row, |i| bytes::<BinaryType>(array, i).map(Raw::Bytes))),
+                    Self::Fixed(array) => each(rows, step, |row| binary_row(array, row, |i| fixed_bytes(array, i).map(Raw::Fixed))),
+                }
+            }
+        }
+    };
+}
+
+primitive_columns! {
+    I8(i8) => Raw::I8, {
+        ColumnKind::Int8 => Int8Type,
+    }
+    I16(i16) => Raw::I16, {
+        ColumnKind::Int16 => Int16Type,
+    }
+    I32(i32) => Raw::I32, {
+        ColumnKind::Int32 => Int32Type,
+    }
+    I64(i64) => Raw::I64, {
+        ColumnKind::Int64 => Int64Type,
+    }
+    U8(u8) => Raw::U8, {
+        ColumnKind::UInt8 => UInt8Type,
+    }
+    U16(u16) => Raw::U16, {
+        ColumnKind::UInt16 => UInt16Type,
+    }
+    U32(u32) => Raw::U32, {
+        ColumnKind::UInt32 => UInt32Type,
+    }
+    U64(u64) => Raw::U64, {
+        ColumnKind::UInt64 => UInt64Type,
+    }
+    F16(half::f16) => Raw::F16, {
+        ColumnKind::Float16 => Float16Type,
+    }
+    F32(f32) => Raw::F32, {
+        ColumnKind::Float32 => Float32Type,
+    }
+    F64(f64) => Raw::F64, {
+        ColumnKind::Float64 => Float64Type,
+    }
+    Count32(i32) => Raw::Count32, {
+        ColumnKind::Date32 => Date32Type,
+        ColumnKind::Time32(TimeUnit::Second) => Time32SecondType,
+        ColumnKind::Time32(TimeUnit::Millisecond) => Time32MillisecondType,
+        ColumnKind::Interval(IntervalUnit::YearMonth) => IntervalYearMonthType,
+    }
+    Count64(i64) => Raw::Count64, {
+        ColumnKind::Date64 => Date64Type,
+        ColumnKind::Time64(TimeUnit::Microsecond) => Time64MicrosecondType,
+        ColumnKind::Time64(TimeUnit::Nanosecond) => Time64NanosecondType,
+        ColumnKind::Timestamp { unit: TimeUnit::Second, .. } => TimestampSecondType,
+        ColumnKind::Timestamp { unit: TimeUnit::Millisecond, .. } => TimestampMillisecondType,
+        ColumnKind::Timestamp { unit: TimeUnit::Microsecond, .. } => TimestampMicrosecondType,
+        ColumnKind::Timestamp { unit: TimeUnit::Nanosecond, .. } => TimestampNanosecondType,
+        ColumnKind::Duration(TimeUnit::Second) => DurationSecondType,
+        ColumnKind::Duration(TimeUnit::Millisecond) => DurationMillisecondType,
+        ColumnKind::Duration(TimeUnit::Microsecond) => DurationMicrosecondType,
+        ColumnKind::Duration(TimeUnit::Nanosecond) => DurationNanosecondType,
+    }
+    DayTime(IntervalDayTime) => Raw::DayTime, {
+        ColumnKind::Interval(IntervalUnit::DayTime) => IntervalDayTimeType,
+    }
+    MonthDayNano(IntervalMonthDayNano) => Raw::MonthDayNano, {
+        ColumnKind::Interval(IntervalUnit::MonthDayNano) => IntervalMonthDayNanoType,
+    }
+    Decimal32(i32) => |own: i32| coefficient(own.to_be_bytes()), {
+        ColumnKind::Decimal32(..) => Decimal32Type,
+    }
+    Decimal64(i64) => |own: i64| coefficient(own.to_be_bytes()), {
+        ColumnKind::Decimal64(..) => Decimal64Type,
+    }
+    Decimal128(i128) => |own: i128| coefficient(own.to_be_bytes()), {
+        ColumnKind::Decimal128(..) => Decimal128Type,
+    }
+    Decimal256(i256) => |own: i256| coefficient(own.to_be_bytes()), {
+        ColumnKind::Decimal256(..) => Decimal256Type,
+    }
+}
+
+fn other_rows(kind: ColumnKind, array: &dyn Array) -> Result<Option<Rows<'_>>> {
+    Ok(Some(match kind {
+        ColumnKind::Boolean => {
+            let array = cast::<BooleanArray>(array)?;
+            Rows::Bool(bits(array.values())?, valid(array.nulls())?)
+        }
+        ColumnKind::Utf8 => Rows::Text(cast(array)?),
+        ColumnKind::Binary => Rows::Bytes(cast(array)?),
+        ColumnKind::FixedSizeBinary(_) => Rows::Fixed(cast(array)?),
+        _ => return Ok(None),
+    }))
+}
+
+#[inline]
+fn each<'a, E>(
+    rows: impl IntoIterator<Item = Option<usize>>,
+    mut step: impl FnMut(Result<Option<Raw<'a>>>) -> std::result::Result<(), E>,
+    read: impl Fn(usize) -> Result<Option<Raw<'a>>>,
+) -> std::result::Result<(), E> {
+    for row in rows {
+        step(match row { Some(i) => read(i), None => Ok(None) })?;
+    }
+    Ok(())
+}
+
+fn boolean<'a>(bits: Bits<'a>, valid: Option<Bits<'a>>, row: usize) -> Result<Option<Raw<'a>>> {
+    let value = bits.get(row).ok_or_else(layout)?;
+    let validity = match valid { Some(mask) => Some(mask.get(row).ok_or_else(layout)?), None => None };
+    Ok(step::boolean_value(value, validity).map(Raw::Bool))
+}
+
+fn binary_row<'a>(
+    array: &dyn Array, row: usize, read: impl FnOnce(usize) -> Result<Raw<'a>>,
+) -> Result<Option<Raw<'a>>> {
+    if !step::row_exists(row, array.len()) { return Err(layout()); }
+    if array.is_null(row) { return Ok(None); }
+    read(row).map(Some)
+}
+
+fn text(array: &StringArray, row: usize) -> Result<Raw<'_>> {
+    // Judge the offsets before Arrow follows them.
+    bytes::<Utf8Type>(array, row)?;
+    Ok(Raw::Text(array.value(row)))
 }
 
 impl<'a> Cells<'a> {
     /// `None` where the column holds no single values of ours.
     pub fn open(array: &'a dyn Array) -> Result<Option<Self>> {
         let Some(kind) = ColumnKind::of(array.data_type()) else { return Ok(None); };
-        macro_rules! of {
-            ($rows:ident, $ty:ty) => { Rows::$rows(page(cast::<PrimitiveArray<$ty>>(array)?)?) };
-        }
-        let rows = match kind {
-            ColumnKind::Boolean => {
-                let array = cast::<BooleanArray>(array)?;
-                Rows::Bool(bits(array.values())?, valid(array.nulls())?)
-            }
-            ColumnKind::Int8 => of!(I8, Int8Type),
-            ColumnKind::Int16 => of!(I16, Int16Type),
-            ColumnKind::Int32 => of!(I32, Int32Type),
-            ColumnKind::Int64 => of!(I64, Int64Type),
-            ColumnKind::UInt8 => of!(U8, UInt8Type),
-            ColumnKind::UInt16 => of!(U16, UInt16Type),
-            ColumnKind::UInt32 => of!(U32, UInt32Type),
-            ColumnKind::UInt64 => of!(U64, UInt64Type),
-            ColumnKind::Float16 => of!(F16, Float16Type),
-            ColumnKind::Float32 => of!(F32, Float32Type),
-            ColumnKind::Float64 => of!(F64, Float64Type),
-            ColumnKind::Date32 => of!(Count32, Date32Type),
-            ColumnKind::Date64 => of!(Count64, Date64Type),
-            ColumnKind::Time32(TimeUnit::Second) => of!(Count32, Time32SecondType),
-            ColumnKind::Time32(TimeUnit::Millisecond) => of!(Count32, Time32MillisecondType),
-            ColumnKind::Time64(TimeUnit::Microsecond) => of!(Count64, Time64MicrosecondType),
-            ColumnKind::Time64(TimeUnit::Nanosecond) => of!(Count64, Time64NanosecondType),
-            ColumnKind::Timestamp { unit: TimeUnit::Second, .. } => of!(Count64, TimestampSecondType),
-            ColumnKind::Timestamp { unit: TimeUnit::Millisecond, .. } => of!(Count64, TimestampMillisecondType),
-            ColumnKind::Timestamp { unit: TimeUnit::Microsecond, .. } => of!(Count64, TimestampMicrosecondType),
-            ColumnKind::Timestamp { unit: TimeUnit::Nanosecond, .. } => of!(Count64, TimestampNanosecondType),
-            ColumnKind::Duration(TimeUnit::Second) => of!(Count64, DurationSecondType),
-            ColumnKind::Duration(TimeUnit::Millisecond) => of!(Count64, DurationMillisecondType),
-            ColumnKind::Duration(TimeUnit::Microsecond) => of!(Count64, DurationMicrosecondType),
-            ColumnKind::Duration(TimeUnit::Nanosecond) => of!(Count64, DurationNanosecondType),
-            ColumnKind::Interval(IntervalUnit::YearMonth) => of!(Count32, IntervalYearMonthType),
-            ColumnKind::Interval(IntervalUnit::DayTime) => of!(DayTime, IntervalDayTimeType),
-            ColumnKind::Interval(IntervalUnit::MonthDayNano) => of!(MonthDayNano, IntervalMonthDayNanoType),
-            ColumnKind::Decimal32(..) => of!(Decimal32, Decimal32Type),
-            ColumnKind::Decimal64(..) => of!(Decimal64, Decimal64Type),
-            ColumnKind::Decimal128(..) => of!(Decimal128, Decimal128Type),
-            ColumnKind::Decimal256(..) => of!(Decimal256, Decimal256Type),
-            ColumnKind::Utf8 => Rows::Text(cast(array)?),
-            ColumnKind::Binary => Rows::Bytes(cast(array)?),
-            ColumnKind::FixedSizeBinary(_) => Rows::Fixed(cast(array)?),
-            _ => return Ok(None),
-        };
-        Ok(Some(Self { kind, rows }))
+        Ok(Rows::open_rows(kind, array)?.map(|rows| Self { kind, rows }))
     }
 
     pub fn kind(&self) -> ColumnKind { self.kind }
 
-    /// Tells `step` of each of `rows` in turn. A null, and a row that is absent, has no value.
+    /// Tells `step` of each row in turn. Null and absent rows have no value.
     #[inline]
     pub fn visit<E>(
-        &self, rows: impl IntoIterator<Item = Option<usize>>, mut step: impl FnMut(Result<Option<Raw<'a>>>) -> std::result::Result<(), E>,
+        &self, rows: impl IntoIterator<Item = Option<usize>>, step: impl FnMut(Result<Option<Raw<'a>>>) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
-        // The type of the values is asked for once, in front of the loop.
-        macro_rules! each {
-            ($read:expr) => {{
-                let read = $read;
-                for row in rows { step(match row { Some(row) => read(row), None => Ok(None) })?; }
-                Ok(())
-            }};
-        }
-        macro_rules! numbers {
-            ($page:expr, $raw:expr) => { each!(|row: usize| Ok($page.get(row).ok_or_else(layout)?.map($raw))) };
-        }
-        macro_rules! texts {
-            ($array:expr, $raw:expr) => {{
-                let raw = $raw;
-                each!(|row: usize| if row >= $array.len() { Err(layout()) } else if $array.is_null(row) { Ok(None) } else { raw(row).map(Some) })
-            }};
-        }
-        match self.rows {
-            Rows::Bool(bits, valid) => each!(|row: usize| {
-                let value = bits.get(row).ok_or_else(layout)?;
-                let shown = match valid { Some(valid) => valid.get(row).ok_or_else(layout)?, None => true };
-                Ok(shown.then_some(Raw::Bool(value)))
-            }),
-            Rows::I8(page) => numbers!(page, Raw::I8),
-            Rows::I16(page) => numbers!(page, Raw::I16),
-            Rows::I32(page) => numbers!(page, Raw::I32),
-            Rows::I64(page) => numbers!(page, Raw::I64),
-            Rows::U8(page) => numbers!(page, Raw::U8),
-            Rows::U16(page) => numbers!(page, Raw::U16),
-            Rows::U32(page) => numbers!(page, Raw::U32),
-            Rows::U64(page) => numbers!(page, Raw::U64),
-            Rows::F16(page) => numbers!(page, Raw::F16),
-            Rows::F32(page) => numbers!(page, Raw::F32),
-            Rows::F64(page) => numbers!(page, Raw::F64),
-            Rows::Count32(page) => numbers!(page, Raw::Count32),
-            Rows::Count64(page) => numbers!(page, Raw::Count64),
-            Rows::DayTime(page) => numbers!(page, Raw::DayTime),
-            Rows::MonthDayNano(page) => numbers!(page, Raw::MonthDayNano),
-            Rows::Decimal32(page) => numbers!(page, |own: i32| coefficient(own.to_be_bytes())),
-            Rows::Decimal64(page) => numbers!(page, |own: i64| coefficient(own.to_be_bytes())),
-            Rows::Decimal128(page) => numbers!(page, |own: i128| coefficient(own.to_be_bytes())),
-            Rows::Decimal256(page) => numbers!(page, |own: i256| coefficient(own.to_be_bytes())),
-            Rows::Text(array) => texts!(array, |row: usize| {
-                // Judges the offsets before Arrow follows them.
-                bytes::<Utf8Type>(array, row)?;
-                Ok(Raw::Text(array.value(row)))
-            }),
-            Rows::Bytes(array) => texts!(array, |row: usize| bytes::<BinaryType>(array, row).map(Raw::Bytes)),
-            Rows::Fixed(array) => texts!(array, |row: usize| fixed_bytes(array, row).map(Raw::Fixed)),
-        }
+        self.rows.visit_rows(rows, step)
     }
 
     /// The value of one row, and nothing where it is null.
@@ -207,55 +244,32 @@ pub(crate) fn coefficient<'a, const WIDTH: usize>(own: [u8; WIDTH]) -> Raw<'a> {
     Raw::Coefficient { bytes, width: WIDTH }
 }
 
-/// The double that a number is hashed and compared by. An unsigned integer counts as the signed one of its bits, as an
-/// opened vector reads it.
-trait Number { fn number(self) -> f64; }
-
-macro_rules! numbers {
-    ($($ty:ty: $value:ident => $number:expr),* $(,)?) => { $(impl Number for $ty { fn number(self) -> f64 { let $value = self; $number } })* };
-}
-
-numbers! {
-    i8: value => f64::from(value),
-    i16: value => f64::from(value),
-    i32: value => f64::from(value),
-    i64: value => value as f64,
-    u8: value => f64::from(value as i8),
-    u16: value => f64::from(value as i16),
-    u32: value => f64::from(value as i32),
-    u64: value => (value as i64) as f64,
-    half::f16: value => value.to_f64(),
-    f32: value => f64::from(value),
-    f64: value => value,
-}
-
 impl<'a> Raw<'a> {
     /// The double that a number, a date or a time of `kind` is hashed and bounded by. Dates and times count in seconds.
     /// `scale` is that of a decimal. `None` where the value is none of these.
     pub fn as_double(self, kind: ColumnKind, scale: i32) -> Option<f64> {
+        match self {
+            Self::F16(value) => Some(value.to_f64()),
+            Self::F32(value) => Some(f64::from(value)),
+            Self::F64(value) => Some(value),
+            Self::Coefficient { bytes, width } => {
+                let (_, digits) = bytes.split_at(step::digits_start(bytes.len(), width));
+                Some(rtdb_value::decimal_float::decimal_bytes_to_f64(digits, scale))
+            }
+            Self::Count32(_) | Self::Count64(_) => self.seconds(kind),
+            _ => self.signed().map(|value| value as f64),
+        }
+    }
+
+    fn seconds(self, kind: ColumnKind) -> Option<f64> {
         let days = |days: i64| days.wrapping_mul(86_400) as f64;
         let seconds = |ticks: f64, unit: TimeUnit| ticks / scalar_unit(unit).units_per_second() as f64;
         Some(match (self, kind) {
-            (Self::I8(value), _) => value.number(),
-            (Self::I16(value), _) => value.number(),
-            (Self::I32(value), _) => value.number(),
-            (Self::I64(value), _) => value.number(),
-            (Self::U8(value), _) => value.number(),
-            (Self::U16(value), _) => value.number(),
-            (Self::U32(value), _) => value.number(),
-            (Self::U64(value), _) => value.number(),
-            (Self::F16(value), _) => value.number(),
-            (Self::F32(value), _) => value.number(),
-            (Self::F64(value), _) => value.number(),
             (Self::Count32(count), ColumnKind::Date32) => days(i64::from(count)),
             (Self::Count64(millis), ColumnKind::Date64) => days(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)),
             (Self::Count32(ticks), ColumnKind::Time32(unit)) => seconds(f64::from(ticks), unit),
             (Self::Count64(ticks), ColumnKind::Time64(unit) | ColumnKind::Timestamp { unit, .. } | ColumnKind::Duration(unit)) =>
                 seconds(ticks as f64, unit),
-            (Self::Coefficient { bytes, width }, _) => {
-                let (_, digits) = bytes.split_at(bytes.len().saturating_sub(width));
-                rtdb_value::decimal_float::decimal_bytes_to_f64(digits, scale)
-            }
             _ => return None,
         })
     }
@@ -276,10 +290,16 @@ impl<'a> Raw<'a> {
             Self::I16(value) => i64::from(value),
             Self::I32(value) => i64::from(value),
             Self::I64(value) => value,
-            Self::U8(value) => i64::from(value as i8),
-            Self::U16(value) => i64::from(value as i16),
-            Self::U32(value) => i64::from(value as i32),
-            Self::U64(value) => value as i64,
+            _ => return self.signed_bits(),
+        })
+    }
+
+    fn signed_bits(self) -> Option<i64> {
+        Some(match self {
+            Self::U8(value) => step::signed_byte(value),
+            Self::U16(value) => step::signed_short(value),
+            Self::U32(value) => step::signed_word(value),
+            Self::U64(value) => step::signed_long(value),
             _ => return None,
         })
     }
@@ -307,7 +327,7 @@ mod tests {
         assert_eq!(raw(&Int32Array::from(vec![-7])).signed(), Some(-7));
         assert_eq!(raw(&Date32Array::from(vec![-7])).signed(), None);
         let wide = UInt8Array::from(vec![200]);
-        assert_eq!((raw(&wide).signed(), raw(&wide).unsigned(), 200u8.number()), (Some(-56), Some(200), -56.0));
+        assert_eq!((raw(&wide).signed(), raw(&wide).unsigned(), raw(&wide).as_double(ColumnKind::UInt8, 0)), (Some(-56), Some(200), Some(-56.0)));
         let Raw::Coefficient { bytes, width } = raw(&Decimal32Array::from(vec![-2])) else { panic!("a decimal has a coefficient") };
         assert_eq!((width, &bytes[28..], bytes[27]), (4, &[0xff, 0xff, 0xff, 0xfe][..], 0));
     }

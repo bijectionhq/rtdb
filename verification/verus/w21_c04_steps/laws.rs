@@ -1,0 +1,58 @@
+//! Composition laws for the decisions used by the six production callers.
+
+use vstd::prelude::*;
+
+verus! {
+
+
+
+/// The page that ends at a cursor and the count that the next page takes up lose no fork between them.
+proof fn a_cursor_hands_its_trailing_forks_on(named_over: u64, trailing: u64)
+    requires named_over + trailing <= u64::MAX,
+    ensures fork_page_step::total(named_over, trailing) == named_over + fork_page_step::total(0, trailing),
+{
+}
+
+/// The first of three failures stands, however the other two follow.
+fn the_first_of_three_failures_stands(first: u8, second: Option<u8>, third: Option<u8>) -> (kept: Option<u8>)
+    ensures kept == Some(first),
+{
+    ending_step::first_failure(ending_step::first_failure(Some(first), second), third)
+}
+
+/// A process with a failure never ends as one that only recorded a cause.
+fn a_failure_outranks_the_recorded_cause(failure: u8, cause: Option<u8>) -> (end: ending_step::Ending<u8, u8>)
+    ensures end == ending_step::Ending::<u8, u8>::Failed(failure),
+{
+    ending_step::ending(Some(failure), cause)
+}
+
+/// Sections add up to the same bytes in every order, also where the sum meets its limit.
+proof fn sections_add_up_in_any_order(held: usize, one: usize, other: usize)
+    ensures
+        section_step::sum(section_step::sum(held, one), other) == section_step::sum(section_step::sum(held, other), one),
+{
+}
+
+/// No section that takes something is lost against one that takes nothing.
+fn an_empty_section_is_never_the_largest(held: section_step::RootSection, bytes: usize, empty: section_step::RootSection, page: section_step::RootPage) -> (largest: Option<(section_step::RootSection, usize)>)
+    ensures largest == Some((held, bytes)),
+{
+    section_step::larger(Some((held, bytes)), section_step::takes_of(empty, 0, page))
+}
+
+/// Two exact answers about one sum are the same, refusals included.
+proof fn an_exact_total_is_the_only_one(one: Option<u64>, other: Option<u64>, sum: int)
+    requires size_step::exact(one, sum), size_step::exact(other, sum),
+    ensures one == other,
+{
+}
+
+/// A longer time is never reported as a shorter one.
+proof fn a_longer_cut_reports_no_less(short: u128, long: u128)
+    requires short <= long,
+    ensures cut_step::reported(short) <= cut_step::reported(long),
+{
+}
+
+}

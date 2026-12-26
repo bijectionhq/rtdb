@@ -2,6 +2,11 @@
 //! inherited founder entry, the signed birth receipt and the replacement's admission, and dials the Cell's designated
 //! recovery node for the storage half (`region_recovery::partner`).
 
+#[path = "partner_node_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod partner_node_step;
+use partner_node_step as step;
+
 use async_trait::async_trait;
 use rtdb_identity::NodeIdentity;
 use rtdb_keys::family_head::recovery::{CertificateReadRefusal, replaced::SignedDestroyedRegion};
@@ -25,21 +30,38 @@ struct PeerPartnerNode {
     pool: Pool,
 }
 
+type RecoveryReply = step::Reply<
+    PartnerCertificate, Anomaly, PartnerBirth, rtdb_cell_records::records::ServingScope, RegionDestruction, uuid::Uuid,
+>;
+
+fn recovery_reply(answer: PartnerAnswer) -> RecoveryReply {
+    match answer {
+        PartnerAnswer::Certificate(report) => step::Reply::Certificate(Ok(report)),
+        PartnerAnswer::CertificateRefused { integrity, refusal } =>
+            step::Reply::Certificate(Err(step::refused(integrity, refusal))),
+        PartnerAnswer::Born(born) => step::Reply::Born(born),
+        PartnerAnswer::Opened(scope) => step::Reply::Opened(scope),
+        PartnerAnswer::Destroyed(record) => step::Reply::Destroyed(record),
+        PartnerAnswer::Spent(spent) => step::Reply::Spent(spent),
+        PartnerAnswer::GivenUp { names } => step::Reply::GivenUp(names),
+    }
+}
+
 impl PeerPartnerNode {
-    async fn ask(&self, request: PartnerRequest) -> Result<PartnerAnswer> {
+    async fn ask(&self, request: PartnerRequest) -> Result<RecoveryReply> {
         let budget = &DispatchBudget::standard(self.plane.dialer.monotonic());
         let DispatchResolution::Live(targets) = self.plane.edge.resolve_dispatch(&self.pool, "region-recovery", budget).await else {
             return Err(node_unavailable());
         };
         // The designated node is the one member of its pool.
-        let [target] = targets.as_slice() else {
+        let Some(target) = step::sole_target(targets.as_slice()) else {
             return Err(Anomaly::from_code(
                 rtdb_keys::errors::KEY_HOME, "The designated recovery pool does not run exactly one live node",
             ));
         };
         let request = peer::Request::PartnerRecovery(request);
         match self.plane.dialer.request_writer_peer(target, &request, budget).await? {
-            Answer::PartnerRecovery(answer) => Ok(answer),
+            Answer::PartnerRecovery(answer) => Ok(recovery_reply(answer)),
             Answer::Refused(error) => Err(error),
             _ => Err(Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The recovery node answered another request")),
         }
@@ -51,21 +73,18 @@ impl PartnerNode for PeerPartnerNode {
     async fn read_certificate(
         &self, request: &PartnerCertificateRequest,
     ) -> std::result::Result<PartnerCertificate, CertificateReadRefusal> {
-        match self.ask(PartnerRequest::ReadCertificate(request.clone())).await? {
-            PartnerAnswer::Certificate(report) => Ok(report),
-            PartnerAnswer::CertificateRefused { integrity: true, refusal } => Err(CertificateReadRefusal::Integrity(refusal)),
-            PartnerAnswer::CertificateRefused { integrity: false, refusal } => Err(CertificateReadRefusal::Unavailable(refusal)),
-            PartnerAnswer::Born(_) | PartnerAnswer::Opened(_) | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_)
-            | PartnerAnswer::GivenUp { .. } => Err(CertificateReadRefusal::Unavailable(another_answer())),
+        let reply = self.ask(PartnerRequest::ReadCertificate(request.clone())).await?;
+        match step::certificate(reply) {
+            Some(Ok(report)) => Ok(report),
+            Some(Err(step::Failure::Integrity(error))) => Err(CertificateReadRefusal::Integrity(error)),
+            Some(Err(step::Failure::Unavailable(error))) => Err(CertificateReadRefusal::Unavailable(error)),
+            None => Err(CertificateReadRefusal::Unavailable(another_answer())),
         }
     }
 
     async fn open_writer(&self, replacement: uuid::Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_records::records::ServingScope> {
-        match self.ask(PartnerRequest::OpenWriter { replacement, source, root, terms }).await? {
-            PartnerAnswer::Opened(scope) => Ok(scope),
-            PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
-            | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_) | PartnerAnswer::GivenUp { .. } => Err(another_answer()),
-        }
+        let reply = self.ask(PartnerRequest::OpenWriter { replacement, source, root, terms }).await?;
+        step::opened(reply).ok_or_else(another_answer)
     }
 
     async fn arm_import(&self, replacement: uuid::Uuid, attempt: uuid::Uuid, at: i64) -> Result<()> {
@@ -76,37 +95,23 @@ impl PartnerNode for PeerPartnerNode {
     }
 
     async fn is_spent(&self, replacement: uuid::Uuid) -> Result<bool> {
-        match self.ask(PartnerRequest::IsSpent { replacement }).await? {
-            PartnerAnswer::Spent(spent) => Ok(spent),
-            PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
-            | PartnerAnswer::Opened(_) | PartnerAnswer::Destroyed(_) | PartnerAnswer::GivenUp { .. } => Err(another_answer()),
-        }
+        let reply = self.ask(PartnerRequest::IsSpent { replacement }).await?;
+        step::spent(reply).ok_or_else(another_answer)
     }
 
     async fn give_up(&self, order: &ReleaseOrder) -> Result<Option<uuid::Uuid>> {
-        match self.ask(PartnerRequest::GiveUp(order.clone())).await? {
-            PartnerAnswer::GivenUp { names } => Ok(names),
-            PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
-            | PartnerAnswer::Opened(_) | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_) => Err(another_answer()),
-        }
+        let reply = self.ask(PartnerRequest::GiveUp(order.clone())).await?;
+        step::given_up(reply).ok_or_else(another_answer)
     }
 
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
-        match self.ask(PartnerRequest::Bear(request.clone())).await.map_err(Anomaly::with_prior_use_unknown)? {
-            PartnerAnswer::Born(born) => Ok(born),
-            PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } | PartnerAnswer::Opened(_)
-            | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_) | PartnerAnswer::GivenUp { .. } =>
-                Err(another_answer().with_prior_use_unknown()),
-        }
+        let reply = self.ask(PartnerRequest::Bear(request.clone())).await.map_err(Anomaly::with_prior_use_unknown)?;
+        step::born(reply).ok_or_else(|| another_answer().with_prior_use_unknown())
     }
 
     async fn record_destroyed(&self, database: uuid::Uuid, statement: SignedDestroyedRegion) -> Result<RegionDestruction> {
-        match self.ask(PartnerRequest::RecordDestroyed { database, statement }).await.map_err(Anomaly::with_prior_use_unknown)? {
-            PartnerAnswer::Destroyed(recorded) => Ok(recorded),
-            PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
-            | PartnerAnswer::Opened(_) | PartnerAnswer::Spent(_) | PartnerAnswer::GivenUp { .. } =>
-                Err(another_answer().with_prior_use_unknown()),
-        }
+        let reply = self.ask(PartnerRequest::RecordDestroyed { database, statement }).await.map_err(Anomaly::with_prior_use_unknown)?;
+        step::destroyed(reply).ok_or_else(|| another_answer().with_prior_use_unknown())
     }
 }
 

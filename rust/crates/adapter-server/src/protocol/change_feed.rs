@@ -1,3 +1,7 @@
+#[path = "change_feed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod change_feed_step;
+
 use std::sync::Arc;
 
 use rtdb_adapter_api::typed as typed_wire;
@@ -31,17 +35,17 @@ pub fn require_feed_visibility(scope: &rtdb_value::labels::ReaderScope) -> Outco
 }
 
 /// The memory one change feed's interests may hold, charged to its call's memory.
-pub const CHANGE_FEED_BYTES: usize = 64 * 1024 * 1024;
+pub const CHANGE_FEED_BYTES: usize = change_feed_step::interest_budget();
 /// The maximum encoded gRPC message on the public Data and Cell services.
-pub const MAX_GRPC_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_GRPC_MESSAGE_BYTES: usize = change_feed_step::message_limit();
 
 pub fn feed_item_bytes_refusal(
     position: proto::refusal::feed_item_position::Position, limit: usize,
 ) -> proto::refusal::Reason {
     proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
         kind: proto::refusal::LimitKind::PageBytes.into(),
-        limit: Some(limit as u64),
-        feed_item: Some(proto::refusal::FeedItemPosition { position: Some(position) }),
+        limit: change_feed_step::wire_limit(limit),
+        feed_item: Some(proto::refusal::FeedItemPosition { position: change_feed_step::offending_position(position) }),
     })
 }
 
@@ -89,9 +93,13 @@ pub enum FeedPage {
 
 impl FeedPage {
     pub fn lapsed(interests: Vec<(InterestId, proto::refusal::Reason)>) -> Self {
-        Self::Lapsed(interests.into_iter().map(|(id, reason)| {
-            (id, proto::Refusal::for_verb(Verb::Changes, reason, true))
-        }).collect())
+        let mut replies = Vec::with_capacity(interests.len());
+        for (id, reason) in interests {
+            let (id, reason, handed_off) = change_feed_step::lapse(id, reason);
+            let refusal = proto::Refusal::for_verb(Verb::Changes, reason, handed_off);
+            change_feed_step::append_lapse(&mut replies, id, refusal);
+        }
+        Self::Lapsed(replies)
     }
 }
 
@@ -133,10 +141,10 @@ pub enum FeedFrame {
 impl FeedFrame {
     /// The reply as the stream would carry it, when it needs no release.
     pub fn control(&self) -> Option<&proto::ChangesReply> {
-        match self {
-            Self::Control(reply) => Some(reply),
-            Self::Released(..) => None,
-        }
+        change_feed_step::control_reply(match self {
+            Self::Control(reply) => change_feed_step::Frame::Control(reply),
+            Self::Released(..) => change_feed_step::Frame::Released,
+        })
     }
 }
 

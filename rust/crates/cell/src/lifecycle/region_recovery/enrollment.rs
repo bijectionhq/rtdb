@@ -10,6 +10,11 @@
 //! In a cell that ships recovery images the node also observes the newest certified cut. The distance from it to a head is
 //! what a loss of the region costs ([`rtdb_log::uncovered`]).
 
+#[path = "enrollment_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod enrollment_step;
+use enrollment_step as step;
+
 use std::{collections::HashMap, num::NonZeroU64, sync::Arc, time::Duration};
 
 use bijection_effects::{Monotonic, RelayAnchor, Tick};
@@ -85,13 +90,18 @@ impl rtdb_log::database_scope::CellWriteFence for CellWriterEnrollment {
     fn check(&self, cell: &CellId) -> BoxFuture<'_, ReadResult<()>> {
         let matches = cell == &self.generation.cell;
         Box::pin(async move {
-            if !matches {
-                return Err(Refusal::Fenced);
-            }
-            match self.generation.read().await {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(Refusal::Fenced),
-                Err(_) => Err(Refusal::Unreachable),
+            let serving = if matches {
+                match self.generation.read().await {
+                    Ok(serving) => Some(serving),
+                    Err(_) => None,
+                }
+            } else {
+                None
+            };
+            match step::write_answer(matches, serving) {
+                step::Answer::Allow => Ok(()),
+                step::Answer::Fenced => Err(Refusal::Fenced),
+                step::Answer::Unreachable => Err(Refusal::Unreachable),
             }
         })
     }
@@ -158,12 +168,10 @@ impl ObservedCoverage {
 
     fn of(&self, database: uuid::Uuid) -> RegionCoverage {
         let observed = self.observed.lock().0.get(&database).copied();
-        RegionCoverage {
-            covered: observed.map(|cut| cut.version),
-            open_erase: observed.and_then(|cut| cut.open_erase),
-            census_us: observed.map(|cut| cut.census.0),
-            limit: self.shipped.max_uncovered_commits,
-        }
+        let (covered, open_erase, census_us) = step::coverage(observed.map(|cut| step::Cut {
+            version: cut.version, census_us: cut.census.0, open_erase: cut.open_erase,
+        }));
+        RegionCoverage { covered, open_erase, census_us, limit: self.shipped.max_uncovered_commits }
     }
 }
 
@@ -191,11 +199,12 @@ struct ObservedGeneration {
 impl ObservedGeneration {
     async fn open(journal: Arc<dyn WriterJournal>, cell: CellId, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
         let begun = (monotonic.now(), RelayAnchor::sample(&monotonic));
-        let (expected, observed) = match journal.read_generation(cell.as_str()).await? {
-            WriterGeneration::Serving { generation, .. } => (generation, Observed { replaced: false, serving: Some(begun) }),
-            WriterGeneration::Retired(grant) => (grant.fence.generation, Observed { replaced: true, serving: None }),
+        let (expected, is_serving) = match journal.read_generation(cell.as_str()).await? {
+            WriterGeneration::Serving { generation, .. } => (generation, true),
+            WriterGeneration::Retired(grant) => (grant.fence.generation, false),
         };
-        Ok(Self { journal, cell, expected, monotonic, observed: Mutex::new(observed) })
+        let (replaced, serving) = step::initial(is_serving, begun);
+        Ok(Self { journal, cell, expected, monotonic, observed: Mutex::new(Observed { replaced, serving }) })
     }
 
     /// Reads the generation once and answers whether it still serves. `Err` when the witness gave no answer, which leaves
@@ -224,8 +233,8 @@ impl ObservedGeneration {
     fn answer(&self) -> RegionAnswer {
         let observed = self.observed.lock();
         let age = observed.serving.as_ref().and_then(|(_, begun)| begun.observe(&self.monotonic)).map(|(_, _, age)| age);
-        let age_us = age.map_or(u64::MAX, |age| u64::try_from(age.as_micros()).unwrap_or(u64::MAX));
-        region_answer(observed.replaced, age.is_some(), age_us, OBSERVATION_LIVES.as_micros() as u64)
+        let (witnessed, age_us) = step::observation(age.map(|age| age.as_micros()));
+        region_answer(observed.replaced, witnessed, age_us, OBSERVATION_LIVES.as_micros() as u64)
     }
 }
 

@@ -17,6 +17,10 @@ use super::{Dialer, ExtensionProtocol, mark_codec::MarkCodec};
 use crate::{agent::Agent, seat::Seat};
 use rtdb_cell_membership::membership::WriterPeer;
 
+#[path = "idle_owner_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod idle_owner_step;
+
 // The transport negotiates idle-owner sessions before dispatching PeerPort.Mark.
 pub(super) const IDLE_OWNER_ALPN: &str = "rtdb-shard/1";
 pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -92,9 +96,9 @@ struct IdleOwnerSession(Arc<Seat>);
 impl IdleOwnerSession {
     async fn serve(self, stream: NetStream) {
         let incoming = tokio_stream::once(Ok::<_, io::Error>(PeerStream(stream)));
-        if let Err(error) = tonic::transport::Server::builder()
-            .add_service(IdleOwnerService(self.0)).serve_with_incoming(incoming).await
-        {
+        let ended = tonic::transport::Server::builder()
+            .add_service(IdleOwnerService(self.0)).serve_with_incoming(incoming).await;
+        if let Some(error) = idle_owner_step::session_failure(ended) {
             tracing::debug!(%error, "A single-log owner reader's connection ended");
         }
     }

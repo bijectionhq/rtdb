@@ -3,6 +3,9 @@
 use super::*;
 use logkeeper_contract::Member as KeeperMember;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod release_step;
+
 /// Written by a database's pool before it lets the database move or declares it lost (`ControlFamily::PoolSegmentHold`).
 /// Its segments stay on that pool's keepers, and only the pool's own nodes may ask for them to be dropped, so the pool may
 /// not retire while this record stands.
@@ -88,7 +91,7 @@ impl ControlRecords {
     /// Whether some database that left `pool` may still have segments on its keepers. The pool may not retire then.
     pub async fn pool_holds_segments(&self, pool: &Pool) -> Result<bool> {
         let prefix = ControlFamily::PoolSegmentHold.prefix(pool.as_str(), &[])?;
-        Ok(!self.store.list(prefix.as_str(), None, 1).await?.as_slice().is_empty())
+        Ok(release_step::holds_any(self.store.list(prefix.as_str(), None, 1).await?.as_slice().len()))
     }
 
     /// Ends the hold that `held` read, once every segment its database left in `pool` is gone from its keepers. The caller
@@ -127,9 +130,11 @@ impl ControlRecords {
     pub async fn destroyed_keeper_store(&self, cell: &Cell, member: &KeeperMember) -> Result<Option<DestroyedKeeperStore>> {
         let (keeper, store) = (Uuid::from_u128(member.keeper.0), Uuid::from_u128(member.store.0));
         let record = self.destroyed_keeper_stores().read(&self.destroyed_keeper_store_key(cell, keeper, store)?).await?;
-        Ok(record.map(|record| record.value).filter(|record| records_step::destroyed_store_matches(
-            keeper.as_u128(), store.as_u128(), record.keeper.as_u128(), record.store.as_u128(),
-        )))
+        let statement = record.map(|record| record.value);
+        let covers = statement.as_ref().is_some_and(|statement| records_step::destroyed_store_matches(
+            keeper.as_u128(), store.as_u128(), statement.keeper.as_u128(), statement.store.as_u128(),
+        ));
+        Ok(release_step::covering_statement(statement, covers))
     }
 }
 

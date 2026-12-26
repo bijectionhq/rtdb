@@ -14,8 +14,11 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
+use ending_step::{ComponentEnd, Ending};
 use supervision::{Cause, HostAct, HostEvent, HostSource, Supervising};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ending_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod supervision;
 #[cfg(test)]
@@ -60,6 +63,27 @@ pub enum HostExit {
     Requested,
     /// It failed to start, or a component failed.
     Failed(Anomaly),
+}
+
+impl HostExit {
+    fn of(ending: Ending<Anomaly, Cause>) -> Self {
+        match ending {
+            Ending::Failed(error) => Self::Failed(error),
+            Ending::Recorded(Cause::Drained) => Self::Drained,
+            Ending::Recorded(Cause::Killed) => Self::Killed,
+            Ending::Recorded(Cause::Requested) => Self::Requested,
+            Ending::Recorded(Cause::Failed) | Ending::Unexplained => Self::Failed(Anomaly::from_code(
+                crate::errors::COMPONENT, "The process stopped and did not record why",
+            )),
+        }
+    }
+
+    fn answer(self) -> Result<()> {
+        match self {
+            Self::Failed(error) => Err(error),
+            Self::Drained | Self::Killed | Self::Requested => Ok(()),
+        }
+    }
 }
 
 /// One process's lifecycle.
@@ -272,22 +296,10 @@ impl HostDriver {
             };
             let stopped = drive_exclusive(Supervising::Starting, &mut desk, &mut ()).await;
             let HostDesk { mut host, failure, .. } = desk;
-            // A failure while the components stop makes any other exit a failed one.
-            let exit = match (failure, stopped.cause()) {
-                (Some(error), _) => HostExit::Failed(error),
-                (None, Some(Cause::Drained)) => HostExit::Drained,
-                (None, Some(Cause::Killed)) => HostExit::Killed,
-                (None, Some(Cause::Requested)) => HostExit::Requested,
-                (None, Some(Cause::Failed) | None) => HostExit::Failed(Anomaly::from_code(
-                    crate::errors::COMPONENT, "The process stopped and did not record why",
-                )),
-            };
+            let exit = HostExit::of(ending_step::ending(failure, stopped.cause()));
             host.held.clear();
             host.status.send_replace(HostStatus::Stopped(exit.clone()));
-            match exit {
-                HostExit::Failed(error) => Err(error),
-                HostExit::Drained | HostExit::Killed | HostExit::Requested => Ok(()),
-            }
+            exit.answer()
         }
     }
 
@@ -302,9 +314,7 @@ impl HostDriver {
         let mut failure = None;
         let joined = tokio::time::timeout_at(told + self.stop_within, async {
             while let Some(joined) = self.components.join_next().await {
-                if let Ok(Err(error)) = joined && error.category() != AnomalyCategory::Interrupted {
-                    failure.get_or_insert(error);
-                }
+                failure = ending_step::first_failure(failure.take(), ending_step::failure_of(ended(joined)));
             }
         }).await;
         if joined.is_err() {
@@ -327,11 +337,19 @@ impl HostDriver {
     }
 }
 
+type Joined = std::result::Result<Result<()>, tokio::task::JoinError>;
+
+/// How the component behind `joined` ended. The stop interrupts components, which is no failure of theirs.
+fn ended(joined: Joined) -> ComponentEnd<Anomaly, tokio::task::JoinError> {
+    let interrupted = matches!(&joined, Ok(Err(error)) if error.category() == AnomalyCategory::Interrupted);
+    ending_step::component_end(joined, interrupted)
+}
+
 enum HostNews {
     Ready(Result<Addresses>),
     Command(Command),
     Exit,
-    Joined(std::result::Result<Result<()>, tokio::task::JoinError>),
+    Joined(Joined),
 }
 
 /// Holds what the process runs, and does what its [`Supervising`] decides.
@@ -387,12 +405,14 @@ impl Desk<Supervising, HostNews> for HostDesk {
             HostNews::Command(Command::Shutdown) => HostEvent::Shutdown,
             HostNews::Command(Command::Kill) => HostEvent::Stop(Cause::Killed),
             HostNews::Exit => HostEvent::Stop(Cause::Requested),
-            HostNews::Joined(Ok(Ok(()))) => HostEvent::ComponentEnded,
-            HostNews::Joined(Ok(Err(error))) if error.category() == AnomalyCategory::Interrupted => HostEvent::ComponentEnded,
-            HostNews::Ready(Err(error)) | HostNews::Joined(Ok(Err(error))) => self.failed(error),
-            HostNews::Joined(Err(panicked)) => {
-                self.failed(Anomaly::from_code(crate::errors::COMPONENT, rtdb_effects::task_stopped(&panicked)))
-            }
+            HostNews::Ready(Err(error)) => self.failed(error),
+            HostNews::Joined(joined) => match ended(joined) {
+                ComponentEnd::Ended => HostEvent::ComponentEnded,
+                ComponentEnd::Failed(error) => self.failed(error),
+                ComponentEnd::Lost(panicked) => {
+                    self.failed(Anomaly::from_code(crate::errors::COMPONENT, rtdb_effects::task_stopped(&panicked)))
+                }
+            },
         }
     }
 
@@ -408,9 +428,8 @@ impl Desk<Supervising, HostNews> for HostDesk {
                 HostEvent::DrainEnded
             }
             HostAct::StopComponents => {
-                if let Some(error) = self.host.stop_components().await {
-                    self.failure.get_or_insert(error);
-                }
+                let stopping = self.host.stop_components().await;
+                self.failure = ending_step::first_failure(self.failure.take(), stopping);
                 HostEvent::AllStopped
             }
         }
@@ -419,7 +438,7 @@ impl Desk<Supervising, HostNews> for HostDesk {
 
 impl HostDesk {
     fn failed(&mut self, error: Anomaly) -> HostEvent {
-        self.failure.get_or_insert(error);
+        self.failure = ending_step::first_failure(self.failure.take(), Some(error));
         HostEvent::Stop(Cause::Failed)
     }
 }

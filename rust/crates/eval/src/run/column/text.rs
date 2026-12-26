@@ -3,11 +3,15 @@ use std::borrow::Cow;
 use arrow_array::{LargeStringArray, StringArray, types::Float64Type};
 use rtdb_budget::credit::Credit;
 use rtdb_columnar::{FundedColumnBuilder, FundedPrimitiveBuilder, FundedStringBuilder};
-use rtdb_lang::like::LikePatterns;
+use rtdb_lang::{like::LikePatterns, regex::RegexProgram};
 use rtdb_plan::ColumnId;
 
 use super::*;
 use crate::program::dangling_escape;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_step;
+use text_step::{CellText, ErrorAct, JoinedRow, LikeRow};
 
 enum TextInput<'a> {
     Column(&'a Column),
@@ -45,27 +49,12 @@ pub(super) fn concat_text_inputs(
     ctx: &EvalContext<'_>,
 ) -> Result<Option<BatchValue>> {
     let (Some(left), Some(right)) = (TextInput::direct(left, batch), TextInput::direct(right, batch)) else { return Ok(None); };
-    let parts = |row| {
-        let Some(left) = left.read(row)? else { return Some(None); };
-        Some(right.read(row)?.map(|right| [left, right]))
-    };
-    let mut bytes = 0usize;
-    for (index, row) in mask.iter().enumerate() {
-        if index & 0x3ff == 0 { ctx.check_cancelled()?; }
-        match parts(row) {
-            Some(Some([left, right])) => {
-                bytes = rtdb_budget::allocation::checked_add(bytes, left.len())?;
-                bytes = rtdb_budget::allocation::checked_add(bytes, right.len())?;
-            }
-            Some(None) => {}
-            None => return Ok(None),
-        }
-    }
-
+    let parts = |row| joined_text(left.read(row), right.read(row));
+    let Some(bytes) = joined_bytes(&parts, mask, ctx)? else { return Ok(None); };
     let credit = Credit::with_chunk(ctx.budget, 0);
     let mut output = FundedStringBuilder::with_capacity(&credit, mask.len(), bytes)?;
     for (index, row) in mask.iter().enumerate() {
-        if index & 0x3ff == 0 { ctx.check_cancelled()?; }
+        if column_step::read_vector_cancel_due(index) { ctx.check_cancelled()?; }
         match parts(row) {
             Some(Some(parts)) => output.append_value_parts(parts)?,
             Some(None) => output.append_null()?,
@@ -73,10 +62,39 @@ pub(super) fn concat_text_inputs(
         }
     }
     let output = output.finish()?;
-    let ty = LogicalType::Scalar(ScalarType::Utf8);
-    let ty = if output.array().null_count() > 0 { ty.maybe() } else { ty };
+    let ty = scalar_type(ScalarType::Utf8, output.array().null_count());
     Vector::new(ChargedColumn::from_funded(output, ctx.budget)?, ty)
         .map(BatchValue::Array).map(Some)
+}
+
+/// The type of a column of `scalar` with this many nulls.
+fn scalar_type(scalar: ScalarType, nulls: usize) -> LogicalType {
+    let ty = LogicalType::Scalar(scalar);
+    if column_step::field_is_nullable(nulls) { ty.maybe() } else { ty }
+}
+
+/// The two texts that a row joins. The absences are those of [`input_text`].
+fn joined_text<'t>(left: Option<Option<&'t str>>, right: Option<Option<&'t str>>) -> Option<Option<[&'t str; 2]>> {
+    match text_step::joined_row(left.map(|text| text.is_some()), right.map(|text| text.is_some())) {
+        JoinedRow::Decline => None,
+        JoinedRow::Null => Some(None),
+        JoinedRow::Join => Some(left.flatten().zip(right.flatten()).map(|(left, right)| [left, right])),
+    }
+}
+
+/// The bytes of all joined texts, or none where a row declines.
+fn joined_bytes<'t>(
+    parts: impl Fn(usize) -> Option<Option<[&'t str; 2]>>, mask: &RowMask, ctx: &EvalContext<'_>,
+) -> Result<Option<usize>> {
+    let mut bytes = 0usize;
+    for (index, row) in mask.iter().enumerate() {
+        if column_step::read_vector_cancel_due(index) { ctx.check_cancelled()?; }
+        let Some(parts) = parts(row) else { return Ok(None); };
+        for part in parts.into_iter().flatten() {
+            bytes = rtdb_budget::allocation::checked_add(bytes, part.len())?;
+        }
+    }
+    Ok(Some(bytes))
 }
 
 /// Outer absence declines an unfamiliar physical layout. Inner absence is SQL NULL.
@@ -84,33 +102,33 @@ fn input_text(column: &Column, row: usize) -> Option<Option<&str>> {
     let Some((array, field, logical, row)) = column.arrow_cell(row)? else {
         return Some(None);
     };
-    if row >= array.len() || !field.metadata().is_empty() {
-        return None;
+    let null_type = array.data_type() == &DataType::Null;
+    let text_type = matches!(logical.and_then(rtdb_columnar::plain_scalar), Some(ScalarType::Utf8));
+    match text_step::cell_text(row, array.len(), field.metadata().is_empty(), null_type, text_type) {
+        CellText::Unfamiliar => None,
+        CellText::Null => Some(None),
+        CellText::Text => {
+            let strings = array.as_any().downcast_ref::<StringArray>()?;
+            Some(strings.is_valid(row).then(|| strings.value(row)))
+        }
     }
-    if array.data_type() == &DataType::Null {
-        return Some(None);
+}
+
+/// The text of a row of an array of either offset width, or none where the array holds no plain text.
+fn array_text(array: &ArrayRef, row: usize) -> Option<Option<&str>> {
+    if let Some(strings) = array.as_any().downcast_ref::<StringArray>() {
+        return Some(strings.is_valid(row).then(|| strings.value(row)));
     }
-    if !matches!(logical.and_then(rtdb_columnar::plain_scalar), Some(ScalarType::Utf8)) {
-        return None;
-    }
-    let strings = array.as_any().downcast_ref::<StringArray>()?;
+    let strings = array.as_any().downcast_ref::<LargeStringArray>()?;
     Some(strings.is_valid(row).then(|| strings.value(row)))
 }
 
 impl BatchValue {
     pub(super) fn text(&self, row: usize) -> Result<Option<Cow<'_, str>>> {
-        if let BatchValue::Array(vector) = self {
-            let array = vector.column.array();
-            if let Some(strings) = array.as_any().downcast_ref::<StringArray>() {
-                return Ok(strings
-                    .is_valid(row)
-                    .then(|| Cow::Borrowed(strings.value(row))));
-            }
-            if let Some(strings) = array.as_any().downcast_ref::<LargeStringArray>() {
-                return Ok(strings
-                    .is_valid(row)
-                    .then(|| Cow::Borrowed(strings.value(row))));
-            }
+        if let BatchValue::Array(vector) = self
+            && let Some(text) = array_text(vector.column.array(), row)
+        {
+            return Ok(text.map(Cow::Borrowed));
         }
         if let BatchValue::Scalar(Value::Utf8(value)) = self {
             return Ok(Some(Cow::Borrowed(value)));
@@ -136,48 +154,48 @@ impl ProgramRun<'_> {
         let credit = Credit::new(ctx.budget);
         let mut output = FundedPrimitiveBuilder::<Float64Type>::with_capacity(&credit, len)?;
         for row in 0..len {
-            if row & 0x3ff == 0 {
+            if column_step::read_vector_cancel_due(row) {
                 ctx.check_cancelled()?;
             }
-            let document = match documents.text(row) {
-                Ok(document) => document,
-                Err(error) if error.code == rtdb_lang::errors::FUNCTION_TYPE_MISMATCH => None,
-                Err(error) => return Err(error),
-            };
-            let Some(document) = document else {
+            let Some(document) = optional_text(&documents, row)? else {
                 output.append_null()?;
                 continue;
             };
-            let probe = probes.text(row).map_err(|error| {
-                if error.code == rtdb_lang::errors::FUNCTION_TYPE_MISMATCH {
-                    text_mismatch("SEARCH_SCORE query must be a string")
-                } else {
-                    error
-                }
-            })?;
-            let score = probe
-                .map(|probe| {
-                    let scores = ctx.text_scores.ok_or_else(|| {
-                        Anomaly::from_code(
-                            rtdb_lang::errors::REQUIRES_INDEX,
-                            "SEARCH_SCORE requires admitted text statistics",
-                        )
-                    })?;
-                    scores.score(column.0, &probe, analyzer, &document)
-                })
-                .transpose()?;
-            output.append_option(score)?;
+            let probe = probes.text(row)
+                .map_err(|error| replace_type_mismatch(error, "SEARCH_SCORE query must be a string"))?;
+            output.append_option(text_score(ctx, column, analyzer, probe.as_deref(), &document)?)?;
         }
         let output = output.finish()?;
         credit.flush_unused();
-        let ty = LogicalType::Scalar(ScalarType::F64);
-        let ty = if output.array().null_count() > 0 {
-            ty.maybe()
-        } else {
-            ty
-        };
+        let ty = scalar_type(ScalarType::F64, output.array().null_count());
         Vector::new(ChargedColumn::from_funded(output, ctx.budget)?, ty).map(BatchValue::Array)
     }
+}
+
+/// The text of a row, with an operand of another type taken for an absent one.
+fn optional_text(value: &BatchValue, row: usize) -> Result<Option<Cow<'_, str>>> {
+    value.text(row).or_else(|error| match text_step::error_act(is_mismatch(&error), true) {
+        ErrorAct::Absent | ErrorAct::Reword => Ok(None),
+        ErrorAct::Raise => Err(error),
+    })
+}
+
+fn text_score(
+    ctx: &EvalContext<'_>, column: ColumnId, analyzer: &str, probe: Option<&str>, document: &str,
+) -> Result<Option<f64>> {
+    if text_step::lacks_statistics(probe.is_some(), ctx.text_scores.is_some()) {
+        return Err(Anomaly::from_code(
+            rtdb_lang::errors::REQUIRES_INDEX,
+            "SEARCH_SCORE requires admitted text statistics",
+        ));
+    }
+    probe.zip(ctx.text_scores)
+        .map(|(probe, scores)| scores.score(column.0, probe, analyzer, document))
+        .transpose()
+}
+
+fn is_mismatch(error: &Anomaly) -> bool {
+    error.code == rtdb_lang::errors::FUNCTION_TYPE_MISMATCH
 }
 
 fn text_mismatch(message: &'static str) -> Anomaly {
@@ -197,9 +215,8 @@ impl ProgramRun<'_> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        if matches!(pattern, LikePattern::Dynamic(pattern) if is_null_literal(pattern))
-            && !selects_payload(input)
-        {
+        let null_pattern = matches!(pattern, LikePattern::Dynamic(pattern) if is_null_literal(pattern));
+        if text_step::is_null_like(null_pattern, selects_payload(input)) {
             return Ok(BatchValue::Scalar(Value::Null));
         }
         let input = self.eval_vector(input, batch, mask, ctx)?;
@@ -209,7 +226,7 @@ impl ProgramRun<'_> {
                 let text = input
                     .text(row)
                     .map_err(|error| replace_type_mismatch(error, "LIKE requires text operand"))?;
-                Ok(text.map(|text| pattern.is_match(&text) != negated))
+                Ok(text.map(|text| text_step::like_holds(pattern.is_match(&text), negated)))
             }),
             LikePattern::Dynamic(pattern) => {
                 let _scratch = bitmap_scratch(len, ctx)?;
@@ -218,38 +235,7 @@ impl ProgramRun<'_> {
                 } else {
                     self.eval_demanded(pattern, batch, mask, &input.present(len), ctx)?
                 };
-                let present = &input.present(len) & &patterns.present(len);
-                let text_only = input.monomorphic_scalar() == Some(ScalarType::Utf8)
-                    && patterns.monomorphic_scalar() == Some(ScalarType::Utf8);
-                let mut programs = LikePatterns::new(escape, case_insensitive, ctx.allocation);
-                evaluate_boolean_rows(len, ctx, |row| {
-                    if !present.value(row) {
-                        return Ok(None);
-                    }
-                    if text_only {
-                        let (Some(lhs), Some(rhs)) = (input.text(row)?, patterns.text(row)?) else {
-                            return Ok(None);
-                        };
-                        return Ok(Some(
-                            programs.compiled(&rhs)?.ok_or_else(dangling_escape)?.is_match(&lhs)
-                                != negated,
-                        ));
-                    }
-                    let matched = match (input.read(row)?, patterns.read(row)?) {
-                        (Value::Utf8(text), Value::Utf8(pattern)) => {
-                            programs.compiled(&pattern)?.ok_or_else(dangling_escape)?.is_match(&text)
-                        }
-                        (Value::Binary(text), Value::Binary(pattern)) if !case_insensitive => {
-                            rtdb_lang::regex::bytes_like(&text, &pattern)
-                        }
-                        _ => {
-                            return Err(text_mismatch(
-                                "LIKE requires matching text or binary operands",
-                            ));
-                        }
-                    };
-                    Ok(Some(matched != negated))
-                })
+                like_rows(&input, &patterns, len, LikePatterns::new(escape, case_insensitive, ctx.allocation), case_insensitive, negated, ctx)
             }
         }
     }
@@ -261,22 +247,12 @@ impl ProgramRun<'_> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        use rtdb_lang::regex::RegexProgram;
-        use std::collections::{BTreeMap, btree_map::Entry};
-
         let [text, pattern, flag] = args else {
             return Err(text_mismatch("LIKE_REGEX requires text, pattern and flags"));
         };
         if args.iter().any(is_null_literal) {
             return Ok(BatchValue::Scalar(Value::Null));
         }
-        let flags = match flag {
-            ProgramNode::Lowered(LoweredNode::Literal {
-                value: Value::Utf8(flags),
-                ..
-            }) => flags.as_str(),
-            _ => "",
-        };
         let len = mask.len();
         let wanted = if selects_payload(flag) {
             self.eval_vector(flag, batch, mask, ctx)?.present(len)
@@ -289,27 +265,7 @@ impl ProgramRun<'_> {
             active.len(),
             size_of::<Option<Arc<RegexProgram>>>() + size_of::<(Cow<'_, str>, Arc<RegexProgram>)>(),
         )?)?;
-        let mut compiled = BTreeMap::<Cow<'_, str>, Arc<RegexProgram>>::new();
-        let mut programs = Vec::with_capacity(active.len());
-        for pos in 0..active.len() {
-            if pos & 0x3ff == 0 {
-                ctx.check_cancelled()?;
-            }
-            let pattern = patterns.text(pos).map_err(|error| {
-                replace_type_mismatch(error, "LIKE_REGEX requires a text pattern")
-            })?;
-            let program = pattern
-                .map(|pattern| match compiled.entry(pattern) {
-                    Entry::Occupied(entry) => Ok(Arc::clone(entry.get())),
-                    Entry::Vacant(entry) => {
-                        let program =
-                            RegexProgram::compile(entry.key(), flags, ctx.allocation)?;
-                        Ok::<_, Anomaly>(Arc::clone(entry.insert(Arc::new(program))))
-                    }
-                })
-                .transpose()?;
-            programs.push(program);
-        }
+        let programs = regex_programs(&patterns, active.len(), regex_flags(flag), ctx)?;
         let demand = selection::lift_bits(&wanted, &programs.iter().map(Option::is_some).collect())?;
         let active = filtered_mask(mask, &demand, ctx)?;
         let text = self.eval_vector(text, batch, &active, ctx)?;
@@ -327,10 +283,79 @@ impl ProgramRun<'_> {
     }
 }
 
+/// LIKE over a column of patterns, each compiled where it differs from the one before.
+fn like_rows(
+    input: &BatchValue, patterns: &BatchValue, len: usize, mut programs: LikePatterns<'_>, case_insensitive: bool, negated: bool,
+    ctx: &EvalContext<'_>,
+) -> Result<BatchValue> {
+    let present = &input.present(len) & &patterns.present(len);
+    let text_only = text_step::both_text(
+        input.monomorphic_scalar() == Some(ScalarType::Utf8), patterns.monomorphic_scalar() == Some(ScalarType::Utf8),
+    );
+    evaluate_boolean_rows(len, ctx, |row| {
+        let matched = match text_step::like_row(present.value(row), text_only) {
+            LikeRow::Null => None,
+            LikeRow::Text => match (input.text(row)?, patterns.text(row)?) {
+                (Some(text), Some(pattern)) => Some(like_text(&mut programs, &text, &pattern)?),
+                _ => None,
+            },
+            LikeRow::Values => Some(like_values(&mut programs, input.read(row)?, patterns.read(row)?, case_insensitive)?),
+        };
+        Ok(matched.map(|matched| text_step::like_holds(matched, negated)))
+    })
+}
+
+fn like_text(programs: &mut LikePatterns<'_>, text: &str, pattern: &str) -> Result<bool> {
+    Ok(programs.compiled(pattern)?.ok_or_else(dangling_escape)?.is_match(text))
+}
+
+fn like_values(programs: &mut LikePatterns<'_>, text: Value, pattern: Value, case_insensitive: bool) -> Result<bool> {
+    match (text, pattern) {
+        (Value::Utf8(text), Value::Utf8(pattern)) => like_text(programs, &text, &pattern),
+        (Value::Binary(text), Value::Binary(pattern)) if !case_insensitive => Ok(rtdb_lang::regex::bytes_like(&text, &pattern)),
+        _ => Err(text_mismatch("LIKE requires matching text or binary operands")),
+    }
+}
+
+/// The flags of a regular expression, where they are a literal.
+fn regex_flags(flag: &ProgramNode) -> &str {
+    match flag {
+        ProgramNode::Lowered(LoweredNode::Literal { value: Value::Utf8(flags), .. }) => flags.as_str(),
+        _ => "",
+    }
+}
+
+/// The program of each pattern. Equal patterns share one.
+fn regex_programs(
+    patterns: &BatchValue, len: usize, flags: &str, ctx: &EvalContext<'_>,
+) -> Result<Vec<Option<Arc<RegexProgram>>>> {
+    use std::collections::{BTreeMap, btree_map::Entry};
+
+    let mut compiled = BTreeMap::<Cow<'_, str>, Arc<RegexProgram>>::new();
+    let mut programs = Vec::with_capacity(len);
+    for pos in 0..len {
+        if column_step::read_vector_cancel_due(pos) {
+            ctx.check_cancelled()?;
+        }
+        let pattern = patterns.text(pos)
+            .map_err(|error| replace_type_mismatch(error, "LIKE_REGEX requires a text pattern"))?;
+        let program = pattern
+            .map(|pattern| match compiled.entry(pattern) {
+                Entry::Occupied(entry) => Ok(Arc::clone(entry.get())),
+                Entry::Vacant(entry) => {
+                    let program = RegexProgram::compile(entry.key(), flags, ctx.allocation)?;
+                    Ok::<_, Anomaly>(Arc::clone(entry.insert(Arc::new(program))))
+                }
+            })
+            .transpose()?;
+        programs.push(program);
+    }
+    Ok(programs)
+}
+
 fn replace_type_mismatch(error: Anomaly, message: &'static str) -> Anomaly {
-    if error.code == rtdb_lang::errors::FUNCTION_TYPE_MISMATCH {
-        text_mismatch(message)
-    } else {
-        error
+    match text_step::error_act(is_mismatch(&error), false) {
+        ErrorAct::Reword | ErrorAct::Absent => text_mismatch(message),
+        ErrorAct::Raise => error,
     }
 }

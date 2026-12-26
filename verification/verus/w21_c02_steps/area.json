@@ -1,0 +1,515 @@
+{
+  "summary": "Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names, clock bounds evidence and the passive log follower.",
+  "caller_sources": [
+    "rust/crates/domain/src/cell.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
+    "rust/crates/format/src/log_record.rs",
+    "rust/crates/value/src/coord.rs",
+    "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
+    "rust/crates/tx/src/follower.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::cell_step::first_cell": "rust/crates/domain/src/cell/cell_step.rs",
+    "proof::cell_step::joined": "rust/crates/domain/src/cell/cell_step.rs",
+    "proof::cell_step::place_of": "rust/crates/domain/src/cell/cell_step.rs",
+    "proof::cell_step::widened": "rust/crates/domain/src/cell/cell_step.rs",
+    "proof::cell_step::number": "rust/crates/domain/src/cell/cell_step.rs",
+    "proof::cell_step::earlier_end": "rust/crates/domain/src/cell/cell_step.rs",
+    "proof::cell_step::within": "rust/crates/domain/src/cell/cell_step.rs",
+    "proof::cell_step::meets": "rust/crates/domain/src/cell/cell_step.rs",
+    "proof::carriers_step::visited_bytes": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+    "proof::carriers_step::grown": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+    "proof::carriers_step::shrunk": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+    "proof::carriers_step::entry_bytes": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+    "proof::carriers_step::owed": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+    "proof::carriers_step::lists_nothing": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+    "proof::carriers_step::shares_end": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+    "proof::carriers_step::seeks_ends": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+    "proof::record_step::operation": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::record_step::same_tag": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::record_step::agrees": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::record_step::is_held": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::record_step::local_place": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::record_step::local_of": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::coord_step::zero_half": "rust/crates/value/src/coord/coord_step.rs",
+    "proof::coord_step::joined": "rust/crates/value/src/coord/coord_step.rs",
+    "proof::coord_step::producer_name": "rust/crates/value/src/coord/coord_step.rs",
+    "proof::clock_bounds_step::field_count": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+    "proof::clock_bounds_step::is_statement": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+    "proof::clock_bounds_step::database_id": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+    "proof::clock_bounds_step::whole": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+    "proof::clock_bounds_step::carried": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+    "proof::clock_bounds_step::encodes": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+    "proof::clock_bounds_step::seals": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+    "proof::clock_bounds_step::binds": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+    "proof::clock_bounds_step::unsealed": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+    "proof::follower_step::clear": "rust/crates/tx/src/follower/follower_step.rs",
+    "proof::follower_step::is_at_head": "rust/crates/tx/src/follower/follower_step.rs",
+    "proof::follower_step::failed": "rust/crates/tx/src/follower/follower_step.rs",
+    "proof::follower_step::latches": "rust/crates/tx/src/follower/follower_step.rs",
+    "proof::follower_step::takes_prefix": "rust/crates/tx/src/follower/follower_step.rs",
+    "proof::follower_step::applied_position": "rust/crates/tx/src/follower/follower_step.rs",
+    "proof::follower_step::observed_epoch": "rust/crates/tx/src/follower/follower_step.rs",
+    "proof::laws::a_place_ends_where_the_next_one_starts": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::a_cell_lies_in_the_place_that_names_it": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::ranges_that_share_a_cell_cross": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::a_paid_budget_covers_what_is_held": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::a_version_let_go_gives_its_bytes_back": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::a_longer_commit_still_holds_its_local_one": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::two_allocations_have_two_names": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::a_latched_fault_stays": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::the_order_of_two_faults_does_not_matter": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::a_plain_failure_is_not_latched": "verification/verus/w21_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c02_carriers_visited_bytes": {
+      "defect": "Forgets what was visited once the count is full.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "find": "{ visited + more } else { u64::MAX }",
+          "replace": "{ visited + more } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "function": "visited_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_carriers_grown": {
+      "defect": "Forgets what is held once the count is full.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "find": "{ held + more } else { usize::MAX }",
+          "replace": "{ held + more } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_carriers_shrunk": {
+      "defect": "Keeps the bytes of what was let go.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "find": "{ held - less } else { 0 }\n}\n\n/// The bytes that a held unit",
+          "replace": "{ held } else { 0 }\n}\n\n/// The bytes that a held unit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "function": "shrunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_carriers_entry_bytes": {
+      "defect": "Counts the entry of a unit once.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "find": "    grown(grown(len, entry), entry)\n",
+          "replace": "    grown(len, entry)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "function": "entry_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_carriers_owed": {
+      "defect": "Charges again for all that is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "find": "    shrunk(held, charged)\n",
+          "replace": "    held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_carriers_lists_nothing": {
+      "defect": "Takes a put without a unit for an emptied version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "find": "    units == 0 && !put\n",
+          "replace": "    units == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "function": "lists_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_carriers_shares_end": {
+      "defect": "Counts the end of a version that the read itself holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "find": "    sought && !held\n",
+          "replace": "    sought\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "function": "shares_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_carriers_seeks_ends": {
+      "defect": "Skips the second visit where there are ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "find": "    ends != 0\n",
+          "replace": "    ends == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+          "function": "seeks_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_record_operation": {
+      "defect": "Refuses a Beacon for its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "        None => Err(Refusal::Beacon),\n",
+          "replace": "        None => Err(Refusal::Tag),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "function": "operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_record_same_tag": {
+      "defect": "Takes a smaller tag for the stated one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "    stated == read\n}",
+          "replace": "    stated >= read\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "function": "same_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_record_agrees": {
+      "defect": "Writes a payload under another tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "{ Ok(()) } else { Err(Refusal::Tag) }",
+          "replace": "{ Ok(()) } else { Ok(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_record_is_held": {
+      "defect": "Finds a transaction behind the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "    index < held\n",
+          "replace": "    index <= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "function": "is_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_record_local_place": {
+      "defect": "Tells a local transaction that is not held as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "else { Err(Refusal::Local) },",
+          "replace": "else { Ok(None) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "function": "local_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_record_local_of": {
+      "defect": "Loses the local transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "        Ok(Some(index)) => Ok(Some(&held[index])),\n",
+          "replace": "        Ok(Some(_)) => Ok(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "function": "local_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_coord_zero_half": {
+      "defect": "Starts the name of a producer with a one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "find": "let half = [0u8, 0, 0,",
+          "replace": "let half = [1u8, 0, 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "function": "zero_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_coord_joined": {
+      "defect": "Turns the halves of a name around.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "find": "let (a, b) = (first, second);",
+          "replace": "let (a, b) = (second, first);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_coord_producer_name": {
+      "defect": "Puts the allocation in front.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "find": "    joined(zero_half(), allocation)\n",
+          "replace": "    joined(allocation, zero_half())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/coord_step.rs",
+          "function": "producer_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_clock_bounds_field_count": {
+      "defect": "States one field too few.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "find": "    9\n}",
+          "replace": "    8\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "function": "field_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_clock_bounds_is_statement": {
+      "defect": "Reads a statement with more fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "find": "    fields == field_count()\n",
+          "replace": "    fields >= field_count()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "function": "is_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_clock_bounds_database_id": {
+      "defect": "Refuses every identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "find": "    Some(database)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "function": "database_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_clock_bounds_whole": {
+      "defect": "Takes a statement that something follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "find": "if finished { Some(statement) } else { None }",
+          "replace": "Some(statement)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_clock_bounds_carried": {
+      "defect": "Calls bounds that came in bounds to send.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "find": "        None => Err(Refusal::Carried),\n",
+          "replace": "        None => Err(Refusal::Encoded),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_clock_bounds_encodes": {
+      "defect": "Sends bounds that are not valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "find": "if valid { Ok(()) } else { Err(Refusal::Encoded) }",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "function": "encodes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_clock_bounds_seals": {
+      "defect": "Seals bounds that are not valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "find": "if valid { Ok(()) } else { Err(Refusal::Sealed) }",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "function": "seals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_clock_bounds_binds": {
+      "defect": "Takes the seal of another cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "find": "    if in_scope && bound {",
+          "replace": "    if in_scope {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "function": "binds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_clock_bounds_unsealed": {
+      "defect": "Passes over a seal that nothing checks.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "find": "if seal_bytes == 0 { Ok(()) } else { Err(Refusal::Unexpected) }",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
+          "function": "unsealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

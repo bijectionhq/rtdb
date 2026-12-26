@@ -13,6 +13,8 @@ use rtdb_value::{
 
 mod batches;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod order_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batches_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_cutoff;
@@ -44,7 +46,7 @@ pub(crate) fn stable_sort(len: usize, mut compare: impl FnMut(usize, usize) -> R
 }
 
 impl<F: FnMut(usize, usize) -> Result<Ordering>> stable::Ranks<rtdb_value::error::Anomaly> for F {
-    fn stands_after(&mut self, left: usize, right: usize) -> Result<bool> { Ok(self(left, right)? == Ordering::Greater) }
+    fn stands_after(&mut self, left: usize, right: usize) -> Result<bool> { Ok(order_step::stands_after(self(left, right)?)) }
 }
 
 pub struct Indices { pub values: Vec<usize>, _reservation: Arc<MemoryReservation> }
@@ -96,7 +98,7 @@ impl KeyTypes {
     fn observe(&mut self, values: &[KeyObservation], plan: &SortPlan) -> Result<()> {
         if !sort_step::same_width(values.len(), self.values.len()) { return Err(invalid(crate::errors::SORT_STATE, "Sort key metadata width changed")); }
         let types: Vec<LogicalType> = values.iter().map(KeyObservation::logical_type).collect();
-        if self.seen.contains(&types) { return Ok(()); }
+        if !order_step::joins_types(self.seen.iter().position(|seen| *seen == types)) { return Ok(()); }
         let bound = values.iter().try_fold(type_bytes(&self.values)?, |sum, value| sort_step::retained_bytes(sum, value.retained_bytes()?).ok_or_else(sort_size_error))?;
         let _temporary = plan.work.memory().reserve(sort_step::join_bytes(bound).ok_or_else(sort_size_error)?)?;
         let values = self.values.iter().zip(&types).map(|(ty, value)| ty.join(value)).collect();
@@ -117,14 +119,19 @@ impl KeyTypes {
 /// Interval comparisons can refuse months, so they are left out.
 /// Numbers of every type compare by their exact values, so a key that mixes integers with other numbers is a total preorder too. It is left out here, and such a sort reads all its input.
 fn orders_consistently(types: &[LogicalType]) -> bool {
-    use rtdb_value::logical::ScalarType as S;
     types.iter().all(|ty| {
-        let legs = ty.legs();
-        let may_refuse = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro | S::Uri)));
-        let exact = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64)));
-        let inexact = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::F16 | S::F32 | S::F64 | S::Decimal { .. })));
-        sort_step::consistent(may_refuse, exact, inexact)
+        let legs = ty.legs().iter().fold(order_step::no_legs(), |legs, leg| order_step::with_leg(legs, leg_class(leg)));
+        sort_step::consistent(legs.may_refuse, legs.exact, legs.inexact)
     })
+}
+fn leg_class(leg: &LogicalType) -> order_step::LegClass {
+    use {order_step::LegClass, rtdb_value::logical::ScalarType as S};
+    match leg {
+        LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro | S::Uri) => LegClass::Refusing,
+        LogicalType::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64) => LegClass::Exact,
+        LogicalType::Scalar(S::F16 | S::F32 | S::F64 | S::Decimal { .. }) => LegClass::Inexact,
+        _ => LegClass::Plain,
+    }
 }
 fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
     let base = sort_step::type_array_bytes(types.capacity(), std::mem::size_of::<LogicalType>()).ok_or_else(sort_size_error)?;

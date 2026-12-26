@@ -1,5 +1,8 @@
 //! The retained fold's fact reads for History's basis decision.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod open_basis_step;
+
 use std::sync::Arc;
 
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink};
@@ -83,11 +86,16 @@ impl<'a> BasisTimes<'a> {
     /// The refusal of a version that a restore of the history this database was born from undid. It names the cap with the time
     /// that a read at the cap answers. History judges the restores of this database itself.
     async fn undone_before_birth(&self, version: Version) -> Result<Option<Anomaly>> {
-        if self.restores.iter().any(|link| link.span().contains(version.0)) { return Ok(None); }
-        let Some(span) = self.head.meta.lineage().undone_before_birth(version.0) else { return Ok(None) };
-        let cap_time = self.recorded_data_time(Version(span.cap)).await?;
-        let database = self.head.cut().basis.database_id();
-        Ok(Some(Anomaly::cut_undone(database, span.marker, span.cap, cap_time.map(|time| time.0))))
+        let local = self.restores.iter().any(|link| {
+            open_basis_step::locally_undone(link.cap.0, link.marker.0, version.0)
+        });
+        let span = open_basis_step::ancestor_request(local, version.0)
+            .and_then(|at| self.head.meta.lineage().undone_before_birth(at))
+            .map(|span| (span.cap, span.marker));
+        let Some(read) = open_basis_step::cap_read(span) else { return Ok(None); };
+        let time = self.recorded_data_time(Version(read.cap)).await?;
+        let (marker, cap, cap_time) = open_basis_step::refusal(read, time.map(|time| time.0));
+        Ok(Some(Anomaly::cut_undone(self.head.cut().basis.database_id(), marker, cap, cap_time)))
     }
 
     async fn recorded_data_time(&self, version: Version) -> Result<Option<Timestamp>> {
@@ -112,9 +120,13 @@ pub async fn surviving_data_time(
 
 /// [`surviving_data_time`] of a version that must have one.
 pub async fn batch_time(head: &HeadState, buffers: &Arc<BufferPool>, version: Version) -> Result<Timestamp> {
-    surviving_data_time(head, buffers, version).await?.ok_or_else(|| Anomaly::from_code(
-        crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained",
-    ))
+    match open_basis_step::batch_result(surviving_data_time(head, buffers, version).await) {
+        Ok(time) => Ok(time),
+        Err(Some(error)) => Err(error),
+        Err(None) => Err(Anomaly::from_code(
+            crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained",
+        )),
+    }
 }
 
 /// The time of a version at or above the newest batch `current`, after its newest applicable restore. `None` where only

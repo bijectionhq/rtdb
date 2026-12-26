@@ -27,6 +27,12 @@ use rtdb_value::unit_digest::UnitDigest;
 
 use super::{Admission, PublishedObject, proto::publication};
 
+#[path = "unit_set_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unit_set_step;
+
+use unit_set_step::{ascends, distance, expected_bytes, fingerprint_at, is_committed};
+
 const MAGIC: &[u8; 4] = b"RUS1";
 
 /// The fingerprint of the unit whose digest is `digest`.
@@ -71,12 +77,13 @@ impl UnitSet {
 
     /// The wire form.
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(MAGIC.len() + 2 + self.0.len() * 2);
+        let mut bytes = Vec::with_capacity(expected_bytes(self.0.len()));
         bytes.extend_from_slice(MAGIC);
         varint::append(&mut bytes, self.0.len() as u64);
         let mut previous = None::<u64>;
         for &fingerprint in &self.0 {
-            varint::append(&mut bytes, match previous { None => fingerprint, Some(previous) => fingerprint - previous - 1 });
+            debug_assert!(ascends(previous, fingerprint), "a unit set is ascending");
+            varint::append(&mut bytes, distance(previous, fingerprint));
             previous = Some(fingerprint);
         }
         bytes
@@ -92,11 +99,8 @@ impl UnitSet {
         let mut fingerprints = Vec::with_capacity(count);
         let mut previous = None::<u64>;
         for _ in 0..count {
-            let value = varint::read(&mut rest, corrupt)?;
-            let fingerprint = match previous {
-                None => value,
-                Some(previous) => previous.checked_add(1).and_then(|next| next.checked_add(value)).ok_or_else(|| corrupt("a distance overflows"))?,
-            };
+            let above = varint::read(&mut rest, corrupt)?;
+            let fingerprint = fingerprint_at(previous, above).ok_or_else(|| corrupt("a distance overflows"))?;
             fingerprints.push(fingerprint);
             previous = Some(fingerprint);
         }
@@ -130,6 +134,11 @@ pub struct PublishedUnitSet {
     pub(crate) count: u64,
 }
 
+/// The set that `bytes` encode, `None` where they encode none or one of another size than the descriptor commits to.
+fn committed_set(bytes: &[u8], count: u64) -> Option<UnitSet> {
+    UnitSet::decode(bytes).ok().filter(|decoded| is_committed(decoded.len(), count))
+}
+
 /// The set `object` holds, `None` where the object is missing or damaged: a file whose set cannot be read has none, and is a
 /// candidate a removal pass rewrites.
 pub async fn read_unit_set(store: &UnitStore, set: &PublishedUnitSet, memory: &Arc<MemoryBudget>) -> Result<Option<UnitSet>> {
@@ -138,7 +147,7 @@ pub async fn read_unit_set(store: &UnitStore, set: &PublishedUnitSet, memory: &A
     let mut admission = Admission::read(memory)?;
     if let Some(size) = object.expected.as_ref().and_then(|expected| expected.length) { admission.charge(size)?; }
     match store.read_object(&object.key, read).await {
-        Ok(bytes) => Ok(UnitSet::decode(&bytes).ok().filter(|decoded| decoded.len() as u64 == set.count)),
+        Ok(bytes) => Ok(committed_set(&bytes, set.count)),
         Err(StorageError::MissingObject(_) | StorageError::CorruptUnit { .. } | StorageError::InvalidRange { .. }) => Ok(None),
         Err(error) => Err(error.into()),
     }

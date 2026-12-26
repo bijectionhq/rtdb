@@ -16,6 +16,11 @@
 //!
 //! The state is in memory. The next owner of the database begins a new round.
 
+#[path = "page_sweep_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_sweep_step;
+use page_sweep_step as step;
+
 use std::{collections::BTreeSet, convert::Infallible, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
 use bijection_effects::{Monotonic, Tick};
@@ -85,27 +90,33 @@ impl PageSweep {
 
 impl State {
     fn bytes(&self) -> usize {
-        let listed = match &self.round { Round::Delete(listed) => listed.objects.len(), Round::List { .. } => 0 };
-        let names = self.checkpoints.roots.len().saturating_add(self.checkpoints.pages.len());
-        listed.saturating_mul(LISTED_BYTES).saturating_add(names.saturating_mul(64)).saturating_add(4_096)
+        let held = match &self.round {
+            Round::Delete(listed) => Some(listed.objects.len()),
+            Round::List { .. } => None,
+        };
+        let listing = step::entry_bytes(step::held_count(held), LISTED_BYTES);
+        let checkpoints = step::checkpoint_bytes(self.checkpoints.roots.len(), self.checkpoints.pages.len());
+        step::state_bytes(listing, checkpoints)
     }
 
     async fn step(&mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, clock: &dyn Monotonic) -> Result<()> {
         self.round = match std::mem::take(&mut self.round) {
             Round::List { from, after } if after.is_some_and(|after| clock.now() < after) => Round::List { from, after },
             Round::List { from, .. } => self.list(index, log, clock, from).await?,
-            Round::Delete(listed) if clock.now().saturating_duration_since(listed.at) < READER_GRACE => Round::Delete(listed),
-            Round::Delete(mut listed) => {
-                let deleted = self.delete(index, log, &mut listed).await;
-                let next = if listed.objects.is_empty() { Round::List { from: listed.next, after: None } } else { Round::Delete(listed) };
-                if let Err(error) = deleted {
-                    self.round = next;
-                    return Err(error);
-                }
-                next
-            }
+            Round::Delete(listed) if step::in_grace(clock.now().saturating_duration_since(listed.at).as_nanos(), READER_GRACE.as_nanos()) => Round::Delete(listed),
+            Round::Delete(listed) => return self.finish_delete(index, log, listed).await,
         };
         Ok(())
+    }
+
+    async fn finish_delete(&mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, mut listed: Listed) -> Result<()> {
+        let deleted = self.delete(index, log, &mut listed).await;
+        self.round = if step::resume_listing(listed.objects.len()) {
+            Round::List { from: listed.next, after: None }
+        } else {
+            Round::Delete(listed)
+        };
+        deleted
     }
 
     async fn list(
@@ -190,7 +201,8 @@ impl State {
     }
 
     fn names(&self, named: &Named, object: Stored) -> bool {
-        named.names(object) || self.checkpoints.names(object)
+        let live = named.names(object);
+        step::protected(live, !live && self.checkpoints.names(object))
     }
 
     /// What `head` names. `None` for a head that is not hot, one whose append is not decided, and while checkpoints are

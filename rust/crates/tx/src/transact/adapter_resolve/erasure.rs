@@ -1,5 +1,10 @@
 //! Reads the versions selected by an issuer or a member resolving a family erase.
 
+#[path = "erasure_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erasure_step;
+use erasure_step as step;
+
 use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_probe, image_required, may_limit_history, retire_numbered_posting, row_complete, rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
 use rtdb_typed::{erase::row_ends::Ending, submit::RowEnds};
@@ -58,6 +63,8 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     Ok(found)
 }
 
+type RetainedDefinitions = BTreeMap<TableRef, BTreeMap<u64, (Defined, Option<String>)>>;
+
 /// Reads the protected cut's primary history using retained definitions from the typed registry.
 /// A retired unit index cannot establish that its table generation held no matching version.
 pub async fn retained_hold_versions(
@@ -67,8 +74,30 @@ pub async fn retained_hold_versions(
     units: &BTreeSet<Vec<u8>>,
 ) -> Result<Vec<adapter::FamilyHoldVersion>> {
     use rtdb_fold_persisted::persisted::retained_table_history;
-    use rtdb_lineage::lineage::hold_fence::fenced;
-    use rtdb_value::coord::DatabaseId;
+
+    let definitions = retained_definitions(head, buffers, admission).await?;
+    let tables: BTreeSet<_> = head.catalog().tables().chain(head.snapshot().table_names()).chain(definitions.keys()).cloned().collect();
+    let mut versions = Vec::new();
+    for table in tables {
+        let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
+        if !step::primary_table(
+            name.is_legal_hold(), rtdb_typed::erase::binding::is_system_table(&name), rtdb_typed::bound::is_bound_table(&name),
+        ) { continue; }
+        let found = retained_table_history(head, buffers, &table, admission, |event| {
+            if !event_attached(event, &name, units)? { return Ok(None); }
+            Ok(Some(held_event(head, &definitions, &table, &name, event)))
+        }).await?;
+        versions.extend(found.into_iter().collect::<Result<Vec<_>>>()?);
+    }
+    append_samples(head, admission, units, &mut versions)?;
+    Ok(versions)
+}
+
+async fn retained_definitions(
+    head: &super::super::HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
+    admission: &mut rtdb_catalog::Admission,
+) -> Result<RetainedDefinitions> {
+    use rtdb_fold_persisted::persisted::retained_table_history;
 
     let registry = cells::definitions();
     let mut definitions = BTreeMap::<_, BTreeMap<_, _>>::new();
@@ -80,57 +109,59 @@ pub async fn retained_hold_versions(
     for (version, defined) in registered {
         let defined = defined?;
         let table = defined.def.table.table_ref();
-        let branch = head.meta.definition_at_version(&table, version).filter(|branch| !branch.dropped);
+        let branch = head.meta.definition_at_version(&table, version).filter(|branch| step::active_branch(branch.dropped));
         if let Some(branch) = branch {
             definitions.entry(table).or_default().entry(branch.generation)
                 .or_insert_with(|| (defined, branch.visibility.as_ref().map(|rule| rule.column.clone())));
         }
     }
+    Ok(definitions)
+}
 
-    let tables: BTreeSet<_> = head.catalog().tables().chain(head.snapshot().table_names()).chain(definitions.keys()).cloned().collect();
-    let mut versions = Vec::new();
-    for table in tables {
-        let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
-        if name.is_legal_hold() || rtdb_typed::erase::binding::is_system_table(&name)
-            || rtdb_typed::bound::is_bound_table(&name)
-        {
-            continue;
-        }
-        let found = retained_table_history(head, buffers, &table, admission, |event| {
-            let mut attached = false;
-            for unit in cells::event_units(event, &name)? {
-                attached |= units.contains(unit?);
-            }
-            if !attached { return Ok(None); }
-            let project = || {
-                let header = event.header();
-                let version = header.version().transaction_version();
-                let branch = head.meta.definition_at_version(&table, version)
-                    .filter(|branch| !branch.dropped).ok_or_else(fenced)?;
-                let (defined, label_column) = definitions.get(&table)
-                    .and_then(|generations| generations.get(&branch.generation)).ok_or_else(fenced)?;
-                let basis = cells::event_written_basis(event).ok_or_else(fenced)?;
-                let key = cells::event_binary(event, typed::ID).ok_or_else(fenced)?;
-                let row = cells::event_row(defined, event, key)?;
-                let source = UnitVersion {
-                    table: name.clone(),
-                    key: key.to_vec(),
-                    units: row.units.clone(),
-                    version: VersionAt { system_from: header.system_from, version: version.0, ordinal: header.ordinal() },
-                    row: Some(row),
-                    origin: basis.position(),
-                };
-                Ok(adapter::FamilyHoldVersion {
-                    database: DatabaseId(basis.database_id()),
-                    source,
-                    label_column: label_column.clone(),
-                    presence: Default::default(),
-                })
-            };
-            Ok(Some(project()))
-        }).await?;
-        versions.extend(found.into_iter().collect::<Result<Vec<_>>>()?);
+fn event_attached(event: &rtdb_format::event::EventRef<'_>, name: &TableName, units: &BTreeSet<Vec<u8>>) -> Result<bool> {
+    let mut attached = false;
+    for unit in cells::event_units(event, name)? {
+        attached = step::attached(attached, units.contains(unit?));
     }
+    Ok(attached)
+}
+
+fn held_event(
+    head: &super::super::HeadState, definitions: &RetainedDefinitions, table: &TableRef,
+    name: &TableName, event: &rtdb_format::event::EventRef<'_>,
+) -> Result<adapter::FamilyHoldVersion> {
+    use rtdb_lineage::lineage::hold_fence::fenced;
+    use rtdb_value::coord::DatabaseId;
+
+    let header = event.header();
+    let version = header.version().transaction_version();
+    let branch = head.meta.definition_at_version(table, version);
+    let generation = step::active_generation(branch.map(|b| (b.generation, b.dropped))).ok_or_else(fenced)?;
+    let (defined, label_column) = definitions.get(table)
+        .and_then(|generations| generations.get(&generation)).ok_or_else(fenced)?;
+    let basis = cells::event_written_basis(event).ok_or_else(fenced)?;
+    let key = cells::event_binary(event, typed::ID).ok_or_else(fenced)?;
+    let row = cells::event_row(defined, event, key)?;
+    let source = UnitVersion {
+        table: name.clone(),
+        key: key.to_vec(),
+        units: row.units.clone(),
+        version: VersionAt { system_from: header.system_from, version: version.0, ordinal: header.ordinal() },
+        row: Some(row),
+        origin: basis.position(),
+    };
+    Ok(adapter::FamilyHoldVersion {
+        database: DatabaseId(basis.database_id()), source, label_column: label_column.clone(), presence: Default::default(),
+    })
+}
+
+fn append_samples(
+    head: &super::super::HeadState, admission: &mut rtdb_catalog::Admission, units: &BTreeSet<Vec<u8>>,
+    versions: &mut Vec<adapter::FamilyHoldVersion>,
+) -> Result<()> {
+    use rtdb_lineage::lineage::hold_fence::fenced;
+    use rtdb_value::coord::DatabaseId;
+
     // The fence visits the issuer too. A native sample has no primary
     // history or unit posting and must never lower to Write::Erase.
     let masks = head.snapshot().lineage_erasures();
@@ -139,16 +170,17 @@ pub async fn retained_hold_versions(
     {
         let table = TableName::new(&key.table.schema, &key.table.table).ok_or_else(fenced)?;
         let branch = head.meta.definition_at_version(&key.table, version)
-            .filter(|branch| !branch.dropped).ok_or_else(fenced)?;
+            .filter(|branch| step::active_branch(branch.dropped)).ok_or_else(fenced)?;
         let label = branch.visibility.as_ref().map(|rule| rule.column.clone());
         let ancestors = head.meta.ancestors();
-        let writer = rtdb_fold_core::ancestry::Ancestor::holder(ancestors, version.0).and_then(|at| ancestors.get(at))
-            .map_or_else(|| head.meta.head().basis.database_id(), |ancestor| ancestor.database_id);
+        let ancestor = rtdb_fold_core::ancestry::Ancestor::holder(ancestors, version.0).and_then(|at| ancestors.get(at))
+            .map(|ancestor| ancestor.database_id);
+        let writer = step::sample_writer(ancestor, head.meta.head().basis.database_id());
         let held = sample.hold_version(&table, &key.place, &key.series_id, version.0, ordinal, DatabaseId(writer), label)
             .ok_or_else(fenced)?;
         versions.push(held);
     }
-    Ok(versions)
+    Ok(())
 }
 
 /// What the versions that a part names carry.
@@ -278,7 +310,7 @@ impl PartRoom {
 fn dropped_typed_tables(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>) -> Vec<TableName> {
     let dropped: BTreeSet<&TableRef> = view.meta().dropped_tables().collect();
     dropped.iter().filter_map(|table| TableName::new(&table.schema, &table.table))
-        .filter(|name| !definitions.contains_key(name) && dropped.contains(&Index::Units.of(name))).collect()
+        .filter(|name| step::dropped_with_index(definitions.contains_key(name), dropped.contains(&Index::Units.of(name)))).collect()
 }
 
 /// Each typed table, a dropped one without its definition, and the storage keys the `units` index entries in `ranges` name,
@@ -585,6 +617,9 @@ mod part_tests {
 /// The versions of one entity's `events` that can carry a unit, newest first, above its newest erase marker: an erase of
 /// the whole entity erased every version below it, so none of them may be found, re-erased or held again.
 pub(super) fn unerased_carriers<E: std::borrow::Borrow<StoredEvent>>(events: Vec<E>) -> impl Iterator<Item = E> {
-    events.into_iter().take_while(|event| !matches!(event.borrow().operation, StoredOperation::Erase))
-        .filter(|event| matches!(event.borrow().operation, StoredOperation::Put(_) | StoredOperation::Delete(_)))
+    events.into_iter().take_while(|event| step::above_erase(matches!(event.borrow().operation, StoredOperation::Erase)))
+        .filter(|event| {
+            let operation = &event.borrow().operation;
+            step::carries_units(matches!(operation, StoredOperation::Put(_)), matches!(operation, StoredOperation::Delete(_)))
+        })
 }

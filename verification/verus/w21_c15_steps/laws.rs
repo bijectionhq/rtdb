@@ -1,0 +1,50 @@
+//! Composition laws for the steps mounted by this area.
+
+use vstd::prelude::*;
+
+verus! {
+
+proof fn ordinary_fraction_has_bounded_padding(length: int, scale: int)
+    requires length > 0, decimal_text_step::ordinary(scale, decimal_text_step::exponent(length, scale)),
+    ensures scale - length <= 5,
+{
+}
+
+
+
+proof fn a_released_page_never_projects_as_a_control<T>(reply: T)
+    ensures
+        change_feed_step::unguarded(change_feed_step::Frame::Control(reply)) == Some(reply),
+        change_feed_step::unguarded(change_feed_step::Frame::<T>::Released) is None,
+{
+}
+
+proof fn naming_preserves_extent_but_does_not_supply_genesis<T>(segment: T, id: u128, base: u64)
+    ensures
+        terminal_segments_step::coordinates(terminal_segments_step::Evidence::Observed { segment, id, base })
+            == terminal_segments_step::coordinates(terminal_segments_step::Evidence::<T>::Named { id, base }),
+        terminal_segments_step::description(terminal_segments_step::Evidence::<T>::Named { id, base }) is None,
+{
+}
+
+proof fn either_end_reports_the_same_birth(parent: usize, child: usize)
+    ensures readings_step::edge(parent, child, readings_step::Relative::Child)
+        == readings_step::edge(child, parent, readings_step::Relative::Parent),
+{
+}
+
+proof fn replacing_a_reading_keeps_the_slot_visited<T>(first: T, second: T)
+    ensures
+        readings_step::reading(Some(Some(first))) is Some,
+        readings_step::reading(Some(Some(second))) == Some(second),
+{
+}
+
+proof fn disposal_requires_a_local_terminal_observation(own: bool, terminal: bool, birth: bool)
+    requires asked_dues_step::gone(if asked_dues_step::ended(own, terminal) { Some(birth) } else { None }),
+    ensures own && terminal && !birth,
+        asked_dues_step::may_review(asked_dues_step::Review::WithoutBirth(Some(terminal))),
+{
+}
+
+}

@@ -1,5 +1,10 @@
 //! A group total over signed ordered projections at a captured cut.
 
+#[path = "total_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod total_step;
+use total_step as step;
+
 use std::collections::BTreeSet;
 
 use arrow_buffer::i256;
@@ -42,23 +47,25 @@ pub struct KeptTotal {
 }
 
 pub fn admits_carry(access: RowAccess<'_>, place_is_label: bool, place: &[u8]) -> bool {
-    access == RowAccess::All || place_is_label && access.admits(Some(place))
+    let all = access == RowAccess::All;
+    let admitted = step::needs_label(all, place_is_label) && access.admits(Some(place));
+    step::carry_allowed(all, admitted)
 }
 
 pub fn kept_total(carries: impl Iterator<Item = (Timestamp, u64)>, valid_until: Timestamp) -> Result<KeptTotal> {
     let mut total = KeptTotal::default();
     for (at, count) in carries {
-        if at < valid_until {
+        if step::in_window(at.0, valid_until.0) {
             total.count = add_kept(total.count, count)?;
         } else {
-            total.next_admission = total.next_admission.into_iter().chain([at]).min();
+            total.next_admission = Some(Timestamp(step::first_pending(total.next_admission.map(|t| t.0), at.0)));
         }
     }
     Ok(total)
 }
 
 pub fn add_kept(count: u64, kept: u64) -> Result<u64> {
-    count.checked_add(kept).ok_or_else(|| Anomaly::from_code(
+    step::add_count(count, kept).ok_or_else(|| Anomaly::from_code(
         Kind::Incorrect(IncorrectKind::NumericValueOutOfRange).code(), "A kept total exceeds the count domain",
     ))
 }
@@ -105,7 +112,7 @@ pub fn answer(
 /// The answer a combined total gives: the overflow policy is applied here, once, at the signed i128 boundary, and
 /// nowhere before it.
 pub fn finish(total: WideSummary, overflow: Overflow) -> Result<Total> {
-    let count = u64::try_from(total.rows).map_err(|_| Anomaly::from_code(
+    let count = step::row_count(total.rows).ok_or_else(|| Anomaly::from_code(
         crate::errors::CORRUPT_SECTION,
         "A summarized projection has a count outside the unsigned 64-bit domain",
     ))?;
@@ -119,10 +126,7 @@ pub fn finish(total: WideSummary, overflow: Overflow) -> Result<Total> {
 }
 
 pub fn observed_sum(sum: i256, overflow: Overflow) -> Option<i128> {
-    match overflow {
-        Overflow::Refuse => sum.to_i128(),
-        Overflow::Clamp => Some(sum.to_i128().unwrap_or(if sum < i256::ZERO { i128::MIN } else { i128::MAX })),
-    }
+    step::observe(sum.to_i128(), matches!(overflow, Overflow::Clamp), sum < i256::ZERO)
 }
 
 #[cfg(test)]

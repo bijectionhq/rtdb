@@ -19,6 +19,11 @@ use super::{
     WriteSettlement,
 };
 
+#[path = "revocations_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod revocations_step;
+use revocations_step::Found;
+
 #[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
 const PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 
@@ -81,19 +86,13 @@ impl ControlRecords {
         match register.send(&mut prepared).await? {
             SendOutcome::Applied(_) => Ok(proposed),
             SendOutcome::NotApplied => read_revocation(&register, cell, &key).await,
-            SendOutcome::Unknown => match register.settle(&prepared).await {
-                Ok(WriteSettlement::Applied(current)) => verify_revocation_row(cell, &key, current.value),
-                Ok(WriteSettlement::NotApplied(Some(existing))) => verify_revocation_row(cell, &key, existing.value),
-                Ok(
-                    WriteSettlement::NotApplied(None)
-                    | WriteSettlement::Pending(_)
-                    | WriteSettlement::Unknown(_),
-                )
-                | Err(_) => Err(Anomaly::from_code(
+            SendOutcome::Unknown => {
+                let row = revocations_step::settled_row(found(register.settle(&prepared).await)).ok_or_else(|| Anomaly::from_code(
                     rtdb_store::errors::OUTCOME_UNKNOWN,
                     format!("{key} terminal principal revocation outcome is unsettled"),
-                )),
-            },
+                ))?;
+                verify_revocation_row(cell, &key, row)
+            }
         }
     }
 
@@ -139,12 +138,21 @@ impl ControlRecords {
         use rtdb_trust::actor::{Purpose, digest};
         let realm = rtdb_domain::names::CellName::try_from(cell.as_str().to_owned())?;
         let denied = || Anomaly::from_code(crate::errors::ACCESS_DENIED, "The installation authority is unavailable");
-        if actor.member_in(&realm).is_none() { return Err(denied()); }
+        let member = actor.member_in(&realm).is_some();
+        if !revocations_step::may_act(member, false) { return Err(denied()); }
         let principal = digest(Purpose::TerminalRevocation, actor);
-        self.claim_with_terminal_revocations(cell, |snapshot| match snapshot.get(&principal) {
-            Some(_) => Err(denied()),
-            None => Ok(()),
+        self.claim_with_terminal_revocations(cell, |snapshot| {
+            if revocations_step::may_act(member, snapshot.get(&principal).is_some()) { Ok(()) } else { Err(denied()) }
         }).await
+    }
+}
+
+/// A settlement that could not be read settles nothing.
+fn found(settlement: Result<WriteSettlement<TerminalPrincipalRevocation>>) -> Found<TerminalPrincipalRevocation> {
+    match settlement {
+        Ok(WriteSettlement::Applied(current)) => Found::Own(current.value),
+        Ok(WriteSettlement::NotApplied(existing)) => Found::Other(existing.map(|existing| existing.value)),
+        Ok(WriteSettlement::Pending(_) | WriteSettlement::Unknown(_)) | Err(_) => Found::Open,
     }
 }
 
@@ -162,11 +170,7 @@ async fn scan(
         if page.unreadable != 0 || page.missing_names || !page.child_prefixes.is_empty() {
             return Err(unavailable("The terminal revocation prefix has incomplete or invalid coverage"));
         }
-        for key in page.keys {
-            if !keys.insert(key) {
-                return Err(unavailable("The terminal revocation scan repeated a key"));
-            }
-        }
+        take_page(&mut keys, page.keys)?;
         cursor = match page.tail {
             ChildTail::End => return Ok(keys),
             ChildTail::More(ChildCursor::Provider(token)) => {
@@ -177,6 +181,15 @@ async fn scan(
             ChildTail::Unknown => return Err(stuck()),
         };
     }
+}
+
+fn take_page(keys: &mut BTreeSet<RegisterKey>, page: impl IntoIterator<Item = RegisterKey>) -> Result<()> {
+    for key in page {
+        if !keys.insert(key) {
+            return Err(unavailable("The terminal revocation scan repeated a key"));
+        }
+    }
+    Ok(())
 }
 
 fn verify_revocation_row(

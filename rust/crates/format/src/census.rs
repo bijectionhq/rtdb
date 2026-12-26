@@ -1,3 +1,8 @@
+#[path = "census_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod census_step;
+use census_step as step;
+
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -11,8 +16,7 @@ pub const COUNTER_FIELD: &str = "n";
 /// Whether `name` has the form of a fixed name: 1 to 64 bytes of lowercase ASCII letters, digits, `_` and `-`. That keeps out
 /// free text, addresses and long values. It does not tell a constant from an identifier of the same form.
 fn is_fixed_name(name: &str) -> bool {
-    (1..=MAX_CENSUS_NAME_BYTES).contains(&name.len())
-        && name.bytes().all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+    step::name_length(name.len(), MAX_CENSUS_NAME_BYTES) && name.bytes().all(step::name_byte)
 }
 
 /// The rows of one table at the places a selector admits.
@@ -68,37 +72,50 @@ impl TryFrom<Declaration> for CensusRegister {
     }
 }
 
+fn check_names(groups: &[CensusGroup], counters: &[CensusCounter]) -> Result<()> {
+    let mut names = std::collections::BTreeSet::new();
+    if groups.iter().map(|group| &group.name).chain(counters.iter().map(|counter| &counter.name))
+        .any(|name| !is_fixed_name(name) || !names.insert(name))
+    {
+        return Err(invalid("Census entry names must be unique, and 1 to 64 lowercase ASCII letters, digits, '_' or '-'"));
+    }
+    Ok(())
+}
+
+fn check_tables(groups: &[CensusGroup], counters: &[CensusCounter]) -> Result<()> {
+    if counters.iter().any(|counter| {
+        !step::valid_counter(counter.field == COUNTER_FIELD, step::names_table(counter.table.schema.len(), counter.table.table.len()))
+    }) {
+        return Err(invalid("A census counter must name a table and its BoundedAdd field"));
+    }
+    for group in groups {
+        if !step::names_table(group.table.schema.len(), group.table.table.len()) {
+            return Err(invalid("A census group must name a table"));
+        }
+        group.selector.check().map_err(invalid)?;
+    }
+    Ok(())
+}
+
+fn overlapping_groups(groups: &[CensusGroup]) -> bool {
+    groups.iter().enumerate().any(|(index, group)| groups.iter().skip(index + 1)
+        .any(|other| step::intersects(other.table == group.table, other.selector.overlaps(&group.selector))))
+}
+
 impl CensusRegister {
     pub fn new(version: u32, groups: Vec<CensusGroup>) -> Result<Self> {
         Self::with_counters(version, groups, Vec::new())
     }
 
     pub fn with_counters(version: u32, mut groups: Vec<CensusGroup>, mut counters: Vec<CensusCounter>) -> Result<Self> {
-        if version == 0 || groups.len().saturating_add(counters.len()) > MAX_CENSUS_ENTRIES {
+        if !step::valid_version(version) || !step::entries_fit(groups.len(), counters.len(), MAX_CENSUS_ENTRIES) {
             return Err(invalid("A census register requires a positive version and at most 64 entries"));
         }
         groups.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         counters.sort_unstable_by(|a, b| a.name.cmp(&b.name));
-        let mut names = std::collections::BTreeSet::new();
-        if groups.iter().map(|group| &group.name).chain(counters.iter().map(|counter| &counter.name))
-            .any(|name| !is_fixed_name(name) || !names.insert(name))
-        {
-            return Err(invalid("Census entry names must be unique, and 1 to 64 lowercase ASCII letters, digits, '_' or '-'"));
-        }
-        if counters.iter().any(|counter| {
-            counter.field != COUNTER_FIELD || counter.table.schema.is_empty() || counter.table.table.is_empty()
-        }) {
-            return Err(invalid("A census counter must name a table and its BoundedAdd field"));
-        }
-        for group in &groups {
-            if group.table.schema.is_empty() || group.table.table.is_empty() {
-                return Err(invalid("A census group must name a table"));
-            }
-            group.selector.check().map_err(invalid)?;
-        }
-        if groups.iter().enumerate().any(|(index, group)| groups.iter().skip(index + 1)
-            .any(|other| other.table == group.table && other.selector.overlaps(&group.selector)))
-        {
+        check_names(&groups, &counters)?;
+        check_tables(&groups, &counters)?;
+        if overlapping_groups(&groups) {
             return Err(invalid("Census groups must be disjoint"));
         }
         Ok(Self { version, groups, counters })
@@ -115,7 +132,7 @@ impl CensusRegister {
     /// The index of the group holding the row of `table` at storage key `key`, or the group count for the ungrouped
     /// remainder.
     pub fn bucket(&self, table: &TableRef, key: &[u8]) -> usize {
-        self.groups.iter().position(|group| group.admits(table, key)).unwrap_or(self.groups.len())
+        step::bucket_index(self.groups.iter().position(|group| group.admits(table, key)), self.groups.len())
     }
 
     pub fn digest(&self) -> [u8; 32] {
@@ -130,7 +147,7 @@ impl CensusRegister {
             }
             hash.update(group.selector.digest_bytes());
         }
-        if !self.counters.is_empty() {
+        if step::hash_counters(self.counters.len()) {
             hash.update(b"rtdb/census-counters/v1\0");
             hash.update((self.counters.len() as u64).to_be_bytes());
             for counter in &self.counters {

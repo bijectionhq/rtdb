@@ -2,6 +2,10 @@
 //! the pool's published [`PoolView`](crate::membership::PoolView) ranks the members to try, and a node's answer says
 //! where the request goes next.
 
+#[path = "routing_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod routing_step;
+
 use std::{sync::Arc, time::Duration};
 
 use parking_lot::Mutex;
@@ -78,7 +82,7 @@ impl CellRouter {
 
     fn fresh<T: Clone>(&self, cached: Option<&mut Cached<T>>, now: Millis) -> Option<T> {
         cached
-            .filter(|cached| now.saturating_sub(cached.at) < millis(self.ttl))
+            .filter(|cached| routing_step::within_ttl(routing_step::cache_age(now, cached.at), millis(self.ttl)))
             .map(|cached| cached.value.clone())
     }
 
@@ -87,7 +91,7 @@ impl CellRouter {
             rtdb_effects::yield_now().await;
         }
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        if !rtdb_effects::buggify!("cell_membership.routing.bypass_route_cache", 120_000)
+        if routing_step::read_cache(rtdb_effects::buggify!("cell_membership.routing.bypass_route_cache", 120_000))
             && let Some(route) = self.fresh(self.routes.lock().get_mut(name), now)
         {
             return Ok(route);
@@ -103,16 +107,23 @@ impl CellRouter {
 
     /// Resolves `name`: route, then name, then the ranked ring for its database. `Moved` refreshes the route once.
     pub async fn resolve(&self, name: &str) -> Result<Resolved> {
-        for _ in 0..2 {
+        use routing_step::Binding;
+        let mut completed = 0;
+        while routing_step::can_resolve(completed) {
             let route = self.routed_name(name).await?;
+            completed = routing_step::after_lookup(completed);
             let pool = route.pool;
-            match self.registers.control_records().name(&pool, name).await?.map(|observed| observed.value) {
-                Some(NameRecord::Bound { db, .. }) if db == route.database => {
-                    let candidates = self.ring(&pool, db);
-                    return Ok(Resolved { pool, db, candidates });
-                }
-                Some(NameRecord::Moved { .. } | NameRecord::Bound { .. }) => self.forget(name),
-                Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) | None => break,
+            let db = route.database;
+            let observed = self.registers.control_records().name(&pool, name).await?;
+            let binding = match observed.map(|record| record.value) {
+                Some(NameRecord::Bound { db: bound, .. }) => routing_step::binding(bound.0.as_u128(), db.0.as_u128()),
+                Some(NameRecord::Moved { .. }) => routing_step::unbound(true),
+                Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) | None => routing_step::unbound(false),
+            };
+            match binding {
+                Binding::Serve => return Ok(Resolved { candidates: self.ring(&pool, db), pool, db }),
+                Binding::Refresh => self.forget(name),
+                Binding::Stop => break,
             }
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_NAME, format!("{name} does not exist")))
@@ -185,7 +196,8 @@ impl RouteControl {
     /// Points `name`'s route at `pool`, which must bind it, and answers the route that names `pool`.
     pub async fn route_to(&self, name: &str, pool: &Pool) -> Result<RouteRecord> {
         let records = self.registers.control_records();
-        let Some(db) = records.name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
+        let serving = records.name(pool, name).await?.and_then(|observed| observed.value.serving());
+        let Ok(db) = routing_step::route_target(serving) else {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ROUTE, format!("{name} is not bound in {pool}")));
         };
         records.route_name_to(&self.cell, name, pool, db).await

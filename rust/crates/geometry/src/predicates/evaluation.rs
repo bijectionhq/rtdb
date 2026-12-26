@@ -1,8 +1,13 @@
 //! Exact predicates and metric evaluation under the caller's spatial work limits.
+#[path = "evaluation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evaluation_step;
+use evaluation_step as step;
+
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
-use crate::{GeometrySpace, Kind};
+use crate::{GeometrySpace, Kind, predicates};
 
 use super::operation::SpatialOperation;
 
@@ -44,139 +49,157 @@ pub fn evaluate(
     right: Operand<'_>,
     work: &mut crate::GeometryWork,
 ) -> Result<SpatialResult, crate::GeometryRefusal> {
-    use crate::{
-        predicates,
-        Coords,
-    };
     use SpatialOperation::*;
     space.validate_kernel()?;
-    for operand in [&left, &right] {
-        if let Operand::Geometry(value) = operand
-            && value.space != *space
-        {
-            return Err(crate::unsupported_space(
-                "Spatial operands require the declared coordinate space",
-            ));
-        }
+    check_space(operation, space, [&left, &right])?;
+    match operation {
+        IsUnknown => unknown(left),
+        _ if step::missing(matches!(left, Operand::Absent), matches!(right, Operand::Absent)) =>
+            Ok(absent_result(operation.result())),
+        CenterDistance => center_distance(space, left, right, work),
+        Classify => classify(space, left, right, work),
+        Distance | Intersects | Equals | Disjoint | CoveredBy | Covers | Contains | Within
+        | Touches | Crosses | Overlaps => geometry_pair(operation, left, right, work),
     }
-    if !matches!(operation, IsUnknown | Distance) && !space.is_ground() {
-        return Err(crate::unsupported_space(
-            "Ground topology and distance require explicit ground projection",
-        ));
-    }
+}
 
-    if operation == IsUnknown {
-        return Ok(SpatialResult::Boolean(match left {
-            Operand::Absent => true,
-            Operand::Position(position) => position.accuracy_m.is_none(),
-            Operand::Geometry(_) => false,
-            Operand::Box(_) | Operand::Circle { .. } => {
-                return Err(crate::invalid("Unknown requires geometry or position"));
-            },
-        }));
-    }
-    if matches!(left, Operand::Absent) || matches!(right, Operand::Absent) {
-        return Ok(match operation {
-            Classify => SpatialResult::Classification(predicates::Classification::Unknown),
-            Distance | CenterDistance => SpatialResult::Distance(None),
-            Intersects | Equals | Disjoint | CoveredBy | Covers | Contains | Within | Touches
-            | Crosses | Overlaps => SpatialResult::Boolean(false),
-            IsUnknown => return Err(crate::invalid("Unknown requires geometry or position")),
-        });
-    }
-    if operation == CenterDistance {
-        if matches!(left, Operand::Geometry(value) if value.is_empty())
-            || matches!(right, Operand::Geometry(value) if value.is_empty())
-        {
-            return Ok(SpatialResult::Distance(None));
+fn check_space(
+    operation: SpatialOperation, space: &GeometrySpace, operands: [&Operand<'_>; 2],
+) -> Result<(), crate::GeometryRefusal> {
+    for operand in operands {
+        let equal = match operand {
+            Operand::Geometry(value) => Some(value.space == *space),
+            Operand::Absent | Operand::Position(_) | Operand::Box(_) | Operand::Circle { .. } => None,
+        };
+        if !step::space_matches(equal) {
+            return Err(crate::unsupported_space("Spatial operands require the declared coordinate space"));
         }
-        let center = |value| match value {
-            Operand::Position(position) => Ok(position.point),
-            Operand::Geometry(geometry) => match geometry.coords {
-                Coords::Point(point) => Ok(point),
-                _ => Err(crate::invalid(
-                    "Center distance requires a Point or Position",
-                )),
-            },
-            Operand::Absent | Operand::Box(_) | Operand::Circle { .. } => Err(crate::invalid(
-                "Center distance requires a Point or Position",
-            )),
-        };
-        let (center, origin) = (center(left)?, center(right)?);
-        work.charge(1)?;
-        return Ok(SpatialResult::Distance(Some(
-            predicates::space_point_distance(space, center, origin)?,
-        )));
     }
-    if operation == Classify {
-        let Operand::Position(position) = left else {
-            return Err(crate::invalid("Classification requires a Position"));
-        };
-        let state = match right {
-            Operand::Geometry(area) => area.classify(position.point, position.accuracy_m, work)?,
-            Operand::Box(bounds) => {
-                if *space != GeometrySpace::wgs84_xy() {
-                    return Err(crate::unsupported_space(
-                        "Box classification requires WGS84 XY",
-                    ));
-                }
-                predicates::classify_box(position.point, position.accuracy_m, bounds, work)?
-            },
-            Operand::Circle { center, radius_m } => {
-                if *space != GeometrySpace::wgs84_xy() {
-                    return Err(crate::unsupported_space(
-                        "Circle classification requires WGS84 XY",
-                    ));
-                }
-                predicates::classify_circle(
-                    position.point,
-                    position.accuracy_m,
-                    center,
-                    radius_m,
-                    work,
-                )?
-            },
-            Operand::Absent | Operand::Position(_) => {
-                return Err(crate::invalid("Classification requires a region"))
-            },
-        };
-        return Ok(SpatialResult::Classification(state));
+    if !step::allowed_space(operation == SpatialOperation::IsUnknown, operation == SpatialOperation::Distance, space.is_ground()) {
+        return Err(crate::unsupported_space("Ground topology and distance require explicit ground projection"));
     }
-    let (Operand::Geometry(left), Operand::Geometry(right)) = (left, right) else {
-        return Err(crate::invalid(
-            "Spatial predicates require geometry operands",
-        ));
+    Ok(())
+}
+
+fn unknown(left: Operand<'_>) -> Result<SpatialResult, crate::GeometryRefusal> {
+    let subject = match left {
+        Operand::Absent => step::Subject::Absent,
+        Operand::Position(position) => step::Subject::Position(position.accuracy_m.is_some()),
+        Operand::Geometry(_) => step::Subject::Geometry,
+        Operand::Box(_) | Operand::Circle { .. } => step::Subject::Region,
     };
-    Ok(match operation {
-        Intersects | Equals | Disjoint | CoveredBy | Covers | Contains | Within | Touches
-        | Crosses | Overlaps => {
-            use predicates::TopologyPredicate as P;
-            let predicate = match operation {
-                Intersects => P::Intersects,
-                Equals => P::Equals,
-                Disjoint => P::Disjoint,
-                CoveredBy => P::CoveredBy,
-                Covers => P::Covers,
-                Contains => P::Contains,
-                Within => P::Within,
-                Touches => P::Touches,
-                Crosses => P::Crosses,
-                Overlaps => P::Overlaps,
-                Distance | CenterDistance | Classify | IsUnknown => {
-                    return Err(crate::invalid("Not a topology predicate"));
-                },
-            };
-            SpatialResult::Boolean(left.topology(right, predicate, work)?)
+    step::unknown(subject).map(SpatialResult::Boolean)
+        .ok_or_else(|| crate::invalid("Unknown requires geometry or position"))
+}
+
+fn absent_result(kind: super::operation::SpatialResultKind) -> SpatialResult {
+    use super::operation::SpatialResultKind;
+    match kind {
+        SpatialResultKind::Boolean => SpatialResult::Boolean(false),
+        SpatialResultKind::Distance => SpatialResult::Distance(None),
+        SpatialResultKind::Classification => SpatialResult::Classification(predicates::Classification::Unknown),
+    }
+}
+
+fn center(value: Operand<'_>) -> Result<crate::Pos, crate::GeometryRefusal> {
+    match value {
+        Operand::Position(position) => return Ok(position.point),
+        Operand::Geometry(geometry) => {
+            if let crate::Coords::Point(point) = geometry.coords { return Ok(point); }
+        }
+        Operand::Absent | Operand::Box(_) | Operand::Circle { .. } => {}
+    }
+    Err(crate::invalid("Center distance requires a Point or Position"))
+}
+
+fn center_distance(
+    space: &GeometrySpace, left: Operand<'_>, right: Operand<'_>, work: &mut crate::GeometryWork,
+) -> Result<SpatialResult, crate::GeometryRefusal> {
+    let empty = |operand: &Operand<'_>| matches!(operand, Operand::Geometry(value) if value.is_empty());
+    if !step::distance_defined(empty(&left), empty(&right)) { return Ok(SpatialResult::Distance(None)); }
+    let (center, origin) = (center(left)?, center(right)?);
+    work.charge(1)?;
+    Ok(SpatialResult::Distance(Some(predicates::space_point_distance(space, center, origin)?)))
+}
+
+fn classify(
+    space: &GeometrySpace, left: Operand<'_>, right: Operand<'_>, work: &mut crate::GeometryWork,
+) -> Result<SpatialResult, crate::GeometryRefusal> {
+    let Operand::Position(position) = left else {
+        return Err(crate::invalid("Classification requires a Position"));
+    };
+    let state = match right {
+        Operand::Geometry(area) => area.classify(position.point, position.accuracy_m, work)?,
+        Operand::Box(bounds) => {
+            require_wgs84(space, "Box classification requires WGS84 XY")?;
+            predicates::classify_box(position.point, position.accuracy_m, bounds, work)?
         },
-        Distance => SpatialResult::Distance(if left.is_empty() || right.is_empty() {
-            None
-        } else {
+        Operand::Circle { center, radius_m } => {
+            require_wgs84(space, "Circle classification requires WGS84 XY")?;
+            predicates::classify_circle(
+                position.point,
+                position.accuracy_m,
+                center,
+                radius_m,
+                work,
+            )?
+        },
+        Operand::Absent | Operand::Position(_) => {
+            return Err(crate::invalid("Classification requires a region"))
+        },
+    };
+    Ok(SpatialResult::Classification(state))
+}
+
+fn require_wgs84(space: &GeometrySpace, message: &'static str) -> Result<(), crate::GeometryRefusal> {
+    if *space != GeometrySpace::wgs84_xy() { return Err(crate::unsupported_space(message)); }
+    Ok(())
+}
+
+fn geometry_pair(
+    operation: SpatialOperation, left: Operand<'_>, right: Operand<'_>, work: &mut crate::GeometryWork,
+) -> Result<SpatialResult, crate::GeometryRefusal> {
+    use SpatialOperation::*;
+    let (Operand::Geometry(left), Operand::Geometry(right)) = (left, right) else {
+        return Err(crate::invalid("Spatial predicates require geometry operands"));
+    };
+    if operation == Distance {
+        let distance = if step::distance_defined(left.is_empty(), right.is_empty()) {
             Some(left.distance(right, work)?)
-        }),
-        Classify | CenterDistance | IsUnknown => {
-            return Err(crate::invalid("Not a predicate of two geometries"));
-        },
-    })
+        } else {
+            None
+        };
+        return Ok(SpatialResult::Distance(distance));
+    }
+    Ok(SpatialResult::Boolean(left.topology(right, topology(operation)?, work)?))
+}
+
+fn topology(operation: SpatialOperation) -> Result<predicates::TopologyPredicate, crate::GeometryRefusal> {
+    use predicates::TopologyPredicate as P;
+    use SpatialOperation::*;
+    match operation {
+        Contains => Ok(P::Contains),
+        Within => Ok(P::Within),
+        Covers => Ok(P::Covers),
+        CoveredBy => Ok(P::CoveredBy),
+        Equals | Intersects | Disjoint | Touches | Crosses | Overlaps => symmetric(operation),
+        Distance | CenterDistance | Classify | IsUnknown => Err(crate::invalid("Not a topology predicate")),
+    }
+}
+
+fn symmetric(operation: SpatialOperation) -> Result<predicates::TopologyPredicate, crate::GeometryRefusal> {
+    use predicates::TopologyPredicate as P;
+    use SpatialOperation::*;
+    match operation {
+        Intersects => Ok(P::Intersects),
+        Equals => Ok(P::Equals),
+        Disjoint => Ok(P::Disjoint),
+        Touches => Ok(P::Touches),
+        Crosses => Ok(P::Crosses),
+        Overlaps => Ok(P::Overlaps),
+        Contains | Within | Covers | CoveredBy | Distance | CenterDistance | Classify | IsUnknown =>
+            Err(crate::invalid("Not a topology predicate")),
+    }
 }
 
 /// Owned portable inputs use the same admitted operands as native execution.
@@ -212,27 +235,8 @@ pub fn admit_operand(
     preparation: crate::predicates::prepared::Preparation,
     work: &mut crate::GeometryWork,
 ) -> anyhow::Result<AdmittedOperand> {
-    use crate::{
-        Coords,
-        GeometryDeclaration,
-        Gv,
-        Size,
-    };
-    let declaration = GeometryDeclaration {
-        space: space.clone(),
-        size: Size::Large,
-    };
-    let number = |name: &str| -> anyhow::Result<f64> {
-        let value = value
-            .get(name)
-            .and_then(crate::number)
-            .context("A spatial quantity requires a finite number")?;
-        anyhow::ensure!(
-            value.is_finite(),
-            "A spatial quantity requires a finite number"
-        );
-        Ok(value)
-    };
+    use crate::{GeometryDeclaration, Gv, Size};
+    let declaration = GeometryDeclaration { space: space.clone(), size: Size::Large };
     if matches!(value, Gv::Null) {
         return Ok(AdmittedOperand::Absent);
     }
@@ -242,63 +246,90 @@ pub fn admit_operand(
         ));
     }
     if value.get("west").is_some() {
-        anyhow::ensure!(
-            *space == GeometrySpace::wgs84_xy(),
-            "Box bounds require WGS84 XY"
-        );
-        let bounds = crate::predicates::BoxRegion {
-            west: number("west")?,
-            east: number("east")?,
-            south: number("south")?,
-            north: number("north")?,
-        };
-        anyhow::ensure!(
-            matches!(value, Gv::Object(fields) if fields.len() == 4)
-                && bounds.west.abs() <= 180.0
-                && bounds.east.abs() <= 180.0
-                && bounds.south >= -90.0
-                && bounds.north <= 90.0
-                && bounds.south <= bounds.north,
-            "A box requires WGS84 west, south, east and north bounds"
-        );
-        return Ok(if classification_region {
-            AdmittedOperand::Box(bounds)
-        } else {
-            work.charge(8)?;
-            work.allocate(1024)?;
-            AdmittedOperand::Geometry(crate::predicates::prepared::PreparedGeometry::new(
-                bounds.geometry(),
-                preparation,
-                work,
-            )?)
-        });
+        return admit_box(value, space, classification_region, preparation, work);
     }
     if value.get("radius_m").is_some() {
-        anyhow::ensure!(
-            *space == GeometrySpace::wgs84_xy(),
-            "Circle regions require WGS84 XY"
-        );
-        anyhow::ensure!(
-            matches!(value, Gv::Object(fields) if fields.len() == 2),
-            "A circle has center and radius_m"
-        );
-        let radius_m = number("radius_m")?;
-        anyhow::ensure!(radius_m >= 0.0, "A circle radius is non-negative metres");
-        let center = crate::admit_declared_with_work(
-            value.get("center").context("A circle requires a center")?,
-            &[Kind::Point],
-            &declaration,
-            work,
-        )?;
-        let Coords::Point(center) = center.coords else {
-            return Err(crate::invalid("A circle requires a non-empty center").into());
-        };
-        return Ok(AdmittedOperand::Circle { center, radius_m });
+        return admit_circle(value, &declaration, work);
     }
     let geometry = crate::admit_declared_with_work(value, &Kind::ALL, &declaration, work)?;
     Ok(AdmittedOperand::Geometry(
         crate::predicates::prepared::PreparedGeometry::new(geometry, preparation, work)?,
     ))
+}
+
+fn quantity(value: &crate::Gv, name: &str) -> anyhow::Result<f64> {
+    let value = value
+        .get(name)
+        .and_then(crate::number)
+        .context("A spatial quantity requires a finite number")?;
+    anyhow::ensure!(
+        value.is_finite(),
+        "A spatial quantity requires a finite number"
+    );
+    Ok(value)
+}
+
+fn field_count(value: &crate::Gv) -> Option<usize> {
+    if let crate::Gv::Object(fields) = value { Some(fields.len()) } else { None }
+}
+
+fn admit_box(
+    value: &crate::Gv, space: &GeometrySpace, classification_region: bool,
+    preparation: predicates::prepared::Preparation, work: &mut crate::GeometryWork,
+) -> anyhow::Result<AdmittedOperand> {
+    anyhow::ensure!(
+        *space == GeometrySpace::wgs84_xy(),
+        "Box bounds require WGS84 XY"
+    );
+    let bounds = crate::predicates::BoxRegion {
+        west: quantity(value, "west")?,
+        east: quantity(value, "east")?,
+        south: quantity(value, "south")?,
+        north: quantity(value, "north")?,
+    };
+    anyhow::ensure!(
+        step::box_shape(
+            field_count(value), bounds.west.abs() <= 180.0, bounds.east.abs() <= 180.0,
+            bounds.south >= -90.0, bounds.north <= 90.0, bounds.south <= bounds.north,
+        ),
+        "A box requires WGS84 west, south, east and north bounds"
+    );
+    Ok(if classification_region {
+        AdmittedOperand::Box(bounds)
+    } else {
+        work.charge(8)?;
+        work.allocate(1024)?;
+        AdmittedOperand::Geometry(crate::predicates::prepared::PreparedGeometry::new(
+            bounds.geometry(),
+            preparation,
+            work,
+        )?)
+    })
+}
+
+fn admit_circle(
+    value: &crate::Gv, declaration: &crate::GeometryDeclaration, work: &mut crate::GeometryWork,
+) -> anyhow::Result<AdmittedOperand> {
+    anyhow::ensure!(
+        declaration.space == GeometrySpace::wgs84_xy(),
+        "Circle regions require WGS84 XY"
+    );
+    anyhow::ensure!(
+        step::circle_shape(field_count(value)),
+        "A circle has center and radius_m"
+    );
+    let radius_m = quantity(value, "radius_m")?;
+    anyhow::ensure!(radius_m >= 0.0, "A circle radius is non-negative metres");
+    let center = crate::admit_declared_with_work(
+        value.get("center").context("A circle requires a center")?,
+        &[Kind::Point],
+        declaration,
+        work,
+    )?;
+    let crate::Coords::Point(center) = center.coords else {
+        return Err(crate::invalid("A circle requires a non-empty center").into());
+    };
+    Ok(AdmittedOperand::Circle { center, radius_m })
 }
 
 /// A caller's work limits for one geometry request.
@@ -390,7 +421,7 @@ pub fn evaluate_values(
 
 fn require_arity(operation: SpatialOperation, count: usize) -> anyhow::Result<()> {
     anyhow::ensure!(
-        count == operation.arity(),
+        step::arity(count, operation.arity()),
         "Native operation has an invalid number of operands"
     );
     Ok(())

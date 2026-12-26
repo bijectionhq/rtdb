@@ -1,0 +1,518 @@
+{
+  "summary": "Pure decisions for reply evidence, scoped read floors and row labels, stale footprints, ordered merges, segment holds and column equalities.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/reply.rs",
+    "rust/crates/database/src/visibility.rs",
+    "rust/crates/index-witness/src/footprint.rs",
+    "rust/crates/typed/src/ordered_merge.rs",
+    "rust/crates/cell-records/src/records/keeper_release.rs",
+    "rust/crates/plan/src/rules/equalities.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::reply_step::in_scope": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::class_agrees": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::birth_form_agrees": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::names_erasure": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::is_decided_at": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::claims_no_record": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::told_effect": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::is_fence_answer": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::visibility_step::missed_floor": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::visibility_step::undone_floor": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::visibility_step::reply_basis": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::visibility_step::sought_publication": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::visibility_step::row_rule": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::visibility_step::governing": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::visibility_step::image_rule": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::visibility_step::hides_unlabelled": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::footprint_step::axes_agree": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+    "proof::footprint_step::joins_in_place": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+    "proof::footprint_step::joined_any": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+    "proof::footprint_step::holding_place": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+    "proof::footprint_step::tallied": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+    "proof::footprint_step::still_fits": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+    "proof::footprint_step::left_band": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+    "proof::footprint_step::rechecks": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+    "proof::merge_step::suffix_from": "rust/crates/typed/src/ordered_merge/merge_step.rs",
+    "proof::merge_step::offered": "rust/crates/typed/src/ordered_merge/merge_step.rs",
+    "proof::merge_step::head_seat": "rust/crates/typed/src/ordered_merge/merge_step.rs",
+    "proof::merge_step::position_of": "rust/crates/typed/src/ordered_merge/merge_step.rs",
+    "proof::merge_step::range_of": "rust/crates/typed/src/ordered_merge/merge_step.rs",
+    "proof::merge_step::has_candidate": "rust/crates/typed/src/ordered_merge/merge_step.rs",
+    "proof::merge_step::entry_count": "rust/crates/typed/src/ordered_merge/merge_step.rs",
+    "proof::merge_step::is_new_key": "rust/crates/typed/src/ordered_merge/merge_step.rs",
+    "proof::release_step::holds_any": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+    "proof::release_step::covering_statement": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+    "proof::equality_step::column_first": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::equality_step::typed_position": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::equality_step::equation": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::equality_step::has_classes": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::equality_step::same_class": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::equality_step::implies": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::equality_step::is_fresh": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::equality_step::is_new_constant": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::laws::an_unsigned_answer_lost_nothing": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::a_settled_refusal_does_not_speak_of_appends": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::a_held_floor_stays_held": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::a_dropped_table_shows_no_image": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::events_and_images_have_one_label": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::a_lost_sum_is_never_forgotten": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::a_seat_is_read_back": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::an_ended_range_offers_no_candidate": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::classes_are_an_equivalence": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::an_equation_names_both_columns": "verification/verus/w21_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c08_visibility_missed_floor": {
+      "defect": "Refuses the cut that stands at its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "if position < least { Some(at) } else { None },\n        None => None,\n    }\n}\n\n/// The floor that a refusal",
+          "replace": "if position <= least { Some(at) } else { None },\n        None => None,\n    }\n}\n\n/// The floor that a refusal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "missed_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_visibility_undone_floor": {
+      "defect": "Names a floor in the refusal of another cause.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "    if undone { Some(floor) } else { None }\n",
+          "replace": "    Some(floor)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "undone_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_visibility_reply_basis": {
+      "defect": "Names the empty cut for every read.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "        Some(cut) => cut,\n",
+          "replace": "        Some(_) => empty,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "reply_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_visibility_sought_publication": {
+      "defect": "Checks a hold without its publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "        (Some(held), Some(at)) => Some((held, at)),",
+          "replace": "        (Some(_), Some(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "sought_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_visibility_row_rule": {
+      "defect": "Shows the rows of a dropped table.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "        Some((false, None)) => RowRule::Ungoverned,\n        _ => RowRule::Undeclared,\n    }\n}\n\n/// The label column that an event",
+          "replace": "        Some((_, None)) => RowRule::Ungoverned,\n        _ => RowRule::Undeclared,\n    }\n}\n\n/// The label column that an event"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "row_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_visibility_governing": {
+      "defect": "Judges an event without its label.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "        RowRule::Governed(label) => Some(label),\n        _ => None,\n    }\n}\n\n/// The label column that a row",
+          "replace": "        RowRule::Governed(_) => None,\n        _ => None,\n    }\n}\n\n/// The label column that a row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "governing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_visibility_image_rule": {
+      "defect": "Shows the images of a table without a declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "        RowRule::Undeclared => None,\n",
+          "replace": "        RowRule::Undeclared => Some(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "image_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_visibility_hides_unlabelled": {
+      "defect": "Shows a table without labels to a reader of some labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "    scoped && !governed\n",
+          "replace": "    scoped && governed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "hides_unlabelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_footprint_axes_agree": {
+      "defect": "Takes a frequency without a term.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "find": "    terms == frequencies\n",
+          "replace": "    terms <= frequencies\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "function": "axes_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_footprint_joins_in_place": {
+      "defect": "Joins two ranges that stand in no place.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "find": "    placed && same_place\n",
+          "replace": "    same_place\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "function": "joins_in_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_footprint_joined_any": {
+      "defect": "Tells a round without a join as a change.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "find": "    joined != held\n",
+          "replace": "    joined == held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "function": "joined_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_footprint_holding_place": {
+      "defect": "Covers a range by a place that holds a part of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "find": "    if encloses { Some(place) } else { None }\n",
+          "replace": "    Some(place)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "function": "holding_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_footprint_tallied": {
+      "defect": "Drops what a commit adds to a statistic.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "find": "        Some(total) => total,\n        None => held,\n    }\n}\n\n/// Whether every",
+          "replace": "        Some(_) => held,\n        None => held,\n    }\n}\n\n/// Whether every"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "function": "tallied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_footprint_still_fits": {
+      "defect": "Forgets an earlier sum that did not fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "find": "    so_far && sum.is_some()\n",
+          "replace": "    sum.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "function": "still_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_footprint_left_band": {
+      "defect": "Keeps an answer whose statistics left their band.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "find": "        Some(inside) => !inside,",
+          "replace": "        Some(inside) => inside,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "function": "left_band",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_footprint_rechecks": {
+      "defect": "Keeps an answer whose sums say nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "find": "    met || drifted || !fits\n",
+          "replace": "    met || drifted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
+          "function": "rechecks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_release_holds_any": {
+      "defect": "Lets a pool retire over the segments of one database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+          "find": "    listed > 0\n",
+          "replace": "    listed > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+          "function": "holds_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_release_covering_statement": {
+      "defect": "Takes a statement on one store for its replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+          "find": "    if covers { statement } else { None }\n",
+          "replace": "    statement\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+          "function": "covering_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_equality_column_first": {
+      "defect": "Reads the constant as the column where the constant comes first.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "{ (left, right) } else { (right, left) }\n}",
+          "replace": "{ (left, right) } else { (left, right) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "function": "column_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_equality_typed_position": {
+      "defect": "Equates a column under another type than its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "    if same_type { at } else { None }\n",
+          "replace": "    at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "function": "typed_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_equality_equation": {
+      "defect": "Equates a column with itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "        (Some(a), Some(b)) => Some((a, b)),\n        _ => None,\n    }\n}\n\n/// Columns have",
+          "replace": "        (Some(a), Some(_)) => Some((a, a)),\n        _ => None,\n    }\n}\n\n/// Columns have"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "function": "equation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_equality_has_classes": {
+      "defect": "Drops the classes of a single equation.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "    equations > 0\n",
+          "replace": "    equations > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "function": "has_classes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_equality_same_class": {
+      "defect": "Puts columns without a class into one.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "        _ => false,\n",
+          "replace": "        _ => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "function": "same_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_equality_implies": {
+      "defect": "Drops the condition that a column has a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "    same_class && !same_column\n",
+          "replace": "    same_class\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "function": "implies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_equality_is_fresh": {
+      "defect": "Adds one implied equality twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "    !known && !derived\n",
+          "replace": "    !known\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "function": "is_fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_equality_is_new_constant": {
+      "defect": "Lists a constraint that names no constant.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "    constant && !listed\n",
+          "replace": "    !listed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "function": "is_new_constant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

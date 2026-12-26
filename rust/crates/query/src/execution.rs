@@ -7,6 +7,12 @@ use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 use crate::{QueryContext, invalid};
 use rtdb_query_operators::expression_execution::{ExpressionExecution, OuterInput, OuterRows};
 use rtdb_eval::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
+use rtdb_budget::allocation::AllocationScope;
+use rtdb_query_operators::list::ListCursor;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod execution_step;
+
 #[derive(Clone)]
 pub(crate) struct Execution {
     pub context: Arc<QueryContext>,
@@ -48,59 +54,26 @@ impl ApplyArguments {
         let schema = self.schema.schema();
         let memory = &execution.context.memory;
         let scope = execution.scope()?;
-        let size_error = || invalid(crate::errors::PARAMETER_COUNT, "Apply parameters exceed addressable memory");
-        let parent_types = execution.parameters.types();
-        let width = if self.types.get().is_none() {
-            Some(self.arguments.iter().try_fold(parent_types.len(), |count, (index, _)| {
-                index.checked_add(1).map(|next| count.max(next))
-                    .ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "Apply parameter index overflow"))
-            })?)
-        } else {
-            None
-        };
-        let slots = self.arguments.len().checked_mul(std::mem::size_of::<(usize, OverlayValue)>()).ok_or_else(size_error)?;
-        let draft = if let Some(width) = width {
-            let inline = width.checked_mul(std::mem::size_of::<LogicalType>())
-                .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-            let bound = parent_types.iter().try_fold(inline, |bytes, ty| {
-                bytes.checked_add(ty.retained_bytes()?).ok_or_else(size_error)
-            })?;
-            let types_scope = scope.scratch();
-            types_scope.reserve(bound)?;
-            Some((width, types_scope))
-        } else {
-            None
-        };
+        let width = self.layout_width(execution)?;
+        let slots = execution_step::slot_bytes(self.arguments.len(), std::mem::size_of::<(usize, OverlayValue)>()).ok_or_else(too_large)?;
+        let draft = width.map(|width| LayoutDraft::admit(execution, &scope, width)).transpose()?;
         scope.reserve(slots)?;
-        let mut draft = draft.map(|(width, types_scope)| {
-            let mut types = Vec::with_capacity(width);
-            types.extend_from_slice(parent_types);
-            types.resize(width, LogicalType::Null);
-            (types, types_scope)
-        });
+        let mut draft = draft.map(|draft| draft.filled(execution.parameters.types()));
         let mut parameters = Vec::with_capacity(self.arguments.len());
         for (index, expression) in &self.arguments {
             // A later type error must wait until the first reached row has evaluated its earlier arguments.
-            if let Some((types, types_scope)) = &mut draft {
-                let typed = execution.prepare_expression(expression, schema, types_scope)?;
-                let result_type = typed.result_type();
-                // The vector slots are already funded. Reserve the cloned type's owned layout before copying it.
-                types_scope.reserve(result_type.retained_bytes()? - std::mem::size_of::<LogicalType>())?;
-                *types.get_mut(*index).ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "An Apply parameter lies past its layout"))? = result_type.clone();
-            }
-            if let rtdb_plan::Expr::Column { id, .. } = expression
-                && let Some(position) = schema.position(*id)
-                && let Some(binding) = ArrowBinding::new(Arc::clone(&outer_input.batch), position, row, Arc::clone(memory))
-            {
-                parameters.push((*index, OverlayValue::Arrow(binding)));
-                continue;
-            }
-            let invocation = execution.prepare_expression(expression, schema, &scope)?;
-            let value = execution.expressions().evaluate_apply_argument(&scope, &invocation, &outer_input).await?;
+            if let Some(draft) = &mut draft { draft.type_argument(execution, expression, schema, *index)?; }
+            let value = match bound_column(expression, schema, &outer_input, memory) {
+                Some(binding) => OverlayValue::Arrow(binding),
+                None => {
+                    let invocation = execution.prepare_expression(expression, schema, &scope)?;
+                    execution.expressions().evaluate_apply_argument(&scope, &invocation, &outer_input).await?
+                }
+            };
             parameters.push((*index, value));
         }
         let outer = execution.outer.prepend(&self.schema, outer_input, memory)?;
-        let prepared = draft.map(|(types, scope)| ParameterTypes::from_scope(types, scope)).transpose()?;
+        let prepared = draft.map(|draft| ParameterTypes::from_scope(draft.types, draft.scope)).transpose()?;
         let types = self.types.get().or(prepared.as_ref())
             .ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "Apply parameters have no layout"))?;
         let parameters = Arc::new(execution.parameters.overlay_sources(parameters, Arc::clone(types), memory)?);
@@ -115,11 +88,67 @@ impl ApplyArguments {
             analysis: execution.analysis.clone(),
         })
     }
+
+    /// The width of the layout that the first reached row makes, or none once there is one.
+    fn layout_width(&self, execution: &Execution) -> Result<Option<usize>> {
+        if self.types.get().is_some() { return Ok(None); }
+        self.arguments.iter().try_fold(execution.parameters.types().len(), |width, (index, _)| {
+            execution_step::width_with(width, *index)
+                .ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "Apply parameter index overflow"))
+        }).map(Some)
+    }
+}
+
+/// The parameter types that the first reached row makes, and the memory that holds them.
+struct LayoutDraft {
+    types: Vec<LogicalType>,
+    width: usize,
+    scope: AllocationScope,
+}
+
+impl LayoutDraft {
+    /// Reserves the slots of `width` types and what those of the parent own.
+    fn admit(execution: &Execution, scope: &AllocationScope, width: usize) -> Result<Self> {
+        let slots = execution_step::layout_bytes(width, std::mem::size_of::<LogicalType>()).ok_or_else(too_large)?;
+        let bound = execution.parameters.types().iter().try_fold(slots, |bytes, ty| {
+            bytes.checked_add(ty.retained_bytes()?).ok_or_else(too_large)
+        })?;
+        let scope = scope.scratch();
+        scope.reserve(bound)?;
+        Ok(Self { types: Vec::new(), width, scope })
+    }
+
+    /// The types of the parent, and null for each parameter that is not typed yet.
+    fn filled(mut self, parent: &[LogicalType]) -> Self {
+        self.types.reserve_exact(self.width);
+        self.types.extend_from_slice(parent);
+        self.types.resize(self.width, LogicalType::Null);
+        self
+    }
+
+    fn type_argument(&mut self, execution: &Execution, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, index: usize) -> Result<()> {
+        let typed = execution.prepare_expression(expression, schema, &self.scope)?;
+        let result_type = typed.result_type();
+        // The vector slots are already funded. Reserve the cloned type's owned layout before copying it.
+        self.scope.reserve(execution_step::owned_bytes(result_type.retained_bytes()?, std::mem::size_of::<LogicalType>()))?;
+        *self.types.get_mut(index).ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "An Apply parameter lies past its layout"))? = result_type.clone();
+        Ok(())
+    }
+}
+
+fn too_large() -> rtdb_value::error::Anomaly {
+    invalid(crate::errors::PARAMETER_COUNT, "Apply parameters exceed addressable memory")
+}
+
+/// The binding of an argument that is a column of the outer row, which needs no evaluation.
+fn bound_column(expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, outer: &OuterInput, memory: &Arc<MemoryBudget>) -> Option<ArrowBinding> {
+    let rtdb_plan::Expr::Column { id, .. } = expression else { return None; };
+    ArrowBinding::new(Arc::clone(&outer.batch), schema.position(*id)?, outer.row, Arc::clone(memory))
 }
 
 impl Execution {
     pub fn in_operator(mut self) -> Self {
-        if self.context.operator_root.is_none() && (self.analysis.is_some() || self.context.tracing.parent.is_some()) {
+        if execution_step::enters_operator(self.context.operator_root.is_some(), self.analysis.is_some(), self.context.tracing.parent.is_some()) {
             self.context = self.context.operator_scope();
         }
         self
@@ -141,73 +170,85 @@ impl Execution {
     pub fn prepare_expression(&self, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, scope: &rtdb_budget::allocation::AllocationScope) -> Result<rtdb_eval::Program> {
         self.expressions().prepare_expression(expression, schema, scope)
     }
-    pub async fn open_list(&self, expression: rtdb_plan::Expr, page_rows: Option<std::num::NonZeroUsize>) -> Result<rtdb_query_operators::list::ListCursor<QueryContext>> {
+    pub async fn open_list(&self, expression: rtdb_plan::Expr, page_rows: Option<std::num::NonZeroUsize>) -> Result<ListCursor<QueryContext>> {
         let scope = self.scope()?;
-        let schema = rtdb_plan::Schema::default();
-        let page_rows = page_rows.map_or(self.context.options.list_batch_rows, std::num::NonZeroUsize::get);
-        if let rtdb_plan::Expr::Call { dispatch, args, .. } = &expression
-            && dispatch.scalar_id() == rtdb_plan::ScalarId::GenerateSeries
-        {
-            scope.reserve(rtdb_budget::allocation::checked_mul(args.len(), std::mem::size_of::<Value>())?)?;
-            let mut values = Vec::with_capacity(args.len());
-            for argument in args {
-                values.push(self.evaluate(&scope, argument, &schema, &[]).await?);
+        let page_rows = execution_step::page_rows(page_rows.map(std::num::NonZeroUsize::get), self.context.options.list_batch_rows);
+        match &expression {
+            rtdb_plan::Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::GenerateSeries => {
+                self.open_series(&scope, args, page_rows).await
             }
-            let retained = scope.scratch();
-            let series = rtdb_lang::series::prepare(&values, &retained)?;
-            return Ok(rtdb_query_operators::list::ListCursor::from_series(
-                series, retained.into_reservation()?, page_rows, Arc::clone(&self.context),
-            ));
+            rtdb_plan::Expr::List(cells) => self.open_cells(&scope, cells, page_rows),
+            expression => self.open_value(scope, expression, page_rows),
         }
-        use rtdb_query_operators::list::ListCursor;
-        if let rtdb_plan::Expr::List(cells) = expression {
-            let execution = self.expressions();
-            let memory = &self.context.memory;
-            let initial = rtdb_budget::allocation::checked_mul(cells.len(), std::mem::size_of::<rtdb_eval::Program>())?;
-            let bound = cells.iter().try_fold(initial, |bytes, cell| {
-                rtdb_budget::allocation::checked_add(bytes, rtdb_plan::expression_allocation_bound(cell)?)
-            })?;
-            let mut reservation = memory.reserve(bound)?;
-            let programs = cells.iter().map(|cell| execution.prepare_expression(cell, &schema, &scope))
-                .collect::<Result<Vec<_>>>()?;
-            let retained = programs.iter().try_fold(0, |bytes, program| {
-                rtdb_budget::allocation::checked_add(bytes, program.retained_bytes()?)
-            })?;
-            crate::owned_charge(&mut reservation)?.settle_to(retained)?;
-            return Ok(ListCursor::from_expressions(programs, execution, Some(reservation), page_rows, Arc::clone(&self.context)));
+    }
+
+    async fn open_series(&self, scope: &AllocationScope, args: &[rtdb_plan::Expr], page_rows: usize) -> Result<ListCursor<QueryContext>> {
+        scope.reserve(rtdb_budget::allocation::checked_mul(args.len(), std::mem::size_of::<Value>())?)?;
+        let schema = rtdb_plan::Schema::default();
+        let mut values = Vec::with_capacity(args.len());
+        for argument in args {
+            values.push(self.evaluate(scope, argument, &schema, &[]).await?);
         }
-        use rtdb_value::logical::ListKind;
+        let retained = scope.scratch();
+        let series = rtdb_lang::series::prepare(&values, &retained)?;
+        Ok(ListCursor::from_series(series, retained.into_reservation()?, page_rows, Arc::clone(&self.context)))
+    }
+
+    fn open_cells(&self, scope: &AllocationScope, cells: &[rtdb_plan::Expr], page_rows: usize) -> Result<ListCursor<QueryContext>> {
+        let execution = self.expressions();
+        let schema = rtdb_plan::Schema::default();
+        let initial = rtdb_budget::allocation::checked_mul(cells.len(), std::mem::size_of::<rtdb_eval::Program>())?;
+        let bound = cells.iter().try_fold(initial, |bytes, cell| {
+            rtdb_budget::allocation::checked_add(bytes, rtdb_plan::expression_allocation_bound(cell)?)
+        })?;
+        let mut reservation = self.context.memory.reserve(bound)?;
+        let programs = cells.iter().map(|cell| execution.prepare_expression(cell, &schema, scope))
+            .collect::<Result<Vec<_>>>()?;
+        let retained = programs.iter().try_fold(0, |bytes, program| {
+            rtdb_budget::allocation::checked_add(bytes, program.retained_bytes()?)
+        })?;
+        crate::owned_charge(&mut reservation)?.settle_to(retained)?;
+        Ok(ListCursor::from_expressions(programs, execution, Some(reservation), page_rows, Arc::clone(&self.context)))
+    }
+
+    fn open_value(&self, scope: AllocationScope, expression: &rtdb_plan::Expr, page_rows: usize) -> Result<ListCursor<QueryContext>> {
         let logical = expression.data_type();
-        if logical != LogicalType::Nothing && logical.legs().into_iter().all(|leg| !matches!(leg.unencoded(),
-            LogicalType::List { kind: ListKind::List | ListKind::Set | ListKind::FixedSizeList(_), .. }))
-        {
+        if execution_step::gives_no_list(logical == LogicalType::Nothing, logical.legs().into_iter().any(|leg| is_list(&leg))) {
             return Ok(ListCursor::from_values(Vec::new(), None, page_rows, Arc::clone(&self.context)));
         }
-        let program = self.prepare_expression(&expression, &schema, &scope)?;
-        use rtdb_eval::{ExpressionRow, parameters::OverlayValue};
-        let values = match self.expressions().evaluate_list_capture(&scope, &program, ExpressionRow::Values(&[]))? {
-            OverlayValue::Arrow(binding) => {
-                if let Some((cell, backing)) = binding.list_cell()
-                    && let Some((field, array, rows)) = cell.sequence_range()
-                {
-                    let metadata = field.size().checked_add(512).ok_or_else(rtdb_columnar::size_error)?;
-                    let backing = self.context.memory.reserve_with_backing(metadata, [Arc::clone(backing)].into_iter())?;
-                    return Ok(ListCursor::from_packed(array.slice(rows.start, rows.len()), Arc::new(field.clone()), backing, page_rows, Arc::clone(&self.context)));
-                }
-                Vec::new()
-            }
+        let program = self.prepare_expression(expression, &rtdb_plan::Schema::default(), &scope)?;
+        match self.expressions().evaluate_list_capture(&scope, &program, rtdb_eval::ExpressionRow::Values(&[]))? {
+            OverlayValue::Arrow(binding) => self.open_binding(scope, &binding, page_rows),
             OverlayValue::Scalar(Value::List(items) | Value::FixedSizeList(items)) => {
                 if let Some((field, array)) = items.packed_column() {
                     let backing = self.context.memory.reserve(items.retained_payload_bytes()?)?;
                     return Ok(ListCursor::from_packed(array, field, backing, page_rows, Arc::clone(&self.context)));
                 }
-                items.into_values()
+                self.open_values(scope, items.into_values(), page_rows)
             }
-            OverlayValue::Scalar(Value::Set(items)) => items,
-            OverlayValue::Scalar(_) => Vec::new(),
-        };
+            OverlayValue::Scalar(Value::Set(items)) => self.open_values(scope, items, page_rows),
+            OverlayValue::Scalar(_) => self.open_values(scope, Vec::new(), page_rows),
+        }
+    }
+
+    fn open_values(&self, scope: AllocationScope, values: Vec<Value>, page_rows: usize) -> Result<ListCursor<QueryContext>> {
         Ok(ListCursor::from_values(values, scope.into_reservation()?, page_rows, Arc::clone(&self.context)))
     }
+
+    /// The elements of a captured cell where they lie, or no element where it holds no list.
+    fn open_binding(&self, scope: AllocationScope, binding: &ArrowBinding, page_rows: usize) -> Result<ListCursor<QueryContext>> {
+        let Some((cell, backing)) = binding.list_cell() else { return self.open_values(scope, Vec::new(), page_rows); };
+        let Some((field, array, rows)) = cell.sequence_range() else { return self.open_values(scope, Vec::new(), page_rows); };
+        let metadata = execution_step::packed_bytes(field.size()).ok_or_else(rtdb_columnar::size_error)?;
+        let backing = self.context.memory.reserve_with_backing(metadata, [Arc::clone(backing)].into_iter())?;
+        Ok(ListCursor::from_packed(array.slice(rows.start, rows.len()), Arc::new(field.clone()), backing, page_rows, Arc::clone(&self.context)))
+    }
+}
+
+/// Whether a leg of a type is a list, a set or a list of a fixed size.
+fn is_list(leg: &LogicalType) -> bool {
+    use rtdb_value::logical::ListKind;
+    matches!(leg.unencoded(), LogicalType::List { kind: ListKind::List | ListKind::Set | ListKind::FixedSizeList(_), .. })
 }
 
 impl rtdb_columnar::BatchWork for Execution {

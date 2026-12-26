@@ -1,0 +1,399 @@
+{
+  "summary": "Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls.",
+  "caller_sources": [
+    "rust/crates/grpc/src/admission.rs",
+    "rust/crates/fold-persisted/src/head/row_lookup.rs",
+    "rust/crates/text/src/score/stability.rs",
+    "rust/crates/value/src/cell.rs",
+    "rust/crates/adapter-server/src/admin/mod.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::admission_step::relay_refused": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::stray_member": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::is_watch": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::is_stranger": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::watch_refused": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::seat": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::nameless_places": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::header_bytes": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::one_actor": "rust/crates/grpc/src/admission_step.rs",
+    "proof::row_lookup_step::version_fate": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::row_lookup_step::taken_at": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::row_lookup_step::same_version": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::row_lookup_step::keeps_count": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::row_lookup_step::has_room": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::row_lookup_step::spent_after": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::row_lookup_step::sum": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::row_lookup_step::group_bytes": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::row_lookup_step::row_bytes": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+    "proof::stability_step::reach": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::retained": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::next_divisor": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::same_terms": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::empty": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::inhabited": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::least_documents": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::scoreable": "rust/crates/text/src/score/stability_step.rs",
+    "proof::cell_step::lies_at": "rust/crates/value/src/cell/cell_step.rs",
+    "proof::cell_step::is_home": "rust/crates/value/src/cell/cell_step.rs",
+    "proof::cell_step::first_coordinate": "rust/crates/value/src/cell/cell_step.rs",
+    "proof::admin_step::call_named": "rust/crates/adapter-server/src/admin/admin_step.rs",
+    "proof::admin_step::message_limit": "rust/crates/adapter-server/src/admin/admin_step.rs",
+    "proof::laws::no_relay_carries_a_watch": "verification/verus/w21_c03_steps/laws.rs",
+    "proof::laws::a_public_call_never_waits_for_a_login": "verification/verus/w21_c03_steps/laws.rs",
+    "proof::laws::header_order_changes_no_charge": "verification/verus/w21_c03_steps/laws.rs",
+    "proof::laws::no_charge_wraps": "verification/verus/w21_c03_steps/laws.rs",
+    "proof::laws::a_counted_version_stays_counted": "verification/verus/w21_c03_steps/laws.rs",
+    "proof::laws::every_box_is_narrower_than_the_last": "verification/verus/w21_c03_steps/laws.rs",
+    "proof::laws::a_path_is_taken_for_its_own_call": "verification/verus/w21_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c03_admission_relay_refused": {
+      "defect": "Lets a peer relay carry a call of any route.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "Route::OwnerSealedChanges | Route::Watch => relayed,",
+          "replace": "Route::OwnerSealedChanges | Route::Watch => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "relay_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admission_stray_member": {
+      "defect": "Takes a family exchange from a connection that proves no member.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "        Route::FamilyMember => !relayed && !pooled,\n",
+          "replace": "        Route::FamilyMember => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "stray_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admission_is_watch": {
+      "defect": "Charges a watch session like a call.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "        Route::Watch => true,\n",
+          "replace": "        Route::Watch => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "is_watch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admission_is_stranger": {
+      "defect": "Lets strangers take the places of known callers.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "        Route::Public | Route::FamilyRelayCapabilities => true,\n",
+          "replace": "        Route::Public | Route::FamilyRelayCapabilities => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "is_stranger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admission_watch_refused": {
+      "defect": "Opens a watch session over a gateway route.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "    !keyed || relayed || routed\n",
+          "replace": "    !keyed || relayed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "watch_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admission_seat": {
+      "defect": "Has a public call wait for a login that never comes.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "        Seat::Now\n",
+          "replace": "        Seat::AfterLogin\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admission_nameless_places": {
+      "defect": "Rounds the quarter down, so a small listener serves no public call.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "    if total % 4 == 0 { total / 4 } else { total / 4 + 1 }\n",
+          "replace": "    total / 4\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "nameless_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admission_header_bytes": {
+      "defect": "Forgets the headers that were charged before.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "{ bytes + (name + value) * 16 }",
+          "replace": "{ (name + value) * 16 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "header_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admission_one_actor": {
+      "defect": "Gives one actor every place though a chain can name another.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "    !chains && one_account\n",
+          "replace": "    one_account\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "one_actor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_row_lookup_version_fate": {
+      "defect": "Counts the versions of an earlier table of the name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "find": "    } else if left_out || at < shown_from {\n",
+          "replace": "    } else if left_out {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "function": "version_fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_row_lookup_taken_at": {
+      "defect": "Lets a redacted version stand once its mask is retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "find": "        None => if redacted { Some(i64::MIN) } else { None },\n",
+          "replace": "        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "function": "taken_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_row_lookup_same_version": {
+      "defect": "Takes another write of the same transaction for the version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "find": "    held.0 == named.0 && held.1 == named.1 && held.2 == named.2\n",
+          "replace": "    held.0 == named.0 && held.1 == named.1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "function": "same_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_row_lookup_keeps_count": {
+      "defect": "Forgets the totals that fold expired rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "find": "    on_erase || on_expiry\n",
+          "replace": "    on_erase\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "function": "keeps_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_row_lookup_has_room": {
+      "defect": "Looks one more row up when the room is full.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "find": "    spent < room\n",
+          "replace": "    spent <= room\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_row_lookup_spent_after": {
+      "defect": "Forgets the bytes that were spent before.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "find": "{ u64::MAX } else { spent + bytes }",
+          "replace": "{ u64::MAX } else { bytes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "function": "spent_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_row_lookup_sum": {
+      "defect": "Drops the right part.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "find": "{ usize::MAX } else { left + right }",
+          "replace": "{ usize::MAX } else { left }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "function": "sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_row_lookup_group_bytes": {
+      "defect": "Leaves the fixed part of a group out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "find": "    sum(sum(bytes, 48), sum(key, sums))\n",
+          "replace": "    sum(bytes, sum(key, sums))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "function": "group_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_row_lookup_row_bytes": {
+      "defect": "Leaves the groups of a row out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "find": "sum(projections, groups))\n}",
+          "replace": "projections)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
+          "function": "row_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admin_call_named": {
+      "defect": "Creates the installation that a call deletes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "find": "    } else if delete {\n        Some(Call::Delete)\n",
+          "replace": "    } else if delete {\n        Some(Call::Create)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "function": "call_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c03_admin_message_limit": {
+      "defect": "Takes a mebibyte for a million bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "find": "    1_048_576\n",
+          "replace": "    1_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "function": "message_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

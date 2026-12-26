@@ -1,0 +1,641 @@
+{
+  "summary": "Witness admission, IID runs, database secrets, typed column reads, partner recovery and storage limits.",
+  "caller_sources": [
+    "rust/crates/keys/src/family_head/recovery/witness/authority.rs",
+    "rust/crates/columnar/src/iid.rs",
+    "rust/crates/keys/src/database_secret.rs",
+    "rust/crates/tx/src/typed/cells/columnar.rs",
+    "rust/crates/cell/src/control/partner_node.rs",
+    "rust/crates/host/src/config/domain.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::witness_authority_step::named_region": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
+    "proof::witness_authority_step::same_domain": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
+    "proof::witness_authority_step::generation": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
+    "proof::witness_authority_step::local_key": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
+    "proof::witness_authority_step::key_matches": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
+    "proof::witness_authority_step::regional_member": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
+    "proof::witness_authority_step::settled": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
+    "proof::witness_authority_step::unchanged": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
+    "proof::iid_step::iid_width": "rust/crates/columnar/src/iid_step.rs",
+    "proof::iid_step::valid_values": "rust/crates/columnar/src/iid_step.rs",
+    "proof::iid_step::empty": "rust/crates/columnar/src/iid_step.rs",
+    "proof::iid_step::in_bounds": "rust/crates/columnar/src/iid_step.rs",
+    "proof::iid_step::exclusive_end": "rust/crates/columnar/src/iid_step.rs",
+    "proof::iid_step::closes_run": "rust/crates/columnar/src/iid_step.rs",
+    "proof::iid_step::end_i16": "rust/crates/columnar/src/iid_step.rs",
+    "proof::iid_step::end_i32": "rust/crates/columnar/src/iid_step.rs",
+    "proof::iid_step::end_i64": "rust/crates/columnar/src/iid_step.rs",
+    "proof::database_secret_step::derivation_parts": "rust/crates/keys/src/database_secret_step.rs",
+    "proof::database_secret_step::wrapping_parts": "rust/crates/keys/src/database_secret_step.rs",
+    "proof::database_secret_step::public_name": "rust/crates/keys/src/database_secret_step.rs",
+    "proof::database_secret_step::cached_key": "rust/crates/keys/src/database_secret_step.rs",
+    "proof::database_secret_step::absent_or_failed": "rust/crates/keys/src/database_secret_step.rs",
+    "proof::database_secret_step::served": "rust/crates/keys/src/database_secret_step.rs",
+    "proof::database_secret_step::finish": "rust/crates/keys/src/database_secret_step.rs",
+    "proof::database_secret_step::read_record": "rust/crates/keys/src/database_secret_step.rs",
+    "proof::columnar_step::plain": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::non_null": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::visible_label": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::units_column": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::column_or_null": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::decimal_width": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::coefficient": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+    "proof::columnar_step::vector_layout": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+    "proof::partner_node_step::sole_target": "rust/crates/cell/src/control/partner_node_step.rs",
+    "proof::partner_node_step::refused": "rust/crates/cell/src/control/partner_node_step.rs",
+    "proof::partner_node_step::certificate": "rust/crates/cell/src/control/partner_node_step.rs",
+    "proof::partner_node_step::born": "rust/crates/cell/src/control/partner_node_step.rs",
+    "proof::partner_node_step::opened": "rust/crates/cell/src/control/partner_node_step.rs",
+    "proof::partner_node_step::destroyed": "rust/crates/cell/src/control/partner_node_step.rs",
+    "proof::partner_node_step::spent": "rust/crates/cell/src/control/partner_node_step.rs",
+    "proof::partner_node_step::given_up": "rust/crates/cell/src/control/partner_node_step.rs",
+    "proof::domain_step::row_count": "rust/crates/host/src/config/domain_step.rs",
+    "proof::domain_step::patch_ratio": "rust/crates/host/src/config/domain_step.rs",
+    "proof::domain_step::warm_seconds": "rust/crates/host/src/config/domain_step.rs",
+    "proof::domain_step::active_policy": "rust/crates/host/src/config/domain_step.rs",
+    "proof::domain_step::retirement_windows": "rust/crates/host/src/config/domain_step.rs",
+    "proof::domain_step::cache_bytes": "rust/crates/host/src/config/domain_step.rs",
+    "proof::domain_step::spill_bound": "rust/crates/host/src/config/domain_step.rs",
+    "proof::domain_step::default_ledger": "rust/crates/host/src/config/domain_step.rs",
+    "proof::domain_step::stated_ledger": "rust/crates/host/src/config/domain_step.rs",
+    "proof::laws::a_region_is_selected_exactly_when_represented": "verification/verus/w21_c11_steps/laws.rs",
+    "proof::laws::a_run_end_is_readable_only_before_the_final_run": "verification/verus/w21_c11_steps/laws.rs",
+    "proof::laws::a_refusal_survives_read_back": "verification/verus/w21_c11_steps/laws.rs",
+    "proof::laws::the_winning_key_survives_read_back": "verification/verus/w21_c11_steps/laws.rs",
+    "proof::laws::physical_filters_commute": "verification/verus/w21_c11_steps/laws.rs",
+    "proof::laws::a_certificate_refusal_cannot_confirm_birth": "verification/verus/w21_c11_steps/laws.rs",
+    "proof::laws::spending_is_distinct_from_releasing": "verification/verus/w21_c11_steps/laws.rs",
+    "proof::laws::the_default_ledger_also_fits_as_a_stated_budget": "verification/verus/w21_c11_steps/laws.rs"
+  },
+  "controls": {
+    "w21_c11_database_secret_derivation_parts": {
+      "defect": "Derives under the database before the purpose.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "find": "    [purpose, database]\n}",
+          "replace": "    [database, purpose]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "function": "derivation_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_database_secret_wrapping_parts": {
+      "defect": "Reverses the two parts of the wrapping binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "find": "    (database, record)\n}",
+          "replace": "    (record, database)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "function": "wrapping_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_database_secret_public_name": {
+      "defect": "Discards the authenticated prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "find": "    name\n}",
+          "replace": "    [0u8; 16]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "function": "public_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_database_secret_cached_key": {
+      "defect": "Forgets a live cached key.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "find": "    match cached { Some((held, _)) => Some(held), None => None }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "function": "cached_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_database_secret_absent_or_failed": {
+      "defect": "Reports an unreadable secret as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "find": "    match failure { Some(error) => Err(error), None => Ok(None) }\n}",
+          "replace": "    Ok(None)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "function": "absent_or_failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_database_secret_served": {
+      "defect": "Drops a successfully opened lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "find": "        Ok((key, _)) => Ok(Some(key)),\n        Err(failure) => absent_or_failed(failure),",
+          "replace": "        Ok((_, _)) => Ok(None),\n        Err(failure) => absent_or_failed(failure),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "function": "served",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_database_secret_finish": {
+      "defect": "Loses the winning read-back key.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "find": "            Some(key) => Ok(key),",
+          "replace": "            Some(_) => Err(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_database_secret_read_record": {
+      "defect": "Confuses a failed read with a missing record.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "find": "        Err(error) => Some(Err(error)),",
+          "replace": "        Err(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret_step.rs",
+          "function": "read_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_columnar_plain": {
+      "defect": "Treats extension values as plain values.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "    if !extension { Some(cell) } else { None }\n}",
+          "replace": "    if extension { Some(cell) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "function": "plain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_columnar_non_null": {
+      "defect": "Exposes a null slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "    if null { None } else { Some(cell) }\n}",
+          "replace": "    if null { Some(cell) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "function": "non_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_columnar_visible_label": {
+      "defect": "Accepts an empty visibility label.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "    bytes != 0\n}",
+          "replace": "    bytes == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "function": "visible_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_columnar_units_column": {
+      "defect": "Skips every defined units list.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "    if undefined { None } else { Some(units) }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "function": "units_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_columnar_column_or_null": {
+      "defect": "Converts a stored decoding error to null.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "    match stored { Some(result) => result, None => Ok(null) }\n}",
+          "replace": "    Ok(null)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "function": "column_or_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_columnar_decimal_width": {
+      "defect": "Accepts 256-bit decimals.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "    bits == 128\n}",
+          "replace": "    bits == 256\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "function": "decimal_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_columnar_coefficient": {
+      "defect": "Clears the stored coefficient.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "    low\n}",
+          "replace": "    [0u8; 16]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "function": "coefficient",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_columnar_vector_layout": {
+      "defect": "Refuses ordinary and fixed-size vectors.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "    list || fixed\n}",
+          "replace": "    list && fixed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "function": "vector_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_partner_node_sole_target": {
+      "defect": "Rejects the sole live node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "find": "    if targets.len() == 1 { Some(&targets[0]) } else { None }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "function": "sole_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_partner_node_refused": {
+      "defect": "Treats corrupted evidence as an unavailable read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "find": "        Failure::Integrity(error)",
+          "replace": "        Failure::Unavailable(error)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_partner_node_certificate": {
+      "defect": "Discards a valid Certificate reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "find": "        Reply::Certificate(item) => Some(item),",
+          "replace": "        Reply::Certificate(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "function": "certificate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_partner_node_born": {
+      "defect": "Discards a valid Born reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "find": "        Reply::Born(item) => Some(item),",
+          "replace": "        Reply::Born(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "function": "born",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_partner_node_opened": {
+      "defect": "Discards a valid Opened reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "find": "        Reply::Opened(item) => Some(item),",
+          "replace": "        Reply::Opened(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_partner_node_destroyed": {
+      "defect": "Discards a valid Destroyed reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "find": "        Reply::Destroyed(item) => Some(item),",
+          "replace": "        Reply::Destroyed(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "function": "destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_partner_node_spent": {
+      "defect": "Discards a valid Spent reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "find": "        Reply::Spent(item) => Some(item),",
+          "replace": "        Reply::Spent(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "function": "spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_partner_node_given_up": {
+      "defect": "Discards a valid GivenUp reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "find": "        Reply::GivenUp(item) => Some(item),",
+          "replace": "        Reply::GivenUp(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node_step.rs",
+          "function": "given_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_domain_row_count": {
+      "defect": "Accepts a zero-sized row group.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "find": "    rows != 0\n}",
+          "replace": "    rows == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "function": "row_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_domain_patch_ratio": {
+      "defect": "Rejects a full patch budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "find": "    bps <= 10_000\n}",
+          "replace": "    bps < 10_000\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "function": "patch_ratio",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_domain_warm_seconds": {
+      "defect": "Counts each day as one hour.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "find": "    (days as u64) * 86_400\n}",
+          "replace": "    (days as u64) * 3_600\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "function": "warm_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_domain_active_policy": {
+      "defect": "Publishes a disabled policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "find": "    if enabled { Some(policy) } else { None }\n}",
+          "replace": "    if !enabled { Some(policy) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "function": "active_policy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_domain_retirement_windows": {
+      "defect": "Allows a zero decision lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "find": "    !witness_zero && !lease_zero\n}",
+          "replace": "    !witness_zero || !lease_zero\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "function": "retirement_windows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_domain_cache_bytes": {
+      "defect": "Rejects a one-byte cache.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "find": "    bytes > 0\n}",
+          "replace": "    bytes > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "function": "cache_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_domain_spill_bound": {
+      "defect": "Accepts an unpaired spill path.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "find": "    path == (bytes != 0)\n}",
+          "replace": "    path || bytes == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "function": "spill_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_domain_default_ledger": {
+      "defect": "Gives the default ledger up to half of memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "find": "let quarter = memory / 4;",
+          "replace": "let quarter = memory / 2;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "function": "default_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_domain_stated_ledger": {
+      "defect": "Rejects a ledger of exactly half of execution memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "find": "    bytes <= memory / 2\n}",
+          "replace": "    bytes < memory / 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/domain_step.rs",
+          "function": "stated_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

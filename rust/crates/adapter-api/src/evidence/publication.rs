@@ -1,5 +1,8 @@
 //! The commitment and pool signature shared by the pages of a Publish reply.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publication_step;
+
 use bytes::Bytes;
 use rtdb_crypto::cbor::Reader;
 use prost::Message as _;
@@ -22,12 +25,13 @@ impl AcknowledgedParts {
         use proto::publication_cell::Location;
 
         let missing = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Missing publication part address");
-        if request.part_name.is_empty() { return Err(missing()); }
-        let endpoints = match request.cell.as_ref().and_then(|cell| cell.location.as_ref()).ok_or_else(missing)? {
+        let location = request.cell.as_ref().and_then(|cell| cell.location.as_ref());
+        let endpoints = match publication_step::part_location(request.part_name.len(), location).ok_or_else(missing)? {
             Location::Home(_) => None,
             Location::Span(span) => {
-                let range = rtdb_domain::cell::CellRange::new(span.start.ok_or_else(missing)?, span.end)?;
-                Some((range.start, range.end.map_or(u64::MAX, |end| end - 1)))
+                let (start, end) = publication_step::span_bounds(span.start, span.end).ok_or_else(missing)?;
+                let range = rtdb_domain::cell::CellRange::new(start, end)?;
+                publication_step::manifest_span(range.start, range.end)
             }
         };
         self.0.append(endpoints, &request.part_name, part);
@@ -62,17 +66,17 @@ impl Signable for PublicationReplySeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.commitment))
+        super::cbor(|b| b.array(publication_step::seal_items()).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.commitment))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 4 { return None; }
+        if !publication_step::is_seal(decoder.array()?) { return None; }
         let activation = decoder.u64()?;
         let cell = decoder.str()?.to_owned();
         let pool = decoder.str()?.to_owned();
         let commitment = decoder.bytes()?.try_into().ok()?;
-        decoder.finished().then_some(Self { activation, cell, pool, commitment })
+        publication_step::finish_seal(decoder.finished(), Self { activation, cell, pool, commitment })
     }
 }
 

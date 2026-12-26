@@ -1,3 +1,8 @@
+#[path = "pool_acts_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_acts_step;
+use pool_acts_step as step;
+
 use std::sync::{Arc, OnceLock, Weak};
 
 use async_trait::async_trait;
@@ -15,6 +20,9 @@ use crate::peer::{Answer, Dialer, Request};
 use rtdb_cell_records::records::LifecycleOutcome;
 
 use super::NodePresence;
+use rtdb_cell_membership::membership::WriterPeer;
+use logkeeper_contract::KeyDigest;
+use step::{Reply, Sent};
 
 struct LocalPool {
     acts: Weak<LifecycleActs>,
@@ -25,10 +33,9 @@ impl LocalPool {
     fn open(&self, pool: &Pool) -> Result<(Arc<LifecycleActs>, Arc<NodePresence>)> {
         let acts = self.acts.upgrade().ok_or_else(no_node)?;
         let presence = self.presence.upgrade().ok_or_else(no_node)?;
-        if acts.pool() != pool {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, format!("This node cannot act in {pool}")));
-        }
-        Ok((acts, presence))
+        step::local_pair(acts.pool() == pool, acts, presence).ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, format!("This node cannot act in {pool}"))
+        })
     }
 }
 
@@ -68,34 +75,62 @@ impl PoolActs {
     }
 }
 
-/// What became of one more send of an act.
-enum Sent {
-    Acted(LifecycleOutcome),
-    /// That node does not hold the writer. It can have sent a write of the act before it lost the seat.
-    NotHere(Anomaly),
-    /// The head names no writer to send to.
-    NoWriter,
+fn peer_reply(answer: Answer) -> Reply<LifecycleOutcome, LifecycleReadAnswer, Anomaly> {
+    match answer {
+        Answer::Acted(outcome) => Reply::Acted(outcome),
+        Answer::Read(answer) => Reply::Read(answer),
+        Answer::Refused(error) => Reply::Refused(error),
+        _ => Reply::Other,
+    }
+}
+
+async fn writer(acts: &LifecycleActs, db: Db, budget: &DispatchBudget) -> Result<Option<KeyDigest>> {
+    let head = budget.run(acts.locate(db)).await.ok_or_else(dispatch_unavailable)??;
+    Ok(match head {
+        Some((_, Place::Writer(key))) => Some(key),
+        _ => None,
+    })
+}
+
+async fn member_at(
+    presence: &NodePresence, cell: &Cell, writer: KeyDigest, budget: &DispatchBudget,
+) -> Result<WriterPeer> {
+    let peer = presence.writer_peer(cell, writer, budget).await;
+    let expired = peer.is_none() && budget.expired();
+    match step::resolve(peer, expired) {
+        Ok(member) => Ok(member),
+        Err(step::Missing::Expired) => Err(dispatch_unavailable()),
+        Err(step::Missing::Unlisted) => Err(Anomaly::from_code(
+            rtdb_cell_records::errors::WRITER_UNLISTED, "The writing member has no address",
+        )),
+    }
 }
 
 impl PoolActs {
     /// Sends `act` once to the node that the head names as the writer of `db`.
     async fn send_to_writer(
         &self, db: Db, act: &LifecycleAct, acts: &LifecycleActs, presence: &NodePresence, budget: &DispatchBudget,
-    ) -> Result<Sent> {
+    ) -> Result<Sent<LifecycleOutcome, Anomaly>> {
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
-        let Some((_, Place::Writer(writer))) = budget.run(acts.locate(db)).await.ok_or_else(dispatch_unavailable)?? else {
-            return Ok(Sent::NoWriter);
-        };
-        let Some(member) = presence.writer_peer(&cell, writer, budget).await else {
-            if budget.expired() { return Err(dispatch_unavailable()); }
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_UNLISTED, "The writing member has no address"));
-        };
-        match self.dialer.request_writer_peer(&member, &Request::Act(act.clone()), budget).await? {
-            Answer::Acted(outcome) => Ok(Sent::Acted(outcome)),
-            Answer::Refused(refusal) if refusal.is_not_here() => Ok(Sent::NotHere(refusal)),
-            Answer::Refused(refusal) => Err(refusal),
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else")),
-        }
+        let Some(writer) = writer(acts, db, budget).await? else { return Ok(Sent::NoWriter); };
+        let member = member_at(presence, &cell, writer, budget).await?;
+        let answer = self.dialer.request_writer_peer(&member, &Request::Act(act.clone()), budget).await?;
+        let reply = peer_reply(answer);
+        let not_here = matches!(&reply, Reply::Refused(error) if error.is_not_here());
+        step::act_answer(reply, not_here).ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else")
+        })?
+    }
+
+    async fn read_at_writer(
+        &self, read: LifecycleRead, writer: KeyDigest, presence: &NodePresence, budget: &DispatchBudget,
+    ) -> Result<LifecycleReadAnswer> {
+        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
+        let member = member_at(presence, &cell, writer, budget).await?;
+        let answer = self.dialer.request_writer_peer(&member, &Request::Read(read), budget).await?;
+        step::read_answer(peer_reply(answer)).ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else")
+        })?
     }
 }
 
@@ -131,26 +166,12 @@ impl ActDispatcher for PoolActs {
         let (acts, presence) = self.local(pool)?;
         match acts.read_for_caller(read.clone(), budget).await {
             Ok(answer) => Ok(answer),
-            Err(error) if error.is_not_here() => {
-                let Some(db) = read.db().copied() else {
-                    return Err(error);
-                };
-                let Some((_, Place::Writer(writer))) = budget.run(acts.locate(db)).await.ok_or_else(dispatch_unavailable)?? else {
-                    return Err(error);
-                };
-                let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
-                let Some(member) = presence.writer_peer(&cell, writer, budget).await else {
-                    if budget.expired() { return Err(dispatch_unavailable()); }
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_UNLISTED, "The writing member has no address"));
-                };
-                let reply = self.dialer.request_writer_peer(&member, &Request::Read(read), budget).await?;
-                match reply {
-                    Answer::Read(answer) => Ok(answer),
-                    Answer::Refused(refusal) => Err(refusal),
-                    _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else")),
-                }
+            Err(error) => {
+                let db = step::read_target(error.is_not_here(), read.db().copied());
+                let Some(db) = db else { return Err(error); };
+                let key = step::read_writer(writer(&acts, db, budget).await?, error)?;
+                self.read_at_writer(read, key, &presence, budget).await
             }
-            Err(error) => Err(error),
         }
     }
     async fn arm_birth(&self, _: &Pool, _: Db, _: &DispatchBudget) -> Result<()> { Err(only_control()) }

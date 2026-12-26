@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod drop_step;
+
 /// Maximum byte length of the opaque caller label on a database drop.
 pub const MAX_DROP_CALLER_LABEL_BYTES: usize = 256;
 
@@ -141,7 +144,7 @@ impl DropOrigin {
 
 fn drop_caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<u8>, D::Error> {
     let label = Vec::<u8>::deserialize(deserializer)?;
-    if label.len() > MAX_DROP_CALLER_LABEL_BYTES {
+    if !drop_step::label_fits(label.len(), MAX_DROP_CALLER_LABEL_BYTES) {
         return Err(serde::de::Error::custom("A drop caller label may contain at most 256 bytes"));
     }
     Ok(label)

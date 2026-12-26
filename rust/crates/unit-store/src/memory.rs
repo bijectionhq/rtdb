@@ -3,6 +3,10 @@
 //! [`units`] and [`units_of`] open a [`MemoryBlobStore`] leaf through [`UnitStore::open_provider`], so every unit is
 //! sealed on memory media as on any provider; [`publisher`] is a writer sealing under a publication keyring.
 
+#[path = "memory_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_step;
+
 use std::{collections::HashMap, sync::Arc};
 
 use bytes::Bytes;
@@ -24,13 +28,13 @@ use crate::{
 
 /// The units of a fresh memory leaf, under keyrings in memory on the boot clock, with no plaintext tier.
 pub fn units() -> UnitStore {
-    units_of(&MemoryBlobStore::new("memory-units"), rtdb_keys::memory::boot_clock_keyrings())
+    units_of(&MemoryBlobStore::new(memory_step::leaf_namespace(false)), rtdb_keys::memory::boot_clock_keyrings())
 }
 
 /// [`units`] with the right to delete what they hold.
 #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
 pub fn units_and_retirement() -> (UnitStore, ObjectRetirement) {
-    let (opened, retirement) = MemoryBlobStore::new("memory-units").open_with_retirement(&StorageRoot::root())
+    let (opened, retirement) = MemoryBlobStore::new(memory_step::leaf_namespace(false)).open_with_retirement(&StorageRoot::root())
         .expect("a memory leaf opens at its root");
     let (units, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off)
         .expect("a unit store opens over a memory leaf");
@@ -49,31 +53,37 @@ pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> Uni
 pub async fn stage_recovery_image(image: &CertifiedImage, lineage: LineageId) -> rtdb_value::error::Result<Arc<UnitStore>> {
     let source = image.database();
     let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default()))?;
-    let staged = units_of(&MemoryBlobStore::new("recovery-image"), keyrings).confined_to(lineage);
+    let staged = units_of(&MemoryBlobStore::new(memory_step::leaf_namespace(true)), keyrings).confined_to(lineage);
     let (keys, writer) = staged.publication(UploadTag::writer(staged.store(), source, WriterEpoch::GENESIS));
-    let mut digests = HashMap::with_capacity(image.base().units.len());
-    for unit in &image.base().units {
+    let units = &image.base().units;
+    let mut digests = HashMap::with_capacity(units.len());
+    let mut next = memory_step::first_unit(units.len());
+    while let Some(at) = next {
+        #[allow(clippy::indexing_slicing, reason = "Both cursor steps return only indices below the unchanged unit count.")]
+        let unit = &units[at];
         let key = ObjectKey::new(unit.name.as_str())?;
         let name = UnitName::new(key.clone())?;
-        let stored = writer.put_unit(&name, &rtdb_layout::FIXED, Bytes::copy_from_slice(&unit.bytes)).await?;
-        digests.insert(key, RecoveryDigest { source: unit.sealed_digest, staged: stored.sha256 });
+        let stored = writer.put_unit(&name, &rtdb_layout::FIXED, Bytes::from(memory_step::image_bytes(&unit.bytes))).await?;
+        let (source, staged) = memory_step::recovery_seals(unit.sealed_digest, stored.sha256);
+        digests.insert(key, RecoveryDigest { source, staged });
+        next = memory_step::following_unit(at, units.len());
     }
     keys.publish().await?;
     Ok(Arc::new(staged.units().clone().with_recovery_digests(digests)))
 }
 
 /// The fork family every [`writer`] seals under.
-pub const WRITER_LINEAGE: LineageId = LineageId([0x5a; 16]);
+pub const WRITER_LINEAGE: LineageId = LineageId(memory_step::writer_lineage());
 
 /// A genesis-tagged writer of a fresh memory leaf's units, sealing under a new publication keyring of
 /// [`WRITER_LINEAGE`]: the unit store a test both writes and reads its units through.
 pub fn writer() -> Arc<UnitStore> {
-    writer_for(uuid::Uuid::nil())
+    publisher(&units(), WRITER_LINEAGE)
 }
 
 /// The memory writer for an explicit database's exclusive unit names.
 pub fn writer_for(database: uuid::Uuid) -> Arc<UnitStore> {
-    publisher_for(&units(), WRITER_LINEAGE, database)
+    publisher_for(&units(), WRITER_LINEAGE, Some(database))
 }
 
 /// Publishes the plaintext `bytes` as unit `key` using the caller's pager.
@@ -93,7 +103,7 @@ pub struct MemoryUnits {
 impl MemoryUnits {
     #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
     pub fn new() -> Self {
-        let leaf = MemoryBlobStore::new("memory-units");
+        let leaf = MemoryBlobStore::new(memory_step::leaf_namespace(false));
         let keyrings = rtdb_keys::memory::boot_clock_keyrings();
         let (opened, retirement) = leaf.open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
         let units = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)
@@ -104,7 +114,7 @@ impl MemoryUnits {
 
     /// Erases the object `key` from its space of the leaf, as pass D's collector retires one: the key may then be published again.
     pub async fn retire(&self, key: &ObjectKey) -> Result<()> {
-        self.retirement.erase(KeyFamily::of(key)?.space(), key).await.map(drop)
+        memory_step::retired(self.retirement.erase(KeyFamily::of(key)?.space(), key).await)
     }
 
     /// The writer of these units, as [`writer`] makes one.
@@ -127,10 +137,11 @@ impl Default for MemoryUnits {
 /// A writer of `units` confined to the fork family `lineage`, sealing under a new publication keyring of it and
 /// tagging its uploads as the genesis writer of the nil database.
 pub fn publisher(units: &UnitStore, lineage: LineageId) -> Arc<UnitStore> {
-    publisher_for(units, lineage, uuid::Uuid::nil())
+    publisher_for(units, lineage, None)
 }
 
-fn publisher_for(units: &UnitStore, lineage: LineageId, database: uuid::Uuid) -> Arc<UnitStore> {
+fn publisher_for(units: &UnitStore, lineage: LineageId, database: Option<uuid::Uuid>) -> Arc<UnitStore> {
+    let database = uuid::Uuid::from_u128(memory_step::writer_database(database.map(|id| id.as_u128())));
     let tag = UploadTag::writer(Arc::new(units.clone()), database, WriterEpoch::GENESIS);
     units.clone().confined_to(lineage).publication(tag).1
 }
