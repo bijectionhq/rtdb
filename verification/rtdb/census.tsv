@@ -2533,12 +2533,12 @@ rust/crates/keys/src/keyrings/ggm/path.rs	rust/crates/keys	kernel	5	5	0	0	0	0	0	
 rust/crates/keys/src/keyrings/ggm/tiles.rs	rust/crates/keys	kernel	1	1	0	0	0	0	0	0	0	0	1	0	tree_tiles
 rust/crates/keys/src/keyrings/keyring.rs	rust/crates/keys	kernel	49	0	0	5	0	1	1	38	0	4	0	0	-
 rust/crates/keys/src/keyrings/keyring/commit_step.rs	rust/crates/keys	kernel	4	2	0	0	0	0	0	0	0	2	2	0	keyring_commit
-rust/crates/keys/src/keyrings/keyring/format.rs	rust/crates/keys	kernel+test	19	0	0	2	0	10	0	1	6	0	0	0	-
+rust/crates/keys/src/keyrings/keyring/format.rs	rust/crates/keys	kernel+test	20	0	0	2	0	10	0	1	7	0	0	0	-
 rust/crates/keys/src/keyrings/keyring/keyring_step.rs	rust/crates/keys	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w15_c06_steps
 rust/crates/keys/src/keyrings/keyring/rotation.rs	rust/crates/keys	kernel	6	0	0	0	0	3	0	3	0	0	0	0	-
 rust/crates/keys/src/keyrings/keyring/stored.rs	rust/crates/keys	kernel	6	5	0	0	0	0	0	0	0	1	5	0	stored_keyring
 rust/crates/keys/src/keyrings/keyrings_step.rs	rust/crates/keys	kernel	19	11	0	0	0	0	0	0	0	8	11	0	auth_db_engine_steps
-rust/crates/keys/src/keyrings/lease_step.rs	rust/crates/keys	kernel	4	1	3	0	0	0	0	0	0	0	0	0	lease_step
+rust/crates/keys/src/keyrings/lease_step.rs	rust/crates/keys	kernel	4	1	3	0	0	0	0	0	0	0	4	0	lease_step
 rust/crates/keys/src/keyrings/leases.rs	rust/crates/keys	kernel+test	32	0	0	2	0	11	2	7	8	2	0	0	-
 rust/crates/keys/src/keyrings/lineage_secrets.rs	rust/crates/keys	kernel+test	48	0	0	9	0	0	2	26	9	2	0	0	-
 rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs	rust/crates/keys	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w16_c07_steps
