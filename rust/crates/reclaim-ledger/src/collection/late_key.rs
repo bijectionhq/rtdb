@@ -10,6 +10,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: late_writes
 pub(crate) enum Regions {
     /// Both hold it, and the recovery region holds every puncture of the serving one.
     Live,
@@ -24,6 +25,7 @@ pub(crate) enum Regions {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: late_writes
 pub(crate) enum Cut {
     Nothing,
     /// The object's own leaves in the serving region.
@@ -35,6 +37,7 @@ pub(crate) enum Cut {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: late_writes = RTDB.Reclaim.LateWrites.Gone
 pub(crate) open spec fn gone(cut: Cut, regions: Regions) -> bool {
     match cut {
         Cut::Nothing => regions is Retired,
@@ -60,6 +63,7 @@ pub(crate) fn is_gone(cut: Cut, regions: Regions) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if retired == Some(true) { Ok(()) } else { Err(error) },
 ))]
+// lean-link: late_writes = RTDB.Reclaim.LateWrites.recover
 pub(crate) fn after_failed_cut<E>(error: E, retired: Option<bool>) -> Result<(), E> {
     match retired {
         Some(true) if is_gone(Cut::Family, Regions::Behind) => Ok(()),
@@ -71,14 +75,29 @@ pub(crate) fn after_failed_cut<E>(error: E, retired: Option<bool>) -> Result<(),
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: late_writes
 pub(crate) enum BeforeCut {
     Done,
     Puncture,
     Retry,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: late_writes = RTDB.Reclaim.LateWrites.beforeCut
+pub(crate) open spec fn before_cut_spec(found: Regions) -> BeforeCut {
+    match found {
+        Regions::Retired => BeforeCut::Done,
+        Regions::Live => BeforeCut::Puncture,
+        Regions::Behind => BeforeCut::Retry,
+        Regions::Absent => BeforeCut::Retry,
+    }
+}
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == before_cut_spec(regions),
         out is Done <==> gone(Cut::Nothing, regions),
         out is Puncture <==> regions is Live,
         out is Retry <==> regions is Absent || regions is Behind,
@@ -95,6 +114,7 @@ pub(crate) fn before_cut(regions: Regions) -> BeforeCut {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: late_writes
 pub(crate) enum Probe {
     Upload,
     Missing,
@@ -105,6 +125,7 @@ pub(crate) enum Probe {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: late_writes
 pub(crate) enum NameStep {
     Absent,
     GivenUp,
@@ -112,8 +133,22 @@ pub(crate) enum NameStep {
     Unclaimed,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: late_writes = RTDB.Reclaim.LateWrites.nameDecision
+pub(crate) open spec fn name_spec(probe: Probe, opens: bool) -> NameStep {
+    match probe {
+        Probe::Missing => if opens { NameStep::Lost } else { NameStep::Absent },
+        Probe::Present => { NameStep::Unclaimed },
+        Probe::Upload => NameStep::GivenUp,
+        Probe::Punctured => NameStep::GivenUp,
+    }
+}
+}
+
 /// A missing object can still be restored by a relative that needs its key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == name_spec(probe, opens),
     out is Absent <==> (probe is Missing && !opens),
     out is GivenUp <==> (probe is Upload || probe is Punctured),
     out is Lost <==> (probe is Missing && opens),

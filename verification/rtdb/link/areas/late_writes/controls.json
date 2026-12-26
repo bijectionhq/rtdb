@@ -1,0 +1,58 @@
+[
+  {
+    "name": "a_writer_ring_is_released_without_a_cut",
+    "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+    "find": "Some(id) => Step::Destroy(id)",
+    "replace": "Some(_) => Step::Release",
+    "theorem": "link_step_spec"
+  },
+  {
+    "name": "a_live_erase_loses_its_claim",
+    "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+    "find": "if !closed { Step::Keep(ring) }",
+    "replace": "if closed { Step::Keep(ring) }",
+    "theorem": "link_step_spec"
+  },
+  {
+    "name": "a_pass_swallows_the_first_failure",
+    "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+    "find": "Some(reason) => Told::Again(reason),",
+    "replace": "Some(_) => Told::Destroyed,",
+    "theorem": "link_told_spec"
+  },
+  {
+    "name": "a_damaged_key_is_told_as_gone",
+    "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+    "find": "if damaged { Told::Damaged }",
+    "replace": "if damaged { Told::Destroyed }",
+    "theorem": "link_told_spec"
+  },
+  {
+    "name": "a_lagging_copy_acknowledges_the_cut",
+    "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+    "find": "Cut::Object => regions is Retired || regions is Live,",
+    "replace": "Cut::Object => regions is Retired || regions is Live || regions is Behind,",
+    "theorem": "link_gone"
+  },
+  {
+    "name": "a_missing_ring_ends_the_upload",
+    "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+    "find": "Regions::Absent => BeforeCut::Retry,",
+    "replace": "Regions::Absent => BeforeCut::Done,",
+    "theorem": "link_before_cut_spec"
+  },
+  {
+    "name": "a_live_family_answers_a_failed_cut",
+    "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+    "find": "out == if retired == Some(true)",
+    "replace": "out == if retired == Some(false)",
+    "theorem": "link_after_failed_cut"
+  },
+  {
+    "name": "a_restorable_object_loses_its_key",
+    "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+    "find": "Probe::Missing => if opens { NameStep::Lost }",
+    "replace": "Probe::Missing => if opens { NameStep::Absent }",
+    "theorem": "link_name_spec"
+  }
+]

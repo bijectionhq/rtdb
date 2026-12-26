@@ -25906,6 +25906,7 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_listed	she
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_segment	shell	owes the release and then hands the installed segment over; open callees: owe_keeper_release (this file)
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_key	shell	settles before and after the puncture under before_cut and is_gone, forwarding a failed cut to unless_family_gone
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_ring	shell	reads the ring inventory and probes names outside the upload set, maps name_step to evidence or refusal, and delegates retirement to condemn and settlement to is_gone
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_writes	shell	Lists staged payloads and groups writer claims by the ring returned by late_claim::step. The shared-reach shell pins staged and grouped cuts, failure recording and the final told answer.
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	regions	shell	exhaustively maps each key home answer to its matching Regions variant
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	sort_failure	shell	projects CorruptObject into late_claim::failure and inserts only the damage address it returns
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	unless_family_gone	shell	ask only on KeyPunctured for the same lineage, propagate lookup errors and pass the original refusal with the optional reply to after_failed_cut

@@ -10,6 +10,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: late_writes
 pub(super) enum By {
     /// The cut-off writer, or a rewrite of it.
     Writer,
@@ -17,6 +18,8 @@ pub(super) enum By {
     LogTail,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: late_writes
 pub(super) enum Step<R> {
     /// The claim goes, and nothing has to be destroyed for it.
     Release,
@@ -27,6 +30,8 @@ pub(super) enum Step<R> {
 }
 
 /// How a pass ended.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: late_writes
 pub(super) enum Told<E> {
     /// Something could not be asked or destroyed. The next pass goes on.
     Again(E),
@@ -35,10 +40,31 @@ pub(super) enum Told<E> {
     Destroyed,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: late_writes = RTDB.Reclaim.LateWrites.claim
+pub(super) open spec fn step_spec<R>(owner: By, ring: Option<R>, closed: bool) -> Step<R> {
+    match owner {
+        By::Writer => match ring { None => Step::Release, Some(id) => Step::Destroy(id) },
+        By::LogTail => Step::Release,
+        By::EraseJob => if !closed { Step::Keep(ring) } else { Step::Release },
+    }
+}
+
+// lean-link: late_writes = RTDB.Reclaim.LateWrites.report
+pub(super) open spec fn told_spec<E>(failed: Option<E>, damaged: bool) -> Told<E> {
+    match failed {
+        None => if damaged { Told::Damaged } else { Told::Destroyed },
+        Some(reason) => Told::Again(reason),
+    }
+}
+}
+
 /// A claim sends its own ring to destruction or protection.
 /// Only a closed erase mark rules out a future write under an erase job's claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == step_spec(by, ring, erases_ended),
         out is Destroy <==> by is Writer && ring is Some,
         out matches Step::Destroy(key) ==> ring == Some(key),
         out is Keep <==> by is EraseJob && !erases_ended,
@@ -67,6 +93,7 @@ pub(super) fn failure<O, E>(first: &mut Option<E>, corrupt: bool, object: O, err
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == told_spec(failed, damaged),
     out is Destroyed <==> failed is None && !damaged,
     out is Damaged <==> failed is None && damaged,
     out is Again <==> failed is Some,
