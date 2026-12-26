@@ -2687,6 +2687,9 @@ rule AdvanceFeed {
     -- Database schema notifications are native history events and consume the same coverage and budget as other deliveries.
     -- A pushed page starts at the feed's position and moves it to the page's through.
     -- Hosted and embedded readers judge the exclusive opening, inclusive ceiling, increasing nonempty groups and continuation before projection.
+    -- Embedded answers and event groups bind the exact retained database, version and native time before projection, including the genesis placeholder.
+    -- The inherited birth is a singleton followed by the first local frame.
+    -- Neither a missing version in between nor a physical frame retained for an undone version supplies a surviving stamp.
     -- Only a cursor inside a commit can begin with that commit, always strictly after the acknowledged delivery.
     -- The hosted delivery identity is a writer receipt and interest pair, the embedded identity is its native writer ordinal.
     -- Within each commit these identities never decrease.

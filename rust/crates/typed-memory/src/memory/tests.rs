@@ -15854,6 +15854,30 @@ fn collected_restore_intervals_survive_two_births_but_stop_at_a_filtered_birth()
 }
 
 #[test]
+fn stamps_bind_the_live_retained_line_even_when_a_hold_keeps_undone_frames() {
+    let mut db = MemoryDatabase::create([1; 16], [1; 32]);
+    let genesis = db.cut();
+    assert!(db.admits_stamp(genesis));
+    assert!(!db.admits_stamp(TimedCut { system_time: Timestamp(42), ..genesis }));
+    apply(&mut db, 1, vec![definition()]);
+    let cap = db.cut();
+    apply(&mut db, 2, vec![put(2, "row", b"subject")]);
+    let undone = db.cut();
+    assert!(db.admits_stamp(undone));
+    assert!(!db.admits_stamp(TimedCut { basis: Cut::new([2; 16], 2), ..undone }));
+    assert!(!db.admits_stamp(TimedCut { system_time: Timestamp(1), ..undone }));
+    assert_eq!(db.retained_stamp(3), None);
+    let marker = db.restore(1, Timestamp(3)).unwrap();
+    assert!(db.history.contains_key(&2));
+    assert!(!db.admits_stamp(undone));
+    assert!(db.admits_stamp(marker));
+    assert!(db.admits_stamp(cap));
+    db.reclaim(Version(1)).unwrap();
+    assert!(!db.admits_stamp(genesis));
+    assert!(db.admits_stamp(cap));
+}
+
+#[test]
 fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root() {
     use rtdb_history::basis::Selection;
     use rtdb_history::fork_filter::ForkFilter;
@@ -15872,6 +15896,9 @@ fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root
     ] {
         let mut branch = parent.fork_with_birth([id; 16], cut, [1; 32], share).unwrap();
         assert_eq!(branch.first_frame_position(), Some(22));
+        let birth = TimedCut { basis: Cut::new([id; 16], cut), system_time: Timestamp(cut as i64) };
+        assert!(branch.admits_stamp(birth));
+        assert!(branch.admits_stamp(branch.cut()));
         assert_eq!(branch.comparison_base(cut), 21);
         assert_eq!(branch.comparison_base(22), 22);
         assert_eq!(branch.inherited_restore().is_some(), matches!(id, 3 | 5));
@@ -15885,6 +15912,7 @@ fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root
         let frames = branch.evidence_retention().frame_positions().collect::<Vec<_>>();
         assert_eq!(frames, [Version(cut), Version(22)]);
         if cut < 21 {
+            assert_eq!(branch.retained_stamp(21), None);
             assert!(branch.reclaim(Version(15)).is_err());
             assert!(branch.feed_span(Version(15), None, None, &ReaderScope::Unrestricted).is_err());
             assert!(branch.feed_span(Version(cut), Some(Version(15)), None, &ReaderScope::Unrestricted).is_err());
@@ -15895,11 +15923,13 @@ fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root
         assert!(branch.retained(23).is_ok());
         let reopened = MemoryDatabase::from_full_snapshot_bytes([1; 32], &branch.export_full_snapshot_bytes().unwrap()).unwrap();
         assert_eq!(reopened.retained_positions().collect::<Vec<_>>(), [cut, 22, 23]);
+        assert!(reopened.admits_stamp(birth));
         assert_eq!(reopened.inherited_restore(), branch.inherited_restore());
         assert_eq!(matches!(reopened.floor_selection(15), Selection::Undone(_)), id != 4);
         branch.reclaim(Version(23)).unwrap();
         let compact = MemoryDatabase::from_full_snapshot_bytes([1; 32], &branch.export_full_snapshot_bytes().unwrap()).unwrap();
         assert_eq!(compact.retained_floor(), Version(23));
+        assert!(!compact.admits_stamp(birth));
         assert_eq!(matches!(compact.floor_selection(15), Selection::Undone(_)), id != 4);
     }
 }

@@ -113,9 +113,8 @@ impl MemoryDatabase {
             Changes::Page { through, cursor, groups, range_completeness } => {
                 let upper = intersect_source(ceiling, self.head);
                 page::native(database, after, upper, limits, through.basis, *cursor, groups, range_completeness)?;
-                let position = through.basis.position();
-                let stored = self.history.get(&position).ok_or(InvalidPage::Window)?;
-                if self.timed_cut(position, &stored.state) != *through { return Err(InvalidPage::Window); }
+                if !self.admits_stamp(*through) { return Err(InvalidPage::Window); }
+                if groups.iter().any(|group| self.retained_stamp(group.at.0).is_none()) { return Err(InvalidPage::Group); }
                 Ok(Some(*through))
             }
         }
@@ -237,8 +236,8 @@ impl MemoryDatabase {
         if let Some(marker) = restored { return Ok(FeedSpan::Restored(marker)); }
         if let Some((source, reason)) = ended { return Err(ReadError::Witness { source, reason }); }
         if let Some((at, source)) = ready {
-            let state = &self.history.get(&at.0).ok_or(ReadError::Admission(InvalidPage::Window))?.state;
-            return Ok(FeedSpan::Covered(Delivery::Invalidated { source, observed: self.timed_cut(at.0, state) }));
+            let observed = self.retained_stamp(at.0).ok_or(ReadError::Admission(InvalidPage::Window))?;
+            return Ok(FeedSpan::Covered(Delivery::Invalidated { source, observed }));
         }
         if merged.through().is_none() { return Err(ReadError::Admission(InvalidPage::Window)); }
         let (stop, ordered) = merged.finish_receipts(|(ordinal, _)| Some(ordinal));
@@ -246,8 +245,8 @@ impl MemoryDatabase {
             at: Version(at), events: events.into_iter().map(|(_, value)| value).collect(),
         }).collect();
         let ranges = ranges.release_ranges(stop);
-        let end = self.history.get(&stop).ok_or(ReadError::Admission(InvalidPage::Window))?;
-        Ok(FeedSpan::Covered(Delivery::Page(Merged { through: self.timed_cut(stop, &end.state), groups, ranges, recheck_at })))
+        let through = self.retained_stamp(stop).ok_or(ReadError::Admission(InvalidPage::Window))?;
+        Ok(FeedSpan::Covered(Delivery::Page(Merged { through, groups, ranges, recheck_at })))
     }
 }
 

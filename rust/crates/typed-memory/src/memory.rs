@@ -1493,6 +1493,23 @@ impl MemoryDatabase {
         self.basis_history(position).selection(Version(position), &self.basis_restores())
     }
 
+    /// The exact writer stamp of a surviving retained frame, including an
+    /// inherited birth. A restore may leave physical history for a hold,
+    /// so membership in the frame map alone is insufficient. This observation
+    /// neither authorizes a read nor extends a terminal hold.
+    pub fn retained_stamp(&self, position: u64) -> Option<TimedCut> {
+        if !matches!(self.basis_selection(position), rtdb_history::basis::Selection::Admitted) {
+            return None;
+        }
+        Some(self.timed_cut(position, &self.history.get(&position)?.state))
+    }
+
+    /// Check the full native coordinate before a host projects the time
+    /// (in particular, before it drops the genesis placeholder).
+    pub fn admits_stamp(&self, observed: TimedCut) -> bool {
+        self.retained_stamp(observed.basis.position()) == Some(observed)
+    }
+
     /// A lower bound must also account for an inherited restore whose cap
     /// the child does not hold. Preserve the same precedence as hosted RTDB.
     pub fn floor_selection(&self, position: u64) -> rtdb_history::basis::Selection {
