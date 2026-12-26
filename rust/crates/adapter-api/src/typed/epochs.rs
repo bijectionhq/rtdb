@@ -16,6 +16,8 @@ use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, 
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod epoch_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mismatch_step;
 
 /// A decoded wire [`proto::refusal::EpochMismatch`] refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,12 +112,10 @@ pub fn epoch_mismatch_to_wire(
     cut: Option<proto::Cut>,
     history_truncated: bool,
 ) -> proto::refusal::EpochMismatch {
-    proto::refusal::EpochMismatch {
-        expected: Some(expectation_to_wire(expected)),
-        observed: Some(observed_epochs_to_wire(expected, &mismatch.observed)),
-        cut,
-        history_truncated: Some(history_truncated),
-    }
+    let (expected, observed, cut, history_truncated) = mismatch_step::write_mismatch(
+        expectation_to_wire(expected), observed_epochs_to_wire(expected, &mismatch.observed), cut, history_truncated,
+    );
+    proto::refusal::EpochMismatch { expected, observed, cut, history_truncated }
 }
 
 /// Encodes a [`TimedCut`] onto a wire [`proto::Cut`].
@@ -141,18 +141,19 @@ pub fn cut_from_wire(wire: &proto::Cut) -> Result<TimedCut, Status> {
 
 /// Decodes a wire [`proto::refusal::EpochMismatch`] refusal.
 pub fn epoch_mismatch_from_wire(wire: &proto::refusal::EpochMismatch) -> Result<DecodedEpochMismatch, Status> {
-    let expected = expectation(wire.expected.as_ref())?
-        .ok_or_else(|| invalid_request_status("an epoch mismatch requires its expectation"))?;
-    let observed_wire = wire
-        .observed
-        .as_ref()
-        .ok_or_else(|| invalid_request_status("an epoch mismatch requires its observed epochs"))?;
+    use mismatch_step::{ChangeProblem, InputProblem};
+
+    let (expected, observed_wire) = mismatch_step::read_inputs(
+        expectation(wire.expected.as_ref())?, wire.observed.as_ref(),
+    ).map_err(|problem| match problem {
+        InputProblem::MissingExpectation => invalid_request_status("an epoch mismatch requires its expectation"),
+        InputProblem::MissingObservation => invalid_request_status("an epoch mismatch requires its observed epochs"),
+    })?;
     let observed = observed_epochs_from_wire(&expected, observed_wire)?;
-    let changed = expected.changes(&observed)
-        .ok_or_else(|| invalid_request_status("an epoch mismatch requires every checked epoch"))?;
-    if changed.is_empty() {
-        return Err(invalid_request_status("an epoch mismatch must name at least one changed epoch"));
-    }
+    let changed = mismatch_step::changed(expected.changes(&observed)).map_err(|problem| match problem {
+        ChangeProblem::Incomplete => invalid_request_status("an epoch mismatch requires every checked epoch"),
+        ChangeProblem::Unchanged => invalid_request_status("an epoch mismatch must name at least one changed epoch"),
+    })?;
     let cut = wire.cut.as_ref().map(cut_from_wire).transpose()?;
     Ok(DecodedEpochMismatch {
         expected,
@@ -293,6 +294,18 @@ mod tests {
         assert_eq!(decoded.mismatch, mismatch);
         assert_eq!(decoded.cut, Some(cut));
         assert!(decoded.history_truncated);
+
+        let mut short = epoch_mismatch_to_wire(&expected, &mismatch, None, false);
+        assert_eq!(short.history_truncated, Some(false));
+        let decoded = epoch_mismatch_from_wire(&short).unwrap();
+        assert_eq!(decoded.cut, None);
+        assert!(!decoded.history_truncated);
+        short.history_truncated = None;
+        assert_eq!(epoch_mismatch_from_wire(&short).unwrap_err().message(), "epoch_mismatch.history_truncated is missing");
+        short.observed = None;
+        assert_eq!(epoch_mismatch_from_wire(&short).unwrap_err().message(), "an epoch mismatch requires its observed epochs");
+        short.expected = None;
+        assert_eq!(epoch_mismatch_from_wire(&short).unwrap_err().message(), "an epoch mismatch requires its expectation");
 
         let mut hit = wire.clone();
         let observed = hit.observed.as_mut().unwrap();

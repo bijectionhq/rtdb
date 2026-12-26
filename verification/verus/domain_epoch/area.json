@@ -9,6 +9,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::mismatch_step::write_mismatch": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+    "proof::mismatch_step::read_inputs": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+    "proof::mismatch_step::changed": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+    "proof::laws::mismatch_fields_round_trip": "verification/verus/domain_epoch/laws.rs",
+    "proof::laws::moved_domain_survives_refusal": "verification/verus/domain_epoch/laws.rs",
     "proof::epoch_step::write_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
     "proof::epoch_step::read_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
     "proof::epoch_step::same_count": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
@@ -59,6 +64,31 @@
     "proof::declared::DomainDecl::well_partitioned": "rust/crates/value/src/domain/declared.rs"
   },
   "controls": {
+    "epoch_forgets_history": {
+      "defect": "Omits a false truncation bit on the refusal.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs","find":"    (Some(expected), Some(observed), cut, Some(truncated))","replace":"    (Some(expected), Some(observed), cut, if truncated { Some(true) } else { None })"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs","function":"write_mismatch","category":"postcondition not satisfied"}]
+    },
+    "epoch_loses_input_priority": {
+      "defect": "Reports a missing observation before checking the expectation.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs","find":"(None, _) => Err(InputProblem::MissingExpectation),","replace":"(None, _) => Err(InputProblem::MissingObservation),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs","function":"read_inputs","category":"postcondition not satisfied"}]
+    },
+    "epoch_accepts_unchanged": {
+      "defect": "Accepts a refusal with no changed coordinate.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs","find":"if change.is_empty()","replace":"if !change.is_empty()"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs","function":"changed","category":"postcondition not satisfied"}]
+    },
+    "epoch_drops_optional_cut": {
+      "defect": "Readback loses the cut at which the mismatch was evaluated.",
+      "mutate": [{"file":"verification/verus/domain_epoch/laws.rs","find":"fields.1), fields.2, fields.3","replace":"fields.1), None, fields.3"}],
+      "expect": [{"file":"verification/verus/domain_epoch/laws.rs","function":"mismatch_fields_round_trip","category":"postcondition not satisfied"}]
+    },
+    "epoch_loses_moved_domain": {
+      "defect": "A complete observation with a changed domain is treated as incomplete.",
+      "mutate": [{"file":"verification/verus/domain_epoch/laws.rs","find":"    changed(changes)","replace":"    changed(None)"}],
+      "expect": [{"file":"verification/verus/domain_epoch/laws.rs","function":"moved_domain_survives_refusal","category":"postcondition not satisfied"}]
+    },
     "epoch_bucket_zero": {
       "defect": "A whole domain is written as bucket zero.",
       "mutate": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "find": "Some(b.number() as u32),\n        None => None,", "replace": "Some(b.number() as u32),\n        None => Some(0),"}],
@@ -554,6 +584,11 @@
         {
           "file": "verification/verus/domain_epoch/laws.rs",
           "function": "a_moved_entry_is_named",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/domain_epoch/laws.rs",
+          "function": "moved_domain_survives_refusal",
           "category": "assertion failed"
         },
         {

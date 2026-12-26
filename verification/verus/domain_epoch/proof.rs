@@ -21,6 +21,9 @@ mod compare_step;
 mod domain_epoch;
 #[path = "../../../rust/crates/value/src/epochs/expected.rs"]
 mod expected;
+mod epochs { pub use crate::expected::EpochChange; }
+#[path = "../../../rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs"]
+mod mismatch_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/epochs/epoch_step.rs"]
 mod epoch_step;
 

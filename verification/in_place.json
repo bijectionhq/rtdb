@@ -262,6 +262,9 @@
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+        "rtdb_adapter_api::typed::epochs::mismatch_step::changed": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+        "rtdb_adapter_api::typed::epochs::mismatch_step::read_inputs": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+        "rtdb_adapter_api::typed::epochs::mismatch_step::write_mismatch": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::aligned": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::read_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
@@ -624,6 +627,24 @@
           "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "find": "Some(prior) => prior < id,",
           "replace": "Some(prior) => prior <= id,"
+        },
+        "epoch_accepts_unchanged": {
+          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::changed",
+          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "find": "if change.is_empty()",
+          "replace": "if !change.is_empty()"
+        },
+        "epoch_loses_input_priority": {
+          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::read_inputs",
+          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "find": "(None, _) => Err(InputProblem::MissingExpectation),",
+          "replace": "(None, _) => Err(InputProblem::MissingObservation),"
+        },
+        "epoch_forgets_history": {
+          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::write_mismatch",
+          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "find": "    (Some(expected), Some(observed), cut, Some(truncated))",
+          "replace": "    (Some(expected), Some(observed), cut, if truncated { Some(true) } else { None })"
         },
         "epoch_wrong_domain": {
           "function": "rtdb_adapter_api::typed::epochs::epoch_step::aligned",

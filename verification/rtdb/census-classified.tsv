@@ -608,6 +608,8 @@ rust/crates/adapter-api/src/typed/encode.rs	side_to_wire	shell	one wire form for
 rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	staged_form decides; builds the message of that form
 rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	packs each valid time selector into the corresponding oneof with explicit range start
 rust/crates/adapter-api/src/typed/epochs.rs	cut_from_wire	shell	told reads the named cut and cut_time validates its timestamp, then maps the typed refusal to tonic
+rust/crates/adapter-api/src/typed/epochs.rs	epoch_mismatch_from_wire	shell	uses read_inputs and changed around the expectation and observation codecs, then cut_from_wire and present for history
+rust/crates/adapter-api/src/typed/epochs.rs	epoch_mismatch_to_wire	shell	packs the expectation and observation encoders with the cut and explicit history bit via write_mismatch
 rust/crates/adapter-api/src/typed/epochs.rs	expectation	shell	transposes optional protobuf entries through DomainName::new, read_bucket and EpochExpectation::new
 rust/crates/adapter-api/src/typed/epochs.rs	expectation_to_wire	shell	projects the expectation in order using write_bucket for each optional coordinate
 rust/crates/adapter-api/src/typed/epochs.rs	observed_epochs_from_wire	shell	same_count guards the zip, aligned checks each domain after read_bucket and present reads the catalog

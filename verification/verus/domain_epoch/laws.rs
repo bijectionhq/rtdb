@@ -4,10 +4,43 @@ use crate::advance_step::DomainAdvance;
 use crate::declared::{DomainBucket, DomainShape, PartitionValue, row_string, value_string};
 use crate::domain_epoch::{DomainEpoch, epoch_at};
 use crate::epoch_step::{BucketOutOfRange, aligned, read_bucket, write_bucket};
-use crate::expected::{EpochExpectation, ObservedEpochs, entry_moved};
+use crate::expected::{EpochChange, EpochExpectation, ObservedEpochs, aligned as observations_align, entry_moved};
+use crate::mismatch_step::{ChangeProblem, InputProblem, changed, read_inputs, write_mismatch};
 use vstd::{prelude::*, utf8::encode_utf8};
 
 verus! {
+
+/// M59. Both evidence fields survive. The optional cut and explicit truncation bit are independent.
+fn mismatch_fields_round_trip<E, O, C>(
+    expected: E, observed: O, cut: Option<C>, truncated: bool,
+) -> (out: (Result<(E, O), InputProblem>, Option<C>, Option<bool>))
+    ensures out == (Ok((expected, observed)), cut, Some(truncated)),
+{
+    let fields = write_mismatch(expected, observed, cut, truncated);
+    (read_inputs(fields.0, fields.1), fields.2, fields.3)
+}
+
+/// A changed domain in a complete observation remains named by the admitted refusal.
+fn moved_domain_survives_refusal(expected: &EpochExpectation, observed: &ObservedEpochs, at: Ghost<int>)
+    -> (out: Result<EpochChange, ChangeProblem>)
+    requires
+        expected.entries().len() <= 256,
+        observations_align(*expected, *observed),
+        0 <= at@ < expected.entries().len(),
+        entry_moved(expected.entries(), observed.domains@, at@),
+    ensures
+        out is Ok,
+        out matches Ok(change) ==> change.domains@.contains(at@ as u32),
+{
+    let changes = expected.changes(observed);
+    proof {
+        assert(changes is Some);
+        let change = changes.unwrap();
+        assert(change.domains@.contains(at@ as u32));
+        assert(change.domains@.len() > 0);
+    }
+    changed(changes)
+}
 
 /// M59: an accepted coordinate already has its canonical wire form.
 fn canonical_bucket(wire: Option<u32>) -> (out: Result<Option<u32>, BucketOutOfRange>)
