@@ -11,7 +11,7 @@ use bytes::Bytes;
 use proto::purge_receipt::{DurableSettlement as WireSettlement, MemberSettlement, member_settlement::Discharge};
 use rtdb_domain::key_home::KeyHomeKind;
 use rtdb_index::kept_total::KeptTotalIdentity;
-use rtdb_typed::purge::{DestroyedLostRegion, DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome, Retirement, StoreSurface, SurfaceLine, SurfaceState};
+use rtdb_typed::purge::{DestroyedLostRegion, DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome, PurgeReport, Retirement, StoreSurface, SurfaceLine, SurfaceState};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -234,6 +234,7 @@ pub struct SettledPurge<'a> {
     family_mask_digest: [u8; 32],
     surfaces: Vec<SurfaceLine>,
     recorded_at: Timestamp,
+    lost_regions: Vec<DestroyedLostRegion>,
     retired: Option<Retirement>,
 }
 
@@ -242,17 +243,16 @@ impl<'a> SettledPurge<'a> {
     /// discharge coordinates and the exact shredded set, and bounds every date by
     /// observation. A final report also requires the archive's complete log census.
     pub fn from_wire(receipt: &'a proto::PurgeReceipt) -> Result<Self, Status> {
-        let PurgeOutcome { erasure, erased, evidence, .. } = from_wire(receipt)?;
-        let recorded_at = evidence.record_at().ok_or_else(invalid_settlement)?;
-        if !evidence.databases.iter().skip(1).is_sorted() || !evidence.has_destroyed_log_line(erased) {
+        let PurgeOutcome { erasure, erased, observed, evidence, .. } = from_wire(receipt)?;
+        let Some(PurgeReport::Durable(recorded_at)) = evidence.report_at(erased, observed) else {
             return Err(invalid_settlement());
-        }
+        };
         let settlement = evidence.durable_settlement.ok_or_else(invalid_settlement)?;
-        if settlement.members.contains_key(&DatabaseId([0; 16])) { return Err(invalid_settlement()); }
         Ok(Self {
             receipt, erasure, erased, settlement, recorded_at,
             family_mask_digest: evidence.family_mask_digest.ok_or_else(invalid_settlement)?,
             surfaces: evidence.surfaces,
+            lost_regions: evidence.lost_regions,
             retired: evidence.retired,
         })
     }
@@ -263,6 +263,7 @@ impl<'a> SettledPurge<'a> {
     pub fn settlement(&self) -> &DurableSettlement { &self.settlement }
     pub fn family_mask_digest(&self) -> [u8; 32] { self.family_mask_digest }
     pub fn surfaces(&self) -> &[SurfaceLine] { &self.surfaces }
+    pub fn lost_regions(&self) -> &[DestroyedLostRegion] { &self.lost_regions }
     pub fn recorded_at(&self) -> Timestamp { self.recorded_at }
     pub fn retired(&self) -> Option<Retirement> { self.retired }
 }

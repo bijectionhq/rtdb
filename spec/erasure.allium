@@ -1708,6 +1708,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A disposal carries both the attributing issuer position and the disposed member's terminal log position.
 -- The signed shredded set equals the erase position union the issuer positions of all rewrites, clears and disposals.
 -- No source precedes the erase, and neither a member end nor a coverage watermark contributes a source.
+-- PurgeEvidence.report_at decides reconstructed, hosted and archived physical reports at the erase cut and observation.
+-- Only explicit pending lines may be undated, and a terminal Log binds the whole census even while another line is pending.
+-- Volatile completion carries neither regional destruction claims nor log holds and cannot discharge a durable obligation.
+-- The archive separately requires the addressed erase, configured replica coverage and an unretired record.
 -- SettledPurge admits only durable evidence with a family mask, named nonzero discharge members and the issuer-first census with sorted relatives.
 -- Its destroyed Log line binds the exact cut, audit, key posture, time and entire census, including relatives that only owed log review.
 -- Every surface and destroyed region must have settled by observation, and their latest date remains distinct from observation.

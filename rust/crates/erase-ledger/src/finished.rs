@@ -276,28 +276,16 @@ pub fn puncture_left(marked: bool, swept: u64, unfinished: bool, carried: bool) 
 pub struct ReceiptCheck {
     pub same_erase: bool,
     pub replica_matches: bool,
-    pub issuer_first: bool,
-    pub rest_sorted: bool,
-    pub log_line_settled: bool,
-    pub has_family_mask: bool,
     pub not_retired: bool,
-    pub settlement_covers: bool,
-    pub observed_after_erased: bool,
-    pub record_before_observed: bool,
+    pub durable: bool,
 }
 
-/// Whether an archived receipt satisfies every settlement requirement.
+/// The archive adds its own address, recovery configuration and retirement state to native evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (
-        c.same_erase && c.replica_matches && c.issuer_first && c.rest_sorted
-        && c.log_line_settled && c.has_family_mask && c.not_retired
-        && c.settlement_covers && c.observed_after_erased && c.record_before_observed
-    ),
+    ensures out == (c.same_erase && c.replica_matches && c.not_retired && c.durable),
 ))]
 pub fn receipt_is_valid(c: ReceiptCheck) -> bool {
-    c.same_erase && c.replica_matches && c.issuer_first && c.rest_sorted
-        && c.log_line_settled && c.has_family_mask && c.not_retired
-        && c.settlement_covers && c.observed_after_erased && c.record_before_observed
+    c.same_erase && c.replica_matches && c.not_retired && c.durable
 }
 
 /// Whether a settled receipt covers its committed erase ledger entry.

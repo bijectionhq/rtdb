@@ -10270,7 +10270,7 @@ rust/crates/erase-ledger/src/masking_mark.rs	settle_instances	shell	passes the c
 rust/crates/erase-ledger/src/masking_mark.rs	skipped	shell	formats ERASE_LEDGER Anomaly for out-of-order advance
 rust/crates/erase-ledger/src/masking_mark.rs	standing	shell	reads register and projects Open or Closed MarkStanding
 rust/crates/erase-ledger/src/masking_mark.rs	unconfigured	shell	formats MASKING_MARK_MISSING Anomaly for unconfigured process
-rust/crates/erase-ledger/src/purge_archive.rs	check	shell	delegates receipt settlement checks to verified finished::receipt_is_valid and checks recovery_bucket match
+rust/crates/erase-ledger/src/purge_archive.rs	check	shell	composes native PurgeEvidence::report_at with archive address, recovery bucket and retirement via finished::receipt_is_valid
 rust/crates/erase-ledger/src/purge_archive.rs	check_entry	shell	calls covers and formats PURGE_ARCHIVE Anomaly on mismatch
 rust/crates/erase-ledger/src/purge_archive.rs	check_live	shell	check and check_entry decide; open callees: check (this file), check_entry (this file)
 rust/crates/erase-ledger/src/purge_archive.rs	compact	shell	compacts database list via verified log_census::stored
@@ -10279,7 +10279,6 @@ rust/crates/erase-ledger/src/purge_archive.rs	debts	shell	reads Standing registe
 rust/crates/erase-ledger/src/purge_archive.rs	give_up	shell	exchanges register via verified receipt_step::giving_up and maps outcome to GaveUp
 rust/crates/erase-ledger/src/purge_archive.rs	given_up	shell	reads Standing register and checks for Receipt::GivenUp
 rust/crates/erase-ledger/src/purge_archive.rs	has_destroyed_log_line	shell	checks evidence surfaces for matching destroyed_log_line
-rust/crates/erase-ledger/src/purge_archive.rs	has_valid_settlement	shell	checks durable_settlement settles (database, position)
 rust/crates/erase-ledger/src/purge_archive.rs	is_settled	shell	delegates to check on receipt own coordinates
 rust/crates/erase-ledger/src/purge_archive.rs	key	shell	validates domain component and formats erase-receipt register key
 rust/crates/erase-ledger/src/purge_archive.rs	missing_settlement	shell	formats PURGE_ARCHIVE Anomaly for missing member discharges
@@ -10289,7 +10288,6 @@ rust/crates/erase-ledger/src/purge_archive.rs	prepare	shell	validates receipt th
 rust/crates/erase-ledger/src/purge_archive.rs	publish	shell	reads register and delegates transition to verified receipt_step::publishing before CAS
 rust/crates/erase-ledger/src/purge_archive.rs	published	shell	reads the receipt; check_entry decides over it; open callees: check_entry (this file)
 rust/crates/erase-ledger/src/purge_archive.rs	read	shell	reads Standing register and reopens PublishedDelta receipt
-rust/crates/erase-ledger/src/purge_archive.rs	record_within_observed	shell	checks evidence record_at timestamp is at or before observed
 rust/crates/erase-ledger/src/purge_archive.rs	reopen	shell	expands database list via verified log_census::opened and validates via check
 rust/crates/erase-ledger/src/purge_archive.rs	routers_match	shell	compares IndexRouters surface presence with router_models_table entry presence
 rust/crates/erase-ledger/src/purge_archive.rs	withdraw	shell	exchanges register via verified receipt_step::{beside_debts,withdrawing}

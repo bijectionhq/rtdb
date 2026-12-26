@@ -320,8 +320,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/finished.rs",
-          "find": "        && c.settlement_covers && c.observed_after_erased && c.record_before_observed\n}",
-          "replace": "        && c.observed_after_erased && c.record_before_observed\n}"
+          "find": "    c.same_erase && c.replica_matches && c.not_retired && c.durable\n}",
+          "replace": "    c.same_erase && c.replica_matches && c.not_retired\n}"
         }
       ],
       "expect": [

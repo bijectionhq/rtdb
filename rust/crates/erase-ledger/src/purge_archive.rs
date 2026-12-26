@@ -3,7 +3,7 @@
 use crate::erase_ledger::Entry;
 use rtdb_log::terminal_register::{cas, component, place, read};
 use rtdb_store::register::{Attempts, Exchanged, Expected, RegisterStore, unsettled};
-use rtdb_typed::purge::{PurgeEvidence, StoreSurface};
+use rtdb_typed::purge::{PurgeEvidence, PurgeReport, StoreSurface};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut},
     error::{Anomaly, Code, FaultKind, Kind, Result},
@@ -49,28 +49,14 @@ pub struct ArchivedPurge {
 }
 
 impl ArchivedPurge {
-    fn has_valid_settlement(&self, database: DatabaseId, position: u64) -> bool {
-        self.evidence.durable_settlement.as_ref().is_some_and(|settlement| settlement.settles(database, position))
-    }
-
-    fn record_within_observed(&self) -> bool {
-        self.evidence.record_at().is_some_and(|at| at <= self.observed)
-    }
-
     fn check(&self, issuer: Uuid, position: u64) -> Result<()> {
         let database = DatabaseId::from_uuid(issuer);
         let replica_mismatch = self.recovery_bucket.is_some() != self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Replica);
         let valid = crate::finished::receipt_is_valid(crate::finished::ReceiptCheck {
             same_erase: self.erased.basis.database_id() == database.0 && self.erased.basis.position() == position,
             replica_matches: !replica_mismatch,
-            issuer_first: self.evidence.databases.first() == Some(&database),
-            rest_sorted: self.evidence.databases.iter().skip(1).is_sorted(),
-            log_line_settled: self.evidence.has_destroyed_log_line(self.erased),
-            has_family_mask: self.evidence.family_mask_digest.is_some(),
             not_retired: self.evidence.retired.is_none(),
-            settlement_covers: self.has_valid_settlement(database, position),
-            observed_after_erased: self.observed >= self.erased.system_time,
-            record_before_observed: self.record_within_observed(),
+            durable: matches!(self.evidence.report_at(self.erased, self.observed), Some(PurgeReport::Durable(_))),
         });
         if !valid {
             return Err(Anomaly::from_code(PURGE_ARCHIVE, "The receipt does not settle the archived erase"));

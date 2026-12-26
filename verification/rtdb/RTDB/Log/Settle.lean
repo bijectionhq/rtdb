@@ -894,6 +894,32 @@ theorem settled_purge_bounds_both_inventories (surfaces losses : List (Option Na
   obtain ⟨t, settled, le⟩ := recordAt_bounds _ recorded dated l (List.mem_append.mpr member)
   exact ⟨t, settled, Nat.le_trans le visible⟩
 
+/-- A deadline covers the exact reconstructed stamp iff it covers every surface and regional
+    statement. The reverse implication excludes padding the recorded time with observation. -/
+theorem purge_deadline_iff (surfaces losses : List (Option Nat)) {recorded deadline : Nat}
+    (dated : recordAt (surfaces ++ losses) = some recorded) :
+    recorded ≤ deadline ↔ ∀ l, l ∈ surfaces ∨ l ∈ losses → ∃ t, l = some t ∧ t ≤ deadline := by
+  refine ⟨settled_purge_bounds_both_inventories surfaces losses dated, ?_⟩
+  intro covered
+  have bound : ∀ (ls : List (Option Nat)) (stamp : Nat), recordAt ls = some stamp →
+      (∀ l ∈ ls, ∃ t, l = some t ∧ t ≤ deadline) → stamp ≤ deadline := by
+    intro ls
+    induction ls with
+    | nil =>
+      intro stamp h _
+      have hzero : 0 = stamp := by simpa [recordAt] using h
+      exact hzero ▸ Nat.zero_le deadline
+    | cons l ls ih =>
+      intro stamp h allLines
+      obtain ⟨a, rfl, ha⟩ := allLines l (by simp)
+      cases hr : recordAt ls with
+      | none => simp [recordAt, hr] at h
+      | some b =>
+        have hab : max a b = stamp := by simpa [recordAt, hr] using h
+        have hb := ih b hr (fun v hv => allLines v (List.mem_cons_of_mem _ hv))
+        exact hab ▸ Nat.max_le.mpr ⟨ha, hb⟩
+  exact bound _ _ dated (fun l hl => covered l (List.mem_append.mp hl))
+
 /-- The Rust decision is the Settlement record over the lines (`recordAt_is_ready_stamp`). -/
 theorem coldSettle_is_ready_stamp (cs : List Coverage) :
     coldSettle cs = (timed.ready ((cs.map Coverage.line).map line)).map timed.stamp :=

@@ -318,7 +318,49 @@ fn durable_line(line: &SurfaceLine, objects: &SurfaceLine) -> bool {
     }
 }
 
+/// Physical validity at a specific erase cut and observation. No variant authenticates a signer,
+/// chooses a recovery policy, or decides whether the observed key home meets a deployment's requirements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PurgeReport {
+    Pending,
+    Volatile(Timestamp),
+    Durable(Timestamp),
+}
+
 impl PurgeEvidence {
+    /// Admit a report after transport or reconstruction. Missing lines and undated terminal claims
+    /// are malformed. Only an explicit pending line can keep an otherwise valid report open.
+    pub fn report_at(&self, erased: Cut, observed: Timestamp) -> Option<PurgeReport> {
+        let issuer = DatabaseId(erased.basis.database_id());
+        if !self.well_formed() || self.databases.first() != Some(&issuer) || erased.system_time > observed
+            || self.surfaces.iter().any(|line| match line.settled {
+                Some(at) => at > observed,
+                None => line.state != SurfaceState::Pending,
+            })
+            || self.lost_regions.iter().any(|lost| lost.recorded_at > observed)
+        {
+            return None;
+        }
+        let log_pending = self.surfaces.iter().any(|line| {
+            line.surface == StoreSurface::Log && line.state == SurfaceState::Pending
+        });
+        if let Some(settlement) = &self.durable_settlement {
+            if !self.databases.iter().skip(1).is_sorted() || settlement.members.contains_key(&DatabaseId([0; 16]))
+                || !settlement.settles(issuer, erased.basis.position())
+                || (!log_pending && (!self.log_holds.is_empty() || !self.has_destroyed_log_line(erased)))
+            {
+                return None;
+            }
+        } else if !self.lost_regions.is_empty() || !self.log_holds.is_empty() {
+            return None;
+        }
+        Some(match self.line_stamp() {
+            None => PurgeReport::Pending,
+            Some(at) if self.durable_settlement.is_some() => PurgeReport::Durable(at),
+            Some(at) => PurgeReport::Volatile(at),
+        })
+    }
+
     /// The terminal Log line must describe this exact cut and the complete issuer-first census.
     pub fn has_destroyed_log_line(&self, erased: Cut) -> bool {
         self.surfaces.iter().any(|line| {
@@ -379,6 +421,10 @@ impl PurgeEvidence {
     /// settlement, and neither does a settled one whose evidence recorded no time.
     pub fn record_at(&self) -> Option<Timestamp> {
         if !self.log_holds.is_empty() || !self.well_formed() { return None; }
+        self.line_stamp()
+    }
+
+    fn line_stamp(&self) -> Option<Timestamp> {
         record_at(self.surfaces.iter().map(|line| line.settled.filter(|_| line.state != SurfaceState::Pending))
             .chain(self.lost_regions.iter().map(|lost| Some(lost.recorded_at))))
     }
@@ -675,6 +721,36 @@ mod tests {
             }),
             family_mask_digest: Some([2; 32]),
         }
+    }
+
+    #[test]
+    fn report_binds_the_cut_and_both_inventories_even_after_reconstruction() {
+        let none = BTreeSet::new();
+        let routers = BTreeSet::new();
+        let purge = |frames| facts(&none, &routers, 2, frames, 2, Some(Timestamp(85)), Some(Timestamp(95)));
+        let erased = purge(2).erased;
+        let observed = Timestamp(100);
+        let mut open = purge(1).evidence();
+        assert_eq!(open.report_at(erased, observed), Some(PurgeReport::Pending));
+        open.family_mask_digest = None;
+        assert_eq!(open.report_at(erased, observed), None);
+        let mut evidence = purge(2).evidence();
+        assert_eq!(evidence.report_at(erased, observed), Some(PurgeReport::Durable(Timestamp(95))));
+        evidence.lost_regions.push(DestroyedLostRegion {
+            cell: "cell".into(), region: "west".into(), loss: [3; 16], recorded_at: observed, statement: [4; 32],
+        });
+        assert_eq!(evidence.report_at(erased, observed), Some(PurgeReport::Durable(observed)));
+        assert_eq!(evidence.report_at(erased, Timestamp(99)), None);
+        evidence.audit = [7; 32];
+        assert_eq!(evidence.report_at(erased, observed), None);
+
+        let mut local = purge(2);
+        local.durable = None;
+        local.family_mask_digest = None;
+        let mut volatile = local.evidence();
+        assert_eq!(volatile.report_at(erased, observed), Some(PurgeReport::Volatile(Timestamp(80))));
+        volatile.lost_regions = evidence.lost_regions;
+        assert_eq!(volatile.report_at(erased, observed), None);
     }
 
     #[test]
