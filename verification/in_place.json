@@ -36840,6 +36840,7 @@
         "rtdb_keys::family_head::recovery::witness::record_step::bucket_registration": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::exposure_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::grant_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "rtdb_keys::family_head::recovery::witness::record_step::tenure_named": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::next_version": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::publication_advances": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::publication_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
@@ -36959,6 +36960,18 @@
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs"
       },
       "controls": {
+        "tenure_ignores_database": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::tenure_named",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "proven == requested && same_domain",
+          "replace": "same_domain"
+        },
+        "tenure_ignores_domain": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::tenure_named",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "proven == requested && same_domain",
+          "replace": "proven == requested"
+        },
         "regional_open_cross_number": {
           "function": "rtdb_keys::family_head::recovery::cell::cell_step::regional_generation",
           "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",

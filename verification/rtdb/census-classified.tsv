@@ -16125,7 +16125,10 @@ rust/crates/keys/src/family_head/recovery/witness/authority.rs	family_tip	shell	
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	inherited_lineage	shell	pairs the founder with what source_lineage returns; open callees: source_lineage (this file)
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	open	shell	asks for the key of a bucket, and for a live bucket asks the witness first; open callees: bucket_key (this file), live_bucket (keys/src/family_head/recovery/witness.rs)
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	tenure	shell	passes the call on
+rust/crates/keys/src/family_head/recovery/witness/tenure.rs	kept	shell	passes the verifier result and cut coordinates to named, which checks identity and coverage
+rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign	shell	always refuses raw signing with the fixed tenure fault
 rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign_cose	shell	one signature call
+rust/crates/keys/src/family_head/recovery/witness/tenure.rs	signer	shell	returns the fixed key home refusal because a tenure reader holds no signer
 rust/crates/keys/src/keyrings.rs	adopt	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	apply_leaf_fold	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	assign	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step

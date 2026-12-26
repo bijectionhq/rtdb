@@ -255,3 +255,11 @@ pub fn bucket_floor(held: Option<u64>, floor: u64) -> PageStep {
         Some(held) => if held < floor { PageStep::Write } else { PageStep::Keep },
     }
 }
+
+/// An authenticated tenure may cover cuts only in the database and storage domain it names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_domain && proven == requested),
+))]
+pub(super) fn tenure_named(same_domain: bool, proven: u128, requested: u128) -> bool {
+    proven == requested && same_domain
+}

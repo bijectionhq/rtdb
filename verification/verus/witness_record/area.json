@@ -1,7 +1,8 @@
 {
   "summary": "The recovery witness's record changes. A loss of the serving writer generation is admitted once and only if it names the newest certified cut of the Cell, another loss is refused, and the admitted one only extends its reader grant to a later expiry that has not passed (grant_step). A database's newest certificate publication gives way only to one of the same class that covers no less and expires no earlier, so an expired newest publication rules out every older one (publication_advances). A put whose reply was lost is counted as applied only when the item reads back at the next version with its exact bytes (next_version, put_landed). The admitted loss retires the writer generation it expected while its grant runs (retires), a family revision follows its predecessor (revision_follows), a Cell publication advances the barrier and is refused once a loss is admitted, so the newest cut stays the one that the loss names (publication_step), and a restore exposure moves only to a later family revision (exposure_step). A page of recovery buckets takes a bucket once and never after its destruction (bucket_registration, bucket_closure), and the restorable floor of a bucket only rises (bucket_floor). The key of a record names its components apart, so none forges the path of another.",
   "caller_sources": [
-    "rust/crates/keys/src/family_head/recovery/witness.rs"
+    "rust/crates/keys/src/family_head/recovery/witness.rs",
+    "rust/crates/keys/src/family_head/recovery/witness/tenure.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -13,6 +14,7 @@
     "proof::laws::another_loss_is_refused": "verification/verus/witness_record/laws.rs",
     "proof::laws::an_admitted_loss_keeps_naming_the_newest_cut": "verification/verus/witness_record/laws.rs",
     "proof::laws::an_expired_newest_rules_out_the_older": "verification/verus/witness_record/laws.rs",
+    "proof::record_step::tenure_named": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::next_version": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::put_landed": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::an_unmoved_item_settles_nothing": "verification/verus/witness_record/laws.rs",
@@ -35,6 +37,40 @@
     "proof::laws::reaches": "verification/verus/witness_record/laws.rs"
   },
   "controls": {
+    "tenure_ignores_database": {
+      "defect": "A tenure covers another database in the same domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "proven == requested && same_domain",
+          "replace": "same_domain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "tenure_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_ignores_domain": {
+      "defect": "A tenure follows a database into another storage domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "proven == requested && same_domain",
+          "replace": "proven == requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "tenure_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_renewal_ends_the_grant": {
       "defect": "a renewal ends the grant at once",
       "mutate": [

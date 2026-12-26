@@ -894,3 +894,12 @@ async fn the_source_lineage_opens_only_behind_a_settled_fence_on_a_live_bucket()
     assert_eq!(authority.source_lineage(&bucket(1), round_at(150)).await.unwrap(), lineages.key(founder).await.unwrap());
     assert!(authority.source_lineage(&bucket(1), round_at(500)).await.is_err(), "an expired reader grant opens nothing");
 }
+
+#[test]
+fn tenure_needs_the_entire_database_id_in_its_own_domain() {
+    use super::record_step::tenure_named;
+    let database = (1u128 << 100) | 9;
+    assert!(tenure_named(true, database, database));
+    assert!(!tenure_named(false, database, database));
+    assert!(!tenure_named(true, database, 9));
+}

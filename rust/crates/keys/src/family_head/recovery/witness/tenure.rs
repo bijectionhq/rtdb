@@ -22,7 +22,7 @@ use rtdb_crypto::{PublicKey, SignatureAlgorithm, Signer};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{RecoveryWitness, authority::WriterTenures};
+use super::{RecoveryWitness, authority::WriterTenures, record_step};
 use crate::{
     StorageDomain,
     errors::KEY_HOME,
@@ -67,7 +67,9 @@ impl KeeperTenures {
     ) -> Result<logkeeper_contract::Tenure> {
         let tenure = proven
             .ok_or_else(|| fault("Writer tenure evidence does not verify under the source Cell's trust anchors"))?;
-        if tenure.db.pool.domain.as_str() != domain || tenure.db.db.0 != database.as_u128() {
+        if !record_step::tenure_named(
+            tenure.db.pool.domain.as_str() == domain, tenure.db.db.0, database.as_u128(),
+        ) {
             return Err(fault("Writer tenure evidence names another database"));
         }
         if !tenure.holds(Lsn(through)) {
@@ -89,7 +91,7 @@ impl WriterTenures for KeeperTenures {
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "No writer tenure is recorded for the certified cut"))?;
         let evidence = TenureEvidence::decode(&bytes).ok_or_else(|| fault("Recorded writer tenure evidence does not decode"))?;
         let proven = self.kept(&bucket.domain, bucket.database, through, &evidence)?;
-        let end = proven.through.0.checked_add(1).ok_or_else(|| fault("A writer tenure reaches no end"))?;
+        let end = rtdb_value::counter::next_u64(proven.through.0, || fault("A writer tenure reaches no end"))?;
         Ok(Tenure {
             domain: StorageDomain::new(bucket.domain.as_str())?,
             database: bucket.database,
