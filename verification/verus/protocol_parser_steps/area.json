@@ -126,7 +126,7 @@
     "proof::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
-    "proof::sql_step::negate_i64_literal": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::signed_i64_literal": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::mixes_byte_kind_masks": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::in_list_uses_subquery": "rust/crates/sql/src/sql_step.rs",
@@ -1744,14 +1744,31 @@
       "mutate": [
         {
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "        Some(-value)\n    }",
-          "replace": "        Some(value)\n    }"
+          "find": "Some((-value) as i64)",
+          "replace": "Some(value as i64)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/sql/src/sql_step.rs",
-          "function": "negate_i64_literal",
+          "function": "signed_i64_literal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_signed_literal_loses_min": {
+      "defect": "Reject the one extra magnitude representable with a minus sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "value > -(i64::MIN as i128)",
+          "replace": "value >= -(i64::MIN as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "signed_i64_literal",
           "category": "postcondition not satisfied"
         }
       ]

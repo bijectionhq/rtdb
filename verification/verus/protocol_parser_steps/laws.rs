@@ -112,7 +112,11 @@ fn flight_sql_ticket_and_slice_guards_hold(
 /// parameter indices, and enforce window inheritance constraints.
 fn sql_planner_type_and_window_guards_hold(precision: u64, scale: i64, arg_count: usize) {
     let zero_param = sql_step::parameter_one_based_to_zero_based(Some(0));
-    let neg_min = sql_step::negate_i64_literal(i64::MIN);
+    let neg_min = sql_step::signed_i64_literal(i64::MIN as i128, true);
+    let minimum = sql_step::signed_i64_literal(-(i64::MIN as i128), true);
+    let too_large = sql_step::signed_i64_literal(-(i64::MIN as i128), false);
+    assert(minimum == Some(i64::MIN));
+    assert(too_large is None);
     let bad_temporal = sql_step::temporal_precision_unit(Some(10));
     let bad_overlaps = sql_step::overlaps_arity_valid(1);
     let derived_part = sql_step::derived_window_valid(true, false, false, false);

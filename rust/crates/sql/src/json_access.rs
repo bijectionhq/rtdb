@@ -76,7 +76,7 @@ fn integer(expression: &ast::Expr) -> Result<Option<i64>> {
         }
         return integer(expr)?
             .map(|value| {
-                crate::sql_step::negate_i64_literal(value)
+                crate::sql_step::signed_i64_literal(i128::from(value), true)
                     .ok_or_else(|| crate::bind::error("Integer literal exceeds signed 64 bits"))
             })
             .transpose();

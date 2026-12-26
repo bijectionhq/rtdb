@@ -920,7 +920,7 @@ impl ExpressionBinder<'_, '_> {
             Expr::Literal(Value::F64(value)) => PercentileFraction::Literal(*value),
             Expr::Unary { op: UnaryOp::Negate, expr } => match expr.as_ref() {
                 Expr::Literal(Value::I64(value)) => PercentileFraction::Integer(
-                    value.checked_neg().ok_or_else(|| error("Percentile fraction integer overflow"))?,
+                    sql_step::signed_i64_literal(i128::from(*value), true).ok_or_else(|| error("Percentile fraction integer overflow"))?,
                 ),
                 Expr::Literal(Value::F64(value)) => PercentileFraction::Literal(-value),
                 _ => return Err(error("Percentile fraction must be numeric")),
@@ -1447,7 +1447,7 @@ fn arithmetic_operands(left: Expr, right: Expr) -> Result<(Expr, Expr)> {
 
 fn negated(expr: Expr) -> Result<Expr> {
     Ok(match expr {
-        Expr::Literal(Value::I64(value)) => match sql_step::negate_i64_literal(value) {
+        Expr::Literal(Value::I64(value)) => match sql_step::signed_i64_literal(i128::from(value), true) {
             Some(neg) => Expr::Literal(Value::I64(neg)),
             None => Expr::unary_operator(UnaryOp::Negate, Expr::Literal(Value::I64(value)))?,
         },
@@ -1692,8 +1692,7 @@ fn regexp_replace_literal(expr: &ast::Expr, index: usize, arity: usize) -> Resul
 fn parse_signed_i64_literal(expr: &ast::Expr, negative: bool) -> Option<i64> {
     let ast::ExprKind::Literal(ast::Literal::Number(number)) = &expr.kind else { return None };
     let value = number.parse::<i128>().ok()?;
-    let signed = if negative { value.checked_neg()? } else { value };
-    i64::try_from(signed).ok()
+    sql_step::signed_i64_literal(value, negative)
 }
 
 fn nullif(args: Vec<Expr>) -> Result<Expr> {

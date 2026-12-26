@@ -51284,7 +51284,7 @@
         "rtdb_sql::sql_step::interval_precision_allowed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::lead_lag_arity_verdict": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::mixes_byte_kind_masks": "rust/crates/sql/src/sql_step.rs",
-        "rtdb_sql::sql_step::negate_i64_literal": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::signed_i64_literal": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::overlaps_arity_valid": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::prepare_child_is_nested": "rust/crates/sql/src/sql_step.rs",
@@ -51518,10 +51518,16 @@
           "replace": "            || false"
         },
         "sql_negate_i64_no_negation": {
-          "function": "rtdb_sql::sql_step::negate_i64_literal",
+          "function": "rtdb_sql::sql_step::signed_i64_literal",
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "        Some(-value)\n    }",
-          "replace": "        Some(value)\n    }"
+          "find": "Some((-value) as i64)",
+          "replace": "Some(value as i64)"
+        },
+        "sql_signed_literal_loses_min": {
+          "function": "rtdb_sql::sql_step::signed_i64_literal",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "value > -(i64::MIN as i128)",
+          "replace": "value >= -(i64::MIN as i128)"
         },
         "sql_overlaps_allows_one": {
           "function": "rtdb_sql::sql_step::overlaps_arity_valid",

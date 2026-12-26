@@ -118,6 +118,13 @@ fn scalar_grammar_checks_arity_and_precision_boundaries() {
         assert_eq!(accepts_arity(RegexpReplace, count), (3..=6).contains(&count));
         assert_eq!(accepts_arity(Nonempty, count), count > 0);
     }
+    let boundary = 1i128 << 63;
+    assert_eq!(signed_i64_literal(boundary, true), Some(i64::MIN));
+    assert_eq!(signed_i64_literal(boundary, false), None);
+    assert_eq!(signed_i64_literal(-boundary, true), None);
+    assert_eq!(signed_i64_literal(-boundary, false), Some(i64::MIN));
+    assert_eq!(signed_i64_literal(i128::MIN, true), None);
+    assert_eq!(signed_i64_literal(i128::MAX, false), None);
     assert_eq!(decimal_cast(Some(u64::MAX), Some(-1)), DecimalCast::NegativeScale);
     assert_eq!(decimal_cast(Some(u64::MAX), None), DecimalCast::UnsupportedPrecision(u64::MAX));
     assert_eq!(decimal_cast(Some(64), Some(0)), DecimalCast::Accepted(Some(64)));
@@ -330,16 +337,25 @@ pub(crate) fn arithmetic_needs_real_widening(
     (left_real && right_int) || (left_int && right_real)
 }
 
-/// Negates an `i64` SQL integer literal without overflowing `i64::MIN`.
+/// Apply the sign before narrowing so the magnitude of i64::MIN is legal only under minus.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(neg) ==> (value != i64::MIN && neg as int == -(value as int)),
-    out is None <==> value == i64::MIN,
+    out matches Some(n) ==> n as int == if negative { -(value as int) } else { value as int },
+    out is None <==> (if negative {
+        value < -(i64::MAX as int) || value > -(i64::MIN as int)
+    } else {
+        value < i64::MIN as int || value > i64::MAX as int
+    }),
 ))]
-pub(crate) fn negate_i64_literal(value: i64) -> Option<i64> {
-    if value == i64::MIN {
+pub(crate) fn signed_i64_literal(value: i128, negative: bool) -> Option<i64> {
+    if negative {
+        if value < -(i64::MAX as i128) || value > -(i64::MIN as i128) {
+            return None;
+        }
+        Some((-value) as i64)
+    } else if value < i64::MIN as i128 || value > i64::MAX as i128 {
         None
     } else {
-        Some(-value)
+        Some(value as i64)
     }
 }
 
