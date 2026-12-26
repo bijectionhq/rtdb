@@ -800,6 +800,11 @@ fn shrink<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
             Ok(()) => final(books).seen().len() == old(books).seen().len() + counters(*level),
             Err(why) => rolled_back(*level, bytes, why, final(books).seen().len() - old(books).seen().len()),
         },
+        level.up is Prepaid ==> (
+            final(books).sheet().beside[level.depth as int] == old(books).sheet().beside[level.depth as int]
+            || out is Ok && final(books).sheet().beside[level.depth as int]
+                == old(books).sheet().beside[level.depth as int] + bytes
+        ),
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int]
             == old(books).sheet().held[level.depth as int] + if out is Ok { bytes as int } else { 0 },
@@ -855,6 +860,11 @@ pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     ensures
         above(*level) is None ==> stepped(*old(books), *final(books),
             holds_more(old(books).sheet(), level.depth as int, -(bytes as int))),
+        level.up is Prepaid ==> {
+            let paid = old(books).sheet().beside[level.depth as int];
+            let left = final(books).sheet().beside[level.depth as int];
+            left == paid || final(books).sheet().held[level.depth as int] <= left < paid
+        },
         counters(*level) > 0 ==> final(books).seen().len() == old(books).seen().len() + counters(*level),
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int] - bytes,

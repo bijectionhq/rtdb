@@ -1,5 +1,5 @@
 {
-  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. A third holder retains its full charge across the entire recorded sequence of two other holders' claims, transfers and returns. Its release restores the original balance in every ordinary and shared ancestor. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
+  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. A third holder retains its full charge across the entire recorded sequence of two other holders' claims, transfers and returns. Its release restores the original balance in every ordinary and shared ancestor. A prepaid claim and return move the payer and its lease by the same amount, preserving the funding of remaining holders. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/memory/kinds.rs"
@@ -34,9 +34,44 @@
     "proof::laws::retained_along_path": "verification/verus/budget_level/laws.rs",
     "proof::laws::live_across_uses": "verification/verus/budget_level/laws.rs",
     "proof::laws::overlapping_claims": "verification/verus/budget_level/laws.rs",
+    "proof::laws::prepaid_round_trip": "verification/verus/budget_level/laws.rs",
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_partial_return_reclaims_the_other_holders_funding": {
+      "defect": "A settled region returns its entire grant when another reservation is still live.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "let left = before - bytes;",
+          "replace": "let left = 0usize;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "give_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_prepaid_holder_returns_nothing": {
+      "defect": "A grant holder reports a completed round trip while retaining the whole charge.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "if charged { give_at(level, &mut books, request); }",
+          "replace": "if charged { give_at(level, &mut books, 0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "prepaid_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_last_holder_leaves_its_charge": {
       "defect": "The third holder gives back zero at the end of the other holders' activity, leaving the ancestors overcharged.",
       "mutate": [

@@ -414,4 +414,34 @@ fn live_across_uses<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     (books, admitted)
 }
 
+/// A competing claim can be refused, charged against an existing grant, or funded by its payer.
+/// On return the payer may reclaim unused slack, but never the funding for another live holder.
+fn prepaid_round_trip<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, payer: &Level<C, T, E, L>, books: B, request: usize,
+) -> (out: (B, bool))
+    requires
+        level.up is Prepaid, above(*level) == Some(*payer), stands(*level, books.sheet()),
+    ensures
+        stands(*level, out.0.sheet()),
+        out.0.sheet().held[level.depth as int] == books.sheet().held[level.depth as int],
+        out.0.sheet().held[payer.depth as int] - books.sheet().held[payer.depth as int]
+            == out.0.sheet().beside[level.depth as int] - books.sheet().beside[level.depth as int],
+        !out.1 ==> out.0.sheet().held[payer.depth as int] == books.sheet().held[payer.depth as int],
+        out.0.sheet().held[payer.depth as int] <= books.sheet().held[payer.depth as int] + request,
+        out.0.sheet().beside[level.depth as int] < books.sheet().beside[level.depth as int]
+            ==> out.0.sheet().beside[level.depth as int] >= books.sheet().held[level.depth as int],
+{
+    let ghost start = books.sheet();
+    let mut books = books;
+    let charged = take_at(level, &mut books, request).is_ok();
+    if charged { give_at(level, &mut books, request); }
+    proof {
+        let last = books.sheet();
+        assert(part(start, payer.depth as int) == start.beside[level.depth as int]);
+        assert(part(last, payer.depth as int) == last.beside[level.depth as int]);
+        assert(last.others == start.others);
+    }
+    (books, charged)
+}
+
 }
