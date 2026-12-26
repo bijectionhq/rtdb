@@ -853,4 +853,117 @@ theorem receipt_barrier {base finalImage : Image} {change : Nat → Edit}
 
 end FamilyJournal
 
+
+namespace WriterRecovery
+
+/-- A fence denotes all authenticated suspension fields, including its writer,
+key and sealed cut. A receipt denotes all fields except the lift's own order
+key. Distinct retry keys can repeat a lift without replacing it. -/
+inductive Mode where
+  | serving
+  | held (fence : Nat)
+  | lifted (fence receipt : Nat)
+  deriving DecidableEq
+
+structure Register where
+  epoch : Nat
+  through : Nat
+  mode : Mode
+  deriving DecidableEq
+
+inductive Decision where
+  | suspend (epoch position fence : Nat)
+  | resume (epoch position fence receipt : Nat)
+  | keep (epoch fence : Nat)
+  | rewind (epoch marker fence : Nat)
+
+def step (r : Register) (d : Decision) : Option Register :=
+  match d with
+  | .suspend e p f =>
+    match r.mode with
+    | .held _ => none
+    | .serving | .lifted _ _ =>
+      if e = r.epoch ∧ r.through ≤ p then some ⟨e, p, .held f⟩ else none
+  | .resume e p f a =>
+    if r.mode = .held f ∧ e = r.epoch ∧ r.through ≤ p then some ⟨e + 1, p, .lifted f a⟩
+    else if r = ⟨e + 1, p, .lifted f a⟩ then some r else none
+  | .keep e f => if r.epoch = e ∧ r.mode = .held f then some r else none
+  | .rewind e p f =>
+    if r.epoch = e ∧ r.mode = .held f ∧ r.through < p then some ⟨e + 1, p, .serving⟩ else none
+
+structure Entry where
+  key : Nat
+  outcome : Decision
+
+abbrev Ledger := Nat → Option Decision
+
+/-- The order comes from the authenticated journal. The retained retry map
+may enumerate entries in any order. -/
+def reopen (saved : Ledger) (r : Register) : List Nat → Option Register
+  | [] => some r
+  | k :: ks => do
+    let d ← saved k
+    let next ← step r d
+    reopen saved next ks
+
+inductive Published : Register → List Entry → Register → Prop
+  | nil (r : Register) : Published r [] r
+  | cons {r next last : Register} {e : Entry} {es : List Entry} :
+      step r e.outcome = some next → Published next es last → Published r (e :: es) last
+
+/-- Exact coverage of the journal by the saved answers is sufficient for
+recovery to reproduce every intermediate transition and the final standing. -/
+theorem reopen_published {r last : Register} {entries : List Entry} (saved : Ledger)
+    (committed : Published r entries last)
+    (covers : ∀ e ∈ entries, saved e.key = some e.outcome) :
+    reopen saved r (entries.map Entry.key) = some last := by
+  induction committed with
+  | nil => rfl
+  | @cons r next last e es accepted _ ih =>
+    have here := covers e (by simp)
+    have rest := ih (fun x hx => covers x (by simp [hx]))
+    simp [reopen, here, accepted, rest]
+
+/-- Conversely no reopening under the same evidence can invent a turn. -/
+theorem published_of_reopen {r last : Register} {entries : List Entry} (saved : Ledger)
+    (covers : ∀ e ∈ entries, saved e.key = some e.outcome)
+    (opened : reopen saved r (entries.map Entry.key) = some last) :
+    Published r entries last := by
+  induction entries generalizing r with
+  | nil =>
+    simp [reopen] at opened
+    subst last
+    exact .nil r
+  | cons e es ih =>
+    have here := covers e (by simp)
+    cases accepted : step r e.outcome with
+    | none => simp [reopen, here, accepted] at opened
+    | some next =>
+      exact .cons accepted (ih (r := next) (fun x hx => covers x (by simp [hx]))
+        (by simpa [reopen, here, accepted] using opened))
+
+theorem recovery_iff {r last : Register} {entries : List Entry} (saved : Ledger)
+    (covers : ∀ e ∈ entries, saved e.key = some e.outcome) :
+    reopen saved r (entries.map Entry.key) = some last ↔ Published r entries last :=
+  ⟨published_of_reopen saved covers, fun h => reopen_published saved h covers⟩
+
+theorem missing_refused (saved : Ledger) (r : Register) (k : Nat) (ks : List Nat)
+    (missing : saved k = none) : reopen saved r (k :: ks) = none := by
+  simp [reopen, missing]
+
+theorem alias_keeps_writer (e p f a : Nat) :
+    step ⟨e + 1, p, .lifted f a⟩ (.resume e p f a) = some ⟨e + 1, p, .lifted f a⟩ := by
+  simp [step]
+
+theorem rewind_retires_lift (e p f a : Nat) :
+    step ⟨e + 1, p, .serving⟩ (.resume e p f a) = none := by
+  simp [step]
+
+#print axioms recovery_iff
+#print axioms missing_refused
+#print axioms alias_keeps_writer
+#print axioms rewind_retires_lift
+
+end WriterRecovery
+
 end RTDB.Recovery.EmbeddedWal

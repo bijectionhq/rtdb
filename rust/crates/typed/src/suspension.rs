@@ -1,6 +1,8 @@
 //! Passive suspension register for a locally ordered database.
 //! A host retains its own evidence on the register and authenticates administrative orders.
 //! The register owns the epoch, fence, and identity of the only resume still replayable.
+pub mod recovery;
+
 use serde::{Deserialize, Serialize};
 
 pub trait Writer: Copy + Eq {
@@ -8,14 +10,14 @@ pub trait Writer: Copy + Eq {
     fn at_epoch(self, epoch: u64) -> Option<Self>;
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Standing<W, S, R> {
     writer: W,
     state: State<S, R>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum State<S, R> {
     Serving,
     Suspended(S),
@@ -109,7 +111,7 @@ mod tests {
     use super::*;
 
     #[derive(Copy, Clone, PartialEq, Eq, Debug)]
-    struct Epoch(u64);
+    pub(super) struct Epoch(pub(super) u64);
     impl Writer for Epoch {
         fn epoch(self) -> u64 { self.0 }
         fn at_epoch(self, epoch: u64) -> Option<Self> { Some(Self(epoch)) }

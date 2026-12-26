@@ -402,6 +402,14 @@ enum RegisterClass {
 -- A local register retains either its standing suspension or its last lift, never both.
 -- Only the same writer, suspension key and cut can replay a lift while that writer’s successor still serves.
 -- Failure to allocate a successor leaves the fence in force.
+-- A recoverable local register journals the keys of admitted suspension, lift and restore decisions in order.
+-- The authenticated publication binds their exact request and receipt bytes to that order.
+-- Recovery consumes each key once and rejects a missing, repeated, changed or unindexed decision.
+-- Starting at the original epoch, each fence belongs to the current writer and each lift consumes that fence at its recorded cut or later.
+-- Repeating the latest lift under a new key keeps its original receipt and writer.
+-- An unchanged restore keeps its suspension and a rewind under it advances to the immediate successor at a later marker.
+-- The replayed register must agree with the captured writer and exact standing receipt, or with the writer and position at retirement.
+-- The host checks its seals, custody and the retained native restore markers before serving any retry.
 value SuspensionId {
     -- The writer epoch and the retry key of the order that began the suspension, and who sent it.
     -- A caller of a hosted cell resumes only a suspension that it began itself, because the epoch and the key are told to every member of the audience.

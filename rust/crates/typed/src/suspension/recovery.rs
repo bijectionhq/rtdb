@@ -1,0 +1,155 @@
+//! Rebuild a local writer from the decisions that the host owes on retry.
+//! The journal indexes the host's immutable request/reply pairs. It stores no
+//! second copy of their evidence. This is a consistency check inside an
+//! authenticated image, never an authority to open one.
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
+
+use super::{Standing, State, Writer};
+
+type Key = [u8; 32];
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Journal {
+    order: Vec<Key>,
+    commitment: [u8; 32],
+}
+
+fn extend(previous: [u8; 32], key: Key, evidence: &[u8]) -> [u8; 32] {
+    Sha256::new_with_prefix(b"rtdb/local-writer-decision/v1\0")
+        .chain_update(previous).chain_update(key).chain_update(evidence).finalize().into()
+}
+
+impl Journal {
+    /// Called once per newly admitted retry key, including a new key lifting
+    /// the same fence. The enclosing family turn publishes both values.
+    pub fn record(&mut self, key: Key, evidence: &[u8]) {
+        self.commitment = extend(self.commitment, key, evidence);
+        self.order.push(key);
+    }
+
+    /// The map must contain exactly the indexed receipts. A missing, extra,
+    /// duplicated, reordered or rebound decision invalidates the image.
+    pub fn ordered<T>(&self, mut records: BTreeMap<Key, T>, evidence: impl Fn(&T) -> Option<Vec<u8>>) -> Option<Vec<T>> {
+        if records.len() != self.order.len() { return None; }
+        let mut commitment = [0; 32];
+        let mut ordered = Vec::with_capacity(records.len());
+        for key in &self.order {
+            let record = records.remove(key)?;
+            commitment = extend(commitment, *key, &evidence(&record)?);
+            ordered.push(record);
+        }
+        (commitment == self.commitment).then_some(ordered)
+    }
+}
+
+/// One member's reconstruction. Only the last accepted transition can
+/// describe the standing register. Earlier receipts still bind their keys.
+pub struct Recovery<W, S, R> {
+    register: Standing<W, S, R>,
+    through: u64,
+    lifted: Option<(W, S)>,
+}
+
+impl<W: Writer, S: Clone + Eq, R: Eq> Recovery<W, S, R> {
+    pub fn begin(first: W) -> Self {
+        Self { register: Standing::serving(first), through: 0, lifted: None }
+    }
+
+    pub fn held(&self) -> Option<&S> { self.register.held() }
+
+    pub fn suspend(&mut self, writer: W, at: u64, fence: S) -> bool {
+        if at < self.through || self.register.suspend(writer, fence).is_err() { return false; }
+        self.through = at;
+        self.lifted = None;
+        true
+    }
+
+    /// An alias can repeat the most recent Resume with its own order key.
+    /// It cannot replace that receipt or advance the writer again.
+    pub fn resume(
+        &mut self, writer: W, fence: &S, next: W, at: u64, receipt: R,
+        same_lift: impl FnOnce(&R, &R) -> bool,
+    ) -> bool {
+        if let State::Resumed(original) = &self.register.state {
+            return self.through == at && self.register.writer == next
+                && self.lifted.as_ref().is_some_and(|(w, s)| *w == writer && s == fence)
+                && same_lift(original, &receipt);
+        }
+        if self.register.writer != writer || self.register.held() != Some(fence)
+            || at < self.through || self.register.successor() != Ok(next)
+        { return false; }
+        self.lifted = Some((writer, fence.clone()));
+        self.register = Standing { writer: next, state: State::Resumed(receipt) };
+        self.through = at;
+        true
+    }
+
+    /// The unchanged order leaves its writer suspended. A rewind installs
+    /// the immediate successor and retires the old suspension and lift.
+    pub fn restore(&mut self, writer: W, fence: &S, rewind: Option<(W, u64)>) -> bool {
+        if self.register.writer != writer || self.register.held() != Some(fence) { return false; }
+        if let Some((next, marker)) = rewind {
+            if marker <= self.through || self.register.successor() != Ok(next) { return false; }
+            self.register = Standing::serving(next);
+            self.through = marker;
+        }
+        true
+    }
+
+    pub fn matches(&self, claimed: &Standing<W, S, R>, head: u64) -> bool {
+        self.through <= head && &self.register == claimed
+    }
+
+    pub fn ended(&self, last: W, end: u64) -> bool {
+        self.through <= end && self.register.writer == last
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::suspension::tests::Epoch;
+
+    #[test]
+    fn only_the_complete_original_image_replays() {
+        let mut history = Journal::default();
+        history.record([3; 32], b"first");
+        history.record([1; 32], b"second");
+        let records = || BTreeMap::from([([1; 32], "second"), ([3; 32], "first")]);
+        let encode = |s: &&str| Some(s.as_bytes().to_vec());
+        assert_eq!(history.ordered(records(), encode), Some(vec!["first", "second"]));
+        let mut missing = records();
+        missing.remove(&[3; 32]);
+        assert!(history.ordered(missing, encode).is_none());
+        let mut swapped = records();
+        swapped.insert([3; 32], "another fence");
+        assert!(history.ordered(swapped, encode).is_none());
+        history.order.reverse();
+        assert!(history.ordered(records(), encode).is_none());
+    }
+
+    #[test]
+    fn recovery_preserves_the_original_lift_and_requires_the_live_fence() {
+        let mut turn = Recovery::begin(Epoch(1));
+        assert!(turn.suspend(Epoch(1), 5, 15));
+        assert!(!turn.restore(Epoch(1), &16, None));
+        assert!(turn.restore(Epoch(1), &15, None));
+        assert!(!turn.resume(Epoch(1), &15, Epoch(3), 5, 10, |_, _| false));
+        assert!(turn.resume(Epoch(1), &15, Epoch(2), 5, 10, |_, _| false));
+        assert!(!turn.resume(Epoch(1), &17, Epoch(2), 5, 11, |_, _| true));
+        assert!(turn.resume(Epoch(1), &15, Epoch(2), 5, 11, |a, b| (*a, *b) == (10, 11)));
+        let lifted = Standing { writer: Epoch(2), state: State::Resumed(10) };
+        assert!(turn.matches(&lifted, 5));
+        assert!(!turn.matches(&Standing::serving(Epoch(2)), 5));
+        assert!(!turn.suspend(Epoch(2), 4, 17));
+        assert!(turn.suspend(Epoch(2), 5, 17));
+        assert!(!turn.resume(Epoch(1), &15, Epoch(2), 5, 12, |_, _| true));
+        assert!(turn.restore(Epoch(2), &17, Some((Epoch(3), 6))));
+        assert!(turn.matches(&Standing::serving(Epoch(3)), 6));
+        assert!(!turn.ended(Epoch(3), 5));
+    }
+}
