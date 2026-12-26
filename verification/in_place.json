@@ -36320,6 +36320,7 @@
         "rtdb_keys::family_head::recovery::cell::cell_step::cut_retained": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::cut_settled": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::digest_blank": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+        "rtdb_keys::family_head::recovery::cell::cell_step::regional_generation": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::exposure_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::image_admitted": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::installation_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
@@ -36513,6 +36514,18 @@
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs"
       },
       "controls": {
+        "regional_open_cross_number": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::regional_generation",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "requested.0 == right.0 && requested.1 == right.1",
+          "replace": "requested.0 == right.0"
+        },
+        "regional_open_cross_database": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::regional_generation",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "requested.0 == left.0 && requested.1 == left.1",
+          "replace": "requested.1 == left.1"
+        },
         "a_bucket_is_used_at_its_expiry": {
           "function": "rtdb_keys::family_head::recovery::bucket_step::admission",
           "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",

@@ -924,3 +924,14 @@ fn exposure_requires_a_named_replacement_in_the_fenced_cell_and_region() {
     assert!(!exposure_bound(true, 0, true));
     assert!(!exposure_bound(true, 1, false));
 }
+
+#[test]
+fn regional_open_cannot_splice_database_and_generation_or_name_escrow() {
+    use super::cell::cell_step::regional_generation;
+    let listed = |key| regional_generation(key, (7, 1), (8, 2));
+    assert!(listed((7, 1)));
+    assert!(listed((8, 2)));
+    assert!(!listed((7, 2)));
+    assert!(!listed((8, 1)));
+    assert!(!regional_generation((7, 3), (7, 1), (7, 2)));
+}

@@ -18,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cell_step::regional_generation": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::cell_step::exposure_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::uri_step::scan_byte": "rust/crates/value/src/uri/uri_step.rs",
     "proof::uri_step::scheme_byte": "rust/crates/value/src/uri/uri_step.rs",
@@ -101,6 +102,40 @@
     "proof::family_subjects_step::member_served": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs"
   },
   "controls": {
+    "regional_open_cross_number": {
+      "defect": "Any generation of the second database opens the regional key.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "requested.0 == right.0 && requested.1 == right.1",
+          "replace": "requested.0 == right.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "regional_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "regional_open_cross_database": {
+      "defect": "A matching number in a different database opens the first regional key.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "requested.0 == left.0 && requested.1 == left.1",
+          "replace": "requested.1 == left.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "regional_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "recovery_exposure_unlisted_region": {
       "defect": "Exposes the replacement through a region absent from the certified bucket.",
       "mutate": [

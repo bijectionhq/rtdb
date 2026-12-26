@@ -238,3 +238,12 @@ pub(crate) fn birth_bound(at_cut: bool, same_certificate: bool, birth: Birth) ->
 pub(crate) fn exposure_bound(same_cell: bool, replacement: u128, listed: bool) -> bool {
     same_cell && replacement != 0 && listed
 }
+
+/// A regional open must name both coordinates of one and the same listed generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (requested == left || requested == right),
+))]
+pub(crate) fn regional_generation(requested: (u128, u64), left: (u128, u64), right: (u128, u64)) -> bool {
+    (requested.0 == left.0 && requested.1 == left.1)
+        || (requested.0 == right.0 && requested.1 == right.1)
+}

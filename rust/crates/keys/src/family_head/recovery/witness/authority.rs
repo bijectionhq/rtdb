@@ -136,7 +136,9 @@ fn require_domain(domain: &StorageDomain, bucket: &Bucket) -> Result<()> {
 /// The generation and exact binding of `bucket`'s key from one of its two regional generations, never its escrow.
 fn bucket_key(domain: &StorageDomain, bucket: &Bucket, generation: Generation) -> Result<(crate::names::KeyName, Vec<u8>)> {
     require_domain(domain, bucket)?;
-    if !bucket.regional_keys.iter().any(|key| key.generation == generation) {
+    let [left, right] = &bucket.regional_keys;
+    let coordinates = |key: Generation| (key.database.as_u128(), key.number);
+    if !cell_step::regional_generation(coordinates(generation), coordinates(left.generation), coordinates(right.generation)) {
         return Err(invalid_bucket());
     }
     Ok((super::super::buckets::generation_name(generation), canonical(BUCKET_KEY, bucket)?))
