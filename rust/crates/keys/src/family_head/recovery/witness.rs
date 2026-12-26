@@ -197,7 +197,7 @@ enum Settled {
 }
 
 /// Compare-and-put whose ambiguous outcome is settled by an exact read: the next version holding these exact bytes
-/// is this put, an unchanged version is still unknown, and any other state is a later writer's.
+/// confirms the put. Any other readback leaves the original failure unresolved.
 async fn compare_and_put(
     registers: &dyn WitnessRegisters, key: &WitnessKey, observed: Option<NonZeroU64>, value: &[u8],
 ) -> Result<Settled> {
@@ -211,11 +211,10 @@ async fn compare_and_put(
         Ok(Put::Refused) => Ok(Settled::Superseded),
         Err(error) => {
             // A register that cannot be read settles nothing, so the outcome of the put stays unknown.
-            let landed = match registers.get(key).await {
-                Ok(read) => put_landed(next, read.map(|current| (current.version.get(), current.value == value))),
-                Err(_) => false,
+            let Ok(read) = registers.get(key).await else {
+                return Err(error.with_prior_use_unknown());
             };
-            if landed {
+            if put_landed(next, read.map(|current| (current.version.get(), current.value == value))) {
                 Ok(Settled::Applied)
             } else {
                 Err(error.with_prior_use_unknown())
@@ -1245,6 +1244,18 @@ impl ExposureSlot {
     fn names(&self, replacement: Uuid) -> Option<bool> {
         self.named.as_ref().map(|named| named.replacement == replacement)
     }
+
+    fn exposure_predecessor(&self, record: &ExposureRecord) -> Result<Option<HeadIdentity>> {
+        let given_up = self.given_up.contains(&record.replacement);
+        match (exposure_slot::naming(self.names(record.replacement), given_up), &self.named) {
+            (Naming::Take, _) => Ok(None),
+            (Naming::Stands, Some(named)) if record_step::same_exposure(
+                named.cut == record.cut, named.region == record.region, named.fence == record.fence,
+            ) => Ok(Some(named.observed_family)),
+            _ if given_up => Err(fault("This replacement was given up, because nothing can be born under its id")),
+            _ => Err(fault("Another replacement or cut is registered for this loss and source database")),
+        }
+    }
 }
 
 /// The exposure of a source's image to one replacement.
@@ -1264,16 +1275,11 @@ impl RecoveryWitness {
         let key = WitnessKey::exposure(&record.fence.loss.source_cell, record.fence.loss.operation, record.cut.bucket.database);
         update(self.registers(), &key, |slot: Option<ExposureSlot>| {
             let slot = slot.unwrap_or_default();
-            let given_up = slot.given_up.contains(&record.replacement);
-            let named = match (exposure_slot::naming(slot.names(record.replacement), given_up), &slot.named) {
-                (Naming::Take, _) => return Ok(Step::Write(ExposureSlot { named: Some(record.clone()), ..slot }, ())),
-                (Naming::Stands, Some(named))
-                    if named.cut == record.cut && named.region == record.region && named.fence == record.fence => named,
-                _ if given_up => return Err(fault("This replacement was given up, because nothing can be born under its id")),
-                _ => return Err(fault("Another replacement or cut is registered for this loss and source database")),
+            let Some(held) = slot.exposure_predecessor(&record)? else {
+                return Ok(Step::Write(ExposureSlot { named: Some(record.clone()), ..slot }, ()));
             };
             match record_step::exposure_step(
-                named.observed_family == record.observed_family, named.observed_family.revision, record.observed_family.revision,
+                held == record.observed_family, held.revision, record.observed_family.revision,
             ) {
                 ExposureStep::Keep => Ok(Step::Done(())),
                 ExposureStep::Move => Ok(Step::Write(ExposureSlot { named: Some(record.clone()), ..slot }, ())),

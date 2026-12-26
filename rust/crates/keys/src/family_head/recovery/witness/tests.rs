@@ -521,6 +521,19 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
     let second = HeadIdentity { revision: 2, digest: [2; 32] };
     recovery.compare_and_advance(&family(), Some(first), second).await.unwrap();
     assert_eq!(authority.register_exposure(exposure(40, first)).await.unwrap(), Exposure::HeadChanged);
+    let retry = ExposureRecord {
+        cut: certified.clone(), region: region.region.clone(), fence: fence.clone(),
+        observed_family: second, replacement: Uuid::from_u128(40),
+    };
+    let mut other_fence = fence.clone();
+    other_fence.generation = NonZeroU64::new(fence.generation.get() + 1).unwrap();
+    for changed in [
+        ExposureRecord { cut: cut(1, 11), ..retry.clone() },
+        ExposureRecord { region: THIRD.into(), ..retry.clone() },
+        ExposureRecord { fence: other_fence, ..retry },
+    ] {
+        assert!(recovery.register_exposure_record(changed).await.is_err());
+    }
     assert_eq!(authority.register_exposure(exposure(40, second)).await.unwrap(), Exposure::Registered);
 
     // A delayed attempt passed the tip read before the newer registration.

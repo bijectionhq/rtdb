@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_different_value_confirms_the_put",
+    "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "find": "out == (read == Some((next, true)))",
+    "replace": "out == (read == Some((next, false)))",
+    "theorem": "link_put_landed"
+  },
+  {
+    "name": "a_retry_changes_the_fence",
+    "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "find": "out == (cut && region && fence)",
+    "replace": "out == (cut && region)",
+    "theorem": "link_same_exposure"
+  },
+  {
     "name": "a_cut_outside_the_tenure_is_certified",
     "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "find": "same_domain && proven == requested && holds",

@@ -167,6 +167,16 @@ theorem read_basis_keeps_every_committed_close (scanned suffix : Journal) {basis
 theorem unavailable_probe_withholds_basis (scanned : Journal) :
     readBasis scanned none = none := rfl
 
+def confirmsPut (next : Nat) (read : Option (Nat × Bool)) : Prop :=
+  read = some (next, true)
+
+theorem a_later_version_cannot_confirm_the_put (next version : Nat) (bytes : Bool)
+    (later : next < version) : ¬ confirmsPut next (some (version, bytes)) := by
+  simp [confirmsPut, Nat.ne_of_gt later]
+
+def sameExposure (cut region fence : Bool) : Prop :=
+  cut = true ∧ region = true ∧ fence = true
+
 /-- For one fixed loss, source, replacement and certified cut, the conditional
     exposure write compares the family identity against the actual held record. -/
 def registerExposure (held observed : Attempt) : Option Attempt :=
@@ -180,6 +190,12 @@ theorem exposure_cannot_regress (held observed : Attempt)
   · rename_i h
     exact h.resolve_right (Nat.not_lt.mpr delayed)
   · cases settled
+
+theorem an_exposure_retry_keeps_its_cut_region_and_fence (held observed : Attempt) (cut region fence : Bool)
+    (bound : sameExposure cut region fence) (settled : registerExposure held observed = some observed)
+    (delayed : observed.revision ≤ held.revision) :
+    cut = true ∧ region = true ∧ fence = true ∧ held = observed :=
+  ⟨bound.1, bound.2.1, bound.2.2, exposure_cannot_regress held observed settled delayed⟩
 
 theorem interrupted_tip_update :
     let close : Attempt := ⟨.close, 2, [7]⟩

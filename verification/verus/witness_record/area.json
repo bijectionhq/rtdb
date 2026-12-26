@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::record_step::same_exposure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::check_tenure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::the_keeper_end_is_exclusive_in_recovery": "verification/verus/witness_record/laws.rs",
     "proof::record_step::decided": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
@@ -49,6 +50,57 @@
     "proof::laws::an_acknowledgement_cannot_close_a_pending_preparation": "verification/verus/witness_record/laws.rs"
   },
   "controls": {
+    "exposure_changes_region": {
+      "defect": "A new region reuses the recorded exposure.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "fence && cut && region",
+          "replace": "fence && cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "same_exposure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exposure_changes_fence": {
+      "defect": "A different fence can move an existing exposure.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "fence && cut && region",
+          "replace": "cut && region"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "same_exposure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exposure_changes_cut": {
+      "defect": "A named replacement substitutes a different certified cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "fence && cut && region",
+          "replace": "fence && region"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "same_exposure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "family_starts_over_zero": {
       "defect": "A stored predecessor numbered zero can start a new family.",
       "mutate": [

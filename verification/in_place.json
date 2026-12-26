@@ -58509,6 +58509,7 @@
         "rust/crates/keys/src/keyrings/ggm/tiles.rs": 1
       },
       "required": {
+        "rtdb_keys::family_head::recovery::witness::record_step::same_exposure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::retired_floor::retirement_evidence": "rust/crates/keys/src/family_head/retired_floor.rs",
         "rtdb_keys::bucket::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::bucket_step::is_plain": "rust/crates/keys/src/bucket/bucket_step.rs",
@@ -58856,6 +58857,24 @@
         "rtdb_keys::service::service_step::same_service": "rust/crates/keys/src/service_step.rs"
       },
       "controls": {
+        "exposure_changes_region": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::same_exposure",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "fence && cut && region",
+          "replace": "fence && cut"
+        },
+        "exposure_changes_fence": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::same_exposure",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "fence && cut && region",
+          "replace": "cut && region"
+        },
+        "exposure_changes_cut": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::same_exposure",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "fence && cut && region",
+          "replace": "fence && region"
+        },
         "retirement_no_bound": {
           "function": "rtdb_keys::family_head::retired_floor::retirement_evidence",
           "file": "rust/crates/keys/src/family_head/retired_floor.rs",

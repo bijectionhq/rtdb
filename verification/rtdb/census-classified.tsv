@@ -19146,6 +19146,9 @@ rust/crates/keys/src/family_head/recovery/shipped.rs	into_cut	shell	Projects the
 rust/crates/keys/src/family_head/recovery/shipped.rs	into_parts	shell	Checks the retained certificate invariants at handoff and returns the cut and family identity.
 rust/crates/keys/src/family_head/recovery/shipped.rs	publish	shell	Coordinates create-only publication and both authenticated regional readbacks under the live cut checks.
 rust/crates/keys/src/family_head/recovery/shipped.rs	read_back	shell	Opens one regional certificate and compares its complete projected cut with the requested cut.
+rust/crates/keys/src/family_head/recovery/witness.rs	exposure_predecessor	shell	Translates naming and same_exposure into a vacant slot, the original family identity, or a refusal of a spent or mismatched replacement.
+rust/crates/keys/src/family_head/recovery/witness.rs	register_exposure_record	shell	Uses naming to bind the replacement and same_exposure to bind its cut, region and fence before applying exposure_step to the observed family.
+rust/crates/keys/src/family_head/recovery/witness.rs	compare_and_put	shell	Checks record_size_admitted and next_version, passes a successful readback to put_landed and preserves prior-use uncertainty on every unresolved write.
 rust/crates/keys/src/family_head/recovery/witness.rs	admit_loss	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	advance_family_tip	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	advance_floor	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
@@ -19204,6 +19207,7 @@ rust/crates/keys/src/family_head/recovery/witness.rs	update	shell	thin recovery 
 rust/crates/keys/src/family_head/recovery/witness.rs	view	shell	reads the record and the live buckets of a cell and copies them into a view; open callees: generation (this file), enrolled_cell (this file), live_buckets_of (this file)
 rust/crates/keys/src/family_head/recovery/witness.rs	writer_fenced	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	writer_loss_state	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	register_exposure	shell	Opens the witnessed grant, live bucket and floor through exposure_bound, fenced, admit_reader, check_live_bucket and cut_retained, then brackets registration with still_current on the same head.
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	bucket_key	shell	Passes the domain and generation through require_domain and regional_generation before encoding the binding.
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	closure_interval	shell	passes the call on
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	committed_state	shell	reads the state of the header or passes the call on; open callees: recovery_state (keys/src/family_head/recovery/family_state.rs)

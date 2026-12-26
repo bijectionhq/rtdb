@@ -244,6 +244,7 @@ pub fn header_layout(revision: u64, expected: u64) -> HeaderLayout {
 /// later strongly consistent read found it: its version, and whether it holds the bytes of the put. `None` stands for an
 /// absent item and for a read that failed too.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (read == Some((next, true)))))]
+// lean-link: witness_record = RTDB.Erase.FamilyHead.confirmsPut
 pub fn put_landed(next: u64, read: Option<(u64, bool)>) -> bool {
     match read {
         Some((version, same_bytes)) => version == next && same_bytes,
@@ -332,6 +333,13 @@ pub fn publication_step(lost: bool, latest: Option<u64>, next: u64) -> Publicati
         Some(latest) => if latest < next { PublicationStep::Publish } else { PublicationStep::Stale },
         None => PublicationStep::Publish,
     }
+}
+
+/// Only a retry for the already named replacement can reach this comparison.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cut && region && fence)))]
+// lean-link: witness_record = RTDB.Erase.FamilyHead.sameExposure
+pub fn same_exposure(cut: bool, region: bool, fence: bool) -> bool {
+    fence && cut && region
 }
 
 /// The step for a restore exposure over the registered one, as `exposed` says.

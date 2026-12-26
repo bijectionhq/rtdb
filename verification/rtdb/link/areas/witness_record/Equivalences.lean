@@ -13,6 +13,17 @@ namespace RTDB.Link.witness_record
 
 open RTDB.Erase.FamilyHead
 
+theorem link_put_landed (next : Nat) (read : Option (Nat × Bool)) :
+    put_landed next read ↔ confirmsPut next read := by
+  simp [put_landed, confirmsPut]
+
+theorem link_same_exposure (cut region fence : Bool) :
+    same_exposure cut region fence ↔ sameExposure cut region fence := by
+  simp [same_exposure, sameExposure, and_assoc]
+
+#print axioms link_put_landed
+#print axioms link_same_exposure
+
 theorem link_certifies_cut (sameDomain : Bool) (tenure : RTDB.System.RegionReturn.KeeperTenure)
     (requested cut : Nat) :
     certifies_cut sameDomain tenure.database requested (decide (tenure.base ≤ cut ∧ cut ≤ tenure.through)) ↔
