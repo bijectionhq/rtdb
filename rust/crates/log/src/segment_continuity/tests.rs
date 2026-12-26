@@ -329,3 +329,11 @@ fn cold_install_matches_every_planned_coordinate() {
     assert!(!matches_cold_install(&genesis, Lsn(1), last, &roll.next.predecessor, Lsn(0)));
     assert!(!matches_cold_install(&genesis, Lsn(1), last, &empty, Lsn(1)));
 }
+
+#[test]
+fn only_an_unsealed_genesis_can_precede_the_segment_base() {
+    assert!(super::carried::final_end(true, None, 1));
+    assert!(!super::carried::final_end(true, Some(0), 1));
+    assert!(super::carried::final_end(true, Some(1), 1));
+    assert!(!super::carried::final_end(false, None, 1));
+}

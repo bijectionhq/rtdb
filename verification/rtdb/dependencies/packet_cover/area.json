@@ -247,11 +247,47 @@
     "proof::clock_envelope::ClockEnvelope::observe": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::ClockEnvelope::fleet_bounds": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::ClockEnvelope::authenticated": "rust/crates/log/src/clock_envelope.rs",
+    "proof::carried::final_end": "rust/crates/log/src/segment_continuity/carried.rs",
+    "proof::carried::same_stream": "rust/crates/log/src/segment_continuity/carried.rs",
     "proof::carried::held_agrees": "rust/crates/log/src/segment_continuity/carried.rs",
     "proof::carried::carried_end": "rust/crates/log/src/segment_continuity/carried.rs",
     "proof::carried::carried_end_is_carried": "rust/crates/log/src/segment_continuity/carried.rs"
   },
   "controls": {
+    "loose_same_stream": {
+      "defect": "Carry a predecessor across a feed change.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "find": "    same_database && same_feed",
+          "replace": "    same_database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "function": "same_stream",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loose_final_end": {
+      "defect": "Accept a seal below the segment base.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "find": "Some(last) => last >= base,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "function": "final_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "opening_loses_last_frame": {
       "defect": "Refuse a request ending exactly at the final archived frame.",
       "mutate": [

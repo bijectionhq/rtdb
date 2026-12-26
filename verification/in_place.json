@@ -39922,6 +39922,8 @@
         "rtdb_log::seat_step::send_failure_mark": "rust/crates/log/src/seat_step.rs",
         "rtdb_log::seat_step::send_precheck": "rust/crates/log/src/seat_step.rs",
         "rtdb_log::segment_continuity::carried::carried_end": "rust/crates/log/src/segment_continuity/carried.rs",
+        "rtdb_log::segment_continuity::carried::final_end": "rust/crates/log/src/segment_continuity/carried.rs",
+        "rtdb_log::segment_continuity::carried::same_stream": "rust/crates/log/src/segment_continuity/carried.rs",
         "rtdb_log::segment_continuity::carried::held_agrees": "rust/crates/log/src/segment_continuity/carried.rs",
         "rtdb_log::segment_continuity::cold_install::same_plan": "rust/crates/log/src/segment_continuity/cold_install.rs",
         "rtdb_log::segment_log::authority::ObservedAuthority::judged": "rust/crates/log/src/segment_log/authority.rs",
@@ -40323,6 +40325,18 @@
           "file": "rust/crates/log/src/seat_step.rs",
           "find": "    if outgrows {\n        SendPrecheck::Outgrows",
           "replace": "    if false && outgrows {\n        SendPrecheck::Outgrows"
+        },
+        "segment_continuity_loose_final_end": {
+          "function": "rtdb_log::segment_continuity::carried::final_end",
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "find": "Some(last) => last >= base,",
+          "replace": "Some(_) => true,"
+        },
+        "segment_continuity_loose_same_stream": {
+          "function": "rtdb_log::segment_continuity::carried::same_stream",
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "find": "    same_database && same_feed",
+          "replace": "    same_database"
         },
         "segment_continuity_held_agrees_ignores_behind": {
           "function": "rtdb_log::segment_continuity::carried::held_agrees",

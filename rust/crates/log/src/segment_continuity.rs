@@ -50,7 +50,7 @@ impl SegmentContinuation for SegmentGenesis {
 
         // A live move changes the placement. Each writer binding is still
         // checked against its own pool below.
-        if !self.db.same_database(&prior.db) || self.feed_key != prior.feed_key {
+        if !carried::same_stream(self.db.same_database(&prior.db), self.feed_key == prior.feed_key) {
             return Err(OtherPredecessor);
         }
         let prior_header = prior.header();
@@ -92,7 +92,7 @@ impl SegmentContinuation for SegmentGenesis {
                     Some(seal) => VerifiedSeal::verify(prior, seal)?.end(),
                     None => BatchEnd::genesis(prior),
                 };
-                if reached != end || final_seal.is_some_and(|seal| seal.last < prior.base) {
+                if !carried::final_end(reached == end, final_seal.map(|seal| seal.last.0), prior.base.0) {
                     return Err(WrongEnd);
                 }
                 if fence.check_for(prior_id, prior.predecessor_end(), &prior.members, verifier).ok()

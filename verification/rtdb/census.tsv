@@ -2790,9 +2790,9 @@ rust/crates/log/src/seat/settlement.rs	rust/crates/log	kernel+test	7	0	1	0	0	0	0
 rust/crates/log/src/seat/turn.rs	rust/crates/log	kernel	23	17	0	0	0	0	0	0	0	6	17	0	seat_turn
 rust/crates/log/src/seat_step.rs	rust/crates/log	kernel	17	11	0	0	0	0	0	0	0	6	11	0	log_engine_steps
 rust/crates/log/src/segment_continuity.rs	rust/crates/log	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
-rust/crates/log/src/segment_continuity/carried.rs	rust/crates/log	kernel	4	2	0	0	0	0	0	0	0	2	2	0	packet_cover
+rust/crates/log/src/segment_continuity/carried.rs	rust/crates/log	kernel	6	4	0	0	0	0	0	0	0	2	4	0	packet_cover
 rust/crates/log/src/segment_continuity/cold_install.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	cold_install
-rust/crates/log/src/segment_continuity/tests.rs	rust/crates/log	test	24	0	0	0	0	0	0	0	24	0	0	0	-
+rust/crates/log/src/segment_continuity/tests.rs	rust/crates/log	test	25	0	0	0	0	0	0	0	25	0	0	0	-
 rust/crates/log/src/segment_log.rs	rust/crates/log	kernel+test	290	0	0	35	0	6	7	153	82	7	0	0	-
 rust/crates/log/src/segment_log/authority.rs	rust/crates/log	kernel	17	11	0	0	0	0	0	0	0	6	11	0	append_landing
 rust/crates/log/src/segment_log/charge.rs	rust/crates/log	kernel	9	8	1	0	0	0	0	0	0	0	9	0	codec;retained_watch_ack

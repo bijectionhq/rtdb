@@ -1118,14 +1118,14 @@ class ProtocolsShellTests(ShellCase):
 
     def test_roll_cannot_accept_an_unverified_or_differently_bound_final_seal(self):
         verify = "Some(seal) => VerifiedSeal::verify(prior, seal)?.end(),"
-        matches = "if reached != end || final_seal.is_some_and(|seal| seal.last < prior.base) {"
+        matches = "if !carried::final_end(reached == end, final_seal.map(|seal| seal.last.0), prior.base.0) {"
         self.check_rejected_replacements(
             "seal-evidence", "a roll must match the verified predecessor end and its chain digest",
             verify, ("Some(seal) => BatchEnd { segment: prior_id, last: seal.last, chain: seal.chain },",),
         )
         self.check_rejected_replacements(
             "seal-evidence", "a roll must match the verified predecessor end and its chain digest",
-            matches, (matches.replace("reached != end", "reached.last != end.last"),),
+            matches, (matches.replace("reached == end", "reached.last == end.last"), matches.replace("prior.base.0", "0"),),
         )
 
     def test_roll_and_park_require_their_own_authenticated_continuity_evidence(self):
@@ -1142,7 +1142,8 @@ class ProtocolsShellTests(ShellCase):
              ("|segment| carried.check(segment, verifier.now()))",)),
             ("a recovered fence uses the consistent segment and its own append limit", "Ok((end, chain, true)) => Ok((end, chain)),",
              ("Ok((end, chain, _)) => Ok((end, chain)),",)),
-            ("both continuity cases require the same database and feed", "!self.db.same_database(&prior.db) || ", ("",)),
+            ("both continuity cases require the same database and feed", "self.db.same_database(&prior.db), self.feed_key == prior.feed_key",
+             ("true, self.feed_key == prior.feed_key", "self.db.same_database(&prior.db), true")),
             ("a roll must use the named predecessor and its roster", "same_members: members == &prior.members,",
              ("same_members: true,",)),
             ("a roll must use the named predecessor and its roster", "names_prior: *id == prior_id && *base == prior.base,",
