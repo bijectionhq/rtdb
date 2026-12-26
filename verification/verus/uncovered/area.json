@@ -10,12 +10,22 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::wave_prefix": "verification/verus/uncovered/laws.rs",
     "proof::uncovered::admits_uncovered": "rust/crates/log/src/uncovered.rs",
     "proof::laws::an_admitted_version_is_within_the_limit": "verification/verus/uncovered/laws.rs",
     "proof::laws::an_old_observation_only_refuses_more": "verification/verus/uncovered/laws.rs",
     "proof::laws::a_covered_head_admits": "verification/verus/uncovered/laws.rs"
   },
   "controls": {
+    "saturating_wave_admits_overflow": {
+      "defect": "Admit an unrepresentable wave when the mathematical exposure bound still has room.",
+      "mutate": [
+        {"file": "rust/crates/log/src/uncovered.rs", "find": "        None => false,", "replace": "        None => covered == u64::MAX && ahead < limit,"}
+      ],
+      "expect": [
+        {"file": "rust/crates/log/src/uncovered.rs", "function": "admits_uncovered", "category": "postcondition not satisfied"}
+      ]
+    },
     "the_limit_is_exceeded_by_one": {
       "defect": "A loss costs one commit more than the cell allows.",
       "mutate": [

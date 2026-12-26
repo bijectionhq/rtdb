@@ -2823,7 +2823,7 @@ rust/crates/log/src/time.rs	rust/crates/log	kernel+test	79	0	0	15	0	1	1	36	24	2	
 rust/crates/log/src/time/deadline.rs	rust/crates/log	kernel	5	5	0	0	0	0	0	0	0	0	5	0	segment_collection
 rust/crates/log/src/time/time_step.rs	rust/crates/log	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c02_steps
 rust/crates/log/src/trim_basis.rs	rust/crates/log	kernel	6	0	0	3	0	2	0	1	0	0	0	0	-
-rust/crates/log/src/uncovered.rs	rust/crates/log	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
+rust/crates/log/src/uncovered.rs	rust/crates/log	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/log/src/unread.rs	rust/crates/log	kernel+test	41	0	0	1	0	0	0	28	7	5	0	0	-
 rust/crates/log/src/unread/accounting.rs	rust/crates/log	kernel	6	4	0	0	0	0	0	0	0	2	4	0	asked_history;loss_accounting;segment_account;uncovered_extent;uncovered_walk
 rust/crates/log/src/unread/asked.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	asked_history;segment_account;uncovered_extent;uncovered_walk

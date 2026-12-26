@@ -15,7 +15,6 @@ fn an_admitted_version_is_within_the_limit(head: u64, ahead: u64, covered: u64, 
 fn an_old_observation_only_refuses_more(head: u64, ahead: u64, seen: u64, covered: u64, limit: u64)
     requires
         seen <= covered,
-        head + ahead <= u64::MAX,
 {
     let old = admits_uncovered(head, ahead, seen, limit);
     let new = admits_uncovered(head, ahead, covered, limit);
@@ -29,6 +28,17 @@ fn a_covered_head_admits(head: u64, limit: u64)
 {
     let admitted = admits_uncovered(head, 0, head, limit);
     assert(admitted);
+}
+
+/// UNCOVERED-4: admission is a prefix even when the covered cut plus
+/// the loss budget exceeds the word limit.
+fn wave_prefix(head: u64, earlier: u64, ahead: u64, covered: u64, limit: u64)
+    requires earlier <= ahead,
+{
+    let later = admits_uncovered(head, ahead, covered, limit);
+    let first = admits_uncovered(head, earlier, covered, limit);
+    assert(later == (head + ahead <= u64::MAX && head + ahead + 1 <= covered + limit));
+    assert(later ==> first);
 }
 
 } // verus!

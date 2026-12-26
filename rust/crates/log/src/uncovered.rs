@@ -26,6 +26,7 @@ pub open spec fn admits(head: u64, ahead: u64, covered: u64, limit: u64) -> bool
 /// A cut that certifies nothing of a database covers what its birth inherited.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out ==> head + ahead <= u64::MAX,
         out ==> admits(head, ahead, covered, limit),
         head + ahead <= u64::MAX ==> out == admits(head, ahead, covered, limit),
 ))]
@@ -33,5 +34,19 @@ pub fn admits_uncovered(head: u64, ahead: u64, covered: u64, limit: u64) -> bool
     match head.checked_add(ahead) {
         Some(newest) => newest < covered || newest - covered < limit,
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_accumulated_head_must_fit_the_version_word() {
+        let last = u64::MAX;
+        assert!(admits_uncovered(last - 1, 1, last, 2));
+        assert!(!admits_uncovered(last - 1, 2, last, 2));
+        assert!(admits_uncovered(last - 2, 1, last - 2, 2));
+        assert!(!admits_uncovered(last - 2, 2, last - 2, 2));
     }
 }
