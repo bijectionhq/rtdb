@@ -6,23 +6,18 @@
 
 use rtdb_value::error::{Anomaly, Code, Result};
 
-use crate::row_failure::{self, Scope};
-
-fn failure_scope(failure: &Anomaly) -> Scope {
-    let listed = OF_A_ROW.iter().any(|code| code.name == failure.code.name);
-    row_failure::scope(&failure.kind, listed)
-}
+use crate::row_failure::{self, Scope, failure_scope};
 
 /// Whether `failure` says that an expression has no value for a row, and nothing of the query.
 pub fn is_of_a_row(failure: &Anomaly) -> bool {
-    matches!(failure_scope(failure), Scope::Row)
+    matches!(failure_scope(&failure.kind, failure.code.name, &NAMES), Scope::Row)
 }
 
 /// What an expression gave for a row: its value, or the failure of the row. A failure that stops the query is the outer error.
 pub fn of_a_row<T>(read: Result<T>) -> Result<Result<T>> {
     match read {
         Ok(value) => Ok(Ok(value)),
-        Err(failure) => row_failure::place_failure(failure_scope(&failure), failure),
+        Err(failure) => row_failure::place_failure(failure_scope(&failure.kind, failure.code.name, &NAMES), failure),
     }
 }
 
@@ -106,6 +101,31 @@ const OF_A_ROW: &[Code] = &[
     rtdb_value::errors::INVALID_GEOMETRY,
     crate::errors::UNSUPPORTED,
 ];
+
+/// Project the typed declarations once, without an allocation on a failing row.
+#[allow(clippy::indexing_slicing, reason = "Both arrays have the same compile-time length.")]
+const NAMES: [&str; OF_A_ROW.len()] = {
+    let mut names = [""; OF_A_ROW.len()];
+    let mut index = 0;
+    while index < OF_A_ROW.len() {
+        names[index] = OF_A_ROW[index].name;
+        index += 1;
+    }
+    names
+};
+
+#[cfg(test)]
+#[test]
+fn eligibility_requires_the_exact_name_and_kind_even_at_the_end_of_the_list() {
+    assert!(NAMES.iter().copied().eq(OF_A_ROW.iter().map(|code| code.name)));
+    let row = crate::errors::DIVISION_BY_ZERO;
+    let other = crate::errors::CAST_ERROR;
+    assert_eq!(failure_scope(&row.kind, row.name, &[]), Scope::Statement);
+    assert_eq!(failure_scope(&row.kind, row.name, &[other.name]), Scope::Statement);
+    assert_eq!(failure_scope(&row.kind, row.name, &[other.name, row.name]), Scope::Row);
+    assert_eq!(failure_scope(&crate::errors::CANCELLED.kind, row.name, &NAMES), Scope::Statement);
+    assert_eq!(failure_scope(&rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED.kind, row.name, &NAMES), Scope::Statement);
+}
 
 #[cfg(test)]
 #[test]

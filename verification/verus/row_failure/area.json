@@ -1,5 +1,5 @@
 {
-  "summary": "Only a listed, eligible kind can become a row error. A statement error travels unchanged through the outer Result, including cancellation and memory exhaustion even for a listed name. The caller supplies code membership and must propagate the outer result.",
+  "summary": "An exact name match anywhere in the supplied list and an eligible kind are both required for a row error. A statement error travels unchanged through the outer Result, including cancellation and memory exhaustion even for a listed name. The caller projects the list of declared codes to names and must propagate the outer result.",
   "caller_sources": [
     "rust/crates/lang/src/row_codes.rs"
   ],
@@ -8,10 +8,38 @@
   ],
   "required_functions": {
     "proof::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
+    "proof::row_failure::listed": "rust/crates/lang/src/row_failure.rs",
+    "proof::row_failure::failure_scope": "rust/crates/lang/src/row_failure.rs",
     "proof::row_failure::scope": "rust/crates/lang/src/row_failure.rs",
     "proof::row_failure::place_failure": "rust/crates/lang/src/row_failure.rs"
   },
   "controls": {
+    "miss_later_names": {
+      "defect": "Only the first listed error can be local to a row.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/row_failure.rs",
+        "find": "if codes[at] == name { return true; }",
+        "replace": "if codes[at] == name { return at == 0; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/row_failure.rs",
+        "function": "listed",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "any_listed_name_permits_a_row_failure": {
+      "defect": "The check sees a nonempty allowlist and suppresses a different error.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/row_failure.rs",
+        "find": "scope(kind, listed(name, codes))",
+        "replace": "scope(kind, !codes.is_empty())"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/row_failure.rs",
+        "function": "failure_scope",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "unlisted_errors_are_suppressed": {
       "defect": "A newly introduced incorrect code can be discarded by a false predicate.",
       "mutate": [{

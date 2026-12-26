@@ -52679,6 +52679,8 @@
         "rtdb_lang::regex_work::replacement_flags": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
+        "rtdb_lang::row_failure::failure_scope": "rust/crates/lang/src/row_failure.rs",
+        "rtdb_lang::row_failure::listed": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::row_failure::place_failure": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::row_failure::scope": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::series_args_step::inclusive_flag": "rust/crates/lang/src/series_args_step.rs",
@@ -53378,6 +53380,18 @@
           "file": "rust/crates/lang/src/row_failure.rs",
           "find": "Scope::Row => Ok(Err(failure)),",
           "replace": "Scope::Row => Err(failure),"
+        },
+        "row_failure_first_name_only": {
+          "function": "rtdb_lang::row_failure::listed",
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "find": "if codes[at] == name { return true; }",
+          "replace": "if codes[at] == name { return at == 0; }"
+        },
+        "row_failure_ignores_name": {
+          "function": "rtdb_lang::row_failure::failure_scope",
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "find": "scope(kind, listed(name, codes))",
+          "replace": "scope(kind, true)"
         },
         "row_failure_listing_overrides_kind": {
           "function": "rtdb_lang::row_failure::scope",

@@ -4572,7 +4572,7 @@ rust/crates/lang/src/regex_step.rs	w20_c15_steps	verus	keep	r-w4-query	Byte LIKE
 rust/crates/lang/src/regex_work.rs	regex_work	verus	keep	r-w4-query	Regex flags accumulate independently, replacement references select defined decimal prefixes or the first braced name, and each search spends its suffix plus one from a capped linear allowance (regex_work).	design	active
 rust/crates/lang/src/regex_work.rs	w20_c15_steps	verus	keep	r-w4-query	Regex patterns, capture indices and replacement capacity use the same checked bounds as the live evaluator (w20_c15_steps)	design	active
 rust/crates/lang/src/row_codes.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-rust/crates/lang/src/row_failure.rs	row_failure	verus	keep	r-w4-query	Only eligible listed codes reach the inner row result. Both paths preserve the entire failure (row_failure).	design	active
+rust/crates/lang/src/row_failure.rs	row_failure	verus	keep	r-w4-query	Only an exact name match anywhere in the list and an eligible kind reach the inner row result. Both paths preserve the entire failure (row_failure).	design	active
 rust/crates/lang/src/series.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/lang/src/series.rs	date_shift	verus	keep	r-w4-query	Series use the finest unit, retain exact endpoint instants and refuse out-of-range timestamp ticks (date_shift)	design	active
 rust/crates/lang/src/series.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active

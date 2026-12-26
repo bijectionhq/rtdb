@@ -43,6 +43,39 @@ pub(crate) fn scope(kind: &Kind, listed: bool) -> Scope {
     if listed && can_be_of_a_row(kind) { Scope::Row } else { Scope::Statement }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn listed_name(name: Seq<char>, codes: Seq<&str>) -> bool {
+    exists|i: int| 0 <= i < codes.len() && #[trigger] codes[i]@ == name
+}
+}
+
+/// A kind may cover many codes, of which only some are local to a row.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the current code.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == listed_name(name@, codes@)))]
+fn listed(name: &str, codes: &[&str]) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= codes@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] codes@[i]@ != name@,
+        decreases codes@.len() - at,
+    ))]
+    while at < codes.len() {
+        if codes[at] == name { return true; }
+        at += 1;
+    }
+    false
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Row) <==> (listed_name(name@, codes@) && (kind is Unsupported ||
+        (kind matches Kind::Incorrect(why) && why != IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)))),
+))]
+pub(crate) fn failure_scope(kind: &Kind, name: &str, codes: &[&str]) -> Scope {
+    scope(kind, listed(name, codes))
+}
+
 /// Only an inner error can be discarded by a later predicate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     scope is Row ==> out == Ok::<Result<T, E>, E>(Err::<T, E>(failure)),
