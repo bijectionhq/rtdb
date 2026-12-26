@@ -14,6 +14,8 @@
     "proof::search::resolve": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
     "proof::the_last_matching_cut_survives": "verification/verus/batch_asked/proof.rs",
     "proof::a_gap_is_never_a_restore_cap": "verification/verus/batch_asked/proof.rs",
+    "proof::only_the_stored_batch_confirms": "verification/verus/batch_asked/proof.rs",
+    "proof::asked::exact_row": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
     "proof::stored_batch_is_confirmed": "verification/verus/batch_asked/proof.rs",
     "proof::a_restore_requires_a_new_predecessor": "verification/verus/batch_asked/proof.rs",
     "proof::a_staged_view_reads_its_own_stream": "verification/verus/batch_asked/proof.rs",
@@ -58,6 +60,16 @@
       "defect": "The reader treats ticks of another unit as microseconds.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "TimeUnit::Nanosecond => None,", "replace": "TimeUnit::Nanosecond => Some(ticks),"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "recorded_time", "category": "postcondition not satisfied"}]
+    },
+    "a_different_batch_confirms_a_tie": {
+      "defect": "The stored row answers for every transaction sharing its timestamp.",
+      "mutate": [{"file": "verification/verus/batch_asked/proof.rs", "find": "if asked::exact_row(found, target)", "replace": "if asked::exact_row(target, target)"}],
+      "expect": [{"file": "verification/verus/batch_asked/proof.rs", "function": "only_the_stored_batch_confirms", "category": "assertion failed"}]
+    },
+    "a_predecessor_is_always_a_hit": {
+      "defect": "A neighbouring row reports an exact key match.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "    same\n}", "replace": "    true\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "exact_row", "category": "postcondition not satisfied"}]
     },
     "a_batch_confirms_a_later_time": {
       "defect": "An earlier recorded transaction time passes an exact lookup.",

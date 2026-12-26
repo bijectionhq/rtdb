@@ -78,6 +78,20 @@ pub(super) fn confirms(recorded: Option<i64>, requested: i64) -> bool {
     match recorded { Some(time) => time == requested, None => false }
 }
 
+/// A predecessor with the right time is evidence only for its own full batch id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (found@ == target@)))]
+pub(super) fn exact_row(found: &[u8; 16], target: &[u8; 16]) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { broadcast use vstd::laws_eq::group_laws_eq; }
+    let same = *found == *target;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if found@ == target@ { assert(*found =~= *target); }
+        if same { assert(found@ =~= target@); }
+    }
+    same
+}
+
 /// A row without a usable time is still a hit. It must not expose an older source.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -175,6 +189,16 @@ pub(super) fn written_at(first: Option<u64>, cut: u64) -> u64 {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tied_predecessor_cannot_supply_another_rows_time() {
+        let target = [0; 16];
+        assert!(exact_row(&target, &target));
+        for offset in 0..16 {
+            let other = std::array::from_fn(|i| u8::from(i == offset));
+            assert!(!exact_row(&other, &target));
+        }
+    }
 
     #[test]
     fn only_a_missing_row_leaves_an_older_source_to_try() {

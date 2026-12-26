@@ -34932,6 +34932,7 @@
         "rtdb_fold_persisted::persisted::batch_times::asked::confirms": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::event_fields": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::event_position": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::exact_row": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::has_predecessor_range": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::recorded_time": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::shared_basis": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
@@ -35736,6 +35737,12 @@
           "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
           "find": "&& same_pool && self.lacks(print)",
           "replace": "&& same_pool"
+        },
+        "a_batch_matches_another_row": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::exact_row",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "    same\n}",
+          "replace": "    !same\n}"
         },
         "a_live_hit_is_a_miss": {
           "function": "rtdb_fold_persisted::persisted::batch_times::asked::after_live",

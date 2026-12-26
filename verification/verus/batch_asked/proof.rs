@@ -52,6 +52,24 @@ fn stored_batch_is_confirmed(at: u64, time: i64, other: i64)
     }
 }
 
+/// M59. A decoded predecessor confirms the original microsecond only on the exact row.
+fn only_the_stored_batch_confirms(found: &[u8; 16], target: &[u8; 16], at: u64, time: i64, requested: i64)
+    requires at <= i64::MAX,
+{
+    if let Some((_, ticks, unit)) = asked::event_fields(at, time) {
+        let held = asked::recorded_time(ticks, unit);
+        let evidence = if asked::exact_row(found, target) {
+            asked::Evidence::Row(held)
+        } else {
+            asked::Evidence::Missing
+        };
+        let confirmed = asked::after_files(evidence, requested);
+        assert(confirmed <==> found@ == target@ && requested == time);
+    } else {
+        assert(false);
+    }
+}
+
 /// A pre-restore row no longer answers the lookup, even for a restore through zero.
 fn a_restore_requires_a_new_predecessor<T>(row: T, through: u64) {
     let restored = asked::cached_answer(Some(Some(row)), Some(through));

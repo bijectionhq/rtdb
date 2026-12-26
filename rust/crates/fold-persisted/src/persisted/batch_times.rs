@@ -112,7 +112,7 @@ pub async fn records_transaction(
     let mut found = asked::Evidence::Missing;
     'segments: for segment in snapshot.iter_segments(&table) {
         for row in segment.ordered_events()? {
-            if row.header.iid == target {
+            if asked::exact_row(&row.header.iid.0, &target.0) {
                 let event = row.source.event()?;
                 found = asked::Evidence::Row(event_batch_time(&event.operation));
                 break 'segments;
@@ -125,7 +125,7 @@ pub async fn records_transaction(
     if let Some(entry) = snapshot.table_entry(&table) {
         for trie in snapshot.trie_entries(&table)? {
             if let Some(event) = trie_predecessor(storage, memory, cancellation, &entry.slug, trie, target).await?
-                && event.iid == target
+                && asked::exact_row(&event.iid.0, &target.0)
             {
                 return Ok(asked::after_files(asked::Evidence::Row(event_batch_time(&event.operation)), requested));
             }
