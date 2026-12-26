@@ -7,6 +7,8 @@
     "rust/crates/erasure/src/receipt.rs"
   ],
   "required_functions": {
+    "proof::production::attributed": "rust/crates/erasure/src/receipt/window.rs",
+    "proof::another_position_needs_a_later_covering_erase": "verification/verus/purge_window/proof.rs",
     "proof::production::claim_ready": "rust/crates/erasure/src/receipt/window.rs",
     "proof::production::judge": "rust/crates/erasure/src/receipt/window.rs",
     "proof::production::discharge": "rust/crates/erasure/src/receipt/window.rs",
@@ -15,6 +17,19 @@
     "proof::a_retired_database_waits_for_its_disposal": "verification/verus/purge_window/proof.rs"
   },
   "controls": {
+    "incomplete_rewrite_lends_claim": {
+      "defect": "A later rewrite discharges an erase despite leaving one of its units open.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/receipt/window.rs",
+        "find": "source == erase || (source > erase && named && covers)",
+        "replace": "source == erase || (source > erase && named)"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/receipt/window.rs",
+        "function": "attributed",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "held_staging_clears_claim": {
       "defect": "A completed pass excuses held staging.",
       "mutate": [

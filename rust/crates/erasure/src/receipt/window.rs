@@ -35,6 +35,11 @@ pub(super) enum Debt { Disposal, StagingHeld, Rewrite }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: erase_review = RTDB.Erase.Review.Attributed
+    pub(super) open spec fn attributed_spec(erase: u64, source: u64, named: bool, covers: bool) -> bool {
+        source == erase || (erase < source && named && covers)
+    }
+
     // lean-link: erase_review = RTDB.Erase.Review.ClaimReady
     pub(super) open spec fn claim_ready_spec(loss: Option<bool>, staged: bool) -> bool {
         match loss {
@@ -61,6 +66,14 @@ verus! {
     pub(super) open spec fn dischargeable(member: Member) -> bool {
         member.disposed || (member.claimed && !member.retired)
     }
+}
+
+/// The erase can rely on another position only for a later rewrite of all its units.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == attributed_spec(erase, source, named, covers),
+))]
+pub(super) fn attributed(erase: u64, source: u64, named: bool, covers: bool) -> bool {
+    source == erase || (source > erase && named && covers)
 }
 
 /// Only a recorded, lossless sweep with clear staging can support either kind of claim.
@@ -160,6 +173,17 @@ mod tests {
     use super::*;
 
     const NONE: Member = Member { retired: false, claimed: false, disposed: false, staged: false };
+
+    #[test]
+    fn only_a_later_covering_position_can_lend_a_claim() {
+        for named in [false, true] {
+            for covers in [false, true] {
+                assert!(attributed(0, 0, named, covers));
+                assert!(!attributed(u64::MAX, 0, named, covers));
+                assert_eq!(attributed(0, u64::MAX, named, covers), named && covers);
+            }
+        }
+    }
 
     #[test]
     fn a_claim_never_discharges_a_retired_database() {

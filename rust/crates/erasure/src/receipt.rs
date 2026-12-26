@@ -93,7 +93,7 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
     let Some(own) = positions.get(&erase) else { return Err(Owed::Unread) };
     // The erase's own position first, then each later one whose erase closes every unit this one closes.
     let attributed: Vec<(u64, &EraseEvidence)> = positions.range(erase..)
-        .filter(|(at, later)| **at == erase || (!own.units.is_empty() && own.units.is_subset(later.units)))
+        .filter(|(at, later)| window::attributed(erase, **at, !own.units.is_empty(), own.units.is_subset(later.units)))
         .map(|(at, later)| (*at, later.evidence))
         .collect();
     let window = own.evidence;
@@ -249,6 +249,18 @@ mod tests {
         assert_eq!(settle(10, &positions), Err(Owed::Rewrite { database: MEMBER }), "a later erase that leaves a unit open discharges nothing");
         let positions = BTreeMap::from([(8, at(&second_units, &second)), (10, at(&first_units, &first))]);
         assert_eq!(settle(10, &positions), Err(Owed::Rewrite { database: MEMBER }), "an earlier rewrite discharges nothing");
+    }
+
+    #[test]
+    fn a_later_claim_cannot_discharge_an_erase_that_named_no_units() {
+        let mut own = EraseEvidence::default();
+        claimed(&mut own, 5, &[MEMBER], &[], None);
+        let mut later = EraseEvidence::default();
+        claimed(&mut later, 6, &[MEMBER], &[], Some(1));
+        let none = BTreeSet::new();
+        let other = BTreeSet::from([[7; 32]]);
+        let positions = BTreeMap::from([(10, at(&none, &own)), (11, at(&other, &later))]);
+        assert_eq!(settle(10, &positions), Err(Owed::Rewrite { database: MEMBER }));
     }
 
     #[test]

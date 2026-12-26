@@ -388,6 +388,12 @@ theorem link_passed_spec (files held replaced sketches sections records unnamed 
       Review.AuditPassed files held replaced sketches sections records unnamed unfinished := by
   cases unfinished <;> simp [passed_spec, Review.AuditPassed, and_assoc]
 
+theorem link_attributed_spec (erase source : Nat) (named covers : Bool) :
+    attributed_spec erase source named covers ↔ Review.Attributed erase source named covers := by
+  simp [attributed_spec, Review.Attributed, and_assoc]
+
+#print axioms link_attributed_spec
+
 theorem link_claim_ready_spec (loss : Option Bool) (staged : Bool) :
     claim_ready_spec loss staged ↔ Review.ClaimReady loss staged := by
   cases loss with

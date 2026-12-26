@@ -32205,6 +32205,7 @@
         "rtdb_erasure::progress::work::RewriteWork::add": "rust/crates/erasure/src/progress/work.rs",
         "rtdb_erasure::progress::work::RewriteWork::wrote": "rust/crates/erasure/src/progress/work.rs",
         "rtdb_erasure::receipt::standing::still_stands": "rust/crates/erasure/src/receipt/standing.rs",
+        "rtdb_erasure::receipt::window::attributed": "rust/crates/erasure/src/receipt/window.rs",
         "rtdb_erasure::receipt::window::claim_ready": "rust/crates/erasure/src/receipt/window.rs",
         "rtdb_erasure::receipt::window::discharge": "rust/crates/erasure/src/receipt/window.rs",
         "rtdb_erasure::receipt::window::judge": "rust/crates/erasure/src/receipt/window.rs",
@@ -32706,6 +32707,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
           "find": "        None => 0,",
           "replace": "        None => oldest,"
+        },
+        "incomplete_rewrite_lends_claim": {
+          "function": "rtdb_erasure::receipt::window::attributed",
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "source == erase || (source > erase && named && covers)",
+          "replace": "source == erase || (source > erase && named)"
+        },
+        "earlier_rewrite_lends_claim": {
+          "function": "rtdb_erasure::receipt::window::attributed",
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "source == erase || (source > erase && named && covers)",
+          "replace": "source == erase || (named && covers)"
         },
         "held_staging_clears_claim": {
           "function": "rtdb_erasure::receipt::window::claim_ready",

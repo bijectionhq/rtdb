@@ -8,6 +8,12 @@ use vstd::prelude::*;
 
 verus! {
 
+fn another_position_needs_a_later_covering_erase(erase: u64, source: u64, named: bool, covers: bool) {
+    let used = production::attributed(erase, source, named, covers);
+    assert(used && source != erase ==> erase < source && named && covers);
+    assert(source == erase ==> used);
+}
+
 /// A settled window leaves no database out: each was rewritten or found clear by a completed pass, or is disposed.
 fn a_settled_window_discharges_every_database(members: &[Member]) {
     if let Ok(ways) = production::discharge(members) {

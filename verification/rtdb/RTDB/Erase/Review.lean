@@ -509,6 +509,17 @@ theorem a_disposal_credits_only_the_cleared_member {Db : Type} {database : Db} {
 #print axioms a_missing_image_without_disposal_stops_the_claim
 #print axioms a_disposal_credits_only_the_cleared_member
 
+/-- Another position can settle this erase only by covering all its named units. -/
+def Attributed (erase source : Nat) (named covers : Bool) : Prop :=
+  source = erase ∨ (erase < source ∧ named = true ∧ covers = true)
+
+theorem a_borrowed_claim_covers_a_nonempty_erase {erase source : Nat} {named covers : Bool}
+    (used : Attributed erase source named covers) (other : source ≠ erase) :
+    erase < source ∧ named = true ∧ covers = true :=
+  Or.resolve_left used other
+
+#print axioms a_borrowed_claim_covers_a_nonempty_erase
+
 /-- The pass named by a claim finished without loss and held no staging for this database. -/
 def ClaimReady (loss : Option Bool) (staged : Bool) : Prop :=
   loss = some false ∧ staged = false

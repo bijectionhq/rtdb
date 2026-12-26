@@ -371,6 +371,13 @@
     "theorem": "link_leave_open_spec"
   },
   {
+    "name": "an_empty_erase_borrows_a_claim",
+    "file": "rust/crates/erasure/src/receipt/window.rs",
+    "find": "source == erase || (erase < source && named && covers)",
+    "replace": "source == erase || (erase < source && covers)",
+    "theorem": "link_attributed_spec"
+  },
+  {
     "name": "partial_work_counts_as_complete",
     "file": "rust/crates/erasure/src/receipt/window.rs",
     "find": "Some(incomplete) => !incomplete && !staged,",
