@@ -64,6 +64,12 @@
     "proof::change_feed_step::principal_source": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::pool_permitted": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::lane_matches": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::laws::stable_witness_rechecks_in_the_future": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::silence_defers_a_due_witness": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::change_feed_step::floor_sealer": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::witness_due": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::translated_wake": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::fallback_wake": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::witness_stamp": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::cursor_failure": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::held_failure": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
@@ -121,6 +127,26 @@
     "proof::laws::suffix_round_trip": "verification/verus/w13_c10_steps/laws.rs"
   },
   "controls": {
+    "feed_discards_a_floor_signer": {
+      "defect": "An unsigned floor release displaces the prior signer.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs","find":"if !prior.0 && candidate.0 { candidate.1 } else { prior.1 }","replace":"candidate.1"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs","function":"floor_sealer","category":"postcondition not satisfied"}]
+    },
+    "feed_misses_a_due_wake": {
+      "defect": "A wake exactly at the sampled instant misses its keeper round.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs","find":"Some(at) => at <= wall,","replace":"Some(at) => at < wall,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs","function":"witness_due","category":"postcondition not satisfied"}]
+    },
+    "feed_reverses_clock_offset": {
+      "defect": "A witnessed premise is translated in the wrong direction.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs","find":"wall as i128 + premise as i128 - lower as i128","replace":"wall as i128 - premise as i128 + lower as i128"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs","function":"translated_wake","category":"postcondition not satisfied"}]
+    },
+    "feed_reuses_another_premise": {
+      "defect": "A changed premise inherits a wake calibrated for another deadline.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs","find":"if prior == premise && (pause.is_none() || wake > wall)","replace":"if pause.is_none() || wake > wall"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs","function":"fallback_wake","category":"postcondition not satisfied"}]
+    },
     "w13_c10_rows_vector_width": {
       "defect": "vector_width returns `actual <= width` instead of enforcing its decision rule.",
       "mutate": [

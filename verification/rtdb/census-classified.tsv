@@ -1619,6 +1619,7 @@ rust/crates/adapter-server/src/data/adapter/change_feed.rs	clear_feed_family	she
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	cursor_account	shell	builds the value from its own arguments
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	database_id	shell	gives back what it holds
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	definition	shell	reads one feed definition; open callees: read_cut_refusal (adapter-server/src/data/adapter.rs)
+rust/crates/adapter-server/src/data/adapter/change_feed.rs	floor_delivery	shell	Collects IDs from admitting authorities, selects their first signer with floor_sealer and joins every contributing release
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	floor_raised	shell	makes one call and words its error
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	floors	shell	binds an interest to its read call and forwards the feed result or refusal
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	floors_for	shell	binds an interest to its read call and forwards the feed result or refusal
@@ -1645,6 +1646,8 @@ rust/crates/adapter-server/src/data/adapter/change_feed.rs	stamp	shell	binds an 
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	touches	shell	makes one call and words its error; open callees: adapter_changes (database/src/serving.rs), refusal_of (adapter-server/src/data/adapter.rs)
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	update_cursor_pin	shell	binds an interest to its read call and forwards the feed result or refusal
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	wait_for_floor	shell	makes one call and words its error; open callees: attachment (adapter-server/src/data/service.rs), adapter_wait_floor_raised (database/src/serving.rs), refusal_of (adapter-server/src/data/adapter.rs)
+rust/crates/adapter-server/src/data/adapter/change_feed.rs	wake_at	shell	Projects the wall sample, keeper lower bound, premise and previous wake through translated_wake or fallback_wake
+rust/crates/adapter-server/src/data/adapter/change_feed.rs	witness_advances	shell	Samples the keeper when witness_due, visits witness_candidates and renders each adapter_live_witness result with its cause cut, recheck or typed refusal
 rust/crates/adapter-server/src/data/adapter/change_port.rs	erase_status	shell	passes the call on with its own arguments; open callees: erase_status (adapter-server/src/data/service.rs or adapter-server/src/verbs.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	pin_register	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/data/adapter/publication.rs	abandon_parts	shell	Decodes the manifest and passes the change, writer and publication id from publication_binding to adapter_abandon

@@ -1238,6 +1238,13 @@ class TransactionShellTests(ShellCase):
             ("let lapsed = change.is_none() && clock.advance(now, &mut matcher) == Matched::Recheck;", ("let lapsed = false;",)),
         ):
             self.check_rejected_replacements(shell, caused, original, mutants)
+        for original, mutant in (
+            ("change_feed_step::witness_due(due, wall.as_micros())", "false"),
+            ("clock.wake_at(premise, interests.witness_recheck(id))", "clock.wake_at(premise, None)"),
+            ("change_feed_step::translated_wake(wall.as_micros(), premise.0, lower.0)", "premise.0"),
+            ("wall.as_micros(), premise.0, prior, Some(UNWITNESSED_RECHECK_MICROS),", "wall.as_micros(), premise.0, prior, None,"),
+        ):
+            self.check_rejected_replacements(shell, "the keeper lower bound calibrates only a witnessed wake", original, (mutant,))
         self.check_rejected_replacements(
             shell, "a hosted invalidation is stamped with the cut of its causing commit, not the judged head",
             "adapter_witness_cause(head, at)", ("adapter_witness_cause(head, head.cut().basis.version())",),

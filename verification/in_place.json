@@ -3807,7 +3807,9 @@
         "rtdb_adapter_server::data::adapter::authority_step::renews": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::submits": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::cursor_failure": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+        "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::fallback_wake": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::floor_advanced": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+        "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::floor_sealer": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::held_failure": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::lane_matches": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::lapse_redefined": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
@@ -3815,6 +3817,8 @@
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::pool_permitted": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::principal_source": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::seal_plan": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+        "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::translated_wake": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+        "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::witness_due": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::witness_stamp": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter_step::all_place_series_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::complete_aggregate_witness_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
@@ -6527,6 +6531,30 @@
           "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
           "find": "    if !evidence { SealPlan::Skip }\n    else {\n        match through {\n            Some(cut) => SealPlan::Inspect(cut),\n            None => SealPlan::Incomplete,\n        }\n    }\n}",
           "replace": "    SealPlan::Skip\n}"
+        },
+        "feed_retries_now": {
+          "function": "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::fallback_wake",
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "pause.is_none() || wake > wall",
+          "replace": "pause.is_none() || wake >= wall"
+        },
+        "feed_skips_a_signer": {
+          "function": "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::floor_sealer",
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "if !prior.0 && candidate.0 { candidate.1 } else { prior.1 }",
+          "replace": "prior.1"
+        },
+        "feed_defaults_to_due": {
+          "function": "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::witness_due",
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "Some(at) => at <= wall, None => false",
+          "replace": "Some(at) => at <= wall, None => true"
+        },
+        "feed_ignores_clock_offset": {
+          "function": "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::translated_wake",
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "wall as i128 + premise as i128 - lower as i128",
+          "replace": "premise as i128"
         },
         "w13_c10_change_feed_witness_stamp": {
           "function": "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::witness_stamp",

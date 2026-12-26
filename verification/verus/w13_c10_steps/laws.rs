@@ -5,6 +5,24 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A premise still live at the judged time cannot immediately trigger another keeper round.
+fn stable_witness_rechecks_in_the_future(cut: i64, wall: i64, lower: i64, premise: i64) {
+    let judged = feed::witness_stamp(cut, lower);
+    let wake = feed::translated_wake(wall, premise, lower);
+    let due = feed::witness_due(Some(wake), wall);
+    assert(wall < i64::MAX && judged < premise ==> !due);
+    assert(lower == premise ==> wake == wall && due);
+}
+
+fn silence_defers_a_due_witness(wall: i64, premise: i64, prior: i64, delay: u32)
+    requires wall < i64::MAX, delay > 0,
+{
+    let wake = feed::fallback_wake(wall, premise, Some((premise, prior)), Some(delay));
+    let due = feed::witness_due(Some(wake), wall);
+    assert(!due);
+    assert(prior > wall ==> wake == prior);
+}
+
 /// A resumed head can advance only past the writer that owns the matching cut.
 fn resumed_writer_bound(cell: bool, pool: bool, scope: bool, cut: bool, writer: u64, version: u64, next: u64) {
     let bound = watch::cursor_scope(cell, pool, scope, cut, writer, version);

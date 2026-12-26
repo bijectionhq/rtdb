@@ -92,7 +92,7 @@ impl FeedPort {
             delivery = Some(match delivery {
                 None => (admission, release),
                 Some((sealer, joint)) => {
-                    let signer = if !sealer.signs() && admission.signs() { admission } else { sealer };
+                    let signer = change_feed_step::floor_sealer((sealer.signs(), sealer), (admission.signs(), admission));
                     (signer, joint.and(release))
                 }
             });
@@ -202,7 +202,8 @@ impl FeedPort {
             let wall = self.opened.wall.now();
             // Beyond the ordered cut only a fresh keeper floor can lapse a premise.
             // One due wake requests a round for the entire deadline index.
-            let clock = if interests.next_witness_wake().is_some_and(|due| due <= wall) {
+            let due = interests.next_witness_wake().map(|wake| wake.as_micros());
+            let clock = if change_feed_step::witness_due(due, wall.as_micros()) {
                 match self.opened.attachment().adapter_witnessed_lower().await {
                     Ok(lower) => WitnessClock::Witnessed { lower, wall },
                     Err(_) => WitnessClock::Unwitnessed { wall },
@@ -256,7 +257,7 @@ enum WitnessClock {
 }
 
 /// How long a feed waits before asking the keepers again for a premise that no witness could judge.
-const UNWITNESSED_RECHECK: Duration = Duration::from_secs(1);
+const UNWITNESSED_RECHECK_MICROS: u32 = 1_000_000;
 
 impl WitnessClock {
     /// The keeper lower bound this round passed premises at; `None` when no keeper was asked or none answered, and
@@ -276,20 +277,14 @@ impl WitnessClock {
     }
 
     fn wake_at(self, premise: Timestamp, previous: Option<Recheck>) -> WallTime {
-        let scheduled = previous.filter(|old| old.premise == premise).map(|old| old.wake);
-        match self {
-            Self::Unasked { wall } => scheduled.unwrap_or(wall),
-            Self::Witnessed { lower, wall } => {
-                // Clamp only the final instant. The difference of two signed clock
-                // samples can overflow even when the translated instant fits.
-                let wake = i128::from(wall.as_micros()) + i128::from(premise.0) - i128::from(lower.0);
-                WallTime::from_micros(wake.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64)
-            }
-            Self::Unwitnessed { wall } => scheduled.filter(|wake| *wake > wall).unwrap_or_else(|| {
-                let pause = i64::try_from(UNWITNESSED_RECHECK.as_micros()).unwrap_or(i64::MAX);
-                WallTime::from_micros(wall.as_micros().saturating_add(pause))
-            }),
-        }
+        let prior = previous.map(|old| (old.premise.0, old.wake.as_micros()));
+        WallTime::from_micros(match self {
+            Self::Unasked { wall } => change_feed_step::fallback_wake(wall.as_micros(), premise.0, prior, None),
+            Self::Witnessed { lower, wall } => change_feed_step::translated_wake(wall.as_micros(), premise.0, lower.0),
+            Self::Unwitnessed { wall } => change_feed_step::fallback_wake(
+                wall.as_micros(), premise.0, prior, Some(UNWITNESSED_RECHECK_MICROS),
+            ),
+        })
     }
 }
 
@@ -634,7 +629,7 @@ mod tenant_admission_tests {
 
     #[test]
     fn a_clock_premise_is_judged_at_the_keeper_lower_bound_and_rewoken_on_the_node_clock_after_it() {
-        use super::{UNWITNESSED_RECHECK, WitnessClock};
+        use super::{UNWITNESSED_RECHECK_MICROS, WitnessClock};
 
         let cut = Timestamp(50);
         let leading = WitnessClock::Witnessed { lower: Timestamp(100), wall: WallTime::from_micros(1_600) };
@@ -646,7 +641,7 @@ mod tenant_admission_tests {
 
         let silent = WitnessClock::Unwitnessed { wall: WallTime::from_micros(1_000) };
         assert_eq!(silent.stamp(cut), cut, "silence lapses nothing");
-        let pause = i64::try_from(UNWITNESSED_RECHECK.as_micros()).unwrap();
+        let pause = i64::from(UNWITNESSED_RECHECK_MICROS);
         assert_eq!(silent.wake_at(Timestamp(500), None), WallTime::from_micros(1_000 + pause));
         assert_eq!(silent.wake_at(Timestamp(5_000_000), None), WallTime::from_micros(1_000 + pause));
 
@@ -661,6 +656,11 @@ mod tenant_admission_tests {
         assert_eq!(unasked.wake_at(Timestamp(1_201), prior), wall);
         let extreme = WitnessClock::Witnessed { lower: Timestamp(i64::MIN), wall };
         assert_eq!(extreme.wake_at(Timestamp(i64::MIN + 1), None), WallTime::from_micros(1_001));
+        assert_eq!(extreme.wake_at(Timestamp(i64::MAX), None), WallTime::from_micros(i64::MAX));
+        let past = Some(super::Recheck { premise, wake: wall });
+        assert_eq!(silent.wake_at(premise, past), WallTime::from_micros(1_000 + pause));
+        let last = WitnessClock::Unwitnessed { wall: WallTime::from_micros(i64::MAX - 1) };
+        assert_eq!(last.wake_at(premise, None), WallTime::from_micros(i64::MAX));
     }
 
     #[tokio::test]

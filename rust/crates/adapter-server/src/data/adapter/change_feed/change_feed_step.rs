@@ -82,6 +82,61 @@ pub(crate) fn lane_matches(same_key: bool, same_range: bool) -> bool {
     same_key && same_range
 }
 
+/// Retain the first signer, even when later authorities contribute unsigned releases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if prior.0 || !candidate.0 { prior.1 } else { candidate.1 },
+))]
+pub(crate) fn floor_sealer<T>(prior: (bool, T), candidate: (bool, T)) -> T {
+    if !prior.0 && candidate.0 { candidate.1 } else { prior.1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (wake matches Some(at) && at <= wall),
+))]
+pub(crate) fn witness_due(wake: Option<i64>, wall: i64) -> bool {
+    match wake { Some(at) => at <= wall, None => false }
+}
+
+/// Translate by the full difference between clocks and clamp only the resulting instant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == if wall + premise - lower < i64::MIN { i64::MIN as int }
+            else if wall + premise - lower > i64::MAX { i64::MAX as int }
+            else { wall + premise - lower },
+))]
+pub(crate) fn translated_wake(wall: i64, premise: i64, lower: i64) -> i64 {
+    let translated = wall as i128 + premise as i128 - lower as i128;
+    if translated < i64::MIN as i128 { i64::MIN }
+    else if translated > i64::MAX as i128 { i64::MAX }
+    else { translated as i64 }
+}
+
+/// An unasked round keeps the same premise's wake.
+/// A failed round retries after the pause unless that premise already has a future wake.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == match previous {
+            Some((prior, wake)) if prior == premise && (pause is None || wake > wall) => wake as int,
+            _ => match pause {
+                None => wall as int,
+                Some(delay) => if wall as int + delay as int > i64::MAX { i64::MAX as int }
+                    else { wall as int + delay as int },
+            },
+        },
+))]
+pub(crate) fn fallback_wake(wall: i64, premise: i64, previous: Option<(i64, i64)>, pause: Option<u32>) -> i64 {
+    if let Some((prior, wake)) = previous {
+        if prior == premise && (pause.is_none() || wake > wall) { return wake; }
+    }
+    match pause {
+        None => wall,
+        Some(delay) => {
+            let retry = wall as i128 + delay as i128;
+            if retry > i64::MAX as i128 { i64::MAX } else { retry as i64 }
+        }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out >= cut, out >= lower, out == cut || out == lower,
 ))]
