@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use super::{
     AdvanceOutcome, FamilyAddress, FamilyHead, FamilyHeader, HeadIdentity,
     recovery::family_state::{FamilyClosure, FamilyEraseEffect, FamilyHeads, FamilyState},
-    retired_floor::{expired, finite},
+    retired_floor::{Target, finite, judge_target},
 };
 use crate::errors::KEY_HOME;
 
@@ -264,17 +264,32 @@ fn committed_seal(header: &FamilyHeader, group: AppendGroup) -> std::result::Res
 }
 
 fn check_target(admit_before: Timestamp, target: TargetEvidence) -> std::result::Result<(), SealRefusal> {
-    let lower = target.witnessed_lower.filter(|time| finite(time.0))
-        .ok_or_else(|| SealRefusal::AuthorityUnavailable(Anomaly::from_code(
+    match judge_target(
+        target.witnessed_lower.map(|time| time.0), target.retired_through.map(|floor| floor.0), admit_before.0,
+        matches!(target.closure, TargetClosure::Open),
+    ) {
+        Target::MissingWitness => Err(SealRefusal::AuthorityUnavailable(Anomaly::from_code(
             KEY_HOME, "Erase seal needs a fresh keeper time for the target tenure",
-        )))?;
-    if expired(lower.0, target.retired_through.map(|floor| floor.0), admit_before.0) {
-        return Err(SealRefusal::Expired);
+        ))),
+        Target::Expired => Err(SealRefusal::Expired),
+        Target::Closed => Err(SealRefusal::Closed),
+        Target::Admit => Ok(()),
     }
-    match target.closure {
-        TargetClosure::Open => Ok(()),
-        TargetClosure::Closed => Err(SealRefusal::Closed),
+}
+
+#[test]
+fn target_refusals_preserve_witness_expiry_and_closure_order() {
+    let judge = |witness: Option<i64>, floor: Option<i64>, closure| check_target(Timestamp(8), TargetEvidence {
+        witnessed_lower: witness.map(Timestamp), retired_through: floor.map(Timestamp), closure,
+    });
+    use TargetClosure::{Closed, Open};
+    for witness in [None, Some(i64::MIN), Some(i64::MAX)] {
+        assert!(matches!(judge(witness, Some(9), Closed), Err(SealRefusal::AuthorityUnavailable(_))));
     }
+    assert!(matches!(judge(Some(7), Some(8), Closed), Err(SealRefusal::Expired)));
+    assert!(matches!(judge(Some(8), None, Open), Err(SealRefusal::Expired)));
+    assert!(matches!(judge(Some(6), Some(7), Closed), Err(SealRefusal::Closed)));
+    assert!(judge(Some(6), Some(7), Open).is_ok());
 }
 
 fn seal_operation(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>, erase: Option<(Version, &[u8])>) -> [u8; 32] {

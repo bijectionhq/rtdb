@@ -18732,6 +18732,8 @@ rust/crates/keys/src/family_head.rs	outcome	shell	checks family equality and sup
 rust/crates/keys/src/family_head.rs	read	shell	reads the witness index and passes the committed head to open_witnessed or reports an absent head
 rust/crates/keys/src/family_head.rs	settle_preparation	shell	dispatches the witnessed outcome to both regional stores and propagates both settlement results
 rust/crates/keys/src/family_head.rs	successor	shell	header_revision selects the revision or fault before header_bytes and the digest bind the same fields
+rust/crates/keys/src/family_head/erase_seal.rs	check_target	shell	passes the target witness, floor, deadline and closure to judge_target and translates its four outcomes
+rust/crates/keys/src/family_head/erase_seal.rs	require	shell	returns the fixed activation refusal guarded by family-erase-seal
 rust/crates/keys/src/family_head/erase_seal.rs	activation_for_test	shell	constructs the test activation token
 rust/crates/keys/src/family_head/erase_seal.rs	commit_erase_seal	shell	translates the committed or superseded witness outcome
 rust/crates/keys/src/family_head/erase_seal.rs	committed_erase	shell	checks the effect at the first header reaching the position

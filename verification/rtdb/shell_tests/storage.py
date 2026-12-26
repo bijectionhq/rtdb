@@ -774,7 +774,11 @@ class StorageShellTests(ShellCase):
             ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
              "target.retired_through.map(|floor| floor.0), admit_before.0", "None, admit_before.0"),
             ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
-             "expired(lower.0, target.retired", "expired(i64::MIN, target.retired"),
+             "target.witnessed_lower.map(|time| time.0)", "Some(i64::MIN)"),
+            ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
+             "matches!(target.closure, TargetClosure::Open)", "true"),
+            ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
+             "Target::Closed => Err(SealRefusal::Closed)", "Target::Closed => Ok(())"),
         ):
             self.check_rejected_replacements("family-erase-seal", law, original, (mutant,))
 

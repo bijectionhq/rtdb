@@ -1,8 +1,15 @@
 // What the retirement floor of a family gives to an admission under it (`rtdb_keys` `RetirementTimes`, `check_target`).
-use crate::retired_floor::{Retirement, expired, judge_retirement, raised};
+use crate::retired_floor::{Retirement, expired, judge_retirement, judge_target, raised};
 use vstd::prelude::*;
 
 verus! {
+
+pub fn a_lagging_witness_cannot_reopen_retired_work(lower: i64, floor: Option<i64>, witness: i64, expiry: i64, opened: bool) {
+    let through = raised(floor, lower);
+    let verdict = judge_target(Some(witness), Some(through), expiry, opened);
+    assert(verdict is Admit ==> opened && lower < expiry && witness < expiry);
+    assert(verdict is Admit && floor is Some ==> floor->0 < expiry);
+}
 
 /// What has passed stays past, whatever bound the keeper witnesses next and however often the floor rises.
 pub fn the_past_stays_past(floor: Option<i64>, lower: i64, expiry: i64, later: &[i64], witness: i64) {

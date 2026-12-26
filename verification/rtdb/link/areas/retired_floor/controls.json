@@ -19,5 +19,12 @@
     "find": "else { floor }, None => lower }",
     "replace": "else { floor }, None => lower + 1 }",
     "theorem": "link_expiry_after_retirement"
+  },
+  {
+    "name": "still_live_but_closed",
+    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "find": "opened && !past(lower, floor, expiry)",
+    "replace": "opened || !past(lower, floor, expiry)",
+    "theorem": "link_judge_target_spec"
   }
 ]

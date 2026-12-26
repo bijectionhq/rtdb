@@ -56621,6 +56621,7 @@
         "rust/crates/keys/src/keyrings/ggm/tiles.rs": 1
       },
       "required": {
+        "rtdb_keys::family_head::retired_floor::judge_target": "rust/crates/keys/src/family_head/retired_floor.rs",
         "rtdb_keys::bucket::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::bucket_step::is_plain": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::bucket_step::name_fits": "rust/crates/keys/src/bucket/bucket_step.rs",
@@ -56955,6 +56956,30 @@
         "rtdb_keys::service::service_step::same_service": "rust/crates/keys/src/service_step.rs"
       },
       "controls": {
+        "seal_no_keeper_witness": {
+          "function": "rtdb_keys::family_head::retired_floor::judge_target",
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "let Some(lower) = witness else { return Target::MissingWitness };",
+          "replace": "let Some(lower) = witness else { return Target::Closed };"
+        },
+        "seal_sentinel_witness": {
+          "function": "rtdb_keys::family_head::retired_floor::judge_target",
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "if !finite(lower) { return Target::MissingWitness; }",
+          "replace": "if lower == i64::MAX { return Target::MissingWitness; }"
+        },
+        "seal_ignores_retirement": {
+          "function": "rtdb_keys::family_head::retired_floor::judge_target",
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "if expired(lower, floor, expiry) { return Target::Expired; }",
+          "replace": "if expired(lower, None, expiry) { return Target::Expired; }"
+        },
+        "seal_closed_target": {
+          "function": "rtdb_keys::family_head::retired_floor::judge_target",
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "if opened { Target::Admit } else { Target::Closed }",
+          "replace": "if opened { Target::Admit } else { Target::Admit }"
+        },
         "series_probes_second_slot": {
           "function": "rtdb_keys::database_keys::series_runs::dispatch",
           "file": "rust/crates/keys/src/database_keys/series_runs.rs",

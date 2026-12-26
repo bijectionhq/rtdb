@@ -4,13 +4,22 @@
 //! only rises (`raised`). A closure retires once the witness is strictly past every time at which work under it could still
 //! be admitted (`judge_retirement`), and a sum that leaves the clock's range retires nothing.
 //!
-//! The Verus area `retired_floor` proves these, and the link area of the same name binds the first two to Lean
-//! `RTDB.Erase.FamilyHead.Expired` and `retire`.
+//! The Verus area `retired_floor` proves these and the seal decision at an opened target.
+//! Its links bind expiry, retirement and target admission to `RTDB.Erase.FamilyHead`.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Target {
+    MissingWitness,
+    Expired,
+    Closed,
+    Admit,
+}
 
 /// What the time evidence of a closure allows.
 #[derive(Clone, Copy)]
@@ -36,6 +45,11 @@ pub(super) open spec fn integral(at: Option<i64>) -> Option<int> {
 // lean-link: retired_floor = RTDB.Erase.FamilyHead.Expired
 pub(super) open spec fn past(lower: int, floor: Option<int>, expiry: int) -> bool {
     expiry <= lower || match floor { Some(floor) => expiry <= floor, None => false }
+}
+
+// lean-link: retired_floor = RTDB.Erase.FamilyHead.AdmitsTarget
+pub(super) open spec fn judge_target_spec(lower: int, floor: Option<int>, expiry: int, opened: bool) -> bool {
+    opened && !past(lower, floor, expiry)
 }
 
 /// The floor that a retirement at the witnessed lower bound records.
@@ -84,6 +98,22 @@ pub(super) fn expired(lower: i64, floor: Option<i64>, expiry: i64) -> bool {
         Some(floor) => expiry <= floor,
         None => false,
     }
+}
+
+/// A closure cannot hide missing time evidence or an expiry at the durable floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        witness is None ==> out is MissingWitness,
+        witness matches Some(t) ==> (out is MissingWitness <==> !real(t)),
+        witness matches Some(t) ==> (out is Expired <==> real(t) && past(t as int, integral(floor), expiry as int)),
+        witness matches Some(t) ==> (out is Closed <==> real(t) && !past(t as int, integral(floor), expiry as int) && !opened),
+        witness matches Some(t) ==> (out is Admit <==> real(t) && judge_target_spec(t as int, integral(floor), expiry as int, opened)),
+))]
+pub(super) fn judge_target(witness: Option<i64>, floor: Option<i64>, expiry: i64, opened: bool) -> Target {
+    let Some(lower) = witness else { return Target::MissingWitness };
+    if !finite(lower) { return Target::MissingWitness; }
+    if expired(lower, floor, expiry) { return Target::Expired; }
+    if opened { Target::Admit } else { Target::Closed }
 }
 
 /// The floor once a retirement at `lower` raised it.

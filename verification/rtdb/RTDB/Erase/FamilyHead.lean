@@ -251,6 +251,17 @@ structure BindingClock where
 abbrev Expired (clock : BindingClock) (expiry : Nat) : Prop :=
   expiry ≤ clock.keeperLower ∨ expiry ≤ clock.retiredThrough
 
+abbrev AdmitsTarget (clock : BindingClock) (expiry : Nat) (opened : Bool) : Prop :=
+  opened = true ∧ ¬ Expired clock expiry
+
+theorem target_outlives_both_bounds {clock : BindingClock} {expiry : Nat} {opened : Bool}
+    (admitted : AdmitsTarget clock expiry opened) :
+    opened = true ∧ clock.keeperLower < expiry ∧ clock.retiredThrough < expiry := by
+  refine ⟨admitted.1, ?_⟩
+  have live := admitted.2
+  unfold Expired at live
+  omega
+
 abbrev AdmitsBinding (clock : BindingClock) (identityExpiry requestExpiry : Nat) : Prop :=
   ¬ Expired clock identityExpiry ∧ ¬ Expired clock requestExpiry
 

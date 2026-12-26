@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::retired_floor::judge_target": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "proof::laws::a_lagging_witness_cannot_reopen_retired_work": "verification/verus/retired_floor/laws.rs",
     "proof::retired_floor::finite": "rust/crates/keys/src/family_head/retired_floor.rs",
     "proof::retired_floor::expired": "rust/crates/keys/src/family_head/retired_floor.rs",
     "proof::retired_floor::raised": "rust/crates/keys/src/family_head/retired_floor.rs",
@@ -18,6 +20,74 @@
     "proof::laws::an_admitted_binding_outlives_the_retired_work": "verification/verus/retired_floor/laws.rs"
   },
   "controls": {
+    "seal_no_keeper_witness": {
+      "defect": "Missing target time is reported as an ordinary closure.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "let Some(lower) = witness else { return Target::MissingWitness };",
+          "replace": "let Some(lower) = witness else { return Target::Closed };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "judge_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_sentinel_witness": {
+      "defect": "A clock sentinel participates as a fresh witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "if !finite(lower) { return Target::MissingWitness; }",
+          "replace": "if lower == i64::MAX { return Target::MissingWitness; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "judge_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_ignores_retirement": {
+      "defect": "A lagging witness reopens an expired request.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "if expired(lower, floor, expiry) { return Target::Expired; }",
+          "replace": "if expired(lower, None, expiry) { return Target::Expired; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "judge_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_closed_target": {
+      "defect": "A closed target is admitted while its time remains live.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "if opened { Target::Admit } else { Target::Closed }",
+          "replace": "if opened { Target::Admit } else { Target::Admit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "judge_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_binding_is_admitted_at_the_floor": {
       "defect": "A binding that expires exactly at the recorded floor is admitted.",
       "mutate": [
