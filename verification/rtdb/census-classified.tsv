@@ -37068,19 +37068,20 @@ rust/crates/writer/src/retention.rs	recorded_time	shell	passes the call on with 
 rust/crates/writer/src/runtime.rs	applied_frontier	shell	passes the call on with its own arguments
 rust/crates/writer/src/runtime.rs	authenticated	shell	Binds authenticated stream and follower evidence to a database
 rust/crates/writer/src/runtime.rs	eq	shell	Compares installation identity by Arc pointer equality
-rust/crates/writer/src/runtime.rs	floor_frame	shell	passes the call on with its own arguments; open callees: search_floor_frame (this file)
+rust/crates/writer/src/runtime.rs	floor_frame	shell	forwards the observed head, version, log and archive to the signed floor search
 rust/crates/writer/src/runtime.rs	flush	shell	passes the call to the handle; open callees: flush (writer/src/pipeline/flush.rs)
 rust/crates/writer/src/runtime.rs	followed	shell	Binds authenticated stream and follower evidence to a database
-rust/crates/writer/src/runtime.rs	fork	shell	Dispatches the fork request and applies the cold birth and retention plan
+rust/crates/writer/src/runtime.rs	fork	shell	refuses a certified fork and projects a position through aligned_fork_stream under cut-coordinate-ports
 rust/crates/writer/src/runtime.rs	fork_image	shell	Dispatches the fork request and applies the cold birth and retention plan
-rust/crates/writer/src/runtime.rs	from_head	shell	puts each value in the field that names it; open callees: placed (writer/src/opener.rs)
-rust/crates/writer/src/runtime.rs	open	shell	Installs the admitted pipelines and selects the runtime reader
+rust/crates/writer/src/runtime.rs	from_head	shell	pairs the database with its catalog placement reading under database-runtime
+rust/crates/writer/src/runtime.rs	into_bundle	shell	installs the selected reader beside the lifecycle handle and allocates their shared installation generation
+rust/crates/writer/src/runtime.rs	open	shell	checks Home admission before construction or same_database reuse under database-runtime
 rust/crates/writer/src/runtime.rs	park	shell	passes the call to the handle; open callees: park (writer/src/pipeline/flush/cut_root.rs)
 rust/crates/writer/src/runtime.rs	raise_floor	shell	passes the requested position to the writer that owns the raise
-rust/crates/writer/src/runtime.rs	require_home	shell	Installs the admitted pipelines and selects the runtime reader
+rust/crates/writer/src/runtime.rs	require_home	shell	maps placed catalog admission to FRAME_EXTENSION_UNSUPPORTED under database-runtime
 rust/crates/writer/src/runtime.rs	restore	shell	passes the call on with its own arguments
 rust/crates/writer/src/runtime.rs	root_line	shell	Maps coordinate decoding failures to the typed stream refusal
-rust/crates/writer/src/runtime.rs	search_floor_frame	shell	Reads authenticated frame and root evidence from the log and archive
+rust/crates/writer/src/runtime.rs	search_floor_frame	shell	reads the live seal for boundary_limit and binds archived evidence with in_database after a live miss under floor-evidence
 rust/crates/writer/src/runtime.rs	unreadable_stream	shell	Maps coordinate decoding failures to the typed stream refusal
 rust/crates/writer/src/speculation.rs	acknowledge	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	acknowledge_applied	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion

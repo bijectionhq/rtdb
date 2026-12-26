@@ -7,6 +7,16 @@ A retry still has to put the recorded floor in force at the head and in the publ
 
 namespace RTDB.Writer.FloorRaise
 
+def boundaryLimit (recorded : Nat) (seal : Option Nat) : Nat := seal.getD recorded
+
+theorem a_seal_fixes_the_search (live archived last : Nat) :
+    boundaryLimit live (some last) = boundaryLimit archived (some last) ∧
+    boundaryLimit live (some last) = last := by
+  simp [boundaryLimit]
+
+theorem without_a_seal_the_head_bounds_the_search (recorded : Nat) :
+    boundaryLimit recorded none = recorded := rfl
+
 def admitted (requested head : Nat) : Prop := requested ≤ head
 def binding (held requested : Nat) : Prop := held < requested
 def target (requested : Nat) (clamp : Option Nat) : Nat := min requested (clamp.getD requested)

@@ -64,7 +64,9 @@
     "proof::derive_step::ordered_slices": "rust/crates/index/src/derive_step.rs",
     "proof::runtime_step::may_capture": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::same_database": "rust/crates/writer/src/runtime_step.rs",
-    "proof::runtime_step::bind_reader": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::boundary_limit": "rust/crates/writer/src/runtime_step.rs",
+    "proof::laws::a_seal_binds_both_readers": "verification/verus/w19_c16_steps/laws.rs",
+    "proof::runtime_step::in_database": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::select_reader": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::retained_window": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::cold_staging": "rust/crates/writer/src/runtime_step.rs",
@@ -815,19 +817,24 @@
         }
       ]
     },
-    "w19_c16_runtime_bind_reader": {
+    "recorded_position_overrides_the_seal": {
+      "defect": "The reader passes the signed search limit when the recorded position is later.",
+      "mutate": [{"file": "rust/crates/writer/src/runtime_step.rs", "find": "match seal { Some(last) => last, None => recorded }", "replace": "recorded"}],
+      "expect": [{"file": "rust/crates/writer/src/runtime_step.rs", "function": "boundary_limit", "category": "postcondition not satisfied"}]
+    },
+    "w19_c16_runtime_in_database": {
       "defect": "Binds a reader from another database.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/runtime_step.rs",
-          "find": "pub(crate) fn bind_reader<T>(same: bool, reader: T) -> Option<T> {\n    if same { Some(reader) } else { None }\n}",
-          "replace": "pub(crate) fn bind_reader<T>(same: bool, reader: T) -> Option<T> {\n    Some(reader)\n}"
+          "find": "pub(crate) fn in_database<T>(same: bool, value: T) -> Option<T> {\n    if same { Some(value) } else { None }\n}",
+          "replace": "pub(crate) fn in_database<T>(same: bool, value: T) -> Option<T> {\n    Some(value)\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/runtime_step.rs",
-          "function": "bind_reader",
+          "function": "in_database",
           "category": "postcondition not satisfied"
         }
       ]
@@ -939,7 +946,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/runtime_step.rs",
-          "find": "pub(crate) fn followed_services<O, S, R>(opening: O, stream: S, reader: R, same: bool) -> Option<(O, S, R)> {\n    match bind_reader(same, reader) {\n        Some(read) => Some((opening, stream, read)),\n        None => None,\n    }\n}",
+          "find": "pub(crate) fn followed_services<O, S, R>(opening: O, stream: S, reader: R, same: bool) -> Option<(O, S, R)> {\n    match in_database(same, reader) {\n        Some(read) => Some((opening, stream, read)),\n        None => None,\n    }\n}",
           "replace": "pub(crate) fn followed_services<O, S, R>(opening: O, stream: S, reader: R, same: bool) -> Option<(O, S, R)> {\n    None\n}"
         }
       ],

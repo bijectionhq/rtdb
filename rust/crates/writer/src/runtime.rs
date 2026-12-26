@@ -95,7 +95,7 @@ impl RuntimeSlot {
     pub fn open(&mut self, base: BaseCapabilities) -> Result<RuntimeBundle> {
         base.opening.require_home()?;
         if let Some((current, bundle)) = &self.installed {
-            if current.database() != base.opening.database() {
+            if !runtime_step::same_database(&current.database(), &base.opening.database()) {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "An attachment cannot switch its database"));
             }
             return Ok(bundle.clone());
@@ -320,9 +320,8 @@ async fn search_floor_frame(
     let value = &head.head.value;
     let mut through = value.recorded();
     if matches!(value, Head::Hot { .. }) {
-        if let Some(seal) = log.latest_seal_from(head).await.map_err(log_error)? {
-            through = seal.last;
-        }
+        let seal = log.latest_seal_from(head).await.map_err(log_error)?;
+        through = Lsn(runtime_step::boundary_limit(through.0, seal.map(|seal| seal.last.0)));
         if let Some(frame) = rtdb_log::sealed_frame::find_home_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
             live_frame(log, head, at)
         }).await? {
@@ -330,8 +329,10 @@ async fn search_floor_frame(
         }
     }
     match archive {
-        Some(archive) => Ok(archive.signed_floor(version, through, log.facts()).await?
-            .filter(|boundary| boundary.frame().witness.genesis.db.same_database(&log.db))),
+        Some(archive) => Ok(archive.signed_floor(version, through, log.facts()).await?.and_then(|boundary| {
+            let same = boundary.frame().witness.genesis.db.same_database(&log.db);
+            runtime_step::in_database(same, boundary)
+        })),
         None => Ok(None),
     }
 }
@@ -346,6 +347,20 @@ mod tests {
     use rtdb_format::log_record::{Record, reservation::ReservationRecord};
     use rtdb_history::admission::SchemaAdmitted;
     use rtdb_value::schema::Schema;
+
+    #[test]
+    fn a_sealed_search_keeps_one_limit_and_accepts_only_its_database() {
+        assert_eq!(runtime_step::boundary_limit(8, None), 8);
+        assert_eq!(runtime_step::boundary_limit(8, Some(0)), 0);
+        assert_eq!(runtime_step::boundary_limit(8, Some(12)), 12);
+        let db = [1u8; 16];
+        for i in 0..16 {
+            let mut other = db;
+            other[i] = 2;
+            assert_eq!(runtime_step::in_database(runtime_step::same_database(&db, &other), 7), None);
+        }
+        assert_eq!(runtime_step::in_database(runtime_step::same_database(&db, &db), 7), Some(7));
+    }
 
     #[test]
     fn only_a_placed_catalog_family_is_refused_at_selection() {

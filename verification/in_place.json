@@ -107492,7 +107492,8 @@
         "rtdb_writer::retention::floor_step::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::retention::floor_step::lowest_lane": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::retention::floor_step::past_opening": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::runtime::runtime_step::bind_reader": "rust/crates/writer/src/runtime_step.rs",
+        "rtdb_writer::runtime::runtime_step::boundary_limit": "rust/crates/writer/src/runtime_step.rs",
+        "rtdb_writer::runtime::runtime_step::in_database": "rust/crates/writer/src/runtime_step.rs",
         "rtdb_writer::runtime::runtime_step::birth_route": "rust/crates/writer/src/runtime_step.rs",
         "rtdb_writer::runtime::runtime_step::cold_plan": "rust/crates/writer/src/runtime_step.rs",
         "rtdb_writer::runtime::runtime_step::cold_staging": "rust/crates/writer/src/runtime_step.rs",
@@ -109642,11 +109643,17 @@
           "find": "    elapsed / unit\n}",
           "replace": "    elapsed % unit\n}"
         },
-        "w19_c16_runtime_bind_reader": {
-          "function": "rtdb_writer::runtime::runtime_step::bind_reader",
+        "archive_without_seal_forgets_the_recorded_limit": {
+          "function": "rtdb_writer::runtime::runtime_step::boundary_limit",
           "file": "rust/crates/writer/src/runtime_step.rs",
-          "find": "pub(crate) fn bind_reader<T>(same: bool, reader: T) -> Option<T> {\n    if same { Some(reader) } else { None }\n}",
-          "replace": "pub(crate) fn bind_reader<T>(same: bool, reader: T) -> Option<T> {\n    Some(reader)\n}"
+          "find": "match seal { Some(last) => last, None => recorded }",
+          "replace": "match seal { Some(last) => last, None => 0 }"
+        },
+        "w19_c16_runtime_in_database": {
+          "function": "rtdb_writer::runtime::runtime_step::in_database",
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn in_database<T>(same: bool, value: T) -> Option<T> {\n    if same { Some(value) } else { None }\n}",
+          "replace": "pub(crate) fn in_database<T>(same: bool, value: T) -> Option<T> {\n    Some(value)\n}"
         },
         "w19_c16_runtime_birth_route": {
           "function": "rtdb_writer::runtime::runtime_step::birth_route",
@@ -109669,7 +109676,7 @@
         "w19_c16_runtime_followed_services": {
           "function": "rtdb_writer::runtime::runtime_step::followed_services",
           "file": "rust/crates/writer/src/runtime_step.rs",
-          "find": "pub(crate) fn followed_services<O, S, R>(opening: O, stream: S, reader: R, same: bool) -> Option<(O, S, R)> {\n    match bind_reader(same, reader) {\n        Some(read) => Some((opening, stream, read)),\n        None => None,\n    }\n}",
+          "find": "pub(crate) fn followed_services<O, S, R>(opening: O, stream: S, reader: R, same: bool) -> Option<(O, S, R)> {\n    match in_database(same, reader) {\n        Some(read) => Some((opening, stream, read)),\n        None => None,\n    }\n}",
           "replace": "pub(crate) fn followed_services<O, S, R>(opening: O, stream: S, reader: R, same: bool) -> Option<(O, S, R)> {\n    None\n}"
         },
         "w19_c16_runtime_may_capture": {

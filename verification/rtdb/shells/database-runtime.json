@@ -64,7 +64,7 @@
         "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
-        "a live attachment checks the catalog and database before reusing its Home bundle": "pub fn open\\(&mut self, base: BaseCapabilities\\) -> Result<RuntimeBundle> \\{\\s*base\\.opening\\.require_home\\(\\)\\?;\\s*if let Some\\(\\(current, bundle\\)\\) = &self\\.installed \\{\\s*if current\\.database\\(\\) != base\\.opening\\.database\\(\\) \\{[\\s\\S]*?return Ok\\(bundle\\.clone\\(\\)\\);\\s*\\}[\\s\\S]*?self\\.installed = Some\\(\\(opening, bundle\\.clone\\(\\)\\)\\);"
+        "a live attachment checks the catalog and database before reusing its Home bundle": "pub fn open\\(&mut self, base: BaseCapabilities\\) -> Result<RuntimeBundle> \\{\\s*base\\.opening\\.require_home\\(\\)\\?;\\s*if let Some\\(\\(current, bundle\\)\\) = &self\\.installed \\{\\s*if !runtime_step::same_database\\(&current\\.database\\(\\), &base\\.opening\\.database\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_SCOPE, \"[^\"]+\"\\)\\);\\s*\\}\\s*return Ok\\(bundle\\.clone\\(\\)\\);\\s*\\}[\\s\\S]*?self\\.installed = Some\\(\\(opening, bundle\\.clone\\(\\)\\)\\);"
       }
     },
     {

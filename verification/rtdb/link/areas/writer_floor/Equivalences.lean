@@ -5,6 +5,10 @@ namespace RTDB.Link.writer_floor
 
 open RTDB.Writer
 
+theorem link_boundary_limit_spec (recorded : Nat) (seal : Option Nat) :
+    boundary_limit_spec recorded seal = FloorRaise.boundaryLimit recorded seal := by
+  cases seal <;> simp [boundary_limit_spec, FloorRaise.boundaryLimit]
+
 theorem link_within_head_spec (requested head : Nat) :
     within_head_spec requested head ↔ FloorRaise.admitted requested head := by
   simp [within_head_spec, FloorRaise.admitted]
@@ -34,6 +38,7 @@ theorem link_collection_owed_spec (collected goal effective : Nat) :
     collection_owed_spec collected goal effective ↔ FloorRaise.collect collected goal effective := by
   by_cases h : goal < effective <;> simp [collection_owed_spec, FloorRaise.collect, h] <;> omega
 
+#print axioms link_boundary_limit_spec
 #print axioms link_within_head_spec
 #print axioms link_limits_raise_spec
 #print axioms link_raise_end_spec

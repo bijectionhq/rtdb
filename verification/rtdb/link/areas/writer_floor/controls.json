@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_present_seal_is_ignored",
+    "file": "rust/crates/writer/src/runtime_step.rs",
+    "find": "match seal { None => recorded, Some(last) => last }",
+    "replace": "match seal { None => recorded, Some(last) => recorded }",
+    "theorem": "link_boundary_limit_spec"
+  },
+  {
     "name": "head_itself_is_refused",
     "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "find": "{ head >= requested }",

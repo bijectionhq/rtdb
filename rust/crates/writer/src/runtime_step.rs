@@ -18,6 +18,11 @@ pub(crate) enum Witness<O, F> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: writer_floor = RTDB.Writer.FloorRaise.boundaryLimit
+pub open spec fn boundary_limit_spec(recorded: u64, seal: Option<u64>) -> u64 {
+    match seal { None => recorded, Some(last) => last }
+}
+
 pub open spec fn available(regressed: bool) -> bool {
     !regressed
 }
@@ -36,6 +41,14 @@ pub open spec fn route<F, C>(selection: Option<(F, C)>) -> Birth<F, C> {
         None => Birth::Shared,
     }
 }
+}
+
+/// A live seal fixes the common search limit of the live and archived readers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == boundary_limit_spec(recorded, seal),
+))]
+pub(crate) fn boundary_limit(recorded: u64, seal: Option<u64>) -> u64 {
+    match seal { Some(last) => last, None => recorded }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -68,10 +81,10 @@ pub(crate) fn same_database(left: &[u8; 16], right: &[u8; 16]) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if same { Some(reader) } else { None },
+    ensures out == if same { Some(value) } else { None },
 ))]
-pub(crate) fn bind_reader<T>(same: bool, reader: T) -> Option<T> {
-    if same { Some(reader) } else { None }
+pub(crate) fn in_database<T>(same: bool, value: T) -> Option<T> {
+    if same { Some(value) } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -126,7 +139,7 @@ pub(crate) fn witnessed_origin<O, F>(origin: O, floor: Option<F>) -> Witness<O, 
     ensures out == if same { Some((opening, stream, reader)) } else { None },
 ))]
 pub(crate) fn followed_services<O, S, R>(opening: O, stream: S, reader: R, same: bool) -> Option<(O, S, R)> {
-    match bind_reader(same, reader) {
+    match in_database(same, reader) {
         Some(read) => Some((opening, stream, read)),
         None => None,
     }

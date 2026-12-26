@@ -5,6 +5,15 @@ use crate::{derive_step, movement_step, offset_step, owed_erase_step, physical_s
 
 verus! {
 
+fn a_seal_binds_both_readers(recorded: u64, archived: u64, last: u64, same: bool, evidence: u64) {
+    let live_limit = runtime_step::boundary_limit(recorded, Some(last));
+    let archive_limit = runtime_step::boundary_limit(archived, Some(last));
+    let boundary = runtime_step::in_database(same, evidence);
+    assert(live_limit == last && archive_limit == live_limit);
+    assert(boundary is Some <==> same);
+    assert(boundary matches Some(value) ==> value == evidence);
+}
+
 proof fn refinement_advances_or_has_reached_the_cap(needed: usize)
     ensures
         offset_step::refined(offset_step::initial(needed)) is None <==> needed >= 65536,

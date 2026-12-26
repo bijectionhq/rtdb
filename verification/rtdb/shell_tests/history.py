@@ -4683,10 +4683,17 @@ class HistoryShellTests(ShellCase):
             "floor-evidence", "nonzero floors require an exact boundary and unavailable evidence fails closed",
             "history, Version(floor.position)).await?;", ("history, Version(1)).await?;",),
         )
-        self.check_rejected_replacements(
-            "floor-evidence", "verified floor search binds the archive to the same database and signed version",
-            ".filter(|boundary| boundary.frame().witness.genesis.db.same_database(&log.db))", ("",),
-        )
+        for original, mutant in (
+            ("boundary.frame().witness.genesis.db.same_database(&log.db)", "true"),
+            ("runtime_step::in_database(same, boundary)", "Some(boundary)"),
+            ("seal.map(|seal| seal.last.0)", "None"),
+            ("log.latest_seal_from(head).await.map_err(log_error)?", "log.latest_seal_from(head).await.ok().flatten()"),
+            ("archive.signed_floor(version, through, log.facts())", "archive.signed_floor(version, value.recorded(), log.facts())"),
+        ):
+            self.check_rejected_replacements(
+                "floor-evidence", "verified floor search binds the archive to the same database and signed version",
+                original, (mutant,),
+            )
 
     def test_an_imported_root_opens_only_at_its_own_aligned_birth(self):
         for law, original, mutants in (
