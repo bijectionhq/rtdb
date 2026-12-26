@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+fn data_replacement_names_the_exact_prior<T>(issuer: u128, author: Option<u128>, writes: bool, prior: Option<T>) {
+    let ours = content_step::own_patch(issuer, author);
+    if ours {
+        assert(author == Some(issuer));
+        let removed = content_step::prior_data(writes, prior);
+        assert((removed is Err) <==> (writes && prior is None));
+        assert((removed == Ok(None)) <==> !writes);
+        assert(removed matches Ok(Some(key)) ==> prior == Some(key));
+    } else {
+        assert(author != Some(issuer));
+    }
+}
+
 fn a_complete_hold_report_requires_both_scans(ledger: bool, wakes: Option<bool>, found: usize, limit: usize) {
     let whole = handle_step::hold_scan_complete(ledger, wakes);
     let more = handle_step::more_holds(whole, found, limit);

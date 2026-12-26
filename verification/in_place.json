@@ -31527,6 +31527,8 @@
         "rtdb_erasure::passes::erasure::audit::content_step::needs_ledger": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::out_of_reach": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::owes_reading": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "rtdb_erasure::passes::erasure::audit::content_step::own_patch": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "rtdb_erasure::passes::erasure::audit::content_step::prior_data": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::read_role": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::remembered": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::require_lost_route": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -32097,6 +32099,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
           "find": "            return true;\n",
           "replace": "            return false;\n"
+        },
+        "audit_unnamed_patch_as_own": {
+          "function": "rtdb_erasure::passes::erasure::audit::content_step::own_patch",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "Some(owner) => issuer == owner, None => false",
+          "replace": "Some(owner) => issuer == owner, None => true"
+        },
+        "audit_forgets_replaced_data": {
+          "function": "rtdb_erasure::passes::erasure::audit::content_step::prior_data",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "(true, Some(key)) => Ok(Some(key)),",
+          "replace": "(true, Some(key)) => Ok(None),"
         },
         "audit_footer_after_any_error": {
           "function": "rtdb_erasure::passes::erasure::audit::content_step::require_lost_route",

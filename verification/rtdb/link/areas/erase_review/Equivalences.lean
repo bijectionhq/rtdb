@@ -115,6 +115,17 @@ theorem link_require_lost_route {E : Type} [Nonempty E] (lost : Bool) (reason : 
     require_lost_route lost reason = Review.footerPermission lost reason := by
   cases lost <;> rfl
 
+theorem link_own_patch (issuer : Nat) (author : Option Nat) :
+    own_patch issuer author ↔ Review.OwnPatch issuer author := by
+  cases author <;> simp [own_patch, Review.OwnPatch]
+
+theorem link_prior_data_spec {Key : Type} [Nonempty Key] (writes : Bool) (prior : Option Key) :
+    prior_data_spec writes prior = Review.priorData writes prior := by
+  cases writes <;> cases prior <;> rfl
+
+#print axioms link_own_patch
+#print axioms link_prior_data_spec
+
 theorem link_means_one_commit (shared : Option Nat) (version : Nat) :
     means_one_commit shared version ↔ Review.SharedCommit shared version := by
   cases shared <;> simp [means_one_commit, alike, Review.SharedCommit]

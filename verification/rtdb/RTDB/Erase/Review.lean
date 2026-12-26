@@ -81,6 +81,28 @@ theorem a_later_failure_requires_a_fresh_record (roots : Bool) :
     ¬ CoversAudit roots false ∧ RepeatWalk false false ∧ ¬ RepeatWalk true false := by
   simp [CoversAudit, RepeatWalk]
 
+/-- Every issuer's links are followed, but only the issuer under review owns a replacement. -/
+def OwnPatch (issuer : Nat) (author : Option Nat) : Prop := author = some issuer
+
+def priorData {Key : Type} (writes : Bool) (prior : Option Key) : Except Unit (Option Key) :=
+  match writes, prior with
+  | false, _ => .ok none
+  | true, none => .error ()
+  | true, some key => .ok (some key)
+
+theorem a_data_replacement_identifies_both_ends {Key : Type} {issuer : Nat} {author : Option Nat}
+    {prior : Option Key} {removed : Option Key} (ours : OwnPatch issuer author)
+    (accounted : priorData true prior = .ok removed) :
+    author = some issuer ∧ ∃ key, prior = some key ∧ removed = some key := by
+  refine ⟨ours, ?_⟩
+  cases prior with
+  | none => cases accounted
+  | some key =>
+    have same : some key = removed := Except.ok.inj accounted
+    exact ⟨key, rfl, same.symm⟩
+
+#print axioms a_data_replacement_identifies_both_ends
+
 /-- A failed metadata lookup can lead to a footer read only for a lost key. -/
 def footerPermission {E : Type} (lost : Bool) (reason : E) : Except E Unit :=
   if lost then .ok () else .error reason

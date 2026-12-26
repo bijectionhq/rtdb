@@ -684,12 +684,13 @@ impl<'a> ErasureAudit<'a> {
                 let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
                 let next = sealed_object(patch.file.data.as_ref())?.map(|(key, _, _)| key);
                 let next_sections = SectionKeys::of(&patch.file)?;
-                if let Some((by, _position)) = condemned_by(&successor.patch) && by == issuer {
+                let author = condemned_by(&successor.patch).map(|(by, _)| by.as_u128());
+                if content_step::own_patch(issuer.as_u128(), author) {
+                    let prior = content_step::prior_data(next.is_some(), data.as_ref())
+                        .map_err(|()| corrupt("A Parquet successor has no prior data"))?;
                     replaced.publishers.insert(seal.ring());
                     replaced.objects.extend(sections.removed_by(&next_sections));
-                    if next.is_some() {
-                        replaced.objects.insert(data.clone().ok_or_else(|| corrupt("A Parquet successor has no prior data"))?);
-                    }
+                    replaced.objects.extend(prior.cloned());
                     replaced.objects.insert(metadata.clone());
                     if replaced_view == OwnerView::Stored {
                         for object in file.unit_set.iter().chain(file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)) {

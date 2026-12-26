@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_foreign_metadata_patch_is_ours",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "author matches Some(owner) && owner == issuer",
+    "replace": "author matches Some(owner) && owner != issuer",
+    "theorem": "link_own_patch"
+  },
+  {
+    "name": "a_missing_prior_makes_a_replacement_clean",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "Some(key) => Ok(Some(key)), None => Err(())",
+    "replace": "Some(key) => Ok(Some(key)), None => Ok(None)",
+    "theorem": "link_prior_data_spec"
+  },
+  {
     "name": "a_colliding_prefix_identifies_a_place",
     "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "find": "ensures out == (alone || (unique_prefix && matches_prefix))",

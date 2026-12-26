@@ -1442,8 +1442,8 @@ rust/crates/erasure/src/passes/erasure.rs	rust/crates/erasure	kernel+test	82	0	0
 rust/crates/erasure/src/passes/erasure/answers.rs	rust/crates/erasure	kernel+test	4	0	0	1	0	0	0	2	1	0	0	0	-
 rust/crates/erasure/src/passes/erasure/answers/retirement.rs	rust/crates/erasure	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	erase_joins
 rust/crates/erasure/src/passes/erasure/asked_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	cold_line
-rust/crates/erasure/src/passes/erasure/audit.rs	rust/crates/erasure	kernel	34	0	0	2	0	2	0	30	0	0	0	0	-
-rust/crates/erasure/src/passes/erasure/audit/content_step.rs	rust/crates/erasure	kernel+test	21	6	9	0	0	0	0	0	4	2	15	0	w14_c02_steps
+rust/crates/erasure/src/passes/erasure/audit.rs	rust/crates/erasure	kernel	34	0	0	2	0	1	0	31	0	0	0	0	-
+rust/crates/erasure/src/passes/erasure/audit/content_step.rs	rust/crates/erasure	kernel+test	24	6	11	0	0	0	0	0	5	2	17	0	w14_c02_steps
 rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs	rust/crates/erasure	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	unnamed_row
 rust/crates/erasure/src/passes/erasure/audit/verdict.rs	rust/crates/erasure	kernel+test	9	6	1	0	0	0	0	0	2	0	7	0	audit_verdict
 rust/crates/erasure/src/passes/erasure/census_names.rs	rust/crates/erasure	kernel+test	29	0	0	0	0	2	0	12	14	1	0	0	-

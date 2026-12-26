@@ -35,6 +35,15 @@ pub(crate) enum ReadRole {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: erase_review = RTDB.Erase.Review.priorData
+pub(crate) open spec fn prior_data_spec<T>(writes: bool, prior: Option<T>) -> Result<Option<T>, ()> {
+    if writes {
+        match prior { Some(key) => Ok(Some(key)), None => Err(()) }
+    } else {
+        Ok(None)
+    }
+}
+
 // lean-link: erase_review = RTDB.Erase.Review.readRole
 pub(crate) open spec fn read_role_spec(attached: bool, unnamed: Option<u64>) -> ReadRole {
     match unnamed {
@@ -91,6 +100,26 @@ pub(crate) open spec fn bounded(attached: bool, unnamed: Option<u64>) -> bool {
 }
 
 } // verus!
+
+/// Traverse every link but debit only replacements by this issuer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (author matches Some(owner) && owner == issuer),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.OwnPatch
+pub(crate) fn own_patch(issuer: u128, author: Option<u128>) -> bool {
+    match author { Some(owner) => issuer == owner, None => false }
+}
+
+/// A metadata-only patch carries the old data forward.
+/// A data replacement must account for the exact object that it superseded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == prior_data_spec(writes, prior)))]
+pub(crate) fn prior_data<T>(writes: bool, prior: Option<T>) -> Result<Option<T>, ()> {
+    match (writes, prior) {
+        (false, _) => Ok(None),
+        (true, Some(key)) => Ok(Some(key)),
+        (true, None) => Err(()),
+    }
+}
 
 /// A lost routing key authorizes one exact footer read. Every other failure ends the audit with that error.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -262,6 +291,17 @@ pub(crate) fn bears_value(coarsened: Option<bool>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replacement_needs_its_own_issuer_and_predecessor() {
+        assert!(own_patch(u128::MAX, Some(u128::MAX)));
+        assert!(!own_patch(u128::MAX, Some(u64::MAX as u128)));
+        assert!(!own_patch(0, None));
+        assert_eq!(prior_data(true, Some("base")), Ok(Some("base")));
+        assert_eq!(prior_data::<u64>(true, None), Err(()));
+        assert_eq!(prior_data(false, Some("base")), Ok(None));
+        assert_eq!(prior_data::<u64>(false, None), Ok(None));
+    }
 
     #[test]
     fn a_whole_history_search_cannot_reuse_clean_attachment_evidence() {

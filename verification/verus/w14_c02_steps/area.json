@@ -19,6 +19,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::content_step::own_patch": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::prior_data": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::laws::data_replacement_names_the_exact_prior": "verification/verus/w14_c02_steps/laws.rs",
     "proof::handle_step::hold_scan_complete": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::more_holds": "rust/crates/database/src/handle_step.rs",
     "proof::laws::a_complete_hold_report_requires_both_scans": "verification/verus/w14_c02_steps/laws.rs",
@@ -89,6 +92,16 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "audit_another_issuers_replacement": {
+      "defect": "The pass counts a replacement by a different issuer.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs", "find": "Some(owner) => issuer == owner,", "replace": "Some(owner) => issuer != owner,"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs", "function": "own_patch", "category": "postcondition not satisfied"}]
+    },
+    "missing_prior_object_counts_as_metadata_only": {
+      "defect": "A data replacement without a prior data object escapes review.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs", "find": "(true, None) => Err(()),", "replace": "(true, None) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs", "function": "prior_data", "category": "postcondition not satisfied"}]
+    },
     "w14_c02_whole_history_reuses_attachment": {
       "defect": "A whole-history search accepts attachment evidence that exempts some unread rows.",
       "mutate": [{

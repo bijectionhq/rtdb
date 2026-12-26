@@ -10613,6 +10613,7 @@ rust/crates/erasure/src/passes/erasure/audit.rs	names_subject	shell	asks the sub
 rust/crates/erasure/src/passes/erasure/audit.rs	opens	shell	reads the first byte of an object once within the budget
 rust/crates/erasure/src/passes/erasure/audit.rs	read	shell	reads the ledgers of a chain once and keeps them
 rust/crates/erasure/src/passes/erasure/audit.rs	record_coverage	shell	writes the coverage of each retired and each reached member
+rust/crates/erasure/src/passes/erasure/audit.rs	replaced_by	shell	Walks the primary metadata links under walk_exceeded, collecting the prior data from prior_data and owner-matched artefacts for own_patch under page-successors
 rust/crates/erasure/src/passes/erasure/audit.rs	roots_digest	shell	hashes the three fields of each root
 rust/crates/erasure/src/passes/erasure/audit.rs	search_shared	shell	searches each retained root of one reader through unnamed_in
 rust/crates/erasure/src/passes/erasure/audit.rs	sections_digest	shell	hashes the key of each section
