@@ -17,6 +17,13 @@ mod packed_cells;
 mod int_step;
 #[path = "../../../rust/crates/format/src/timeseries/column_values.rs"]
 mod column_values;
+#[path = "../../../rust/crates/format/src/timeseries/column_store.rs"]
+mod column_store;
+#[path = "../../../rust/crates/format/src/timeseries/value_tag.rs"]
+mod value_tag;
+use value_tag::TimeSeriesValueType;
+#[path = "../../../rust/crates/format/src/timeseries/column.rs"]
+mod column;
 
 mod laws;
 

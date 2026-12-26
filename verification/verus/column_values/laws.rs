@@ -1,11 +1,36 @@
 // What a reader of a series block relies on.
 
+use crate::column::{TimeSeriesColumn, read_plain, stored_columns_read_back};
 use crate::column_values::{ends_in, integers_in, read_cells, read_integers};
 use crate::int_step::followed;
 use crate::varint::{bytes_u128, prepend_u128};
 use vstd::prelude::*;
 
 verus! {
+
+/// COLUMN-VALUES-3: the production writer, tag codec and reader agree on every plain column.
+/// Floating-point pages have their own codecs.
+fn plain_columns_read_back(column: &TimeSeriesColumn)
+    requires column.well(), !(*column is Float64),
+{
+    let rows = column.len();
+    let kind = column.value_type();
+    let tag = crate::value_tag::tag_of(&kind);
+    let mut bytes = Vec::<u8>::new();
+    let done = column.write_plain(&mut bytes);
+    assert(done);
+    assert(bytes@.skip(0) =~= bytes@);
+    assert(column.stands_in(bytes@));
+    match crate::value_tag::read_tag(tag) {
+        Some(decoded) => {
+            assert(decoded == kind);
+            let out = read_plain(decoded, rows, bytes.as_slice());
+            proof { stored_columns_read_back(*column, rows, bytes@, out); }
+            assert(out matches Ok(read) && column.same_values(read));
+        }
+        None => { assert(false); }
+    }
+}
 
 proof fn each_row_is_read(input: Seq<u8>, rows: nat, before: i64, start: u32)
     ensures

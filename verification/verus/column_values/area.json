@@ -7,6 +7,26 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::plain_columns_read_back": "verification/verus/column_values/laws.rs",
+    "proof::column::stored_columns_read_back": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column::each_row_takes_a_byte": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column::parts_text": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column::TextCells::len": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column::TextCells::is_empty": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column::TimeSeriesColumn::len": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column::TimeSeriesColumn::is_empty": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column::TimeSeriesColumn::value_type": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column::TimeSeriesColumn::write_plain": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column::read_plain": "rust/crates/format/src/timeseries/column.rs",
+    "proof::column_store::a_step_has_one_code": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_store::integers_read_back": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_store::lengths_read_back": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_store::cells_read_back": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_store::write_integers": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_store::write_cells": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_store::word_bytes": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_store::pack": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_store::pack_bits": "rust/crates/format/src/timeseries/column_store.rs",
     "proof::column_values::one_more_is_led": "rust/crates/format/src/timeseries/column_values.rs",
     "proof::column_values::read_integers": "rust/crates/format/src/timeseries/column_values.rs",
     "proof::column_values::read_lengths": "rust/crates/format/src/timeseries/column_values.rs",
@@ -17,6 +37,132 @@
     "proof::laws::written_integers_read_back": "verification/verus/column_values/laws.rs"
   },
   "controls": {
+    "a_zero_step_has_no_bytes": {
+      "defect": "The writer drops a singleton zero integer.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "    let mut before = 0i64;", "replace": "    if values.len() == 1 && values[0] == 0 { return; }\n    let mut before = 0i64;"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "write_integers", "category": "postcondition not satisfied"}
+      ]
+    },
+    "empty_cells_lose_their_lengths": {
+      "defect": "An all-empty column loses every cell length.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "    let mut next = 1usize;", "replace": "    if data.len() == 0 { return; }\n    let mut next = 1usize;"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "write_cells", "category": "postcondition not satisfied"}
+      ]
+    },
+    "one_word_is_not_written": {
+      "defect": "A singleton bitmap word produces an empty byte sequence.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "    let mut out: Vec<u8> = Vec::with_capacity(words.len().saturating_mul(8));", "replace": "    let mut out: Vec<u8> = Vec::with_capacity(words.len().saturating_mul(8));\n    if words.len() == 1 { return out; }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "word_bytes", "category": "postcondition not satisfied"}
+      ]
+    },
+    "a_prefix_is_the_whole_column": {
+      "defect": "A nonempty prefix of the packed cells is reported as the whole column.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "        if !packed.push(cells[next])", "replace": "        if next == 1 { return Some(packed); }\n        if !packed.push(cells[next])"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "pack", "category": "postcondition not satisfied"}
+      ]
+    },
+    "a_single_bit_stays_clear": {
+      "defect": "The writer leaves the only bit clear even when the value is true.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "find": "    let mut bits = PackedBits::new(items.len());", "replace": "    let mut bits = PackedBits::new(items.len());\n    if items.len() == 1 { return bits; }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column_store.rs", "function": "pack_bits", "category": "postcondition not satisfied"}
+      ]
+    },
+    "the_tag_is_not_taken_from_the_column": {
+      "defect": "The reader decodes a fixed integer tag for all column kinds.",
+      "mutate": [
+        {"file": "verification/verus/column_values/laws.rs", "find": "match crate::value_tag::read_tag(tag)", "replace": "match crate::value_tag::read_tag(0)"}
+      ],
+      "expect": [
+        {"file": "verification/verus/column_values/laws.rs", "function": "plain_columns_read_back", "category": "assertion failed"}
+      ]
+    },
+    "a_character_is_cut_in_two": {
+      "defect": "An invalid character boundary passes validation.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "find": "offsets[at] as usize) { return false; }", "replace": "offsets[at] as usize) { return true; }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "function": "parts_text", "category": "postcondition not satisfied"}
+      ]
+    },
+    "a_text_column_counts_its_end_marker": {
+      "defect": "The final text offset counts as an extra cell.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "find": "self.offsets.len().saturating_sub(1)", "replace": "self.offsets.len()"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "function": "len", "category": "postcondition not satisfied"}
+      ]
+    },
+    "one_text_cell_is_empty": {
+      "defect": "A singleton text column is called empty.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "find": "self.cells().len() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() == 0 }", "replace": "self.cells().len() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() <= 1 }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "function": "is_empty", "category": "postcondition not satisfied"}
+      ]
+    },
+    "a_byte_column_loses_its_rows": {
+      "defect": "A column of bytes always reports zero rows.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "find": "Self::Bytes(cells) => cells.len(),", "replace": "Self::Bytes(_) => 0,"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "function": "len", "category": "postcondition not satisfied"}
+      ]
+    },
+    "one_measurement_is_empty": {
+      "defect": "A singleton measurement column is called empty.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "find": "self.rows() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() == 0 }", "replace": "self.rows() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() <= 1 }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "function": "is_empty", "category": "postcondition not satisfied"}
+      ]
+    },
+    "text_is_written_as_bytes": {
+      "defect": "The column loses its text type even though its bytes survive.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "find": "pub fn value_type(&self) -> TimeSeriesValueType {", "replace": "pub fn value_type(&self) -> TimeSeriesValueType {\n        if let Self::Utf8(_) = self { return TimeSeriesValueType::Bytes; }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "function": "value_type", "category": "postcondition not satisfied"}
+      ]
+    },
+    "plain_write_claims_floats": {
+      "defect": "A float column claims a successful plain write.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "find": "Self::Float64(_) => return false,", "replace": "Self::Float64(_) => return true,"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "function": "write_plain", "category": "postcondition not satisfied"}
+      ]
+    },
+    "trailing_integer_bytes_are_accepted": {
+      "defect": "An extra byte after an integer column is accepted.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "find": "if rest.len() == 0 { Ok(Plain::Integers(values)) }", "replace": "if rest.len() <= 1 { Ok(Plain::Integers(values)) }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column.rs", "function": "read_plain", "category": "postcondition not satisfied"}
+      ]
+    },
     "each_step_starts_at_zero": {
       "defect": "An integer is read as its step from zero, not from the value before it.",
       "mutate": [

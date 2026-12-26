@@ -1941,9 +1941,9 @@ rust/crates/format/src/timeline_segments/segments_step.rs	rust/crates/format	ker
 rust/crates/format/src/timeseries.rs	rust/crates/format	kernel+test	79	0	0	9	0	0	0	51	18	1	0	0	-
 rust/crates/format/src/timeseries/block_frame.rs	rust/crates/format	kernel+test	11	4	0	0	0	0	0	0	6	1	4	0	ts_column
 rust/crates/format/src/timeseries/block_shape.rs	rust/crates/format	kernel+test	10	6	0	1	0	0	0	0	2	1	6	0	ts_column
-rust/crates/format/src/timeseries/column.rs	rust/crates/format	kernel	11	0	0	0	0	8	0	0	0	3	0	0	-
+rust/crates/format/src/timeseries/column.rs	rust/crates/format	kernel	11	8	0	0	0	0	0	0	0	3	8	0	column_values
 rust/crates/format/src/timeseries/column_frame.rs	rust/crates/format	kernel+test	9	2	0	0	0	0	0	0	6	1	2	0	ts_column
-rust/crates/format/src/timeseries/column_store.rs	rust/crates/format	kernel+test	6	0	0	0	0	5	0	0	1	0	0	0	-
+rust/crates/format/src/timeseries/column_store.rs	rust/crates/format	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	column_values
 rust/crates/format/src/timeseries/column_values.rs	rust/crates/format	kernel+test	9	1	3	0	0	1	0	0	3	1	4	0	column_values
 rust/crates/format/src/timeseries/decode_charge.rs	rust/crates/format	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	decode_charge
 rust/crates/format/src/timeseries/int_step.rs	rust/crates/format	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	column_values;int_step
@@ -1951,7 +1951,7 @@ rust/crates/format/src/timeseries/retraction_cut.rs	rust/crates/format	kernel+te
 rust/crates/format/src/timeseries/retraction_frame.rs	rust/crates/format	kernel+test	9	0	5	0	0	0	0	0	3	1	5	0	-
 rust/crates/format/src/timeseries/row_masks.rs	rust/crates/format	kernel+test	11	0	0	0	0	6	0	0	4	1	0	0	-
 rust/crates/format/src/timeseries/series_step.rs	rust/crates/format	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w9_ffcb_steps
-rust/crates/format/src/timeseries/value_tag.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	ts_value_tag
+rust/crates/format/src/timeseries/value_tag.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	column_values;ts_value_tag
 rust/crates/format/src/trie/bloom.rs	rust/crates/format	kernel+test	13	0	0	2	0	6	0	0	5	0	0	0	-
 rust/crates/format/src/trie/filter_frame.rs	rust/crates/format	kernel	4	3	0	0	0	0	0	0	0	1	3	0	packed_bits
 rust/crates/format/src/trie/filter_step.rs	rust/crates/format	kernel	5	5	0	0	0	0	0	0	0	0	5	0	packed_bits
