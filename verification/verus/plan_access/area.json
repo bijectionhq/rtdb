@@ -10,6 +10,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::access_step::point_read": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::array_points": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::scan_route": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::union_inputs": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::locality_product": "rust/crates/plan/src/access_step.rs",
@@ -28,6 +30,16 @@
     "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs"
   },
   "controls": {
+    "a_list_forgets_its_polarity": {
+      "defect": "The clause selector turns NOT IN into a positive point list.",
+      "mutate": [{"file":"rust/crates/plan/src/access_step.rs","find":"point_list(negated, matches_column, prior, values.len())","replace":"point_list(false, matches_column, prior, values.len())"}],
+      "expect": [{"file":"rust/crates/plan/src/access_step.rs","function":"point_read","category":"postcondition not satisfied"}]
+    },
+    "an_array_forgets_earlier_disjuncts": {
+      "defect": "An array is admitted even when it overflows the cumulative point budget.",
+      "mutate": [{"file":"rust/crates/plan/src/access_step.rs","find":"selection_fits(prior, *count)","replace":"selection_fits(0, *count)"}],
+      "expect": [{"file":"rust/crates/plan/src/access_step.rs","function":"array_points","category":"postcondition not satisfied"}]
+    },
     "a_partitioned_point_is_sent_home": {
       "defect": "An explicit point on a partitioned table is read from the home partition.",
       "mutate": [{"file":"rust/crates/plan/src/access_step.rs","find":"home: locality.is_none()","replace":"home: true"}],

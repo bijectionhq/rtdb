@@ -22648,6 +22648,7 @@ rust/crates/plan/src/access.rs	arrow_identity_read	shell	Projects Arrow extensio
 rust/crates/plan/src/access.rs	arrow_parameter_id	shell	Reads the selected Arrow representation after the null check
 rust/crates/plan/src/access.rs	bounded	shell	Translates access_step::coverage into TableKeys
 rust/crates/plan/src/access.rs	claim_footprint	shell	Renders ClaimScope into row and table regions, returning the default footprint on a foreign database
+rust/crates/plan/src/access.rs	collect_array_ids	shell	Projects Arrow and scalar lists with their lengths into array_points and decodes each admitted nonnull identity.
 rust/crates/plan/src/access.rs	disjuncts	shell	Traverses OR nodes in expression order and appends the leaves for selected_ids.
 rust/crates/plan/src/access.rs	equal_ids	shell	Projects scalar legs through byte_key, decodes UTF-8 and UUID bytes, and retains the original ID once.
 rust/crates/plan/src/access.rs	for_scan	shell	Projects explicit points and locality through scan_route, evaluates the selected IDs and builds sets under locality_product and coverage.
@@ -22655,6 +22656,7 @@ rust/crates/plan/src/access.rs	identity_parameter_cell	shell	Requests a physical
 rust/crates/plan/src/access.rs	into_iids	shell	Extracts the row key payload from TableKeys
 rust/crates/plan/src/access.rs	of	shell	Traverses child scans and accumulates reads_ended, TableKeys::union and system_demand per source
 rust/crates/plan/src/access.rs	places	shell	Projects selected place sets and collects them with the system demand already folded by access_step::system_demand
+rust/crates/plan/src/access.rs	selected_ids	shell	Walks single-column disjunctions, decodes the point_read operands and expands each key through equal_ids only after every disjunct supplied its IDs.
 rust/crates/plan/src/access.rs	union	shell	Unites the sets returned by union_inputs and rechecks the deduplicated sizes through bounded.
 rust/crates/plan/src/access.rs	uuid_constant	shell	Unwraps a UUID cast once and reads Arrow or scalar parameters with the text conversion authorized by uuid_cell.
 rust/crates/plan/src/allocation.rs	add	shell	ByteSum::plus and bytes_or decide overflow and invoke the schema refusal

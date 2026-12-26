@@ -69766,6 +69766,7 @@
         "rust/crates/plan/src/node_walk.rs": 2
       },
       "required": {
+        "rtdb_plan::access_step::array_points": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::claim_order": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::claim_scope": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::coverage": "rust/crates/plan/src/access_step.rs",
@@ -69776,6 +69777,7 @@
         "rtdb_plan::access_step::locality_product": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::plain_run": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::point_list": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::point_read": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::scan_route": "rust/crates/plan/src/access_step.rs",
@@ -70557,6 +70559,12 @@
           "find": "ScalarType::Uuid if width == 16 =>",
           "replace": "ScalarType::Uuid if width <= 16 =>"
         },
+        "plan_access_array_unbounded": {
+          "function": "rtdb_plan::access_step::array_points",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "selection_fits(prior, *count)",
+          "replace": "selection_fits(prior, 0)"
+        },
         "plan_access_claim_foreign_table": {
           "function": "rtdb_plan::access_step::claim_scope",
           "file": "rust/crates/plan/src/access_step.rs",
@@ -70592,6 +70600,12 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "!negated && requested && selection_fits(prior, incoming)",
           "replace": "requested && selection_fits(prior, incoming)"
+        },
+        "plan_access_point_wrong_column": {
+          "function": "rtdb_plan::access_step::point_read",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if id == requested => Some(PointRead::One(value))",
+          "replace": "if id != requested => Some(PointRead::One(value))"
         },
         "plan_access_reads_ended": {
           "function": "rtdb_plan::access_step::reads_ended",

@@ -99,6 +99,77 @@ pub(crate) fn point_list(negated: bool, requested: bool, prior: usize, incoming:
     !negated && requested && selection_fits(prior, incoming)
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PointClause<'a, T> {
+    Equal((Option<u32>, &'a T), (Option<u32>, &'a T)),
+    List { column: Option<u32>, negated: bool, values: &'a [T] },
+    Array { column: u32, parameter: usize },
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PointRead<'a, T> { One(&'a T), Many(&'a [T]), Parameter(usize) }
+
+/// One disjunct must bind the requested column in full.
+/// A parameter list is charged when its length becomes known.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match clause {
+        PointClause::Equal(left, right) => {
+            if prior >= 4096 { None }
+            else if left.0 == Some(requested) && right.0 is None { Some(PointRead::One(right.1)) }
+            else if right.0 == Some(requested) && left.0 is None { Some(PointRead::One(left.1)) }
+            else { None }
+        },
+        PointClause::List { column, negated, values } => {
+            if column == Some(requested) && !negated && prior + values@.len() <= 4096 {
+                Some(PointRead::Many(values))
+            } else { None }
+        },
+        PointClause::Array { column, parameter } => {
+            if column == requested { Some(PointRead::Parameter(parameter)) } else { None }
+        },
+    },
+))]
+pub(crate) fn point_read<'a, T>(requested: u32, prior: usize, clause: PointClause<'a, T>) -> Option<PointRead<'a, T>> {
+    match clause {
+        PointClause::Equal(left, right) => {
+            if !selection_fits(prior, 1) { return None; }
+            match (left, right) {
+                ((Some(id), _), (None, value)) | ((None, value), (Some(id), _)) if id == requested => Some(PointRead::One(value)),
+                _ => None,
+            }
+        }
+        PointClause::List { column, negated, values } => {
+            let matches_column = matches!(column, Some(id) if id == requested);
+            if point_list(negated, matches_column, prior, values.len()) { Some(PointRead::Many(values)) } else { None }
+        }
+        PointClause::Array { column, parameter } => {
+            if column == requested { Some(PointRead::Parameter(parameter)) } else { None }
+        }
+    }
+}
+
+/// A null array contributes no keys.
+/// A present array must fit before any null elements are skipped.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ParameterArray<A, V> { Null, Arrow(usize, A), Values(usize, V) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match array {
+        ParameterArray::Null => Some(array),
+        ParameterArray::Arrow(count, _) | ParameterArray::Values(count, _) => {
+            if prior + count <= 4096 { Some(array) } else { None }
+        },
+    },
+))]
+pub(crate) fn array_points<A, V>(prior: usize, array: ParameterArray<A, V>) -> Option<ParameterArray<A, V>> {
+    match &array {
+        ParameterArray::Null => Some(array),
+        ParameterArray::Arrow(count, _) | ParameterArray::Values(count, _) => {
+            if selection_fits(prior, *count) { Some(array) } else { None }
+        }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == ((ids as nat) * (places as nat) <= 4096),
 ))]
@@ -313,6 +384,29 @@ pub(crate) fn identity_read(width: Option<i32>, utf8: bool, tag: IdentityTag) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_point_read_keeps_the_opposite_operand_and_charges_the_whole_disjunct() {
+        let key = (Some(7), &12);
+        let value = (None, &14);
+        assert!(matches!(point_read(7, 4095, PointClause::Equal(key, value)), Some(PointRead::One(&14))));
+        assert!(matches!(point_read(7, 4095, PointClause::Equal(value, key)), Some(PointRead::One(&14))));
+        assert!(point_read(7, 4096, PointClause::Equal(key, value)).is_none());
+        assert!(point_read(7, 0, PointClause::Equal(key, key)).is_none());
+        assert!(point_read(8, 0, PointClause::Equal(key, value)).is_none());
+        assert!(point_read(7, 4095, PointClause::List { column: Some(7), negated: false, values: &[1, 2] }).is_none());
+        assert!(point_read::<i32>(7, 0, PointClause::Array { column: 8, parameter: 4 }).is_none());
+    }
+
+    #[test]
+    fn parameter_arrays_share_the_budget_and_keep_their_representation() {
+        use ParameterArray::{Arrow, Null, Values};
+        assert!(matches!(array_points::<u32, u32>(4096, Null), Some(Null)));
+        assert!(matches!(array_points::<_, u32>(4095, Arrow(1, 17)), Some(Arrow(1, 17))));
+        assert!(matches!(array_points::<u32, _>(4095, Values(1, 13)), Some(Values(1, 13))));
+        assert!(array_points::<_, u32>(4095, Arrow(2, 17)).is_none());
+        assert!(array_points::<u32, _>(1, Values(usize::MAX, 13)).is_none());
+    }
 
     #[test]
     fn explicit_keys_have_priority_over_both_placement_columns() {

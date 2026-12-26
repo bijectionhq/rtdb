@@ -5564,7 +5564,7 @@ rust/crates/pgwire/src/copy.rs	session_access	verus	keep	r-w4-query	Which access
 rust/crates/pgwire/src/protocol.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 rust/crates/pgwire/src/protocol.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	inferred	active
 rust/crates/pgwire/src/wire.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
-rust/crates/plan/src/access.rs	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
+rust/crates/plan/src/access.rs	plan_access	verus	keep	r-w4-query	Project equality, list and array clauses through point_read and array_points, bound selection expansion and determine row and place claim coverage (plan_access)	design	active
 rust/crates/plan/src/access.rs	tests_beneath	verus	keep	r-w4-query	Expand SQL byte equality to each representable physical key family selected by byte_key (tests_beneath).	design	active
 rust/crates/plan/src/access.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	inferred	active
 rust/crates/plan/src/access_step.rs	plan_access	verus	keep	r-w4-query	Route explicit keys before locality predicates, bind positive ID lists to ReadAdmission, pair scan restrictions, bound locality products, classify claims, match declarations and order claims (plan_access)	design	active

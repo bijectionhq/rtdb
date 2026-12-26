@@ -3345,8 +3345,8 @@ rust/crates/pgwire/src/signature.rs	rust/crates/pgwire	out-of-scope+test	8	0	0	0
 rust/crates/pgwire/src/sqlstate.rs	rust/crates/pgwire	out-of-scope+test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/pgwire/src/startup.rs	rust/crates/pgwire	out-of-scope+test	9	0	0	0	0	0	0	0	9	0	0	0	-
 rust/crates/pgwire/src/wire.rs	rust/crates/pgwire	out-of-scope+test	68	0	0	0	0	0	0	0	68	0	0	0	-
-rust/crates/plan/src/access.rs	rust/crates/plan	kernel+test	28	0	0	0	0	2	0	14	12	0	0	0	-
-rust/crates/plan/src/access_step.rs	rust/crates/plan	kernel+test	34	9	9	0	0	0	0	0	7	9	18	0	plan_access;w19_c07_steps;w19_c16_steps
+rust/crates/plan/src/access.rs	rust/crates/plan	kernel+test	28	0	0	0	0	0	0	16	12	0	0	0	-
+rust/crates/plan/src/access_step.rs	rust/crates/plan	kernel+test	41	11	9	0	0	0	0	0	9	12	20	0	plan_access;w19_c07_steps;w19_c16_steps
 rust/crates/plan/src/allocation.rs	rust/crates/plan	kernel	17	0	0	0	0	0	0	17	0	0	0	0	-
 rust/crates/plan/src/allocation_step.rs	rust/crates/plan	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c17_steps
 rust/crates/plan/src/apply_push.rs	rust/crates/plan	kernel+test	4	0	1	0	0	0	0	0	2	1	1	0	-

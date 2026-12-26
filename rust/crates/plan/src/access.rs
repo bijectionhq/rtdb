@@ -10,7 +10,9 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::access_step::{self, ClaimScope, Coverage, IdentityRead, IdentityTag, Restriction, ScanRoute, UuidCell};
+use crate::access_step::{
+    self, ClaimScope, Coverage, IdentityRead, IdentityTag, ParameterArray, PointClause, PointRead, Restriction, ScanRoute, UuidCell,
+};
 use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, TemporalFilter, SystemCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
@@ -228,24 +230,7 @@ fn selected_ids(
         };
         value.entity_id().ok()
     };
-    let equality = |expr: &Expr| {
-        let Expr::Binary {
-            op: crate::BinaryOp::Eq,
-            left,
-            right,
-        } = expr
-        else {
-            return None;
-        };
-        match (left.as_ref(), right.as_ref()) {
-            (Expr::Column { id: column, .. }, value) | (value, Expr::Column { id: column, .. })
-                if *column == id =>
-            {
-                eid(value)
-            }
-            _ => None,
-        }
-    };
+    let direct = |expr: &Expr| expr.direct_column_id().map(|column| column.0);
     fn disjuncts<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
         match expr {
             Expr::Binary {
@@ -269,29 +254,26 @@ fn selected_ids(
             disjuncts(predicate, &mut clauses);
             let mut ids = Vec::new();
             for clause in clauses {
-                if let Expr::In { expr, values, negated } = clause {
-                    let requested = expr.direct_column_id() == Some(id);
-                    if !access_step::point_list(*negated, requested, ids.len(), values.len()) { return None; }
-                    for value in values {
-                        ids.push(eid(value)?);
+                let shape = match clause {
+                    Expr::Binary { op: crate::BinaryOp::Eq, left, right } => {
+                        PointClause::Equal((direct(left), left.as_ref()), (direct(right), right.as_ref()))
                     }
-                    continue;
+                    Expr::In { expr, values, negated } => {
+                        PointClause::List { column: direct(expr), negated: *negated, values }
+                    }
+                    Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == crate::ScalarId::IdEqAny => {
+                        let [Expr::Column { id, .. }, Expr::Parameter { index, .. }] = args.as_slice() else { return None };
+                        PointClause::Array { column: id.0, parameter: *index }
+                    }
+                    _ => return None,
+                };
+                match access_step::point_read(id.0, ids.len(), shape)? {
+                    PointRead::One(value) => ids.push(eid(value)?),
+                    PointRead::Many(values) => {
+                        for value in values { ids.push(eid(value)?); }
+                    }
+                    PointRead::Parameter(index) => collect_array_ids(parameters, index, &mut ids)?,
                 }
-                if let Expr::Call { dispatch, args, .. } = clause
-                    && dispatch.scalar_id() == crate::ScalarId::IdEqAny
-                    && let [
-                        Expr::Column { id: column, .. },
-                        Expr::Parameter { index, .. },
-                    ] = args.as_slice()
-                    && *column == id
-                {
-                    collect_array_ids(parameters, *index, &mut ids)?;
-                    continue;
-                }
-                if !access_step::selection_fits(ids.len(), 1) {
-                    return None;
-                }
-                ids.push(equality(clause)?);
             }
             Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())
         })
@@ -330,40 +312,43 @@ fn collect_array_ids(
     index: usize,
     ids: &mut Vec<EntityId>,
 ) -> Option<()> {
-    if let Some(array) = parameters.arrow_cell(index) {
+    let input = if let Some(array) = parameters.arrow_cell(index) {
         if array.is_null().ok()? {
-            return Some(());
-        }
-        let cells = array.list()?;
-        if !access_step::selection_fits(ids.len(), cells.len()) {
-            return None;
-        }
-        for cell in cells {
-            let cell = cell.physical().ok()?;
-            if !cell.is_null().ok()? {
-                ids.push(arrow_parameter_id(cell)?);
-            }
+            ParameterArray::Null
+        } else {
+            let cells = array.list()?;
+            ParameterArray::Arrow(cells.len(), cells)
         }
     } else {
         let parameter = parameters.known(index)?;
-        if matches!(parameter, Value::Null | Value::Undefined) {
-            return Some(());
+        match parameter {
+            Value::Null | Value::Undefined => ParameterArray::Null,
+            Value::List(_) => {
+                let values = parameter.list_view()?;
+                ParameterArray::Values(values.len(), values)
+            }
+            _ => return None,
         }
-        let Value::List(_) = parameter else {
-            return None;
-        };
-        let values = parameter.list_view()?;
-        if !access_step::selection_fits(ids.len(), values.len()) {
-            return None;
+    };
+    match access_step::array_points(ids.len(), input)? {
+        ParameterArray::Null => {}
+        ParameterArray::Arrow(_, cells) => {
+            for cell in cells {
+                let cell = cell.physical().ok()?;
+                if !cell.is_null().ok()? { ids.push(arrow_parameter_id(cell)?); }
+            }
         }
-        for value in values.iter() {
-            if !matches!(value.as_ref(), Value::Null | Value::Undefined) {
-                ids.push(value.entity_id().ok()?);
+        ParameterArray::Values(_, values) => {
+            for value in values.iter() {
+                if !matches!(value.as_ref(), Value::Null | Value::Undefined) {
+                    ids.push(value.entity_id().ok()?);
+                }
             }
         }
     }
     Some(())
 }
+
 /// The UUID a literal or parameter is, or that the cast of a string one to UUID gives, which is how `UUID '...'` is bound.
 fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<[u8; 16]> {
     let parse = |text: &str| match EntityId::uuid(text).ok()? {
