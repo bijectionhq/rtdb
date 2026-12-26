@@ -59644,6 +59644,7 @@
         "rtdb_keys::family_head::recovery::recovery_step::object_size_nonzero": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
         "rtdb_keys::family_head::recovery::recovery_step::open_erase_within_cut": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
         "rtdb_keys::family_head::recovery::recovery_step::refusal_is_integrity": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+        "rtdb_keys::family_head::recovery::recovery_step::registration": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
         "rtdb_keys::family_head::recovery::recovery_step::restore_member_valid": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
         "rtdb_keys::family_head::recovery::recovery_step::settlement_bound_micros": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
         "rtdb_keys::family_head::recovery::recovery_step::shipment_inventory_count_ok": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
@@ -59863,6 +59864,18 @@
         "rtdb_keys::service::service_step::same_service": "rust/crates/keys/src/service_step.rs"
       },
       "controls": {
+        "registration_repeated_in_one_region": {
+          "function": "rtdb_keys::family_head::recovery::recovery_step::registration",
+          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "find": "if !fresh { return Registration::Repeated; }",
+          "replace": "if !fresh { return Registration::Keep; }"
+        },
+        "registration_replaces_a_conflicting_partner": {
+          "function": "rtdb_keys::family_head::recovery::recovery_step::registration",
+          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "find": "Some(false) => Registration::Conflict,",
+          "replace": "Some(false) => Registration::Insert,"
+        },
         "successor_ignores_low_scope_bits": {
           "function": "rtdb_keys::keyrings::edit_step::same_scope",
           "file": "rust/crates/keys/src/keyrings/edit_step.rs",

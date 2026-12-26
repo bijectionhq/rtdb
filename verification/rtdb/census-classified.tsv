@@ -19066,6 +19066,7 @@ rust/crates/keys/src/family_head/recovery.rs	read_fenced_certificate	shell	Async
 rust/crates/keys/src/family_head/recovery.rs	recovery_chain	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	region	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	register_and_ship_shipment	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/keys/src/family_head/recovery.rs	registrations	shell	Enumerates both media, applies registration to each locator and its full prior body, then filters with bucket_family_matches
 rust/crates/keys/src/family_head/recovery.rs	require	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	require_bucket_family	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	seal_object	shell	one Record::seal call under the binding of the bucket

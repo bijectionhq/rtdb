@@ -13,6 +13,23 @@ namespace RTDB.Link.witness_record
 
 open RTDB.Erase.FamilyHead
 
+private def registrationOf : ShipmentStep → Registration
+  | .insert => .Insert
+  | .keep => .Keep
+  | .repeated => .Repeated
+  | .conflict => .Conflict
+
+theorem link_registration_spec (fresh : Bool) (prior : Option Bool) :
+    registration_spec fresh prior = registrationOf (shipmentStep fresh prior) := by
+  cases fresh <;> rcases prior with _ | (_ | _) <;> simp [registration_spec, registrationOf, shipmentStep]
+
+theorem link_bucket_family_matches_spec (domain founder : Bool) :
+    bucket_family_matches_spec domain founder ↔ belongsToFamily domain founder := by
+  simp [bucket_family_matches_spec, belongsToFamily]
+
+#print axioms link_registration_spec
+#print axioms link_bucket_family_matches_spec
+
 theorem link_same_name_spec (held asked : List UInt8) :
     same_name_spec held asked ↔ identicalName held asked := by
   simp [same_name_spec, identicalName]

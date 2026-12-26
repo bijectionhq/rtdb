@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_duplicate_listing_confirms_itself",
+    "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+    "find": "if !fresh { Registration::Repeated }",
+    "replace": "if !fresh { Registration::Keep }",
+    "theorem": "link_registration_spec"
+  },
+  {
+    "name": "a_founder_imports_another_domains_registrations",
+    "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+    "find": "domain && founder",
+    "replace": "founder",
+    "theorem": "link_bucket_family_matches_spec"
+  },
+  {
     "name": "a_matching_length_substitutes_for_the_region",
     "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
     "find": "    left =~= right\n}",

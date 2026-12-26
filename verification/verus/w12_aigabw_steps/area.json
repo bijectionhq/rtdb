@@ -21,6 +21,7 @@
   ],
   "required_functions": {
     "proof::recovery_step::after_create": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+    "proof::recovery_step::registration": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
     "proof::laws::a_lost_create_reply_preserves_the_read": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::a_failed_read_keeps_the_create_error": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::recovery_certificate_step::regional_head_cbor_arity_ok": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
@@ -163,6 +164,15 @@
     "proof::laws::directory_naming_slots_and_balance_sound": "verification/verus/w12_aigabw_steps/laws.rs"
   },
   "controls": {
+    "conflicting_partner_confirms_the_registration": {
+      "defect": "A different certificate under one locator is accepted as confirmation.",
+      "mutate": [{
+        "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+        "find": "Some(false) => Registration::Conflict,",
+        "replace": "Some(false) => Registration::Keep,"
+      }],
+      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs", "function": "registration", "category": "postcondition not satisfied"}]
+    },
     "recovery_read_masks_create_error": {
       "defect": "A later failed read hides the original failed write.",
       "mutate": [{

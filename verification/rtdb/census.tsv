@@ -2816,7 +2816,7 @@ rust/crates/keys/src/family_head.rs	rust/crates/keys	kernel	21	0	0	7	0	0	0	13	0	
 rust/crates/keys/src/family_head/erase_retirement.rs	rust/crates/keys	kernel+test	10	0	0	2	0	0	0	1	4	3	0	0	-
 rust/crates/keys/src/family_head/erase_seal.rs	rust/crates/keys	kernel+test	19	0	0	4	0	2	0	8	1	4	0	0	-
 rust/crates/keys/src/family_head/erase_seal_step.rs	rust/crates/keys	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c11_steps
-rust/crates/keys/src/family_head/recovery.rs	rust/crates/keys	kernel	69	0	0	15	0	1	1	47	0	5	0	0	-
+rust/crates/keys/src/family_head/recovery.rs	rust/crates/keys	kernel	69	0	0	15	0	0	1	48	0	5	0	0	-
 rust/crates/keys/src/family_head/recovery/bucket_step.rs	rust/crates/keys	kernel	10	8	0	0	0	0	0	0	0	2	8	0	recovery_bucket
 rust/crates/keys/src/family_head/recovery/buckets.rs	rust/crates/keys	kernel+test	22	0	0	3	0	0	0	9	10	0	0	0	-
 rust/crates/keys/src/family_head/recovery/cell.rs	rust/crates/keys	kernel+test	57	0	0	6	0	0	0	42	8	1	0	0	-
@@ -2832,7 +2832,7 @@ rust/crates/keys/src/family_head/recovery/image.rs	rust/crates/keys	kernel	55	0	
 rust/crates/keys/src/family_head/recovery/image/image_step.rs	rust/crates/keys	kernel	15	14	1	0	0	0	0	0	0	0	15	0	w13_c10_steps
 rust/crates/keys/src/family_head/recovery/image/tests.rs	rust/crates/keys	test	21	0	0	0	0	0	0	0	21	0	0	0	-
 rust/crates/keys/src/family_head/recovery/opened.rs	rust/crates/keys	kernel	6	0	0	4	0	0	0	2	0	0	0	0	-
-rust/crates/keys/src/family_head/recovery/recovery_step.rs	rust/crates/keys	kernel+test	18	17	0	0	0	0	0	0	1	0	17	0	w12_aigabw_steps
+rust/crates/keys/src/family_head/recovery/recovery_step.rs	rust/crates/keys	kernel+test	21	16	2	0	0	0	0	0	2	1	18	0	w12_aigabw_steps
 rust/crates/keys/src/family_head/recovery/replaced.rs	rust/crates/keys	kernel+test	47	0	0	9	0	0	0	26	11	1	0	0	-
 rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs	rust/crates/keys	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w15_c05_steps
 rust/crates/keys/src/family_head/recovery/settlement.rs	rust/crates/keys	kernel	5	3	0	0	0	0	0	0	0	2	3	0	key_state

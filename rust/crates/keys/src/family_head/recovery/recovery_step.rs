@@ -10,6 +10,60 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: witness_record
+pub enum Registration {
+    Insert,
+    Keep,
+    Repeated,
+    Conflict,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: witness_record = RTDB.Erase.FamilyHead.shipmentStep
+pub open spec fn registration_spec(fresh: bool, prior: Option<bool>) -> Registration {
+    if !fresh { Registration::Repeated }
+    else {
+        match prior {
+            None => Registration::Insert,
+            Some(same) => if same { Registration::Keep } else { Registration::Conflict },
+        }
+    }
+}
+
+// lean-link: witness_record = RTDB.Erase.FamilyHead.belongsToFamily
+pub open spec fn bucket_family_matches_spec(domain: bool, founder: bool) -> bool {
+    domain && founder
+}
+}
+
+/// A locator is unique within each listing. Only its identical certificate may occur in both.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == registration_spec(fresh, prior)))]
+pub fn registration(fresh: bool, prior: Option<bool>) -> Registration {
+    if !fresh { return Registration::Repeated; }
+    match prior {
+        None => Registration::Insert,
+        Some(true) => Registration::Keep,
+        Some(false) => Registration::Conflict,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn repeats_in_one_region_are_distinct_from_confirmations_by_the_other() {
+    assert_eq!(registration(true, None), Registration::Insert);
+    assert_eq!(registration(true, Some(true)), Registration::Keep);
+    assert_eq!(registration(true, Some(false)), Registration::Conflict);
+    for prior in [None, Some(true), Some(false)] {
+        assert_eq!(registration(false, prior), Registration::Repeated);
+    }
+    assert!(!bucket_family_matches(true, false));
+    assert!(!bucket_family_matches(false, true));
+    assert!(bucket_family_matches(true, true));
+}
+
 /// A lost create reply cannot displace a readable winner. Keep the reply until the caller opens the bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match read {
@@ -237,7 +291,7 @@ pub fn refusal_is_integrity(
 /// Whether a bucket belongs to the exact requested family (domain and founder both match).
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
-        ok == (domain_matches && founder_matches),
+        ok == bucket_family_matches_spec(domain_matches, founder_matches),
 ))]
 pub fn bucket_family_matches(domain_matches: bool, founder_matches: bool) -> bool {
     domain_matches && founder_matches

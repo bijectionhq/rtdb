@@ -632,26 +632,28 @@ impl ReplicaSettlement {
     }
 
     async fn registrations(family: &FamilyHead, head: &FamilyHeader) -> Result<BTreeMap<String, CertificateBody>> {
+        use recovery_step::Registration;
+
         let mut attempts = BTreeMap::new();
         // The physical registration key is derived from the locator alone.
         // Compare both media before trusting either body's family fields.
         for region in [&family.serving, &family.recovery] {
             let mut seen = BTreeSet::new();
             for (locator, body) in region.registered_shipments().await? {
-                if !seen.insert(locator.clone()) {
-                    return Err(fault("A regional listing repeats a shipment registration"));
-                }
-                if let Some(prior) = attempts.get(&locator) {
-                    if prior != &body {
-                        return Err(fault("Regional shipment registrations disagree on the certificate"));
-                    }
-                } else {
-                    attempts.insert(locator, body);
+                let fresh = seen.insert(locator.clone());
+                let prior = attempts.get(&locator).map(|held| held == &body);
+                match recovery_step::registration(fresh, prior) {
+                    Registration::Repeated => return Err(fault("A regional listing repeats a shipment registration")),
+                    Registration::Conflict => return Err(fault("Regional shipment registrations disagree on the certificate")),
+                    Registration::Keep => {}
+                    Registration::Insert => { attempts.insert(locator, body); }
                 }
             }
         }
         attempts.retain(|_, body| {
-            body.bucket.domain == head.family().domain.as_str() && body.bucket.founder == head.family().founder
+            recovery_step::bucket_family_matches(
+                body.bucket.domain == head.family().domain.as_str(), body.bucket.founder == head.family().founder,
+            )
         });
         Ok(attempts)
     }

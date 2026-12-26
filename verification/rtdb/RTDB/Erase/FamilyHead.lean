@@ -375,4 +375,25 @@ theorem destroyed_source_has_no_reach (s : SourceState) (authorized : sourceDest
     cases targetClosed <;> cases sourceClosed <;> cases holderRegistered <;> cases holderReleased <;>
       cases replacementHolds <;> decide
 
+inductive ShipmentStep
+  | insert | keep | repeated | conflict
+  deriving DecidableEq
+
+/-- Compare registrations at the same physical locator before filtering to one family. -/
+def shipmentStep (fresh : Bool) (prior : Option Bool) : ShipmentStep :=
+  if fresh then
+    match prior with
+    | none => .insert
+    | some true => .keep
+    | some false => .conflict
+  else .repeated
+
+def belongsToFamily (domain founder : Bool) : Prop := domain = true ∧ founder = true
+
+theorem a_retained_registration_is_unique_consistent_and_in_the_requested_family
+    (fresh domain founder : Bool) (prior : Option Bool) :
+    ((shipmentStep fresh prior = .insert ∨ shipmentStep fresh prior = .keep) ∧ belongsToFamily domain founder) ↔
+      fresh = true ∧ prior ≠ some false ∧ domain = true ∧ founder = true := by
+  cases fresh <;> rcases prior with _ | (_ | _) <;> simp [shipmentStep, belongsToFamily]
+
 end RTDB.Erase.FamilyHead

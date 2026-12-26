@@ -4,6 +4,18 @@ from shell_tests.base import ShellCase
 
 
 class StorageShellTests(ShellCase):
+    def test_registration_consistency_precedes_family_selection(self):
+        law = "reject duplicate locators and partner conflicts before family projection"
+        for original, mutant in (
+            ("for region in [&family.serving, &family.recovery]", "for region in [&family.serving]"),
+            ("seen.insert(locator.clone())", "true"),
+            ("attempts.get(&locator).map(|held| held == &body)", "None"),
+            ('Registration::Conflict => return Err(fault("Regional shipment registrations disagree on the certificate")),',
+             "Registration::Conflict => {}"),
+            ("body.bucket.founder == head.family().founder", "true"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_generation_series_dispatch(self):
         for law, original, mutant in (
             ("a mint drives its own generation without a retirement handle and keeps service failures",
