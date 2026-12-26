@@ -5,7 +5,7 @@ lang/rust	test	9	0	0	0	0	0	0	0	9	0	-	0	-	0
 rust/crates/acceptance	out-of-scope	160	0	0	0	0	0	0	0	160	0	-	0	-	0
 rust/crates/adapter-api	kernel	1800	408	8	34	0	100	4	896	291	59	31.03	416	28.69	0
 rust/crates/adapter-server	kernel	3945	657	13	105	0	158	26	1515	1256	215	31.33	669	27.04	0
-rust/crates/analytical-client	kernel	77	18	1	0	0	0	0	18	27	13	51.35	19	51.35	0
+rust/crates/analytical-client	kernel	77	15	4	0	0	0	0	18	27	13	51.35	19	51.35	0
 rust/crates/auth	kernel	426	58	0	25	0	3	2	191	123	24	29.75	58	20.79	0
 rust/crates/azure	out-of-scope	124	0	0	0	0	0	0	0	124	0	-	0	-	0
 rust/crates/blob	kernel+out-of-scope	748	119	0	71	0	63	3	279	177	36	35.51	118	22.06	0

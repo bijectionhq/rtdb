@@ -53,6 +53,28 @@ theorem admitted_answer_has_no_witness (parts : List Component) (recorded : Bool
   | none => simp at mark
   | some dep => cases dep <;> simp [dependencyOf] at mark ⊢
 
+theorem link_within_budget (many : Bool) (frame memory : Nat) :
+    within_budget many frame memory ↔ decoderBudget many frame memory := by
+  cases many <;> simp [within_budget, decoderBudget, and_assoc]
+
+theorem link_one_page (complete speculative audit : Bool) (answers : Nat) :
+    one_page complete speculative audit answers ↔ committedPage complete speculative audit answers := by
+  cases complete <;> cases speculative <;> cases audit <;> simp [one_page, committedPage]
+
+theorem link_primary_rows (bytes : Nat) (resume metadata : Bool) :
+    primary_rows bytes resume metadata ↔ primaryPayload bytes resume metadata := by
+  cases resume <;> cases metadata <;> simp [primary_rows, primaryPayload]
+
+theorem admitted_child_fits (left right : Bool) (frame memory childFrame childMemory : Nat)
+    (accepted : within_budget (left || right) frame memory)
+    (wire : childFrame ≤ frame) (allocation : childMemory ≤ memory) :
+    within_budget right childFrame childMemory := by
+  exact (link_within_budget _ _ _).mpr (child_budget ((link_within_budget _ _ _).mp accepted) wire allocation)
+
+#print axioms link_within_budget
+#print axioms link_one_page
+#print axioms link_primary_rows
+#print axioms admitted_child_fits
 #print axioms link_has_record
 #print axioms link_permits_record
 #print axioms link_permits_footprint

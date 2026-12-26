@@ -14,6 +14,8 @@ pub mod error {
 
 #[path = "../../../rust/crates/value/src/lex.rs"]
 mod lex;
+#[path = "../../../rust/crates/wire/src/fields_rule.rs"]
+mod fields_rule;
 mod laws;
 
 #[path = "../../../rust/crates/analytical-client/src/admission/reply_step.rs"]

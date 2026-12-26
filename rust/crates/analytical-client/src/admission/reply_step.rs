@@ -8,15 +8,17 @@ use rtdb_value::lex;
 use std::cmp::Ordering;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !too_many && frame <= 67108864 && memory <= 134217728,
+    ensures out == (!too_many && frame <= 67108864 && memory <= 134217728),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.decoderBudget
 pub(super) fn within_budget(too_many: bool, frame: usize, memory: usize) -> bool {
     !too_many && frame <= 64 * 1024 * 1024 && memory <= 128 * 1024 * 1024
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> answers == 1 && complete && !(speculative || audit),
+    ensures out == (answers == 1 && complete && !(speculative || audit)),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.committedPage
 pub(super) fn one_page(complete: bool, speculative: bool, audit: bool, answers: usize) -> bool {
     complete && !speculative && !audit && answers == 1
 }
@@ -91,8 +93,9 @@ pub(super) fn select_cut(database: &[u8], request: &[u8], position: u64, request
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> bytes > 0 && !(ranked_resume || ranked_meta),
+    ensures out == (bytes > 0 && !(ranked_resume || ranked_meta)),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.primaryPayload
 fn primary_rows(bytes: usize, ranked_resume: bool, ranked_meta: bool) -> bool {
     bytes != 0 && !ranked_resume && !ranked_meta
 }

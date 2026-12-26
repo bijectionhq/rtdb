@@ -10,6 +10,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::fields_rule::charge_each": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
+    "proof::laws::admitted_children": "verification/verus/analytical_admission/laws.rs",
     "proof::refusal_step::diagnose": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::laws::retry_keeps_the_ordinary_bound": "verification/verus/analytical_admission/laws.rs",
     "proof::request_step::required_features": "rust/crates/analytical-client/src/request_step.rs",
@@ -38,6 +41,16 @@
     "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
   },
   "controls": {
+    "nested_walk_loses_child_count": {
+      "defect": "The reader checks the outer count flag after walking a child with too many entries.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"within_budget(total.too_many, frame, total.memory)","replace":"within_budget(prior.too_many, frame, total.memory)"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"admitted_children","category":"assertion failed"}]
+    },
+    "nested_walk_loses_parent_memory": {
+      "defect": "A child can spend the full decoder budget after its parent has already spent part of it.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"within_budget(total.too_many, frame, total.memory)","replace":"within_budget(total.too_many, frame, child.memory)"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"admitted_children","category":"assertion failed"}]
+    },
     "moved_loses_selection": {
       "defect": "A database that moved to another pool becomes unavailable at the requested cut.",
       "mutate": [

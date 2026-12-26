@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_small_frame_hides_decoded_growth",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "frame <= 67108864 && memory <= 134217728",
+    "replace": "frame <= 67108864 || memory <= 134217728",
+    "theorem": "link_within_budget"
+  },
+  {
+    "name": "a_speculative_reply_counts_as_committed",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "answers == 1 && complete && !(speculative || audit)",
+    "replace": "answers == 1 && complete && !audit",
+    "theorem": "link_one_page"
+  },
+  {
+    "name": "a_ranked_cursor_survives_on_primary_rows",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "bytes > 0 && !(ranked_resume || ranked_meta)",
+    "replace": "bytes > 0 && !ranked_meta",
+    "theorem": "link_primary_rows"
+  },
+  {
     "name": "ignores_recipe_only",
     "file": "rust/crates/wire/src/admission_rule.rs",
     "find": "ensures out == (0 < answer || 0 < recipe || contributors),",

@@ -6,6 +6,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Joining the descriptor walk of a nested message cannot hide either a count breach or an allocation breach.
+fn admitted_children(
+    frame: usize, child_frame: usize, prior: crate::fields_rule::Walked, child: crate::fields_rule::Walked,
+)
+    requires child_frame <= frame,
+{
+    let total = crate::fields_rule::merge_walks(prior, child);
+    let accepted = crate::reply_step::within_budget(total.too_many, frame, total.memory);
+    let part = crate::reply_step::within_budget(child.too_many, child_frame, child.memory);
+    assert(accepted ==> part);
+    assert(accepted ==> prior.memory as int + child.memory <= 134217728);
+}
+
 /// A feed delivery coordinate, a transient route or a malformed bound can never shrink a page.
 fn retry_keeps_the_ordinary_bound(cause: Cause) {
     let error = diagnose(cause);
