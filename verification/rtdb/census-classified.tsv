@@ -19287,7 +19287,6 @@ rust/crates/query-operators/src/result.rs	funded_batch	shell	Attaches the retain
 rust/crates/query-operators/src/runtime_schema.rs	coalesce_type	shell	Maps expression_type over the arguments for try_coalesce_type to decide
 rust/crates/query-operators/src/runtime_schema.rs	derive	shell	Hands PhysicalNode::lower output to emit in execution mode
 rust/crates/query-operators/src/runtime_schema.rs	expression_type	shell	Grows the caller stack around expression_type_at
-rust/crates/query-operators/src/runtime_schema.rs	field_type	shell	Copies the field and installs the supplied type
 rust/crates/query-operators/src/runtime_schema.rs	fixed	shell	Reserves the plan schema bound and retains the schema clone with that reservation
 rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
 rust/crates/query-operators/src/runtime_schema.rs	scalar_result_type	shell	Projects the result type from both FunctionCatalog::select_scalar outcomes
@@ -22452,7 +22451,6 @@ rust/crates/sql/src/plan_ids.rs	compile_inline	shell	Hands the current binder an
 rust/crates/sql/src/plan_ids.rs	field	shell	Forwards the field declaration to Binder::field
 rust/crates/sql/src/plan_ids.rs	parameter	shell	Forwards index and type to Binder::parameter
 rust/crates/sql/src/plan_ids.rs	parameter_capture	shell	Pairs the internal parameter with the captured field expression at the same index
-rust/crates/sql/src/plan_ids.rs	parameter_types	shell	Borrows the parameter map from the binder
 rust/crates/sql/src/plan_ids.rs	symbol	shell	Formats the supplied name with the allocated symbol
 rust/crates/sql/src/planning_diagnostic.rs	aggregate_notices	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/planning_diagnostic.rs	check	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
