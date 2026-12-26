@@ -1898,7 +1898,8 @@ rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs	rust/crate
 rust/crates/fold-persisted/src/persisted/read_set/selection.rs	rust/crates/fold-persisted	kernel+test	15	0	0	1	0	0	0	10	3	1	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w22_c01_steps
 rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	settled_values
-rust/crates/fold-persisted/src/persisted/read_set/shown.rs	rust/crates/fold-persisted	kernel+test	9	0	0	0	0	3	0	0	6	0	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/shown.rs	rust/crates/fold-persisted	kernel+test	11	0	0	0	0	1	0	2	8	0	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs	rust/crates/fold-persisted	kernel	4	3	0	0	0	0	0	0	0	1	3	0	resolved_posting
 rust/crates/fold-persisted/src/persisted/read_set/slot.rs	rust/crates/fold-persisted	kernel	4	4	0	0	0	0	0	0	0	0	4	0	receipt_lifetime;receipt_visibility
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	rust/crates/fold-persisted	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/sources_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c11_steps
@@ -2042,7 +2043,7 @@ rust/crates/format/src/entity_history/tiling.rs	rust/crates/format	kernel+test	7
 rust/crates/format/src/errors.rs	rust/crates/format	kernel+test	10	0	0	2	0	3	0	2	3	0	0	0	-
 rust/crates/format/src/event.rs	rust/crates/format	kernel+test	108	0	0	28	0	0	0	71	5	4	0	0	-
 rust/crates/format/src/event/event_step.rs	rust/crates/format	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w8_ffc_steps
-rust/crates/format/src/event/operation.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	decided_once;predecessor_step;receipt_lifetime;receipt_visibility;stored_op
+rust/crates/format/src/event/operation.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	decided_once;predecessor_step;receipt_lifetime;receipt_visibility;resolved_posting;stored_op
 rust/crates/format/src/event/stored_op.rs	rust/crates/format	kernel	1	1	0	0	0	0	0	0	0	0	1	0	stored_op
 rust/crates/format/src/event/unit_set.rs	rust/crates/format	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	unit_set
 rust/crates/format/src/event_file.rs	rust/crates/format	kernel+test	20	0	0	0	0	0	0	17	2	1	0	0	-

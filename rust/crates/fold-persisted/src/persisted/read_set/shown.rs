@@ -6,7 +6,11 @@
 use rtdb_format::SystemColumn;
 use rtdb_typed::erase::unit_columns;
 
-use super::{*, later::{Precedence, is_later}};
+use super::{*, later::{self, Precedence, is_later}};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod step;
+use step::Arrival;
 
 /// The read of every different content that `columns` had in the versions of the row `iid` of `table` above its newest erase.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -40,21 +44,20 @@ impl Newest {
     /// Takes one version of the row of `read` and answers how many more bytes are held.
     fn take(&mut self, read: &ShownRead, mut event: StoredEvent) -> Result<usize> {
         let precedence = event.header().precedence();
-        if !is_later(self.floor, precedence) { return Ok(0); }
-        let cells = match &mut event.operation {
-            StoredOperation::Erase => {
-                self.floor = Some(precedence);
-                self.held.retain(|_, (held, _)| is_later(Some(precedence), *held));
+        let mut cells = match step::arrival(self.floor, precedence, event.operation) {
+            Arrival::Ignore => return Ok(0),
+            Arrival::Erase(floor) => {
+                self.floor = Some(floor);
+                self.held.retain(|_, (held, _)| is_later(Some(floor), *held));
                 return Ok(0);
             }
-            StoredOperation::Put(cells) => cells,
-            StoredOperation::Delete(_) | StoredOperation::Redacted => return Ok(0),
+            Arrival::Put(cells) => cells,
         };
         let mut more = 0usize;
         for column in unit_columns(&read.table) {
-            for unit in listed_units(&read.table, column, cells)? {
-                let bytes = unit.len().saturating_add(size_of::<Vec<u8>>());
-                if self.units.insert(unit) { more = more.saturating_add(bytes); }
+            for unit in listed_units(&read.table, column, &cells)? {
+                let bytes = unit.len();
+                more = step::charge(more, self.units.insert(unit), bytes, size_of::<Vec<u8>>());
             }
             if !read.columns.contains(*column) { let _ = cells.remove(*column); }
         }
@@ -62,10 +65,11 @@ impl Newest {
         let content = bincode::serialize(&content).map_err(|error| {
             Anomaly::from_code(crate::errors::CORRUPT_PAGE, format!("A row of {} holds a cell without an encoding: {error}", read.table))
         })?;
+        event.operation = StoredOperation::Put(cells);
         match self.held.get_mut(&content) {
-            Some((held, newest)) => if is_later(Some(*held), precedence) { (*held, *newest) = (precedence, event); },
+            Some(held) => step::keep_newest(held, precedence, event),
             None => {
-                more = more.saturating_add(content.len()).saturating_add(event_bytes(&event)?);
+                more = step::charge(more, true, content.len(), event_bytes(&event)?);
                 self.held.insert(content, (precedence, event));
             }
         }
@@ -141,6 +145,34 @@ mod tests {
             events.rotate_left(1);
             assert_eq!(shown(&events), [put(3, b"stands")]);
         }
+    }
+
+    #[test]
+    fn an_erase_at_the_same_commit_keeps_only_later_ordinals_in_any_order() {
+        let mut after = put(7, b"same");
+        after.position.as_mut().unwrap().ordinal = 2;
+        let mut erased = version(7, StoredOperation::Erase);
+        erased.position.as_mut().unwrap().ordinal = 1;
+        let mut tied = put(7, b"tied");
+        tied.position = erased.position;
+        let mut events = [put(7, b"same"), after.clone(), tied, erased, version(8, StoredOperation::Redacted)];
+        for _ in 0..events.len() {
+            events.rotate_left(1);
+            assert_eq!(shown(&events), [after.clone()]);
+        }
+    }
+
+    #[test]
+    fn duplicate_content_updates_its_witness_without_a_second_charge() {
+        let read = ShownRead { table: TableRef::new("app", "rows"), iid: ROW, columns: ["label".to_owned()].into() };
+        let mut newest = Newest::default();
+        assert!(newest.take(&read, put(1, b"a")).unwrap() > 0);
+        assert_eq!(newest.take(&read, put(3, b"a")).unwrap(), 0);
+        assert_eq!(newest.take(&read, put(2, b"a")).unwrap(), 0);
+        assert_eq!(newest.into_shown().versions, [put(3, b"a")]);
+        assert_eq!(step::charge(1, true, usize::MAX, 1), usize::MAX);
+        assert_eq!(step::charge(1, true, 1, usize::MAX), usize::MAX);
+        assert_eq!(step::charge(1, false, usize::MAX, usize::MAX), 1);
     }
 
     #[test]

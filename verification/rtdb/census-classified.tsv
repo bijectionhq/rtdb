@@ -13727,6 +13727,8 @@ rust/crates/fold-persisted/src/persisted/read_set/selection.rs	settle	shell	writ
 rust/crates/fold-persisted/src/persisted/read_set/selection.rs	takes	shell	looks the entry up; PlaceVersions::takes and selection_step::takes_version decide
 rust/crates/fold-persisted/src/persisted/read_set/selection.rs	weigh_place	shell	looks the entry up and keeps it; PlaceVersions, selection_step::seen_entry and kept_entry decide
 rust/crates/fold-persisted/src/persisted/read_set/selection.rs	weighs_versions	shell	asks whether the table holds places
+rust/crates/fold-persisted/src/persisted/read_set/shown.rs	into_shown	shell	Sorts the retained witnesses by descending full precedence and projects their events together with every visited unit.
+rust/crates/fold-persisted/src/persisted/read_set/shown.rs	shown	shell	Visits the requested row with projection, units and written basis, charges the retained result of each judged event and forwards every missing column.
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	add	shell	indexes the file and installs its initial tally
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	keep	shell	updates the selected tally for a kept row
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	leave	shell	records the reason on the selected tally

@@ -10,11 +10,16 @@ mod taken_step;
 mod carried_step;
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_format;
 
+#[path = "../../../rust/crates/format/src/event/operation.rs"]
+pub mod event;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/later.rs"]
 mod later;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs"]
+mod shown;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/given_up.rs"]
 mod given_up;
 

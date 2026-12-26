@@ -33114,6 +33114,9 @@
         "rtdb_fold_persisted::persisted::read_set::selection::versions::PlaceVersions::takes": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
         "rtdb_fold_persisted::persisted::read_set::selection::versions::PlaceVersions::unseen": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
         "rtdb_fold_persisted::persisted::read_set::selection::versions::oldest": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+        "rtdb_fold_persisted::persisted::read_set::shown::step::arrival": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
+        "rtdb_fold_persisted::persisted::read_set::shown::step::charge": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
+        "rtdb_fold_persisted::persisted::read_set::shown::step::keep_newest": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
         "rtdb_fold_persisted::persisted::read_set::slot::address": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
         "rtdb_fold_persisted::persisted::read_set::slot::probe": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
         "rtdb_fold_persisted::persisted::read_set::slot::retained_bytes": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
@@ -33501,6 +33504,24 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs",
           "find": "else { Asked::Unordered }",
           "replace": "else { Asked::Outside }"
+        },
+        "an erase never raises the shown floor": {
+          "function": "rtdb_fold_persisted::persisted::read_set::shown::step::arrival",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
+          "find": "Operation::Erase => Arrival::Erase(at),",
+          "replace": "Operation::Erase => Arrival::Ignore,"
+        },
+        "a duplicate content takes an older witness": {
+          "function": "rtdb_fold_persisted::persisted::read_set::shown::step::keep_newest",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
+          "find": "if is_later(Some(held.0), at)",
+          "replace": "if !is_later(Some(held.0), at)"
+        },
+        "repeated units are charged twice": {
+          "function": "rtdb_fold_persisted::persisted::read_set::shown::step::charge",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
+          "find": "if !fresh { return held; }",
+          "replace": "if !fresh && held == 0 { return held; }"
         },
         "a version of an older time replaces the one held": {
           "function": "rtdb_fold_persisted::persisted::read_set::later::is_later",

@@ -4,12 +4,17 @@
     "rust/crates/fold-core/src/erasure/mask.rs",
     "rust/crates/erasure/src/passes/erasure/posting_wait.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs"
+    "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/shown.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::shown::arrival": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
+    "proof::shown::keep_newest": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
+    "proof::shown::charge": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
+    "proof::laws::erase_in_either_order": "verification/verus/resolved_posting/laws.rs",
     "proof::laws::rooted_member_wait": "verification/verus/resolved_posting/laws.rs",
     "proof::taken_step::needs_evidence": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::laws::late_member_veto": "verification/verus/resolved_posting/laws.rs",
@@ -32,6 +37,26 @@
     "proof::laws::a_posting_goes_only_after_every_version_is_named": "verification/verus/resolved_posting/laws.rs"
   },
   "controls": {
+    "a_delete_raises_the_erase_floor": {
+      "defect": "A later delete hides the history needed by a whole-row erase.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs", "find": "Operation::Delete(_) | Operation::Redacted => Arrival::Ignore,", "replace": "Operation::Delete(_) | Operation::Redacted => Arrival::Erase(at),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs", "function": "arrival", "category": "postcondition not satisfied"}]
+    },
+    "an_older_witness_replaces_the_newest": {
+      "defect": "A repeated put replaces the newer witness of its content.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs", "find": "if is_later(Some(held.0), at)", "replace": "if !is_later(Some(held.0), at)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs", "function": "keep_newest", "category": "postcondition not satisfied"}]
+    },
+    "the_content_key_is_free": {
+      "defect": "The read omits the retained content key from its admission.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs", "find": "held.checked_add(key)", "replace": "held.checked_add(0)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs", "function": "charge", "category": "postcondition not satisfied"}]
+    },
+    "the_order_of_arrival_changes_a_put": {
+      "defect": "A put arriving after an erase bypasses the floor, unlike a put already present at the erase.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "crate::shown::arrival(Some(erase), put,", "replace": "crate::shown::arrival(None, put,"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "erase_in_either_order", "category": "assertion failed"}]
+    },
     "an_owing_member_can_use_old_evidence": {
       "defect": "A member that owes work can clear the wait with a previously published image.",
       "mutate": [{
