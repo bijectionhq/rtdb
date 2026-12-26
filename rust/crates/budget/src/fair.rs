@@ -39,7 +39,7 @@ impl FairMemoryPool {
     pub fn active_tenants(&self) -> usize { self.shares().databases() }
 
     /// The share of each open database.
-    pub fn fair_share_bytes(&self) -> usize { self.shares().share(self.root.limit_bytes() as u64) as usize }
+    pub fn fair_share_bytes(&self) -> usize { self.shares().share_bytes(self.root.limit_bytes()) }
 }
 
 #[cfg(test)]
@@ -47,6 +47,32 @@ mod tests {
     use super::*;
 
     fn db(n: u64) -> DatabaseId { DatabaseId::from_log_number(u128::from(n)) }
+
+    #[test]
+    fn a_share_cannot_spend_bytes_held_outside_the_pool() {
+        let root = MemoryBudget::new(100);
+        let outside = root.reserve(17).unwrap();
+        let pool = FairMemoryPool::new(Arc::clone(&root));
+        let first = pool.tenant_budget(db(1));
+        let second = pool.tenant_budget(db(2));
+        let sibling = second.reserve(50).unwrap();
+        assert_eq!(first.available_bytes(), 33);
+        assert!(first.reserve(34).is_err());
+        assert_eq!(first.available_bytes(), 33);
+        let whole = first.reserve(33).unwrap();
+        assert_eq!(first.available_bytes(), 0);
+        drop(outside);
+        assert_eq!(first.available_bytes(), 17);
+        let rest = first.reserve(17).unwrap();
+        drop((whole, rest, sibling));
+        assert_eq!(root.used_bytes(), 0);
+
+        let empty = FairMemoryPool::new(MemoryBudget::new(0));
+        let tenant = empty.tenant_budget(db(3));
+        assert_eq!(empty.fair_share_bytes(), 1);
+        assert_eq!(tenant.available_bytes(), 0);
+        assert!(tenant.reserve(1).is_err());
+    }
 
     #[test]
     fn maximum_pool_limit_preserves_sibling_headroom() {

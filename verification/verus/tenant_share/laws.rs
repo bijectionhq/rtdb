@@ -1,7 +1,7 @@
 // What the budgets of one database hold together, and what the pool counts for it.
 
 use crate::coord::DatabaseId;
-use crate::share_step::{give_back, grant};
+use crate::share_step::{available, give_back, grant};
 use crate::shares::MemoryShares;
 use vstd::prelude::*;
 
@@ -12,6 +12,20 @@ pub enum Use {
     TakeTwo(usize, usize),
     GiveOne(usize),
     GiveTwo(usize),
+}
+
+/// At a single reading the estimate is exact within the root's free bytes.
+/// A grant within a tenant's own share still has to pass the separate root reservation.
+fn availability_predicts_admission(
+    shares: &mut MemoryShares, database: DatabaseId, limit: usize, used: usize, bytes: usize,
+)
+    requires old(shares).sound(), 0 < bytes <= old(shares).free(limit as u64, used as u64),
+{
+    let room = available(shares, database, limit, used);
+    assert(shares.grants(database, bytes as u64, limit as u64, used as u64) <==> bytes <= room);
+    assert(shares.taken() + bytes <= limit);
+    let accepted = grant(shares, database, bytes, limit, used);
+    assert(accepted == (bytes <= room));
 }
 
 /// TENANT-SHARE-1: over any claims and returns of two budgets of one database, refused ones included, the pool counts for the

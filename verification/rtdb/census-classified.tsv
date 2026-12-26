@@ -2867,7 +2867,7 @@ rust/crates/budget/src/credit.rs	try_reserve_exact	shell	passes the call to the 
 rust/crates/budget/src/credit.rs	try_resize	shell	reserves by credit_step::resize_room, then resizes
 rust/crates/budget/src/credit.rs	with_chunk	shell	builds an empty credit
 rust/crates/budget/src/fair/tenant.rs	admit	shell	lock the pool and forward the database, request and root readings to share_step::grant
-rust/crates/budget/src/fair/tenant.rs	available_bytes	shell	lock the pool and pass the database and root readings to MemoryShares::available
+rust/crates/budget/src/fair/tenant.rs	available_bytes	shell	lock the pool and pass the database and root readings to share_step::available
 rust/crates/budget/src/future.rs	boxed	shell	pins the one future returned by the supplied constructor
 rust/crates/budget/src/future.rs	boxed_with	shell	passes the receiver to the constructor once and pins its future
 rust/crates/budget/src/lru.rs	remove	shell	budget-counters checks that removing the entry releases its age and its stored charge through used_without

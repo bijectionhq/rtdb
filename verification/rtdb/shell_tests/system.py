@@ -536,7 +536,20 @@ class SystemShellTests(ShellCase):
              "opened_funding(guard, state)", "opened_funding(guard, (true, state.1))"),
             ("admission passes the database and root counts under the pool lock",
              "self.database, bytes, root.limit_bytes()", "self.database, 0, root.limit_bytes()"),
-            ("availability reads both root counts under the same pool lock", "root.used_bytes() as u64", "0"),
+            ("availability reads both root counts under the same pool lock",
+             "share_step::available(&shares, self.database, root.limit_bytes(), root.used_bytes())",
+             "share_step::available(&shares, self.database, root.limit_bytes(), 0)"),
+            ("the share reported by the pool uses its own root limit",
+             "share_bytes(self.root.limit_bytes())", "share_bytes(self.root.used_bytes())"),
+            ("tenant budgets keep the share of the requested database in that pool",
+             "self.root.scope_with_share(TenantShare::of(self, database))", "self.root.scope()"),
+            ("opening and dropping a tenant changes only its own membership",
+             "pool.shares().enter(database);", ""),
+            ("opening and dropping a tenant changes only its own membership",
+             "self.pool.shares().leave(self.database);", ""),
+            ("each release returns the original bytes to its own tenant",
+             "share_step::give_back(&mut self.pool.shares(), self.database, bytes)",
+             "share_step::give_back(&mut self.pool.shares(), self.database, 0)"),
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 

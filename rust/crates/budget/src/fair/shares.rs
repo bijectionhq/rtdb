@@ -102,8 +102,18 @@ impl MemoryShares {
     }
 
     /// Everyone's share of `limit`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.sound() ==> out == self.part(limit)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.sound() ==> out == self.part(limit), out == 1 || out <= limit, out > 0,
+    ))]
     pub(super) fn share(&self, limit: u64) -> u64 { share(limit, self.databases() as u64) }
+
+    /// The share fits in a machine word, including its one-byte floor for a zero limit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.sound() ==> out == self.part(limit as u64), out == 1 || out <= limit, out > 0,
+    ))]
+    pub(super) fn share_bytes(&self, limit: usize) -> usize {
+        self.share(limit as u64) as usize
+    }
 
     /// Keeps `database` open for one more handle. More handles than a number counts keep it open for good.
     #[cfg_attr(verus_keep_ghost, verus_spec(

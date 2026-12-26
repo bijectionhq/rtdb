@@ -33,7 +33,7 @@ impl TenantShare {
     pub(crate) fn available_bytes(&self) -> usize {
         let root = &self.pool.root;
         let shares = self.pool.shares();
-        shares.available(self.database, root.limit_bytes() as u64, root.used_bytes() as u64) as usize
+        share_step::available(&shares, self.database, root.limit_bytes(), root.used_bytes())
     }
 }
 

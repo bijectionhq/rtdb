@@ -104,10 +104,19 @@
       }
     },
     {
+      "paths": ["rust/crates/budget/src/fair.rs"],
+      "require": {
+        "the share reported by the pool uses its own root limit": "pub fn fair_share_bytes\\(&self\\) -> usize \\{ self\\.shares\\(\\)\\.share_bytes\\(self\\.root\\.limit_bytes\\(\\)\\) \\}",
+        "tenant budgets keep the share of the requested database in that pool": "pub fn tenant_budget\\(self: &Arc<Self>, database: DatabaseId\\) -> Arc<MemoryBudget> \\{\\s*self\\.root\\.scope_with_share\\(TenantShare::of\\(self, database\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/fair/tenant.rs"],
       "require": {
+        "opening and dropping a tenant changes only its own membership": "fn of\\(pool: &Arc<FairMemoryPool>, database: DatabaseId\\) -> Self \\{\\s*pool\\.shares\\(\\)\\.enter\\(database\\);\\s*Self \\{ pool: Arc::clone\\(pool\\), database \\}\\s*\\}[\\s\\S]*?impl Drop for TenantShare \\{\\s*fn drop\\(&mut self\\) \\{ self\\.pool\\.shares\\(\\)\\.leave\\(self\\.database\\); \\}\\s*\\}",
+        "each release returns the original bytes to its own tenant": "fn release\\(&self, bytes: usize\\) \\{ share_step::give_back\\(&mut self\\.pool\\.shares\\(\\), self\\.database, bytes\\); \\}",
         "admission passes the database and root counts under the pool lock": "fn admit\\(&self, bytes: usize\\) -> bool \\{\\s*let root = &self\\.pool\\.root;\\s*let mut shares = self\\.pool\\.shares\\(\\);\\s*share_step::grant\\(&mut shares, self\\.database, bytes, root\\.limit_bytes\\(\\), root\\.used_bytes\\(\\)\\)\\s*\\}",
-        "availability reads both root counts under the same pool lock": "fn available_bytes\\(&self\\) -> usize \\{\\s*let root = &self\\.pool\\.root;\\s*let shares = self\\.pool\\.shares\\(\\);\\s*shares\\.available\\(self\\.database, root\\.limit_bytes\\(\\) as u64, root\\.used_bytes\\(\\) as u64\\) as usize\\s*\\}"
+        "availability reads both root counts under the same pool lock": "fn available_bytes\\(&self\\) -> usize \\{\\s*let root = &self\\.pool\\.root;\\s*let shares = self\\.pool\\.shares\\(\\);\\s*share_step::available\\(&shares, self\\.database, root\\.limit_bytes\\(\\), root\\.used_bytes\\(\\)\\)\\s*\\}"
       }
     }
   ]

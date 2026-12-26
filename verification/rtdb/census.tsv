@@ -395,9 +395,9 @@ rust/crates/budget/src/arena.rs	rust/crates/budget	kernel+test	27	0	0	4	0	1	0	17
 rust/crates/budget/src/arena/arena_step.rs	rust/crates/budget	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w19_c08_steps
 rust/crates/budget/src/credit.rs	rust/crates/budget	kernel+test	40	0	0	9	0	0	0	25	6	0	0	0	-
 rust/crates/budget/src/credit_step.rs	rust/crates/budget	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w15_c06_steps
-rust/crates/budget/src/fair.rs	rust/crates/budget	kernel+test	10	0	0	4	0	1	0	0	5	0	0	0	-
-rust/crates/budget/src/fair/share_step.rs	rust/crates/budget	kernel	2	2	0	0	0	0	0	0	0	0	2	0	tenant_share
-rust/crates/budget/src/fair/shares.rs	rust/crates/budget	kernel	9	9	0	0	0	0	0	0	0	0	9	0	fair_shares
+rust/crates/budget/src/fair.rs	rust/crates/budget	kernel+test	11	0	0	5	0	0	0	0	6	0	0	0	-
+rust/crates/budget/src/fair/share_step.rs	rust/crates/budget	kernel	3	3	0	0	0	0	0	0	0	0	3	0	tenant_share
+rust/crates/budget/src/fair/shares.rs	rust/crates/budget	kernel	10	10	0	0	0	0	0	0	0	0	10	0	fair_shares
 rust/crates/budget/src/fair/tenant.rs	rust/crates/budget	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
 rust/crates/budget/src/fair_share.rs	rust/crates/budget	kernel	5	5	0	0	0	0	0	0	0	0	5	0	fair_shares
 rust/crates/budget/src/future.rs	rust/crates/budget	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-

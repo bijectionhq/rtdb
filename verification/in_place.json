@@ -8302,6 +8302,7 @@
         "rtdb_budget::credit::credit_step::together": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::used_with": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::without": "rust/crates/budget/src/credit_step.rs",
+        "rtdb_budget::fair::share_step::available": "rust/crates/budget/src/fair/share_step.rs",
         "rtdb_budget::fair::share_step::give_back": "rust/crates/budget/src/fair/share_step.rs",
         "rtdb_budget::fair::share_step::grant": "rust/crates/budget/src/fair/share_step.rs",
         "rtdb_budget::fair::shares::MemoryShares::available": "rust/crates/budget/src/fair/shares.rs",
@@ -8311,6 +8312,7 @@
         "rtdb_budget::fair::shares::MemoryShares::leave": "rust/crates/budget/src/fair/shares.rs",
         "rtdb_budget::fair::shares::MemoryShares::new": "rust/crates/budget/src/fair/shares.rs",
         "rtdb_budget::fair::shares::MemoryShares::share": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::MemoryShares::share_bytes": "rust/crates/budget/src/fair/shares.rs",
         "rtdb_budget::fair::shares::MemoryShares::take": "rust/crates/budget/src/fair/shares.rs",
         "rtdb_budget::fair::shares::MemoryShares::unheld": "rust/crates/budget/src/fair/shares.rs",
         "rtdb_budget::fair_share::databases_are_keys": "rust/crates/budget/src/fair_share.rs",
@@ -8418,6 +8420,18 @@
         "rtdb_budget::lru::lru_step::used_without": "rust/crates/budget/src/lru_step.rs"
       },
       "controls": {
+        "availability_ignores_root_usage": {
+          "function": "rtdb_budget::fair::share_step::available",
+          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "find": "shares.available(database, limit as u64, used as u64)",
+          "replace": "shares.available(database, limit as u64, 0)"
+        },
+        "a_full_pool_replaces_a_share": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::share_bytes",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "self.share(limit as u64) as usize",
+          "replace": "limit"
+        },
         "a_burst_takes_the_shares_of_others": {
           "function": "rtdb_budget::fair::shares::MemoryShares::take",
           "file": "rust/crates/budget/src/fair/shares.rs",

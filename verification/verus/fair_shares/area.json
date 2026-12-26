@@ -25,6 +25,7 @@
     "proof::shares::MemoryShares::new": "rust/crates/budget/src/fair/shares.rs",
     "proof::shares::MemoryShares::databases": "rust/crates/budget/src/fair/shares.rs",
     "proof::shares::MemoryShares::share": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::MemoryShares::share_bytes": "rust/crates/budget/src/fair/shares.rs",
     "proof::shares::MemoryShares::enter": "rust/crates/budget/src/fair/shares.rs",
     "proof::shares::MemoryShares::leave": "rust/crates/budget/src/fair/shares.rs",
     "proof::shares::MemoryShares::take": "rust/crates/budget/src/fair/shares.rs",
@@ -48,6 +49,11 @@
     "proof::laws::memory_comes_back": "verification/verus/fair_shares/laws.rs"
   },
   "controls": {
+    "a_full_pool_replaces_a_share": {
+      "defect": "The caller sees the entire root limit instead of one database's share.",
+      "mutate": [{"file":"rust/crates/budget/src/fair/shares.rs","find":"self.share(limit as u64) as usize","replace":"limit"}],
+      "expect": [{"file":"rust/crates/budget/src/fair/shares.rs","function":"share_bytes","category":"postcondition not satisfied"}]
+    },
     "a_holder_leaves_no_reserve": {
       "defect": "One holder may take the whole pool even when it has four or more places.",
       "mutate": [

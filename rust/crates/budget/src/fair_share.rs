@@ -98,10 +98,19 @@ pub(crate) fn return_place(places: Places) -> Option<Places> {
 }
 
 /// Each holder's equal part of `all`, and at least one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == share_of(all as int, holders as int), out > 0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == share_of(all as int, holders as int), out > 0, out == 1 || out <= all,
+))]
 pub(crate) fn share(all: u64, holders: u64) -> u64 {
     if holders == 0 { return 1; }
     let part = all / holders;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(all as int, holders as int);
+        vstd::arithmetic::div_mod::lemma_mod_pos_bound(all as int, holders as int);
+        vstd::arithmetic::mul::lemma_mul_inequality(1, holders as int, part as int);
+        assert(part <= holders * part <= all);
+    }
     if part == 0 { 1 } else { part }
 }
 
