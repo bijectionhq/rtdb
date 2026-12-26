@@ -32,8 +32,7 @@ pub fn stored_page(content: &StructArray, memory: &Arc<MemoryBudget>) -> Result<
 
 /// The bytes beneath a null and behind the last row are part of what a digest of the page covers, so a copy has neither.
 fn copied(field: &Field, column: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
-    let bound = column.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096))
-        .and_then(|bytes| bytes.checked_add(field.size().checked_mul(8)?)).ok_or_else(overflow)?;
+    let bound = crate::rows_only::base_charge(field.size(), column.len()).ok_or_else(overflow)?;
     let bound = (0..column.len()).try_fold(bound, |bytes, row| {
         bytes.checked_add(crate::estimate_copy_cell_bytes(field, column.as_ref(), row)?).ok_or_else(overflow)
     })?;

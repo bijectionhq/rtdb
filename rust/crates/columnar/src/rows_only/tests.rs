@@ -108,3 +108,16 @@ fn a_clear_page_is_lent_and_a_copied_column_is_paid_for() {
     assert_eq!(memory.used_bytes(), 0);
     assert!(rows_only_within(&page, &MemoryBudget::new(64)).is_err());
 }
+
+#[test]
+fn copy_charges_include_each_cell_and_refuse_overflow() {
+    assert_eq!(base_charge(3, 0), Some(4120));
+    assert_eq!(base_charge(3, 2), Some(4248));
+    assert_eq!(base_charge(0, usize::MAX / 64), None);
+    assert_eq!(base_charge(usize::MAX, 0), None);
+    assert_eq!(cell_charge(0, 7), Some(28));
+    assert_eq!(cell_charge(4248, 7).and_then(|bytes| cell_charge(bytes, 9)), Some(4312));
+    assert_eq!(cell_charge(usize::MAX - 4, 1), Some(usize::MAX));
+    assert_eq!(cell_charge(usize::MAX - 3, 1), None);
+    assert_eq!(cell_charge(0, usize::MAX), None);
+}

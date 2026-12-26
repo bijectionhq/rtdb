@@ -1,10 +1,21 @@
-//! Laws over the decisions of the six production callers.
+//! Laws over the decisions of the production callers.
 
 use crate::{fork_step, funded_step, layout_step, rows_only_step};
 use rows_only_step::ViewStep;
 use vstd::prelude::*;
 
 verus! {
+
+/// Folding cell charges over a descriptor budget pays for both cells, or refuses exactly on overflow.
+fn two_cells_are_funded(field: usize, rows: usize, left: usize, right: usize) -> (out: Option<usize>)
+    ensures
+        out is Some <==> 8 * field + 64 * rows + 4096 + 4 * (left + right) <= usize::MAX,
+        out matches Some(total) ==> total == 8 * field + 64 * rows + 4096 + 4 * (left + right),
+{
+    let Some(base) = rows_only_step::base_charge(field, rows) else { return None };
+    let Some(first) = rows_only_step::cell_charge(base, left) else { return None };
+    rows_only_step::cell_charge(first, right)
+}
 
 /// Views that follow each other take the bytes that one view of their joint length would take.
 proof fn views_without_a_gap_add_up(start: usize, left: usize, right: usize, middle: usize)

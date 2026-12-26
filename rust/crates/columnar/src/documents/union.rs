@@ -66,8 +66,7 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
         DataType::Union(fields, UnionMode::Dense) => fields.iter().map(|(_, field)| field.as_ref()).collect(),
         _ => vec![&target],
     };
-    let bytes = union.len().checked_mul(64).and_then(|bytes| bytes.checked_add(target.size().checked_mul(8)?))
-        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
+    let bytes = crate::rows_only::base_charge(target.size(), union.len()).ok_or_else(overflow)?;
     let _scratch = memory.reserve(bytes)?;
     let null_target = if targets.len() == 1 && target.is_nullable() { Some(0) }
         else { targets.iter().position(|field| field.data_type() == &DataType::Null) };
@@ -143,10 +142,10 @@ fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child]
         && picks.iter().enumerate().all(|(index, &(_, row))| index == row) {
         return Ok(Arc::clone(array));
     }
-    let base = target.size().checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
+    let base = crate::rows_only::base_charge(target.size(), 0).ok_or_else(overflow)?;
     let bound = picks.iter().try_fold(base, |bytes, &(source, row)| {
         let cell = estimate_copy_cell_bytes(target, arrays[source].as_ref(), row)?;
-        cell.checked_mul(4).and_then(|cell| bytes.checked_add(cell)).ok_or_else(overflow)
+        crate::rows_only::cell_charge(bytes, cell).ok_or_else(overflow)
     })?;
     let mut reservation = memory.reserve(bound)?;
     let arrays = arrays.iter().map(|array| array.as_ref()).collect::<Vec<_>>();

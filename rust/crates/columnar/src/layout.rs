@@ -47,10 +47,10 @@ pub fn nested_layout(data_type: &DataType) -> bool {
 
 pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iterator<Item = usize> + Clone,
     memory: &Arc<MemoryBudget>) -> Result<(ArrayRef, Arc<MemoryReservation>)> {
-    let base = field.size().checked_mul(8).and_then(|size| size.checked_add(4096)).ok_or_else(size_error)?;
+    let base = crate::rows_only::base_charge(field.size(), 0).ok_or_else(size_error)?;
     let bound = rows.clone().try_fold(base, |bytes, row| {
-        crate::estimate_copy_cell_bytes(field, array, row)?.checked_mul(4)
-            .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
+        let cell = crate::estimate_copy_cell_bytes(field, array, row)?;
+        crate::rows_only::cell_charge(bytes, cell).ok_or_else(size_error)
     })?;
     let mut reservation = memory.reserve(bound)?;
     let picks = rows.map(|row| (0, row)).collect::<Vec<_>>();

@@ -86,7 +86,7 @@ pub fn copy_float_cells<'a>(
             None => crate::estimate_null_copy_cell_bytes(target)?,
         };
         let lease = sole_charge(&mut charge)?;
-        lease.extend(cell_bytes.checked_mul(4).ok_or_else(overflow)?)?;
+        lease.extend(crate::rows_only::cell_charge(0, cell_bytes).ok_or_else(overflow)?)?;
         picks.push(cell.map_or(FloatCell::Null, FloatCell::Arrow));
     }
     let array = gather_float_layout(target, &picks)?;

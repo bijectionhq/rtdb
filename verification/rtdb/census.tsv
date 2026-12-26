@@ -940,7 +940,7 @@ rust/crates/columnar/src/row_runs.rs	rust/crates/columnar	kernel+test	22	15	0	1	
 rust/crates/columnar/src/row_window.rs	rust/crates/columnar	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	row_window
 rust/crates/columnar/src/rows_only.rs	rust/crates/columnar	kernel	38	0	0	0	0	0	0	38	0	0	0	0	-
 rust/crates/columnar/src/rows_only/rows_only_step.rs	rust/crates/columnar	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w14_c03_steps
-rust/crates/columnar/src/rows_only/tests.rs	rust/crates/columnar	test	10	0	0	0	0	0	0	0	10	0	0	0	-
+rust/crates/columnar/src/rows_only/tests.rs	rust/crates/columnar	test	11	0	0	0	0	0	0	0	11	0	0	0	-
 rust/crates/columnar/src/run_ends.rs	rust/crates/columnar	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	value_columns
 rust/crates/columnar/src/run_slice.rs	rust/crates/columnar	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	run_slice
 rust/crates/columnar/src/schema.rs	rust/crates/columnar	kernel+test	16	0	0	1	0	14	0	0	1	0	0	0	-

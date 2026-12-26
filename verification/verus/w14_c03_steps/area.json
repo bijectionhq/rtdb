@@ -2,6 +2,10 @@
   "summary": "Pure decisions for clear Arrow columns, funded and projected Arrow messages, listing pages, fork cuts and writer recovery.",
   "caller_sources": [
     "rust/crates/blob/src/store.rs",
+    "rust/crates/columnar/src/documents/floats.rs",
+    "rust/crates/columnar/src/documents/stored.rs",
+    "rust/crates/columnar/src/documents/union.rs",
+    "rust/crates/columnar/src/layout.rs",
     "rust/crates/columnar/src/rows_only.rs",
     "rust/crates/format/src/ipc/funded.rs",
     "rust/crates/format/src/ipc/projection.rs",
@@ -16,6 +20,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::two_cells_are_funded": "verification/verus/w14_c03_steps/laws.rs",
     "proof::store_step::page_limit": "rust/crates/blob/src/store/store_step.rs",
     "proof::rows_only_step::hides_rows": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::rows_agree": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
@@ -80,6 +85,19 @@
     "proof::recovery_step::is_fenced": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs"
   },
   "controls": {
+    "the_second_copy_discards_the_first_charge": {
+      "defect": "The second cell is charged against the descriptor budget alone.",
+      "mutate": [{
+        "file": "verification/verus/w14_c03_steps/laws.rs",
+        "find": "rows_only_step::cell_charge(first, right)",
+        "replace": "rows_only_step::cell_charge(base, right)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w14_c03_steps/laws.rs",
+        "function": "two_cells_are_funded",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w14_c03_store_page_limit": {
       "defect": "Asks for no entry at all.",
       "mutate": [
