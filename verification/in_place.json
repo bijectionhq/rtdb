@@ -101594,6 +101594,7 @@
         "rtdb_typed_memory::memory::retention_step::cursor_stand_transition": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::event_list_ended": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::expiry_plan": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::fresh_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -103006,6 +103007,12 @@
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "find": "Some(start) => stamp >= start",
           "replace": "Some(start) => stamp > start"
+        },
+        "expiry_drops_prior_witness": {
+          "function": "rtdb_typed_memory::memory::retention_step::expiry_plan",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "let witness = later_time(prior, through);",
+          "replace": "let witness = through;"
         },
         "clock_ignores_sibling_order": {
           "function": "rtdb_typed_memory::memory::retention_step::fresh_time",

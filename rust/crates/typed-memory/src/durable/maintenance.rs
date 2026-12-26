@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use super::LocalSubmission;
-use crate::memory::{LocalClock, MemoryDatabase};
+use crate::memory::{ExpiryPlan, MemoryDatabase, expiry_plan};
 
 #[derive(Debug)]
 pub struct Swept {
@@ -40,11 +40,17 @@ impl MemoryDatabase {
     ) -> Result<Option<ExpiryPage>> {
         let basis = self.cut().basis;
         let entries = self.expired_keys(basis.position(), through, None)?;
-        if entries.is_empty() { return Ok(None); }
-        let lower = self.storage_witness().map_or(through, |prior| prior.max(through));
+        let plan = expiry_plan(
+            entries.len(), through.0, self.storage_witness().map(|at| at.0), self.order_time().map(|at| at.as_micros()),
+        );
+        let (lower, stamp) = match plan {
+            ExpiryPlan::Idle => return Ok(None),
+            ExpiryPlan::Exhausted => return Err(Anomaly::from_code(
+                Kind::Incorrect(IncorrectKind::Invalid).code(), "Expiry stamp exhausted",
+            )),
+            ExpiryPlan::Commit(lower, stamp) => (Timestamp(lower), Timestamp(stamp)),
+        };
         let witness = WitnessedLower::from_persisted_widened(lower);
-        let stamp = LocalClock::External(witness).next_stamp(self.order_time().map(|at| Timestamp(at.as_micros())))
-            .ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Expiry stamp exhausted"))?;
         let key = maintenance_key(lower, Duration::MAX, draw())?;
         let request = Submit::sweep(LogId::of(DatabaseId(basis.database_id())).bytes(), key, entries);
         Ok(Some(ExpiryPage { request, stamp, witness }))

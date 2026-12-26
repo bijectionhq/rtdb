@@ -1,5 +1,12 @@
 [
   {
+    "name": "sweep_accepts_stationary_stamp",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "witness <= stamp && last < stamp",
+    "replace": "witness <= stamp && last <= stamp",
+    "theorem": "link_expiry_plan_spec"
+  },
+  {
     "name": "a_stopped_file_can_answer",
     "file": "rust/crates/typed-memory/src/durable/local_step.rs",
     "find": "stopped != Some(true)",

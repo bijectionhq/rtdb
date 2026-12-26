@@ -5,6 +5,13 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_expiry_plan_spec (witness : Int) (ordered : Option Int) (stamp : Int) :
+    expiry_plan_spec witness ordered stamp ↔ EmbeddedWal.expiryStamp witness ordered stamp := by
+  cases ordered <;> simp [expiry_plan_spec, EmbeddedWal.expiryStamp] <;> omega
+
+#print axioms link_expiry_plan_spec
+#print axioms EmbeddedWal.expiry_stamp_is_least
+
 theorem link_certain (stopped : Option Bool) :
     certain stopped ↔ EmbeddedWal.canServe stopped := by
   cases stopped with

@@ -17,6 +17,19 @@ use vstd::prelude::*;
 
 verus! {
 
+fn expiry_commit_cannot_widen_the_witness(through: i64, prior: Option<i64>, ordered: i64) {
+    let plan = retention_step::expiry_plan(1, through, prior, Some(ordered));
+    if let retention_step::ExpiryPlan::Commit(witness, stamp) = plan {
+        let seen = retention_step::clock_witness(Some(witness), Some(stamp));
+        assert(seen == Some(witness));
+        assert(witness >= through && (witness == through || prior == Some(witness)));
+        assert(stamp > ordered && stamp >= witness);
+        assert(stamp == witness || stamp as int == ordered as int + 1);
+    } else {
+        assert(ordered == i64::MAX);
+    }
+}
+
 fn a_sibling_can_open_the_window_but_not_advance_the_witness(lower: i64, sibling: i64) {
     let order = retention_step::fresh_time(Some(lower), None, Some(sibling), Some(sibling));
     let allowed = retention_step::window_admits(sibling, Some(sibling));

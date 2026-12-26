@@ -7,6 +7,7 @@
     "rust/crates/typed/src/workspace.rs",
     "rust/crates/typed/src/changes/lanes.rs",
     "rust/crates/typed/src/submit/reaction.rs",
+    "rust/crates/typed-memory/src/durable/maintenance.rs",
     "rust/crates/typed-memory/src/memory/retention.rs",
     "rust/crates/typed-memory/src/memory/ended_rows.rs",
     "rust/crates/typed-memory/src/memory/place_census.rs",
@@ -75,6 +76,8 @@
     "proof::reaction_step::arm_is_gated": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
     "proof::reaction_step::event_bytes_need_tweak": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
     "proof::retention_step::clock_witness": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::expiry_plan": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::laws::expiry_commit_cannot_widen_the_witness": "verification/verus/w7_typed_mem_steps/laws.rs",
     "proof::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::observed_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -119,6 +122,16 @@
     "proof::decided_step::should_apply_reactions": "rust/crates/typed-memory/src/memory/decided_step.rs"
   },
   "controls": {
+    "sweep_uses_order_as_witness": {
+      "defect": "A later commit authorizes expiry beyond the observed instant.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "Some(stamp) => ExpiryPlan::Commit(witness, stamp),", "replace": "Some(stamp) => ExpiryPlan::Commit(stamp, stamp),"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "expiry_plan", "category": "postcondition not satisfied"}]
+    },
+    "sweep_drops_external_witness": {
+      "defect": "A sweep is interpreted as a logical fixture after publication.",
+      "mutate": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "find": "clock_witness(Some(witness), Some(stamp))", "replace": "clock_witness(None, Some(stamp))"}],
+      "expect": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "function": "expiry_commit_cannot_widen_the_witness", "category": "assertion failed"}]
+    },
     "reject_exact_opening": {
       "defect": "The first instant of the requested window remains pending.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"Some(start) => stamp >= start","replace":"Some(start) => stamp > start"}],

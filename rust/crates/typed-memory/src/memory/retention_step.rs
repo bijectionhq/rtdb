@@ -66,6 +66,51 @@ pub fn next_time(lower: Option<i64>, ordered: Option<i64>) -> Option<i64> {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ExpiryPlan { Idle, Exhausted, Commit(i64, i64) }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.expiryStamp
+pub(crate) open spec fn expiry_plan_spec(witness: i64, ordered: Option<i64>, stamp: i64) -> bool {
+    match ordered {
+        None => stamp == witness,
+        Some(last) => last < i64::MAX && witness <= stamp && last < stamp
+            && (stamp == witness || (stamp as int) == (last as int) + 1),
+    }
+}
+}
+
+/// Empty work takes no position, including at the end of the order clock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Idle) == (entries == 0),
+    (out is Exhausted) == (entries > 0 && ordered == Some(i64::MAX)),
+    (out is Commit) == (entries > 0 && ordered != Some(i64::MAX)),
+    out matches ExpiryPlan::Commit(witness, stamp) ==> (
+        witness == (match prior { None => through, Some(held) => if held > through { held } else { through } })
+        && expiry_plan_spec(witness, ordered, stamp)
+    ),
+))]
+pub(crate) fn expiry_plan(entries: usize, through: i64, prior: Option<i64>, ordered: Option<i64>) -> ExpiryPlan {
+    if entries == 0 { return ExpiryPlan::Idle; }
+    let witness = later_time(prior, through);
+    match next_time(Some(witness), ordered) {
+        Some(stamp) => ExpiryPlan::Commit(witness, stamp),
+        None => ExpiryPlan::Exhausted,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn expiry_distinguishes_empty_work_from_exhaustion_and_preserves_a_later_witness() {
+    assert!(matches!(expiry_plan(0, 0, None, Some(i64::MAX)), ExpiryPlan::Idle));
+    assert!(matches!(expiry_plan(1, 0, None, Some(i64::MAX)), ExpiryPlan::Exhausted));
+    assert!(matches!(expiry_plan(1, i64::MIN, None, None), ExpiryPlan::Commit(i64::MIN, i64::MIN)));
+    assert!(matches!(expiry_plan(1, 4, Some(6), Some(5)), ExpiryPlan::Commit(6, 6)));
+    assert!(matches!(expiry_plan(1, 4, Some(6), Some(6)), ExpiryPlan::Commit(6, 7)));
+    assert!(matches!(expiry_plan(1, 8, Some(6), Some(11)), ExpiryPlan::Commit(8, 12)));
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

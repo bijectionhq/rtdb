@@ -147,6 +147,22 @@ def clockWitness (lower ordered : Option Int) : Option Int :=
   | some bound => some bound
   | none => ordered
 
+def expiryStamp (witness : Int) (ordered : Option Int) (stamp : Int) : Prop :=
+  match ordered with
+  | none => stamp = witness
+  | some last => last < 9223372036854775807 ∧ stamp = max witness (last + 1)
+
+/-- Every feasible assignment bounds the expiry stamp from above.
+The physical witness remains the one presented by the sweep. -/
+theorem expiry_stamp_is_least {witness last stamp other : Int}
+    (plan : expiryStamp witness (some last) stamp)
+    (observed : witness ≤ other) (advances : last < other) :
+    witness ≤ stamp ∧ last < stamp ∧ stamp ≤ other ∧
+      clockWitness (some witness) (some stamp) = some witness := by
+  simp [expiryStamp] at plan
+  simp [clockWitness]
+  omega
+
 def laterTime (prior : Option Int) (offered : Int) : Int :=
   match prior with
   | none => offered

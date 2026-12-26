@@ -30818,6 +30818,7 @@ rust/crates/typed-memory/src/durable/local.rs	submit	shell	passes the complete r
 rust/crates/typed-memory/src/durable/local.rs	submit_with_lease	shell	passes the complete request and generation lease to order
 rust/crates/typed-memory/src/durable/local.rs	sync_directory	shell	opens the directory and propagates the filesystem sync result
 rust/crates/typed-memory/src/durable/local.rs	witness_time	shell	folds the witness through the journal, or on the database in memory
+rust/crates/typed-memory/src/durable/maintenance.rs	expiry_page	shell	Reads expired keys and projects the two clocks into expiry_plan, drawing the maintenance key only for its commit case.
 rust/crates/typed-memory/src/durable/writer.rs	answers	shell	publishes the journal record of the newly recorded answers, if the engine gives one
 rust/crates/typed-memory/src/durable/writer.rs	collect	shell	publishes the collection that the engine planned and hands back the raised floor; a refusal of the engine is the answer
 rust/crates/typed-memory/src/durable/writer.rs	decode	shell	Reads the exact field tuple and maps checked_kind to a borrowed effect or its diagnostic.

@@ -100,6 +100,7 @@ pub use decided::DecidedSubmit;
 pub use controls::RegisterBasis;
 pub use retention::{CursorPin, IndexedSealedChanges, LocalClock};
 pub use retention_step::StampRefusal;
+pub(crate) use retention_step::{ExpiryPlan, expiry_plan};
 
 use engine_step::{CountAction, Covered, PriorSight, TakenImage};
 use rtdb_history::certificate::CutEvidence;
