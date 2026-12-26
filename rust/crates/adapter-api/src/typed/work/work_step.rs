@@ -3,6 +3,46 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count <= limit,
+))]
+pub(super) fn alternatives_fit(count: usize, limit: usize) -> bool {
+    count <= limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (fallback ==> exact),
+))]
+pub(super) fn reason_fits(exact: bool, fallback: bool) -> bool {
+    exact || !fallback
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Receipt<T> {
+    Described,
+    Unexpected,
+    Missing,
+    Check(T),
+}
+
+/// A metadata answer carries no plan. Every other completed read must present the original receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Described <==> !expect_plan && plan is None,
+        out is Unexpected <==> !expect_plan && plan is Some,
+        out is Missing <==> expect_plan && plan is None,
+        out is Check <==> expect_plan && plan is Some,
+        out matches Receipt::Check(value) ==> plan == Some(value),
+))]
+pub(super) fn receipt<T>(expect_plan: bool, plan: Option<T>) -> Receipt<T> {
+    match (expect_plan, plan) {
+        (false, None) => Receipt::Described,
+        (false, Some(_)) => Receipt::Unexpected,
+        (true, None) => Receipt::Missing,
+        (true, Some(plan)) => Receipt::Check(plan),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (spatial && typed && left + right == total && (right > 0 ==> probes > 0)),
 ))]
 pub(super) fn joined(spatial: bool, typed: bool, left: u64, right: u64, total: u64, probes: u64) -> bool {

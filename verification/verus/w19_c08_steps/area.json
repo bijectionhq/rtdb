@@ -63,16 +63,17 @@
     "proof::refused_open_step::stays_told": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::minutes": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::warns_of_loss": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::runs_over": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::runs_plan": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::reason_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::exactness_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::rows_add_up": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::rows_were_probed": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::join_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::answers_nothing": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::laws::rows_add_up": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::rows_were_probed": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::a_checked_plan_cannot_be_a_refusal": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::a_place_is_aligned": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::a_value_lies_behind_the_used_bytes": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::the_timer_fires_when_the_sweep_is_due": "verification/verus/w19_c08_steps/laws.rs",
@@ -86,6 +87,210 @@
     "proof::laws::a_told_trouble_stays_told": "verification/verus/w19_c08_steps/laws.rs"
   },
   "controls": {
+    "query_work_alternatives_overflow": {
+      "defect": "An unbounded rejected list reaches allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "    count <= limit\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "alternatives_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_approximate_reason": {
+      "defect": "Approximate work can report an exact fallback before plan decoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "    exact || !fallback\n",
+          "replace": "    exact || fallback\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "reason_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_missing_receipt": {
+      "defect": "A completed read without its plan passes as a metadata answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "(true, None) => Receipt::Missing,",
+          "replace": "(true, None) => Receipt::Described,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_unprobed": {
+      "defect": "Right rows without a probe pass admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " && (probes != 0 || right == 0)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_missing_total": {
+      "defect": "The two sides need not add to the reported total.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " && left.checked_add(right) == Some(total)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_secondary": {
+      "defect": "A refusal can disclose a secondary index.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " || primary || secondary)",
+          "replace": " || primary)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_rows": {
+      "defect": "A refusal can report returned rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " || rows != 0 || fallback",
+          "replace": " || fallback"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_standalone": {
+      "defect": "An unjoined distance plan can be approximate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "let both = fused || (distance && join);",
+          "replace": "let both = fused || distance;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_fallback": {
+      "defect": "An approximate plan can claim an exact fallback.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "!fallback && (approximate || both)",
+          "replace": "approximate || both"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_scan_access": {
+      "defect": "Strict scans admit a primary seek instead of whole-table access.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::Scan => whole,",
+          "replace": "Requirement::Scan => primary,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "permits_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_index_count": {
+      "defect": "Index counts admit a row seek instead of the aggregate strategy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::IndexCount => grouped,",
+          "replace": "Requirement::IndexCount => seek,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "permits_strategy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_primary_seek": {
+      "defect": "A primary executor loses the key-seek strategy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::Primary => columnar || key,",
+          "replace": "Requirement::Primary => columnar,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "permits_strategy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c08_arena_bits_over": {
       "defect": "Takes the whole address for the bits over the mask.",
       "mutate": [

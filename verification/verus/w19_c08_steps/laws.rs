@@ -1,8 +1,48 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{arena_step, grouped_step, ordered_step, owner_step, refused_open_step, work_step};
+use crate::work_step::{Receipt, Requirement};
 use vstd::prelude::*;
 
 verus! {
+
+/// Both ordered executors walk the same keys, but a group count and a seek cannot exchange plans.
+fn an_executor_walks_one_kind_of_keys(ordered: bool, primary: bool, whole: bool, count: bool) {
+    let rows = work_step::permits_access(Requirement::IndexRows, ordered, primary, whole);
+    let counts = work_step::permits_access(Requirement::IndexCount, ordered, primary, whole);
+    let row_plan = work_step::permits_strategy(Requirement::IndexRows, count, !count, false, false, false);
+    let count_plan = work_step::permits_strategy(Requirement::IndexCount, count, !count, false, false, false);
+    assert(rows == ordered && counts == rows);
+    assert(row_plan != count_plan && count_plan == count);
+}
+
+/// Approximation and exact fallback are both legal only for fused or joined distance rankings.
+fn only_mixed_rankings_go_both_ways(join: bool, distance: bool, fused: bool, approx: bool, vector: bool)
+    requires !(approx && vector),
+{
+    let approximate = work_step::precision(false, false, join, distance, fused, approx, vector);
+    let fallback = work_step::precision(true, true, join, distance, fused, approx, vector);
+    assert((approximate && fallback) == (fused || (join && distance)));
+}
+
+fn rows_add_up(left: u64, right: u64, total: u64, probes: u64) {
+    let valid = work_step::joined(true, true, left, right, total, probes);
+    assert(valid ==> left + right == total && total >= left && total >= right);
+}
+
+fn rows_were_probed(left: u64, right: u64, total: u64) {
+    let valid = work_step::joined(true, true, left, right, total, 0);
+    assert(valid == (right == 0 && total == left));
+}
+
+fn a_checked_plan_cannot_be_a_refusal(plan: Option<u64>) {
+    let decision = work_step::receipt(true, plan);
+    let refused = work_step::refused(false, plan.is_some(), false, 0, 0, false, false);
+    assert(refused == (decision is Missing));
+    if let Receipt::Check(id) = decision {
+        assert(!refused && plan == Some(id));
+    }
+}
 
 /// Every value of an arena starts at an address in which no bit of its mask is set.
 proof fn a_place_is_aligned(address: u64, mask: u64)

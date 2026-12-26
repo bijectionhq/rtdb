@@ -36,7 +36,7 @@ pub fn plan_receipt_to_wire(receipt: &PlanReceipt) -> proto::PlanReceipt {
 }
 
 pub fn plan_receipt_from_wire(wire: &proto::PlanReceipt) -> Result<PlanReceipt, Status> {
-    if wire.rejected.len() > MAX_REJECTED_ALTERNATIVES {
+    if !work_step::alternatives_fit(wire.rejected.len(), MAX_REJECTED_ALTERNATIVES) {
         return Err(invalid("plan receipt exceeds bounded rejected alternatives"));
     }
     let domain = plan_domain_from_wire(wire.domain)?;
@@ -153,7 +153,7 @@ pub fn validate_wire_read_query_work(
         }
     }
     let exact_fallback = exact_fallback_from_wire(work.exact_fallback)?;
-    if exact_fallback.is_some() && !work.exact {
+    if !work_step::reason_fits(work.exact, exact_fallback.is_some()) {
         return Err(invalid("exact fallback contradicts approximate query work"));
     }
     if let Some(join) = &work.join {
@@ -164,11 +164,12 @@ pub fn validate_wire_read_query_work(
             return Err(invalid("query work join breakdown is inconsistent"));
         }
     }
-    match (expect_plan, work.plan.as_ref()) {
-        (false, None) => Ok(None),
-        (false, Some(_)) => Err(invalid("Describe query work must not carry a plan receipt")),
-        (true, None) => Err(invalid("completed read query work is missing its plan receipt")),
-        (true, Some(wire_plan)) => {
+    use work_step::Receipt;
+    match work_step::receipt(expect_plan, work.plan.as_ref()) {
+        Receipt::Described => Ok(None),
+        Receipt::Unexpected => Err(invalid("Describe query work must not carry a plan receipt")),
+        Receipt::Missing => Err(invalid("completed read query work is missing its plan receipt")),
+        Receipt::Check(wire_plan) => {
             let plan = plan_receipt_from_wire(wire_plan)?;
             if !validate_plan_for_query_work(
                 &plan,
@@ -435,6 +436,19 @@ mod tests {
     use prost::Message;
 
     use super::*;
+
+    #[test]
+    fn plan_bounds_and_precision_apply_even_at_the_limit() {
+        use work_step::{Receipt, alternatives_fit, reason_fits, receipt};
+        assert!(alternatives_fit(MAX_REJECTED_ALTERNATIVES, MAX_REJECTED_ALTERNATIVES));
+        assert!(!alternatives_fit(MAX_REJECTED_ALTERNATIVES + 1, MAX_REJECTED_ALTERNATIVES));
+        assert!(!reason_fits(false, true));
+        assert!(reason_fits(true, true));
+        assert!(matches!(receipt(true, Some(41)), Receipt::Check(41)));
+        assert!(matches!(receipt(false, Some(41)), Receipt::Unexpected));
+        assert!(matches!(receipt::<u8>(true, None), Receipt::Missing));
+        assert!(matches!(receipt::<u8>(false, None), Receipt::Described));
+    }
 
     #[test]
     fn index_executors_share_access_but_require_distinct_strategies() {

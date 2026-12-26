@@ -11,6 +11,9 @@ mod owner_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs"]
 mod refused_open_step;
 
+#[path = "../../../rust/crates/adapter-api/src/typed/work/work_step.rs"]
+mod work_step;
+
 mod laws;
 
 fn main() {}

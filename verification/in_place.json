@@ -222,6 +222,9 @@
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::rest_of": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::valid_start": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::value_charge": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::reason_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -431,6 +434,24 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
           "find": "None => if cut <= opened_after { Some(CutStanding::Opened) } else { None },",
           "replace": "None => Some(CutStanding::Opened),"
+        },
+        "query_work_alternatives_overflow": {
+          "function": "rtdb_adapter_api::typed::work::work_step::alternatives_fit",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "    count <= limit\n",
+          "replace": "    true\n"
+        },
+        "query_work_approximate_reason": {
+          "function": "rtdb_adapter_api::typed::work::work_step::reason_fits",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "    exact || !fallback\n",
+          "replace": "    exact || fallback\n"
+        },
+        "query_work_missing_receipt": {
+          "function": "rtdb_adapter_api::typed::work::work_step::receipt",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "(true, None) => Receipt::Missing,",
+          "replace": "(true, None) => Receipt::Described,"
         },
         "query_work_fallback": {
           "function": "rtdb_adapter_api::typed::work::work_step::precision",
