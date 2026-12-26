@@ -99,6 +99,41 @@ theorem controls : ¬ matchesBytes [95] [] ∧ matchesBytes [95] [255] ∧ ¬ co
   have ne : (95 : UInt8) ≠ 37 := by decide
   simp [matchesBytes, isPercent, consumesByte, ne]
 
+/-- An offset between the cursor and the input end is exactly a split of the unread suffix. -/
+theorem split_offset (input : List UInt8) (pos : Nat) (within : pos ≤ input.length)
+    (accept : List UInt8 → Prop) :
+    (∃ stop, pos ≤ stop ∧ stop ≤ input.length ∧ accept (input.drop stop)) ↔
+      ∃ front tail : List UInt8, front ++ tail = input.drop pos ∧ accept tail := by
+  constructor
+  · rintro ⟨stop, lower, _, accepted⟩
+    refine ⟨(input.drop pos).take (stop - pos), input.drop stop, ?_, accepted⟩
+    have parts := List.take_append_drop (stop - pos) (input.drop pos)
+    rw [List.drop_drop, Nat.add_sub_of_le lower] at parts
+    exact parts
+  · rintro ⟨front, tail, parts, accepted⟩
+    have size := congrArg List.length parts
+    rw [List.length_append, List.length_drop] at size
+    refine ⟨pos + front.length, by omega, by omega, ?_⟩
+    rw [← List.drop_drop, ← parts, List.drop_left]
+    exact accepted
+
+/-- Only one byte is available to an ordinary token, and the next cursor skips it. -/
+theorem byte_offset (input : List UInt8) (pos : Nat) (accept : UInt8 → List UInt8 → Prop) :
+    (∃ bound : pos < input.length, accept input[pos] (input.drop (pos + 1))) ↔
+      ∃ byte tail, byte :: tail = input.drop pos ∧ accept byte tail := by
+  constructor
+  · rintro ⟨bound, accepted⟩
+    exact ⟨_, _, (List.drop_eq_getElem_cons bound).symm, accepted⟩
+  · rintro ⟨byte, tail, parts, accepted⟩
+    have size := congrArg List.length parts
+    rw [List.length_cons, List.length_drop] at size
+    have bound : pos < input.length := by omega
+    rw [List.drop_eq_getElem_cons bound] at parts
+    obtain ⟨rfl, rfl⟩ := List.cons.inj parts
+    exact ⟨bound, accepted⟩
+
+#print axioms split_offset
+#print axioms byte_offset
 #print axioms cons_iff
 #print axioms adjacent_percents
 #print axioms controls

@@ -1,5 +1,17 @@
 [
   {
+    "name": "percent_must_skip_one_byte",
+    "find": "pos ≤ stop ∧ stop ≤ input.length",
+    "replace": "pos < stop ∧ stop ≤ input.length",
+    "theorem": "indexed_iff"
+  },
+  {
+    "name": "ordinary_token_reuses_the_input_byte",
+    "find": "consumes_spec token input[pos] ∧ indexed input rest (pos + 1)",
+    "replace": "consumes_spec token input[pos] ∧ indexed input rest pos",
+    "theorem": "indexed_iff"
+  },
+  {
     "name": "underscore_opens_a_retry",
     "file": "rust/crates/lang/src/regex_step.rs",
     "find": "{ token == 37 }",

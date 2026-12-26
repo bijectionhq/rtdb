@@ -24,6 +24,45 @@ theorem byte_step (token byte : UInt8) (pattern input : List UInt8) :
   rw [link_percent_spec, link_consumes_spec]
   exact cons_iff token byte pattern input
 
+/-- The suffix recurrence of regex_step::matches_from with an input offset.
+The remaining pattern represents the suffix beginning at the pattern cursor. -/
+def indexed (input : List UInt8) : List UInt8 → Nat → Prop
+  | [], pos => pos = input.length
+  | token :: rest, pos =>
+      (percent_spec token ∧ ∃ stop, pos ≤ stop ∧ stop ≤ input.length ∧ indexed input rest stop) ∨
+      (∃ bound : pos < input.length, consumes_spec token input[pos] ∧ indexed input rest (pos + 1))
+
+open RTDB.Query.BinaryLike in
+theorem indexed_iff (input pattern : List UInt8) (pos : Nat) (within : pos ≤ input.length) :
+    indexed input pattern pos ↔ matchesBytes pattern (input.drop pos) := by
+  induction pattern generalizing pos with
+  | nil =>
+    rw [indexed, matchesBytes, List.drop_eq_nil_iff]
+    omega
+  | cons token rest ih =>
+    rw [indexed, matchesBytes, link_percent_spec]
+    apply or_congr
+    · apply and_congr_right
+      intro _
+      rw [← split_offset input pos within (matchesBytes rest)]
+      constructor
+      · rintro ⟨stop, lo, hi, accepted⟩
+        exact ⟨stop, lo, hi, (ih stop hi).mp accepted⟩
+      · rintro ⟨stop, lo, hi, accepted⟩
+        exact ⟨stop, lo, hi, (ih stop hi).mpr accepted⟩
+    · rw [← byte_offset input pos (fun byte tail => consumesByte token byte ∧ matchesBytes rest tail)]
+      constructor
+      · rintro ⟨bound, single, accepted⟩
+        exact ⟨bound, (link_consumes_spec _ _).mp single, (ih _ bound).mp accepted⟩
+      · rintro ⟨bound, single, accepted⟩
+        exact ⟨bound, (link_consumes_spec _ _).mpr single, (ih _ bound).mpr accepted⟩
+
+theorem whole_pattern (pattern input : List UInt8) :
+    indexed input pattern 0 ↔ RTDB.Query.BinaryLike.matchesBytes pattern input := by
+  simpa using indexed_iff input pattern 0 (Nat.zero_le _)
+
+#print axioms indexed_iff
+#print axioms whole_pattern
 #print axioms link_percent_spec
 #print axioms link_consumes_spec
 #print axioms empty_pattern_tail
