@@ -7,11 +7,25 @@
     "theorem": "link_probe_allowed_spec"
   },
   {
-    "name": "failed_closure_is_a_frozen_binding",
+    "name": "failed_closure_is_a_closed_binding",
     "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "find": "Err(reason) => Err(reason),",
-    "replace": "Err(reason) => Ok(BindingUnitStatus::Freezing),",
+    "replace": "Err(reason) => Ok(BindingUnitStatus::Closed),",
     "theorem": "link_binding_status_spec"
+  },
+  {
+    "name": "an_absent_table_drops_every_reply",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "if defined { None } else { Some(asked) }",
+    "replace": "if defined { None } else { Some(0) }",
+    "theorem": "link_missing_probes_spec"
+  },
+  {
+    "name": "a_closed_proposal_returns_live_evidence",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "BindingUnitStatus::Closed => Ok(closed),",
+    "replace": "BindingUnitStatus::Closed => Ok(available),",
+    "theorem": "link_binding_evidence_spec"
   },
   {
     "name": "a_missing_epoch_is_current",

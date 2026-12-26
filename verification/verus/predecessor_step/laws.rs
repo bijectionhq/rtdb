@@ -22,6 +22,19 @@ pub(crate) fn an_admitted_probe_has_one_member(descendant: Option<u128>, first: 
     assert(left && right ==> writable && first == second && descendant == Some(first));
 }
 
+pub(crate) fn a_closed_incumbent_is_vacant_but_a_closed_proposal_is_refused(unit: u64) {
+    let incumbent = binding_evidence(binding_status::<u8>(Ok(true)), Some(unit), None);
+    let proposal = binding_evidence(binding_status::<u8>(Ok(true)), false, true);
+    assert(incumbent == Ok::<Option<u64>, u8>(None) && proposal == Ok::<bool, u8>(true));
+}
+
+pub(crate) fn every_probe_is_answered_or_read(defined: bool, asked: usize) {
+    match missing_probes(defined, asked) {
+        Some(count) => assert(!defined && count == asked),
+        None => assert(defined),
+    }
+}
+
 /// The seek and the filter over what it read find exactly the rows that ended in the window.
 pub(crate) fn a_row_that_ends_in_the_window_is_read(expires: i64, after: i64, through: Option<i64>) -> (found: bool)
     ensures found == ends_in_spec(expires, after, through),

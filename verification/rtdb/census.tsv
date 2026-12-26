@@ -4184,7 +4184,7 @@ rust/crates/tx/src/time_window/opening.rs	rust/crates/tx	kernel	4	0	4	0	0	0	0	0	
 rust/crates/tx/src/transact.rs	rust/crates/tx	kernel	55	0	0	16	0	1	0	37	0	1	0	0	-
 rust/crates/tx/src/transact/adapter_resolve.rs	rust/crates/tx	kernel	3	0	0	1	0	2	0	0	0	0	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/basis_held.rs	rust/crates/tx	kernel+test	4	0	3	0	0	0	0	0	1	0	3	0	-
-rust/crates/tx/src/transact/adapter_resolve/binding.rs	rust/crates/tx	kernel	5	0	0	0	0	1	0	4	0	0	0	0	-
+rust/crates/tx/src/transact/adapter_resolve/binding.rs	rust/crates/tx	kernel	5	0	0	0	0	0	0	5	0	0	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/closing_step.rs	rust/crates/tx	kernel+test	8	1	2	0	0	0	0	0	3	2	3	0	closing_step
 rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs	rust/crates/tx	kernel+test	4	1	0	0	0	0	0	0	3	0	1	0	counted_erase
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	rust/crates/tx	kernel+test	13	0	0	0	0	0	0	12	1	0	0	0	-
@@ -4202,7 +4202,7 @@ rust/crates/tx/src/transact/adapter_resolve/page_step.rs	rust/crates/tx	kernel+t
 rust/crates/tx/src/transact/adapter_resolve/part_room.rs	rust/crates/tx	kernel+test	13	6	4	0	0	0	0	0	3	0	10	0	erase_part
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	rust/crates/tx	kernel+test	97	0	0	16	0	0	0	78	1	2	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs	rust/crates/tx	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w10_wte_steps
-rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs	rust/crates/tx	kernel+test	24	5	7	0	0	0	0	0	8	4	12	0	predecessor_step
+rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs	rust/crates/tx	kernel+test	28	5	9	0	0	0	0	0	10	4	14	0	predecessor_step
 rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs	rust/crates/tx	kernel+test	19	14	0	0	0	0	0	0	5	0	14	0	read_pieces
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	rust/crates/tx	kernel+test	9	0	0	0	0	0	0	7	2	0	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs	rust/crates/tx	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c17_steps

@@ -7,11 +7,7 @@ pub(super) fn unit_binding_state(view: &View<'_>, rows: &[typed::Row], time: Tim
 {
     use rtdb_typed::erase::binding::{BindingState, stored_unit};
     let Some(unit) = stored_unit(rows, time.0, point).map_err(|_| invalid_record())? else { return Ok(BindingState::Vacant); };
-    match binding_unit_state(view, unit)? {
-        BindingUnitStatus::Closed => Ok(BindingState::Vacant),
-        BindingUnitStatus::Freezing => Ok(BindingState::Freezing),
-        BindingUnitStatus::Open => Ok(BindingState::Live(unit)),
-    }
+    predecessor_step::binding_evidence(binding_unit_state(view, unit), BindingState::Live(unit), BindingState::Vacant)
 }
 
 type ProbeBasis = BTreeMap<rtdb_value::coord::DatabaseId, Version>;
@@ -39,8 +35,8 @@ pub async fn probe_single_log_descendant_bindings(
     let def = Defined::fresh(binding::definition());
     let (results, _) = super::super::read_until(head, buffers, admission, BTreeSet::new(), |reads| {
         super::super::receipts::lookup_view(reads, head, |view| {
-            if view.meta().table(&table).is_none() {
-                return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);
+            if let Some(count) = predecessor_step::missing_probes(view.meta().table(&table).is_some(), bindings.len()) {
+                return Ok(vec![DescendantBindingProbe::NotLive; count]);
             }
             all_read(bindings.iter().map(|binding| {
                 let key = binding.key();

@@ -744,16 +744,11 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         use rtdb_typed::erase::binding::{BindingEvidence, BindingState};
 
         let current = Self::binding_state_evidence(point, state);
-        let evidence = if matches!(state, BindingState::Vacant | BindingState::Live(_)) && state != BindingState::Live(proposed) {
-            match binding_unit_state(self.view, proposed)? {
-                BindingUnitStatus::Open => current,
-                BindingUnitStatus::Freezing => BindingEvidence::Freezing,
-                BindingUnitStatus::Closed => BindingEvidence::Closed,
-            }
+        if matches!(state, BindingState::Vacant | BindingState::Live(_)) && state != BindingState::Live(proposed) {
+            predecessor_step::binding_evidence(binding_unit_state(self.view, proposed), current, BindingEvidence::Closed)
         } else {
-            current
-        };
-        Ok(evidence)
+            Ok(current)
+        }
     }
 
     fn load_binding_attachment(

@@ -11,6 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::predecessor_step::binding_evidence": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::missing_probes": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::laws::a_closed_incumbent_is_vacant_but_a_closed_proposal_is_refused": "verification/verus/predecessor_step/laws.rs",
+    "proof::laws::every_probe_is_answered_or_read": "verification/verus/predecessor_step/laws.rs",
     "proof::predecessor_step::probe_allowed": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::predecessor_step::binding_status": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::laws::a_binding_needs_two_negative_readings": "verification/verus/predecessor_step/laws.rs",
@@ -33,6 +37,26 @@
     "proof::laws::a_governed_guard_seeks_every_row_of_its_places": "verification/verus/predecessor_step/laws.rs"
   },
   "controls": {
+    "a_closed_binding_keeps_its_live_evidence": {
+      "defect": "A closed proposal can install its incumbent evidence.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Ok(BindingUnitStatus::Closed) => Ok(closed),","replace":"Ok(BindingUnitStatus::Closed) => Ok(available),"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"binding_evidence","category":"postcondition not satisfied"}]
+    },
+    "an_absent_table_drops_each_probe": {
+      "defect": "Missing binding rows are answered with an empty batch.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"if !defined { Some(asked) } else { None }","replace":"if !defined { Some(0) } else { None }"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"missing_probes","category":"postcondition not satisfied"}]
+    },
+    "closed_proposal_evidence_is_inverted": {
+      "defect": "The caller reverses the outcomes for the proposed unit.",
+      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"binding_evidence(binding_status::<u8>(Ok(true)), false, true)","replace":"binding_evidence(binding_status::<u8>(Ok(true)), true, false)"}],
+      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"a_closed_incumbent_is_vacant_but_a_closed_proposal_is_refused","category":"assertion failed"}]
+    },
+    "a_defined_table_appears_absent": {
+      "defect": "The caller issues negative answers for defined binding rows.",
+      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"match missing_probes(defined, asked) {","replace":"match missing_probes(false, asked) {"}],
+      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"every_probe_is_answered_or_read","category":"assertion failed"}]
+    },
     "a_probe_can_read_a_foreign_member": {
       "defect": "The descendant audience is ignored when the label is writable.",
       "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Some(id) => writable && id == member,","replace":"Some(id) => writable,"}],

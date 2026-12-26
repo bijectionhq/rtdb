@@ -51,7 +51,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "The candidate cannot install a closed proposal": "let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\) \\{\\s*match binding_unit_state\\(self.view, proposed\\)\\? \\{\\s*BindingUnitStatus::Open => current,\\s*BindingUnitStatus::Freezing => BindingEvidence::Freezing,\\s*BindingUnitStatus::Closed => BindingEvidence::Closed,"
+        "The candidate cannot install a closed proposal": "let current = Self::binding_state_evidence\\(point, state\\);\\s*if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\) \\{\\s*predecessor_step::binding_evidence\\(binding_unit_state\\(self\\.view, proposed\\), current, BindingEvidence::Closed\\)\\s*\\} else \\{\\s*Ok\\(current\\)\\s*\\}"
       }
     },
     {
@@ -63,7 +63,7 @@
       ],
       "require": {
         "a selected binding park does not produce an ordered refusal": "Err\\(Refusal::BindingParked\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),",
-        "a frozen incumbent parks before a different proposal can disclose it": "(?s)BindingState::Live\\(unit\\) => BindingEvidence::Live \\{ point, unit \\},\\s*BindingState::Freezing => BindingEvidence::Freezing,.*?let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\).*?BindingUnitStatus::Freezing => BindingEvidence::Freezing,"
+        "a frozen incumbent parks before a different proposal can disclose it": "(?s)BindingState::Live\\(unit\\) => BindingEvidence::Live \\{ point, unit \\},\\s*BindingState::Freezing => BindingEvidence::Freezing,\\s*BindingState::Closed => BindingEvidence::Closed,.*?let current = Self::binding_state_evidence\\(point, state\\);\\s*if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\) \\{\\s*predecessor_step::binding_evidence\\(binding_unit_state\\(self\\.view, proposed\\), current, BindingEvidence::Closed\\)\\s*\\} else \\{\\s*Ok\\(current\\)\\s*\\}"
       }
     },
     {

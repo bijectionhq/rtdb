@@ -29591,8 +29591,9 @@ rust/crates/tx/src/transact.rs	typed_request	shell	lowers literal unions and put
 rust/crates/tx/src/transact.rs	with_publication_premises	shell	refuses parts that name different incarnations, and joins their claims
 rust/crates/tx/src/transact.rs	written_rows	shell	collects the rows of puts and deletes, and refuses a put without an id
 rust/crates/tx/src/transact/adapter_resolve/binding.rs	binding_unit_state	shell	Passes the exact erased-unit lookup to binding_status, including its refusal
+rust/crates/tx/src/transact/adapter_resolve/binding.rs	probe_single_log_descendant_bindings	shell	Checks every member and label with probe_allowed before asking missing_probes for the absent-table count or reading each declared point
 rust/crates/tx/src/transact/adapter_resolve/binding.rs	require_vacant_unit_binding	shell	Reads a binary key and maps every nonvacant binding to binding_replan
-rust/crates/tx/src/transact/adapter_resolve/binding.rs	unit_binding_state	shell	Projects the stored unit and maps the closure result to vacant, freezing or live at the same point
+rust/crates/tx/src/transact/adapter_resolve/binding.rs	unit_binding_state	shell	Projects the stored unit and applies binding_evidence with the live incumbent and vacant alternative
 rust/crates/tx/src/transact/adapter_resolve/binding.rs	read_binding_probe	shell	Reads entity rows and binding state at the view cut and forwards both to descendant_probe, mapping invalid evidence to invalid_record
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	asked_row	shell	reads row history and joins arm times to slot identities
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	cancelled_deadlines	shell	joins removal and write evidence in deterministic address order
@@ -29702,7 +29703,7 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_witnessed_guard	
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	receipt	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	require_hold_destinations	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	require_series_labels	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	resolve_binding_evidence	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	resolve_binding_evidence	shell	Forwards frozen or closed evidence and checks each different proposal via binding_evidence
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	resolve_indexed_predicate	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	row	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	row_deadlines	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step

@@ -1003,9 +1003,15 @@ class WriterShellTests(ShellCase):
             ("AD2 binding closure reads the stored unit and forwards failures before considering vacancy",
              "predecessor_step::binding_status(erased_unit(view, &unit.bytes()))", "predecessor_step::binding_status(Ok(false))"),
             ("AD2 binding closure reads the stored unit and forwards failures before considering vacancy",
-             "BindingUnitStatus::Freezing => Ok(BindingState::Freezing)", "BindingUnitStatus::Freezing => Ok(BindingState::Vacant)"),
+             "BindingState::Live(unit), BindingState::Vacant", "BindingState::Vacant, BindingState::Live(unit)"),
             ("AD2 binding closure reads the stored unit and forwards failures before considering vacancy",
              "BindingState::Live(_) => Err(crate::errors::binding_replan())", "BindingState::Live(_) => Ok(())"),
+            ("AD2 an absent table answers every point negatively and a present table reads each declared cell",
+             "view.meta().table(&table).is_some(), bindings.len()", "false, bindings.len()"),
+            ("AD2 an absent table answers every point negatively and a present table reads each declared cell",
+             "DescendantBindingProbe::NotLive; count", "DescendantBindingProbe::NotLive; 0"),
+            ("AD2 an absent table answers every point negatively and a present table reads each declared cell",
+             "declared_cell(head, &table, &key)", "declared_cell(head, &table, &[])"),
             ("AD2 a probe error leaves adoption evidence untouched",
              "let results = reader.probe(descendant, bindings).await.map_err(|error| match error.kind.effect() {\n"
              "            OutcomeEffect::NotApplied => error,\n"

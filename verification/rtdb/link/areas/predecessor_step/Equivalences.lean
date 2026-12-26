@@ -75,6 +75,18 @@ theorem link_binding_status_spec (erased : Except E Bool) :
   | error reason => simp [binding_status_spec, bindingOf, Predecessor.bindingStatus]
   | ok closed => cases closed <;> simp [binding_status_spec, bindingOf, Predecessor.bindingStatus]
 
+theorem link_missing_probes_spec (defined : Bool) (asked : Nat) :
+    missing_probes_spec defined asked = Predecessor.missingProbes defined asked := by
+  cases defined <;> simp [missing_probes_spec, Predecessor.missingProbes]
+
+theorem link_binding_evidence_spec {T : Type} [Nonempty T] (status : Except E Predecessor.BindingStatus)
+    (available closed : T) :
+    binding_evidence_spec (bindingOf status) available closed =
+      Predecessor.bindingEvidence status available closed := by
+  cases status with
+  | error reason => simp [binding_evidence_spec, bindingOf, Predecessor.bindingEvidence]
+  | ok read => cases read <;> simp [binding_evidence_spec, bindingOf, Predecessor.bindingEvidence]
+
 def copiedOf : Predecessor.CopyAction → Copied
   | .conflict => .Contradicted
   | .held => .Held
@@ -98,6 +110,8 @@ theorem link_counted_spec (unplaced : Bool) (current : Option Nat) (epoch : Nat)
     counted_spec unplaced current epoch ↔ Predecessor.countedGroup unplaced current epoch := by
   cases unplaced <;> simp [counted_spec, Predecessor.countedGroup, Predecessor.groupActive]
 
+#print axioms link_missing_probes_spec
+#print axioms link_binding_evidence_spec
 #print axioms link_binding_status_spec
 #print axioms link_probe_allowed_spec
 #print axioms link_active

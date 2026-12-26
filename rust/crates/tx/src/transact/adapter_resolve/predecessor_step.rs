@@ -173,7 +173,7 @@ pub fn is_closed<E>(ledgers: Result<bool, E>, marked: bool) -> Result<bool, E> {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: predecessor_step
-pub enum BindingUnitStatus { Open, Freezing, Closed }
+pub enum BindingUnitStatus { Open, Closed }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -187,6 +187,22 @@ pub open spec fn binding_status_spec<E>(erased: Result<bool, E>) -> Result<Bindi
     match erased {
         Err(reason) => Err(reason),
         Ok(closed) => if closed { Ok(BindingUnitStatus::Closed) } else { Ok(BindingUnitStatus::Open) },
+    }
+}
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.missingProbes
+pub open spec fn missing_probes_spec(defined: bool, asked: usize) -> Option<usize> {
+    if defined { None } else { Some(asked) }
+}
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.bindingEvidence
+pub open spec fn binding_evidence_spec<T, E>(status: Result<BindingUnitStatus, E>, available: T, closed: T) -> Result<T, E> {
+    match status {
+        Err(failure) => Err(failure),
+        Ok(read) => match read {
+            BindingUnitStatus::Open => Ok(available),
+            BindingUnitStatus::Closed => Ok(closed),
+        },
     }
 }
 }
@@ -212,6 +228,26 @@ pub fn binding_status<E>(erased: Result<bool, E>) -> Result<BindingUnitStatus, E
         Ok(true) => Ok(BindingUnitStatus::Closed),
         Err(error) => Err(error),
     }
+}
+
+/// Closing the incumbent frees its point. Closing the proposal vetoes its installation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == binding_evidence_spec(status, available, closed),
+))]
+pub fn binding_evidence<T, E>(status: Result<BindingUnitStatus, E>, available: T, closed: T) -> Result<T, E> {
+    match status {
+        Ok(BindingUnitStatus::Open) => Ok(available),
+        Ok(BindingUnitStatus::Closed) => Ok(closed),
+        Err(unread) => Err(unread),
+    }
+}
+
+/// Only an absent table can answer all requested points without reading any row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == missing_probes_spec(defined, asked),
+))]
+pub fn missing_probes(defined: bool, asked: usize) -> Option<usize> {
+    if !defined { Some(asked) } else { None }
 }
 
 /// What an event of a unit's marker row says, for a reader that goes from the newest one back. A marker closes the unit, and an
@@ -375,6 +411,23 @@ mod tests {
         assert_eq!(resolve(Ok(false), Err(3)), Err(3));
         assert_eq!(resolve(Err(2), Ok(Some(true))), Ok(BindingUnitStatus::Closed));
         assert_eq!(resolve(Ok(false), Ok(Some(false))), Ok(BindingUnitStatus::Open));
+    }
+
+    #[test]
+    fn a_closed_incumbent_frees_the_point_but_a_closed_proposal_is_refused() {
+        let closed = || binding_status::<u8>(Ok(true));
+        assert_eq!(binding_evidence(closed(), Some(8), None), Ok(None));
+        assert_eq!(binding_evidence(closed(), "vacant", "refused"), Ok("refused"));
+        assert_eq!(binding_evidence(binding_status(Err(5)), Some(8), None), Err(5));
+        assert_eq!(binding_evidence(binding_status::<u8>(Ok(false)), Some(8), None), Ok(Some(8)));
+    }
+
+    #[test]
+    fn an_absent_binding_table_answers_every_asked_point() {
+        for asked in [0, 1, 7, usize::MAX] {
+            assert_eq!(missing_probes(false, asked), Some(asked));
+            assert_eq!(missing_probes(true, asked), None);
+        }
     }
 
     #[test]

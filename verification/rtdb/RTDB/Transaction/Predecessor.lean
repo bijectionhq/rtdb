@@ -158,6 +158,31 @@ theorem a_binding_needs_two_negative_readings (ledgers : Except E Bool) (read : 
       ledgers = .ok false ∧ (read = .ok none ∨ read = .ok (some false)) := by
   rw [only_a_negative_closure_opens_a_binding, only_two_negative_answers_open_a_unit]
 
+def missingProbes (defined : Bool) (asked : Nat) : Option Nat :=
+  if defined then none else some asked
+
+theorem a_missing_table_answers_each_probe {defined : Bool} {asked count : Nat} :
+    missingProbes defined asked = some count ↔ defined = false ∧ asked = count := by
+  cases defined <;> simp [missingProbes]
+
+def bindingEvidence {T : Type} (status : Except E BindingStatus) (available closed : T) : Except E T :=
+  match status with
+  | .error reason => .error reason
+  | .ok .available => .ok available
+  | .ok .closed => .ok closed
+
+theorem inconclusive_closure_preserves_the_failure {T : Type} (reason : E) (available closed : T) :
+    bindingEvidence (bindingStatus (.error reason)) available closed = .error reason := rfl
+
+theorem a_live_incumbent_needs_both_negative_readings (ledgers : Except E Bool)
+    (read : Except E (Option Bool)) (unit : Nat) :
+    bindingEvidence (bindingStatus (unitAnswer ledgers read)) (some unit) none = .ok (some unit) ↔
+      ledgers = .ok false ∧ (read = .ok none ∨ read = .ok (some false)) := by
+  rw [← a_binding_needs_two_negative_readings]
+  cases bindingStatus (unitAnswer ledgers read) with
+  | error reason => simp [bindingEvidence]
+  | ok status => cases status <;> simp [bindingEvidence]
+
 inductive CopyAction where
   | conflict
   | held
