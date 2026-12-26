@@ -1667,6 +1667,10 @@ entity TypedFeedPage {
     custody_edep: Integer?
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.
+    -- A whole-commit merge intersects every admitted source's coverage, even when it contributes no event.
+    -- The merged prefix respects the group count and native image byte target, retaining at least the first visible whole commit.
+    -- The page ends at its last kept group only when the common interval contains an omitted group.
+    -- Interleaving preserves receipt fragment order, and projecting overlapping interests preserves the greatest equal fragment multiplicity of any one interest.
     -- R61. The writer receipt binds the database, commit version and opaque identity of the event inside the commit.
     -- Its identity is independent of the projected images and is shared by all interests that read the same event.
     -- An event page obeys the event and encoded row-group byte limits even inside one commit.

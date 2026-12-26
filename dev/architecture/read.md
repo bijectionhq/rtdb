@@ -940,6 +940,9 @@ A system selector that names only instants below the floor is refused `rtdb/hist
 Only the target of a SQL `ERASE` includes expired rows and versions still stored below the floor (`Scan::includes_expired`).
 A `rtdb.v1` change page closes a row that expired before the batch, without an image of it.
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
+The passive `rtdb_typed::changes::whole::WholeWindow` merges admitted per-interest walks for consumers that acknowledge only complete commits.
+It clips at the shortest covered prefix, limits the union by group count and retained native bytes, and keeps quiet coverage after a full page unless a later covered group was omitted.
+Projected equality and receipt identity govern overlap coalescing.
 The ledger preserves each erase's issuer and source version.
 The feed reads its own history prefix directly and emits other ledger erases at the receiving version that first reflected them.
 A page reads each row that it names from the newest version down to those that stood before its first commit (`Reader::page_histories`), so its cost does not grow with the history behind it.
