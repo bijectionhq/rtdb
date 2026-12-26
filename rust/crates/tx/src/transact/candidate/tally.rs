@@ -239,14 +239,18 @@ impl Candidate<'_> {
     /// and any other write that only takes rows away go on.
     pub(super) fn check_grouped_counts(&self) -> Result<()> {
         for (counted, rule, count) in self.constrained_groups() {
-            if self.raised.contains(counted) && !self.group_count(&counted.unplaced())?.is_empty() {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::GROUP_COUNT_UNKNOWN, format!(
+            match step::capacity(
+                self.raised.contains(counted),
+                || self.group_count(&counted.unplaced()).map(|unknown| !unknown.is_empty()),
+                || count.at(rule.valid_at.unwrap_or(self.cut.system_time)),
+                rule.n,
+            )? {
+                step::Capacity::Unknown => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::GROUP_COUNT_UNKNOWN, format!(
                     "The counts of the constraint {} are not known, since an erase took a row whose group cannot be read. Drop the \
                      constraint and declare it again, and it counts the table anew", counted.constraint,
-                )).with_table(&counted.table));
-            }
-            if count.at(rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {
-                return Err(Anomaly::capacity_exceeded());
+                )).with_table(&counted.table)),
+                step::Capacity::Exceeded => return Err(Anomaly::capacity_exceeded()),
+                step::Capacity::Fits => {}
             }
         }
         Ok(())
@@ -307,6 +311,16 @@ mod tests {
 
     fn rule(valid_at: Option<Timestamp>) -> GroupedCount {
         GroupedCount { column: "room".into(), prefix_bytes: None, equals: BTreeMap::new(), valid_at, n: 1 }
+    }
+
+    #[test]
+    fn a_raise_checks_unplaced_rows_before_capacity_and_a_removal_does_not_read_them() {
+        use step::{Capacity, capacity};
+        assert_eq!(capacity(true, || Err(7u8), || unreachable!(), 0), Err(7));
+        assert_eq!(capacity(true, || Ok::<_, u8>(true), || unreachable!(), 0), Ok(Capacity::Unknown));
+        assert_eq!(capacity(true, || Ok::<_, u8>(false), || 4, 4), Ok(Capacity::Fits));
+        assert_eq!(capacity(true, || Ok::<_, u8>(false), || 5, 4), Ok(Capacity::Exceeded));
+        assert_eq!(capacity::<u8, _, _>(false, || unreachable!(), || 0, 0), Ok(Capacity::Fits));
     }
 
     #[test]

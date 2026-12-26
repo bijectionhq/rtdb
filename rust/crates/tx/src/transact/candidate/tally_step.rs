@@ -17,6 +17,40 @@ pub open spec fn same_indexes(dropped: bool, ordered: bool, ranked: bool) -> boo
 }
 }
 
+/// An increase needs a known count before the declared limit can be checked.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Capacity {
+    Unknown,
+    Exceeded,
+    Fits,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        raised ==> call_requires(unplaced, ()),
+        call_requires(count, ()),
+    ensures
+        out matches Err(error) ==> raised && call_ensures(unplaced, (), Err::<bool, E>(error)),
+        out matches Ok(Capacity::Unknown) ==> raised && call_ensures(unplaced, (), Ok::<bool, E>(true)),
+        out matches Ok(Capacity::Exceeded) ==> ((!raised || call_ensures(unplaced, (), Ok::<bool, E>(false)))
+            && (exists|n: u64| #[trigger] call_ensures(count, (), n) && n > limit)),
+        out matches Ok(Capacity::Fits) ==> ((!raised || call_ensures(unplaced, (), Ok::<bool, E>(false)))
+            && (exists|n: u64| #[trigger] call_ensures(count, (), n) && n <= limit)),
+))]
+pub(crate) fn capacity<E, U: FnOnce() -> Result<bool, E>, C: FnOnce() -> u64>(
+    raised: bool, unplaced: U, count: C, limit: u64,
+) -> Result<Capacity, E> {
+    if raised {
+        match unplaced() {
+            Err(error) => return Err(error),
+            Ok(true) => return Ok(Capacity::Unknown),
+            Ok(false) => {}
+        }
+    }
+    if count() > limit { Ok(Capacity::Exceeded) } else { Ok(Capacity::Fits) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (constraints matches Some(n) && n > 0),
 ))]

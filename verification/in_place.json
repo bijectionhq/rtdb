@@ -62354,6 +62354,7 @@
         "rtdb_tx::transact::answer_replay::ranked::replay_step::generation_of": "rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs",
         "rtdb_tx::transact::candidate::counted_row::recount": "rust/crates/tx/src/transact/candidate/counted_row.rs",
         "rtdb_tx::transact::candidate::segment_steps::steps": "rust/crates/tx/src/transact/candidate/segment_steps.rs",
+        "rtdb_tx::transact::candidate::tally::tally_step::capacity": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::count_declared": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::current_epoch": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::earliest": "rust/crates/tx/src/transact/candidate/tally_step.rs",
@@ -65025,6 +65026,12 @@
           "file": "rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
+        },
+        "w20_c12_tally_capacity": {
+          "function": "rtdb_tx::transact::candidate::tally::tally_step::capacity",
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "Ok(true) => return Ok(Capacity::Unknown),",
+          "replace": "Ok(true) => return Ok(Capacity::Fits),"
         },
         "w20_c12_tally_count_declared": {
           "function": "rtdb_tx::transact::candidate::tally::tally_step::count_declared",

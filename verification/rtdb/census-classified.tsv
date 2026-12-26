@@ -26624,7 +26624,6 @@ rust/crates/tx/src/transact/answer_replay/ranked.rs	fronts	shell	reads the order
 rust/crates/tx/src/transact/answer_replay/ranked.rs	generation	shell	hands the generation of the held table to replay_step::generation_of
 rust/crates/tx/src/transact/answer_replay/ranked.rs	release	shell	hands the bytes to the admission release
 rust/crates/tx/src/transact/answer_replay/ranked.rs	routers	shell	reads the committed vector routers at the cut of the head
-rust/crates/tx/src/transact/answer_replay/ranked.rs	sections	shell	selects the routed derivation where there are routers and reads the repaired sections
 rust/crates/tx/src/transact/answer_replay/ranked.rs	text_statistics	shell	reads the published statistics at the cut of the head
 rust/crates/tx/src/transact/answer_replay/ranked.rs	text_statistics_label	shell	hands the label to the lineage keys
 rust/crates/tx/src/transact/answer_replay/ranked.rs	vector_routing	shell	states the calibrated routing of a replay
@@ -26735,26 +26734,14 @@ rust/crates/tx/src/transact/candidate.rs	visible_segments	shell	thin candidate d
 rust/crates/tx/src/transact/candidate.rs	write	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	write_definition	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	write_scope_error	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
-rust/crates/tx/src/transact/candidate/tally.rs	accumulate	shell	merges signed contributions by keyed group and instant
-rust/crates/tx/src/transact/candidate/tally.rs	add_segment	shell	records unread versions or paired changes at segment boundaries
-rust/crates/tx/src/transact/candidate/tally.rs	after_write	shell	reads tolerant history when a prior column was unreadable
 rust/crates/tx/src/transact/candidate/tally.rs	check_grouped_clearance	shell	passes each fixed label to the clearance check
-rust/crates/tx/src/transact/candidate/tally.rs	check_grouped_counts	shell	refuses unknown raises and counts above the declared bound
-rust/crates/tx/src/transact/candidate/tally.rs	constrained_groups	shell	looks up placed counts under the current epoch
-rust/crates/tx/src/transact/candidate/tally.rs	contribution	shell	enumerates the fixed instant or the visible future segments
-rust/crates/tx/src/transact/candidate/tally.rs	count_declared_groups	shell	walks new rule epochs and accumulates their visible groups
+rust/crates/tx/src/transact/candidate/tally.rs	check_grouped_counts	shell	binds each raise to the unplaced tally and maps capacity to the typed unknown or full refusal
 rust/crates/tx/src/transact/candidate/tally.rs	counted_from	shell	folds rule times into the earliest read time
-rust/crates/tx/src/transact/candidate/tally.rs	fold_tallies	shell	gathers contributions by constraint and marks lost groups
 rust/crates/tx/src/transact/candidate/tally.rs	group_count	shell	reads the candidate tally or decodes its visible stored row
-rust/crates/tx/src/transact/candidate/tally.rs	index_rows	shell	measures visible segments of the current generation
 rust/crates/tx/src/transact/candidate/tally.rs	install_declared	shell	installs nonzero changes into fresh group counts
-rust/crates/tx/src/transact/candidate/tally.rs	merge_tallies	shell	reads both counts for raises before merging the candidate steps
-rust/crates/tx/src/transact/candidate/tally.rs	recount_declared_indexes	shell	replaces the census rows only for changed definitions
-rust/crates/tx/src/transact/candidate/tally.rs	redeclared	shell	matches the table and new constraint epoch before removing an old count
 rust/crates/tx/src/transact/candidate/tally.rs	remember	shell	saves the first standing history of a tallied row
 rust/crates/tx/src/transact/candidate/tally.rs	remember_erased	shell	saves the first tolerant history for erasure
 rust/crates/tx/src/transact/candidate/tally.rs	tallied	shell	looks up grouped constraints for tally admission
-rust/crates/tx/src/transact/candidate/tally.rs	tolerant	shell	aligns omitted columns with candidate and existing versions
 rust/crates/tx/src/transact/dated_work.rs	unit_from_message	shell	Decodes the two fixed arrays and required timestamps using family helpers and supplies the receipt basis to from_committed
 rust/crates/tx/src/transact/dated_work.rs	unit_message	shell	Copies the unit digest, mint time, expiry and founder into their protobuf fields
 rust/crates/tx/src/transact/db_writer.rs	addressed_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules

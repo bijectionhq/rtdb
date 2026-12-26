@@ -24,6 +24,21 @@ fn no_later_cap_hides_a_definition(position: u64, through: u64, set: Option<i64>
     (history::reached(position, set, through, Some(at)), history::reached(position, set, through, Some(later)))
 }
 
+/// Unknown counts and lookup failures take precedence over a numerical refusal on an increase.
+fn unplaced_rows_block_raises_first(raised: bool, unknown: Result<bool, u8>, n: u64, limit: u64) {
+    let unplaced = || -> (r: Result<bool, u8>) ensures r == unknown { unknown };
+    let count = || -> (v: u64) ensures v == n { n };
+    let result = tally::capacity(raised, unplaced, count, limit);
+    let measured = if n > limit { tally::Capacity::Exceeded } else { tally::Capacity::Fits };
+    assert(result == if raised {
+        match unknown {
+            Err(error) => Err::<tally::Capacity, u8>(error),
+            Ok(true) => Ok::<tally::Capacity, u8>(tally::Capacity::Unknown),
+            Ok(false) => Ok::<tally::Capacity, u8>(measured),
+        }
+    } else { Ok::<tally::Capacity, u8>(measured) });
+}
+
 proof fn one_current_epoch_per_constraint(current: Option<u64>, first: u64, second: u64)
     requires tally::active(current, first), tally::active(current, second),
     ensures first == second,

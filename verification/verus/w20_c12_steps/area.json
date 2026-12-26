@@ -49,6 +49,8 @@
     "proof::renewal_step::stops": "rust/crates/maintenance/src/jobs/renewal_step.rs",
     "proof::renewal_step::confirmable": "rust/crates/maintenance/src/jobs/renewal_step.rs",
     "proof::renewal_step::held_or": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+    "proof::tally_step::capacity": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::laws::unplaced_rows_block_raises_first": "verification/verus/w20_c12_steps/laws.rs",
     "proof::tally_step::tallied": "rust/crates/tx/src/transact/candidate/tally_step.rs",
     "proof::tally_step::remember": "rust/crates/tx/src/transact/candidate/tally_step.rs",
     "proof::tally_step::own_prefix": "rust/crates/tx/src/transact/candidate/tally_step.rs",
@@ -602,6 +604,30 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_raise_ignores_an_unreadable_group": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+        "find": "Ok(true) => return Ok(Capacity::Unknown),",
+        "replace": "Ok(true) => return Ok(Capacity::Fits),"
+      }],
+      "expect": [{"file": "rust/crates/tx/src/transact/candidate/tally_step.rs", "function": "capacity", "category": "postcondition not satisfied"}]
+    },
+    "a_failed_count_lookup_looks_full": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+        "find": "Err(error) => return Err(error),",
+        "replace": "Err(_) => return Ok(Capacity::Exceeded),"
+      }],
+      "expect": [{"file": "rust/crates/tx/src/transact/candidate/tally_step.rs", "function": "capacity", "category": "postcondition not satisfied"}]
+    },
+    "refuse_the_exact_group_limit": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+        "find": "if count() > limit {",
+        "replace": "if count() >= limit {"
+      }],
+      "expect": [{"file": "rust/crates/tx/src/transact/candidate/tally_step.rs", "function": "capacity", "category": "postcondition not satisfied"}]
     },
     "w20_c12_tally_tallied": {
       "defect": "Counts tables without grouped constraints.",

@@ -22,7 +22,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/candidate/tally.rs"],
       "require": {
-        "an ordered grouped bound uses the shared fit or full refusal": "if count\\.at\\(rule\\.valid_at\\.unwrap_or\\(self\\.cut\\.system_time\\)\\) > rule\\.n \\{\\s*return Err\\(Anomaly::capacity_exceeded\\(\\)\\);",
+        "an ordered grouped bound uses the shared fit or full refusal": "(?s)for \\(counted, rule, count\\) in self\\.constrained_groups\\(\\) \\{\\s*match step::capacity\\(\\s*self\\.raised\\.contains\\(counted\\),\\s*\\|\\| self\\.group_count\\(&counted\\.unplaced\\(\\)\\)\\.map\\(\\|unknown\\| !unknown\\.is_empty\\(\\)\\),\\s*\\|\\| count\\.at\\(rule\\.valid_at\\.unwrap_or\\(self\\.cut\\.system_time\\)\\),\\s*rule\\.n,\\s*\\)\\? \\{\\s*step::Capacity::Unknown => return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::GROUP_COUNT_UNKNOWN, format!\\(.*?\\)\\)\\.with_table\\(&counted\\.table\\)\\),\\s*step::Capacity::Exceeded => return Err\\(Anomaly::capacity_exceeded\\(\\)\\),\\s*step::Capacity::Fits => \\{\\}\\s*\\}\\s*\\}",
         "a grouped constraint can narrow its domain only by equality on the governed label": "let fixed_label = label\\.and_then\\(\\|label\\| rule\\.equals\\.get\\(&label\\.column\\)\\)\\.map\\(Vec::as_slice\\);\\s*require_constraint_clearance\\(visibility, label\\.is_some\\(\\), fixed_label\\)\\?;"
       }
     },
