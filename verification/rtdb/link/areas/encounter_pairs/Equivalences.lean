@@ -33,10 +33,31 @@ theorem link_fresh_visit (left right seen g h : Nat) :
   unfold fresh_visit EncounterPairs.fresh
   omega
 
+theorem link_pair_room_spec (possible maximum : Nat) :
+    pair_room_spec possible maximum = EncounterPairs.reservation possible maximum := by
+  simp only [pair_room_spec, EncounterPairs.reservation, Nat.min_def]
+  (repeat' split) <;> omega
+
+theorem link_record_pair_spec (selected maximum : Nat) :
+    record_pair_spec selected maximum ↔ EncounterPairs.exceeded selected maximum := by
+  unfold record_pair_spec EncounterPairs.exceeded
+  omega
+
+theorem first_excess_fills_reservation (possible maximum used : Nat)
+    (available : used < possible) (paid : used ≤ maximum) :
+    used + 1 ≤ pair_room_spec possible maximum ∧
+      (record_pair_spec (used + 1) maximum ↔ used = maximum) ∧
+      (record_pair_spec (used + 1) maximum → used + 1 = pair_room_spec possible maximum) := by
+  simp only [link_pair_room_spec, link_record_pair_spec]
+  exact EncounterPairs.next_hit possible maximum used available paid
+
 #print axioms link_closed_overlap
 #print axioms link_intersection_spec
 #print axioms link_offsets_spec
 #print axioms pruning_and_clipping_agree
 #print axioms link_fresh_visit
+#print axioms link_pair_room_spec
+#print axioms link_record_pair_spec
+#print axioms first_excess_fills_reservation
 
 end RTDB.Link.encounter_pairs

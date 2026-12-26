@@ -67,6 +67,31 @@ fn a_paid_pair_always_has_a_slot(motions: usize, maximum: usize, index: usize) {
     assert((index < capacity) == (index < possible && index <= maximum));
 }
 
+/// At any paid prefix, the first excess hit fills the reservation.
+/// A second box for the same pair cannot spend another slot or change the verdict.
+fn the_first_excess_pair_uses_the_last_slot(
+    prefix: Vec<(usize, usize)>, possible: usize, maximum: usize,
+    left: time_step::Visit, right: time_step::Visit, prior: usize,
+)
+    requires
+        prefix@.len() < possible,
+        prefix@.len() <= maximum,
+        time_step::eligible(left, right, prior),
+{
+    let room = encounter_step::pair_room(possible, maximum);
+    let ghost before = prefix@;
+    let mut selected = prefix;
+    let mut seen = prior;
+    let refused = time_step::record_pair(left, right, &mut seen, &mut selected, maximum);
+    assert(selected@ == before.push((left.index, right.index)));
+    assert(selected@.len() <= room);
+    assert(refused == (before.len() == maximum));
+    assert(refused ==> selected@.len() == room);
+    let repeated = time_step::record_pair(left, right, &mut seen, &mut selected, maximum);
+    assert(repeated == refused);
+    assert(selected@ == before.push((left.index, right.index)));
+}
+
 /// Each live source accounts for a survivor, including the batch being considered.
 fn sources_stay_within_the_kept_rows(
     live: usize, prior: usize, accepted: usize, limit: usize, slot: usize, allocated: usize,

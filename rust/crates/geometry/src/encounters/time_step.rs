@@ -35,6 +35,11 @@ pub open spec fn fresh_visit(index: usize, other: usize, seen: usize, group: usi
     index < other && seen != index && group != other_group
 }
 
+// lean-link: encounter_pairs = RTDB.Read.EncounterPairs.exceeded
+pub open spec fn record_pair_spec(selected: nat, maximum: nat) -> bool {
+    selected > maximum
+}
+
 pub open spec fn eligible(left: Visit, right: Visit, seen: usize) -> bool {
     fresh_visit(left.index, right.index, seen, left.group, right.group)
         && closed_overlap(left.span@[0], left.span@[1], right.span@[0], right.span@[1])
@@ -88,6 +93,7 @@ pub(super) fn fresh_pair(index: usize, other: usize, seen: usize, group: usize, 
 /// Record the first qualifying hit and tell the tree whether the whole result must be refused.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == record_pair_spec(final(selected)@.len(), maximum as nat),
         out == (final(selected)@.len() > maximum),
         if eligible(left, right, *old(seen)) {
             &&& *final(seen) == left.index

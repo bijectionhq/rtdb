@@ -446,6 +446,13 @@ mod tests {
         let answer = refine(&motions[0], &motions[1], &metric, &mut work)?;
         assert_eq!((answer.from, answer.to), (0, 0));
         assert!(!answer.intervals.is_empty());
+        let mut simultaneous = motions;
+        simultaneous[2] = Motion { from: 0, to: 0, group: 2, points: [[-180.0, 0.0]; 2] };
+        assert!(candidates(&simultaneous, &metric, 2, &mut GeometryWork::default()).is_err());
+        assert_eq!(
+            candidates(&simultaneous, &metric, 3, &mut GeometryWork::default())?,
+            vec![(0, 1), (0, 2), (1, 2)]
+        );
         Ok(())
     }
 

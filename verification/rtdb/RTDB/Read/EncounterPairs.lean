@@ -50,6 +50,25 @@ theorem relativeTime_of_common_instant (a₀ a₁ b₀ b₁ t : Int)
 def fresh (left right seen leftGroup rightGroup : Nat) : Prop :=
   left < right ∧ seen ≠ left ∧ leftGroup ≠ rightGroup
 
+/-- Charge the bounded candidate prefix and, if possible, the first excess hit. -/
+def reservation (possible maximum : Nat) : Nat := min possible (maximum + 1)
+
+def exceeded (selected maximum : Nat) : Prop := maximum < selected
+
+theorem reserved_slot (possible maximum slot : Nat) :
+    slot < reservation possible maximum ↔ slot < possible ∧ slot ≤ maximum := by
+  simp only [reservation, Nat.min_def]
+  split <;> omega
+
+/-- Every new hit after a paid prefix fits the reservation.
+    A refusal consumes its last slot and occurs exactly at the first excess hit. -/
+theorem next_hit (possible maximum used : Nat) (available : used < possible) (paid : used ≤ maximum) :
+    used + 1 ≤ reservation possible maximum ∧
+      (exceeded (used + 1) maximum ↔ used = maximum) ∧
+      (exceeded (used + 1) maximum → used + 1 = reservation possible maximum) := by
+  simp only [reservation, Nat.min_def, exceeded]
+  split <;> omega
+
 theorem overlap_iff_shared_instant (a₀ a₁ b₀ b₁ : Int) (a : a₀ ≤ a₁) (b : b₀ ≤ b₁) :
     overlap a₀ a₁ b₀ b₁ ↔ ∃ t, (a₀ ≤ t ∧ t ≤ a₁) ∧ (b₀ ≤ t ∧ t ≤ b₁) := by
   unfold overlap

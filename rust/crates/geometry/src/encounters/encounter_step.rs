@@ -16,6 +16,11 @@ pub open spec fn admits_metric_spec(latitude: u64, radius: u64) -> bool {
     admits_radius_spec(radius) && (latitude <= 4636033603912859648
         || (latitude >= 9223372036854775808 && latitude <= 13859405640767635456))
 }
+
+// lean-link: encounter_pairs = RTDB.Read.EncounterPairs.reservation
+pub open spec fn pair_room_spec(possible: nat, maximum: nat) -> nat {
+    if possible <= maximum { possible } else { maximum + 1 }
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admits_radius_spec(bits)))]
@@ -70,7 +75,9 @@ pub(super) fn pair_count(motions: usize) -> usize {
 
 /// Keep one slot for the first unpayable pair when it can exist.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if possible <= maximum { possible as int } else { maximum + 1 },
+    ensures
+        out == pair_room_spec(possible as nat, maximum as nat),
+        out == if possible <= maximum { possible as int } else { maximum + 1 },
 ))]
 pub(super) fn pair_room(possible: usize, maximum: usize) -> usize {
     if possible > maximum { maximum + 1 } else { possible }

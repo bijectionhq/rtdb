@@ -1,5 +1,19 @@
 [
   {
+    "name": "no_slot_for_the_first_excess_pair",
+    "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "find": "if possible <= maximum { possible } else { maximum + 1 }",
+    "replace": "if possible <= maximum { possible } else { maximum }",
+    "theorem": "link_pair_room_spec"
+  },
+  {
+    "name": "refuse_the_last_paid_pair",
+    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "find": "selected > maximum",
+    "replace": "selected >= maximum",
+    "theorem": "link_record_pair_spec"
+  },
+  {
     "name": "clip_at_the_later_end",
     "file": "rust/crates/geometry/src/encounters/time_step.rs",
     "find": "if a1 <= b1 { a1 } else { b1 }",

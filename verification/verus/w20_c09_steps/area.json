@@ -110,11 +110,25 @@
     "proof::laws::both_poles_admit_exactly_the_geodesic_radii": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::motions_that_meet_overlap": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::a_paid_pair_always_has_a_slot": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::the_first_excess_pair_uses_the_last_slot": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::an_admitted_heap_can_stage_one_more_source": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::each_batch_precedes_the_next": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::sources_stay_within_the_kept_rows": "verification/verus/w20_c09_steps/laws.rs"
   },
   "controls": {
+    "w20_c09_forget_the_prefix_limit": {
+      "defect": "The append accepts the full possible count instead of the paid maximum.",
+      "mutate": [{
+        "file": "verification/verus/w20_c09_steps/laws.rs",
+        "find": "let refused = time_step::record_pair(left, right, &mut seen, &mut selected, maximum);",
+        "replace": "let refused = time_step::record_pair(left, right, &mut seen, &mut selected, possible);"
+      }],
+      "expect": [{
+        "file": "verification/verus/w20_c09_steps/laws.rs",
+        "function": "the_first_excess_pair_uses_the_last_slot",
+        "category": "assertion failed"
+      }]
+    },
     "change_page_image_limit": {
       "defect": "Backfill reads the new definition at the drop itself.",
       "mutate": [
