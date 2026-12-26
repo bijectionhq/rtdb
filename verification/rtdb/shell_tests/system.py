@@ -505,6 +505,35 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 
+    def test_reservation_balances_reach_the_counter_chain(self):
+        for law, original, mutant in (
+            ("counter reads start from the requested level's current usage",
+             "level.state.used_bytes.load(Ordering::Relaxed)", "level.state.peak_bytes.load(Ordering::Relaxed)"),
+            ("each account passes its own balance to the counter chain",
+             "levels::account(self, Counters, held)", "levels::account(self, Counters, 0)"),
+            ("reservation admission starts empty and returns that same charged balance",
+             "held.extend(bytes, &mut self.account(0))", "held.extend(0, &mut self.account(0))"),
+            ("reservation admission starts empty and returns that same charged balance",
+             "Ok(MemoryReservation { budget: Arc::clone(self), held,", "Ok(MemoryReservation { budget: Arc::clone(self), held: Held::nothing(),"),
+            ("reserve reports a failed lease with no prior balance",
+             "self.lease(bytes).map(Arc::new).map_err(|refusal| self.refused(refusal, 0))",
+             "self.lease(bytes).map(Arc::new).map_err(|refusal| self.refused(refusal, bytes))"),
+            ("optional admission discards only the failure of the requested lease",
+             "self.lease(bytes).map(Arc::new).ok()", "self.lease(0).map(Arc::new).ok()"),
+            ("extension adds the request to the current reservation on its own budget",
+             "self.held.extend(more, &mut self.budget.account(self.held.bytes()))",
+             "self.held.extend(more, &mut self.budget.account(0))"),
+            ("coverage passes the minimum and existing balance without shrinking",
+             "self.held.cover(bytes,", "self.held.settle(bytes,"),
+            ("settlement uses an exact target and the reservation's actual prior balance",
+             "self.held.settle(bytes,", "self.held.cover(bytes,"),
+            ("a dropped reservation returns its entire remaining charge to its budget",
+             "self.keep(0);", "self.keep(self.held.bytes());"),
+            ("a dropped prepaid region returns its final funding to the payer once",
+             "self.payer.account(bytes).give_back(bytes);", "self.payer.account(bytes).give_back(0);"),
+        ):
+            self.check_rejected_replacements("budget-counters", law, original, (mutant,))
+
     def test_budget_counter_forwarding(self):
         for law, original, mutant in (
             ("raise propagates a failed exchange before updating the peak",
