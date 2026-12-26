@@ -240,11 +240,9 @@ impl FamilyHead {
         tokio::try_join!(self.serving.prepare(header), self.recovery.prepare(header))?;
 
         let response = self.witness.compare_and_advance(&self.family, header.predecessor(), header.identity()).await;
-        if let Some(outcome) = self.outcome(header).await? {
-            return Ok(outcome);
-        }
-        response?;
-        Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness did not record its acknowledged advance"))
+        recovery::witness::after_advance(response, self.outcome(header).await?).map_err(|error| {
+            error.unwrap_or_else(|| Anomaly::from_code(KEY_HOME_FAULT, "Family witness did not record its acknowledged advance"))
+        })
     }
 
     /// Resolve a durably registered preparation from the witness and settle
@@ -272,11 +270,9 @@ impl FamilyHead {
         }
 
         let live = self.witness.read_index(&self.family).await?;
-        if live == header.predecessor() {
-            return Ok(None);
-        }
         let candidate = header.identity();
-        let winner = match journal_read(live.map(|head| (head, head.revision)), candidate.revision) {
+        let winner = match journal_read(live.map(|head| (head, head.revision)), candidate.revision, live == header.predecessor()) {
+            JournalRead::Pending => return Ok(None),
             JournalRead::Missing => return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness does not contain the expected predecessor")),
             JournalRead::Current(head) => head,
             JournalRead::Earlier(at) => self.witness.committed_at(&self.family, at).await?,

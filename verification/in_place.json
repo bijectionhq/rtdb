@@ -53562,6 +53562,7 @@
         "rtdb_keys::family_head::recovery::witness::exposure_slot::gives_up": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
         "rtdb_keys::family_head::recovery::witness::exposure_slot::naming": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
         "rtdb_keys::family_head::recovery::witness::key::spell": "rust/crates/keys/src/family_head/recovery/witness/key.rs",
+        "rtdb_keys::family_head::recovery::witness::record_step::after_advance": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::bucket_closure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::bucket_floor": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::bucket_registration": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
@@ -53793,6 +53794,24 @@
           "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
           "find": "Some((last - 2, last - 1, last))",
           "replace": "Some((last - 2, last, last))"
+        },
+        "family_forgets_open_epoch": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::journal_read",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "if predecessor { return JournalRead::Pending; }",
+          "replace": "if predecessor { return JournalRead::Missing; }"
+        },
+        "family_discards_readback": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::after_advance",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "Some(winner) => Ok(winner),",
+          "replace": "Some(winner) => Err(None),"
+        },
+        "family_loses_witness_error": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::after_advance",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "Err(error) => Err(Some(error)),",
+          "replace": "Err(error) => Err(None),"
         },
         "family_accepts_other_winner": {
           "function": "rtdb_keys::family_head::recovery::witness::record_step::resolution",

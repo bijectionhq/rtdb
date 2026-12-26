@@ -663,8 +663,15 @@ class StorageShellTests(ShellCase):
             ("regional custody settles only after the witness closes the original revision",
              "self.recovery.settle(&preparation)", "self.recovery.prepare(header)"),
             ("an open preparation epoch stays pending",
-             "if live == header.predecessor() {\n            return Ok(None);",
-             "if live == header.predecessor() {\n            return Ok(Some(AdvanceOutcome::Committed(header.identity())));"),
+             "live == header.predecessor()", "live.is_some()"),
+            ("an open preparation epoch stays pending",
+             "JournalRead::Pending => return Ok(None)", "JournalRead::Pending => return Ok(Some(AdvanceOutcome::Committed(header.identity())))"),
+            ("an open preparation epoch stays pending",
+             "if header.family() != &self.family", "if false"),
+            ("both regional preparations precede the witness advance and original-outcome recovery",
+             "after_advance(response, self.outcome(header).await?)", "after_advance(response, None)"),
+            ("recovery can only reopen the identical witnessed head",
+             "open_checked(self.recovery.as_ref(), &self.family, head)", "open_checked(self.recovery.as_ref(), &self.family, other)"),
         ):
             self.check_rejected_replacements("family-head", law, original, (mutant,))
 

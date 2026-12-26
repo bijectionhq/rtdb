@@ -544,6 +544,17 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
 }
 
+#[test]
+fn an_advance_reply_cannot_override_the_journal() {
+    use recovery::witness::{JournalRead, after_advance, journal_read};
+
+    assert!(matches!(journal_read::<u64>(None, 1, true), JournalRead::Pending));
+    assert!(matches!(journal_read(Some((8, 3)), 4, false), JournalRead::Missing));
+    assert_eq!(after_advance(Err(7), Some(42)), Ok(42));
+    assert_eq!(after_advance::<u64, _>(Err(7), None), Err(Some(7)));
+    assert_eq!(after_advance::<u64, u8>(Ok(()), None), Err(None));
+}
+
 #[tokio::test]
 async fn incomplete_preparation_never_commits_a_family_head() {
     let (home, journal, serving, recovery) = family_head();

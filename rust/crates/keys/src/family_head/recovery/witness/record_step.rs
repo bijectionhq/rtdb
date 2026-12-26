@@ -91,6 +91,7 @@ pub enum HeaderLayout {
 /// A later tip proves the revision closed but cannot say which preparation won it.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum JournalRead<T> {
+    Pending,
     Missing,
     Current(T),
     Earlier(u64),
@@ -131,6 +132,11 @@ pub open spec fn follows(last: Option<nat>, revision: nat) -> bool {
 // lean-link: witness_record = RTDB.Erase.FamilyHead.Decided
 pub open spec fn decided_spec(last: Option<nat>, revision: nat) -> bool {
     match last { Some(tip) => 0 < revision && revision <= tip, None => false }
+}
+
+// lean-link: witness_record = RTDB.Erase.FamilyHead.Won
+pub open spec fn winner_matches(observed: nat, revision: nat, same: bool) -> bool {
+    observed == revision && same
 }
 
 /// `unheld` says that the record holds no loss yet, `newest` that the loss names the newest certified cut of the Cell.
@@ -265,11 +271,13 @@ pub fn decided(last: Option<u64>, revision: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Missing) == !(live matches Some((_, tip)) && 0 < revision && revision <= tip),
+    (out is Pending) == predecessor,
+    (out is Missing) == (!predecessor && !(live matches Some((_, tip)) && 0 < revision && revision <= tip)),
     out matches JournalRead::Current(head) ==> live == Some((head, revision)) && revision > 0,
     out matches JournalRead::Earlier(at) ==> at == revision && (live matches Some((_, tip)) && 0 < at < tip),
 ))]
-pub fn journal_read<T>(live: Option<(T, u64)>, revision: u64) -> JournalRead<T> {
+pub fn journal_read<T>(live: Option<(T, u64)>, revision: u64, predecessor: bool) -> JournalRead<T> {
+    if predecessor { return JournalRead::Pending; }
     match live {
         None => JournalRead::Missing,
         Some((head, tip)) => {
@@ -282,13 +290,29 @@ pub fn journal_read<T>(live: Option<(T, u64)>, revision: u64) -> JournalRead<T> 
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is WrongRevision) == (at != revision),
-    (out is Committed) == (at == revision && same),
+    (out is Committed) == winner_matches(at as nat, revision as nat, same),
     (out is Superseded) == (at == revision && !same),
 ))]
 pub fn resolution(at: u64, revision: u64, same: bool) -> Resolution {
     if at != revision { Resolution::WrongRevision }
     else if same { Resolution::Committed }
     else { Resolution::Superseded }
+}
+
+/// Only the journal can settle an advance. An acknowledgement with no entry is a protocol fault.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    read matches Some(winner) ==> out == Ok(winner),
+    read is None ==> (reply matches Err(error) ==> out == Err(Some(error))),
+    (out == Err(None)) == (read is None && reply is Ok),
+))]
+pub fn after_advance<T, E>(reply: Result<(), E>, read: Option<T>) -> Result<T, Option<E>> {
+    match read {
+        Some(winner) => Ok(winner),
+        None => match reply {
+            Err(error) => Err(Some(error)),
+            Ok(()) => Err(None),
+        },
+    }
 }
 
 /// Whether a loss that expects the writer generation `expected` retires the generation `serving` at the witness time `now`.

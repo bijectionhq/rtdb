@@ -33,11 +33,20 @@ fn header_revision_round_trip(previous: Option<u64>)
     }
 }
 
+fn an_acknowledgement_cannot_close_a_pending_preparation(tip: Option<(u64, u64)>, revision: u64) {
+    let read = record_step::journal_read(tip, revision, true);
+    assert(read is Pending);
+    let response = record_step::after_advance::<u64, u64>(Ok(()), None);
+    assert(response == Err(None));
+    let lost = record_step::after_advance(Err(1u64), Some(revision));
+    assert(lost == Ok(revision));
+}
+
 /// Advancing past a preparation changes where the winner is read, never the revision checked.
 fn a_later_tip_cannot_stand_in_for_the_winner(tip: u64, revision: u64, same: bool)
     requires 0 < revision < tip,
 {
-    let read = record_step::journal_read(Some((tip, tip)), revision);
+    let read = record_step::journal_read(Some((tip, tip)), revision, false);
     assert(read matches record_step::JournalRead::Earlier(at) && at == revision);
     let later = record_step::resolution(tip, revision, same);
     assert(later is WrongRevision);

@@ -40,5 +40,12 @@
     "find": "    unheld && newest\n",
     "replace": "    unheld\n",
     "theorem": "link_declares"
+  },
+  {
+    "name": "a_rival_at_the_same_revision_wins",
+    "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "find": "observed == revision && same",
+    "replace": "observed == revision",
+    "theorem": "link_winner_matches"
   }
 ]

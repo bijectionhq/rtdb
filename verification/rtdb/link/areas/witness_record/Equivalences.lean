@@ -36,6 +36,13 @@ theorem link_decided_spec (journal : Journal) (attempt : Attempt) :
     decided_spec (last journal) attempt.revision ↔ Decided journal attempt := by
   cases journal <;> simp [decided_spec, last, Decided] <;> omega
 
+theorem link_winner_matches (journal : Journal) (attempt winner : Attempt)
+    (positive : 0 < attempt.revision) (entry : journal[attempt.revision - 1]? = some winner) :
+    winner_matches winner.revision attempt.revision (decide (winner = attempt)) ↔ Won journal attempt := by
+  by_cases same : winner = attempt <;> simp [winner_matches, Won, positive, entry, same]
+
+#print axioms link_winner_matches
+
 theorem a_retry_recovers_the_same_winner (journal extension : Journal) (attempt : Attempt)
     (closed : decided_spec (last journal) attempt.revision) :
     Won (journal ++ extension) attempt ↔ Won journal attempt :=

@@ -69,7 +69,7 @@ pub mod memory;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_step;
 pub(in crate::family_head) use record_step::{
-    HeaderLayout, HeaderRevision, JournalRead, Resolution, header_layout, header_revision, journal_read, resolution,
+    HeaderLayout, HeaderRevision, JournalRead, Resolution, after_advance, header_layout, header_revision, journal_read, resolution,
 };
 pub mod tenure;
 

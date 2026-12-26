@@ -18213,10 +18213,15 @@ rust/crates/keys/src/database_secret.rs	read	shell	reads a wrapped record withou
 rust/crates/keys/src/database_secret.rs	seal	shell	one Record::seal call
 rust/crates/keys/src/database_secret.rs	unordered	shell	constructs KEY_OBJECT for a mismatched secret reply
 rust/crates/keys/src/database_secret.rs	wrapping	shell	encodes the database and record name in binding order
+rust/crates/keys/src/family_head.rs	commit	shell	prepares both copies only for a pending outcome, then passes the compare reply and fresh journal outcome to after_advance
 rust/crates/keys/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes; open callees: header_bytes (this file)
 rust/crates/keys/src/family_head.rs	invalid_header	shell	constructs KEY_HOME_FAULT for a header disagreement
+rust/crates/keys/src/family_head.rs	open	shell	strips the requested family prefix, decodes the layout selected by header_layout and checks the rebuilt successor against the full witnessed identity
 rust/crates/keys/src/family_head.rs	open_checked	shell	reads one header; FamilyHeader::open decides whether it is the one asked for; open callees: open (this file)
+rust/crates/keys/src/family_head.rs	open_witnessed	shell	opens the same family and witnessed identity in recovery on any serving read failure
+rust/crates/keys/src/family_head.rs	outcome	shell	checks family equality and supplies the exact predecessor comparison to journal_read, reads the indicated entry and projects resolution
 rust/crates/keys/src/family_head.rs	read	shell	reads the witness index and passes the committed head to open_witnessed or reports an absent head
+rust/crates/keys/src/family_head.rs	settle_preparation	shell	dispatches the witnessed outcome to both regional stores and propagates both settlement results
 rust/crates/keys/src/family_head.rs	successor	shell	header_revision selects the revision or fault before header_bytes and the digest bind the same fields
 rust/crates/keys/src/family_head/erase_seal.rs	activation_for_test	shell	constructs the test activation token
 rust/crates/keys/src/family_head/erase_seal.rs	commit_erase_seal	shell	translates the committed or superseded witness outcome
