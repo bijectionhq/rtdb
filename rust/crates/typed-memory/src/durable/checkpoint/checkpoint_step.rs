@@ -45,14 +45,17 @@ pub(super) fn after(size: usize, matching_format: bool) -> Option<usize> {
 /// Once a rename can take effect the mirror owns subsequent writes.
 /// Only successful publication changes the checkpoint sequence.
 #[derive(Clone, Copy)]
+// lean-link: embedded_wal
 pub(super) enum Publication { Copying, Uncertain, Settled }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (publication is Copying)))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.mayInstall
 pub(super) fn may_install(publication: Publication) -> bool {
     matches!(publication, Publication::Copying)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(publication is Copying)))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.switches
 pub(super) fn switches(publication: Publication) -> bool {
     !may_install(publication)
 }
@@ -60,13 +63,20 @@ pub(super) fn switches(publication: Publication) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (!mirrored || publication is Uncertain),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.mustStop
 pub(super) fn must_stop(publication: Publication, mirrored: bool) -> bool {
     matches!(publication, Publication::Uncertain) || !mirrored
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (if publication is Settled { captured } else { previous }),
-))]
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.publishedCheckpoint
+pub(super) open spec fn published_checkpoint(publication: Publication, previous: u64, captured: u64) -> u64 {
+    if publication is Settled { captured } else { previous }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == published_checkpoint(publication, previous, captured)))]
 pub(super) fn covered(publication: Publication, previous: u64, captured: u64) -> u64 {
     if matches!(publication, Publication::Settled) { captured } else { previous }
 }

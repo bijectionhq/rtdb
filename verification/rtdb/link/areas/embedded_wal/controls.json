@@ -1,5 +1,82 @@
 [
   {
+    "name": "install_after_rename",
+    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "find": "out == (publication is Copying)",
+    "replace": "out == !(publication is Settled)",
+    "theorem": "link_may_install"
+  },
+  {
+    "name": "skip_the_uncertain_switch",
+    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "find": "out == !(publication is Copying)",
+    "replace": "out == (publication is Settled)",
+    "theorem": "link_switches"
+  },
+  {
+    "name": "continue_with_uncertain_rename",
+    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "find": "out == (!mirrored || publication is Uncertain)",
+    "replace": "out == !mirrored",
+    "theorem": "link_must_stop"
+  },
+  {
+    "name": "publish_without_settlement",
+    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "find": "if publication is Settled { captured } else { previous }",
+    "replace": "if publication is Copying { previous } else { captured }",
+    "theorem": "link_published_checkpoint"
+  },
+  {
+    "name": "replay_on_another_parent",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "action == kind && same_parent && same_witness",
+    "replace": "action == kind && same_witness",
+    "theorem": "link_follows"
+  },
+  {
+    "name": "change_the_pin_witness",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "same_database && same_witness && prior == current",
+    "replace": "same_database && prior == current",
+    "theorem": "link_basis_stands"
+  },
+  {
+    "name": "reuse_a_foreign_stamp",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "if expected_parent { time } else { None }",
+    "replace": "time",
+    "theorem": "link_advanced_entry"
+  },
+  {
+    "name": "ignore_an_advanced_position",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "match position { Some(next) => next, None => head }",
+    "replace": "head",
+    "theorem": "link_register_head"
+  },
+  {
+    "name": "admit_a_firing_without_changes",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "changed > 0 && trailing == 0",
+    "replace": "trailing == 0",
+    "theorem": "link_fires"
+  },
+  {
+    "name": "substitute_a_later_collection",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "observed == recorded && same_clamp",
+    "replace": "observed >= recorded && same_clamp",
+    "theorem": "link_collection_admitted"
+  },
+  {
+    "name": "replay_an_equal_clock",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "Some(lower) => lower < offered",
+    "replace": "Some(lower) => lower <= offered",
+    "theorem": "link_advances_clock"
+  },
+  {
     "name": "rewind_the_register_floor",
     "file": "rust/crates/typed-memory/src/memory/control_step.rs",
     "find": "out == (retained <= recorded && recorded <= head)",

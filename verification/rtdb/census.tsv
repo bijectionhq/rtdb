@@ -4187,7 +4187,7 @@ rust/crates/typed-memory/examples/family_image.rs	rust/crates/typed-memory	test	
 rust/crates/typed-memory/examples/local.rs	rust/crates/typed-memory	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/typed-memory/src/durable.rs	rust/crates/typed-memory	kernel+test	15	0	0	1	0	6	0	2	6	0	0	0	-
 rust/crates/typed-memory/src/durable/checkpoint.rs	rust/crates/typed-memory	kernel	9	0	0	0	0	0	0	8	0	1	0	0	-
-rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs	rust/crates/typed-memory	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	embedded_wal;w22_c09_steps
+rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs	rust/crates/typed-memory	kernel+test	10	5	3	0	0	0	0	0	1	1	8	0	embedded_wal;w22_c09_steps
 rust/crates/typed-memory/src/durable/local.rs	rust/crates/typed-memory	kernel+test	44	0	0	0	0	4	0	26	14	0	0	2	-
 rust/crates/typed-memory/src/durable/local_step.rs	rust/crates/typed-memory	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w22_c04_steps
 rust/crates/typed-memory/src/durable/maintenance.rs	rust/crates/typed-memory	kernel	3	0	0	0	0	2	0	0	0	1	0	0	-
@@ -4197,7 +4197,7 @@ rust/crates/typed-memory/src/durable/writer.rs	rust/crates/typed-memory	kernel+t
 rust/crates/typed-memory/src/durable/writer/writer_step.rs	rust/crates/typed-memory	kernel+test	13	8	0	0	0	0	0	0	3	2	8	0	w22_c02_steps
 rust/crates/typed-memory/src/memory.rs	rust/crates/typed-memory	kernel+test	227	0	0	11	0	6	0	195	3	12	0	0	-
 rust/crates/typed-memory/src/memory/ancestry.rs	rust/crates/typed-memory	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
-rust/crates/typed-memory/src/memory/control_step.rs	rust/crates/typed-memory	kernel+test	17	12	1	0	0	0	0	0	2	2	13	0	embedded_wal;w22_c01_steps
+rust/crates/typed-memory/src/memory/control_step.rs	rust/crates/typed-memory	kernel+test	17	5	8	0	0	0	0	0	2	2	13	0	embedded_wal;w22_c01_steps
 rust/crates/typed-memory/src/memory/controls.rs	rust/crates/typed-memory	kernel	20	0	0	3	0	6	0	11	0	0	0	0	-
 rust/crates/typed-memory/src/memory/deadlines.rs	rust/crates/typed-memory	kernel	79	0	0	2	0	3	0	74	0	0	0	0	-
 rust/crates/typed-memory/src/memory/deadlines_step.rs	rust/crates/typed-memory	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w12_qtqtls_steps

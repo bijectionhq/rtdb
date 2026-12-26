@@ -11,6 +11,74 @@ def follows (previous : Option Nat) (number checkpoint : Nat) : Prop :=
 
 def covered (number checkpoint : Nat) : Prop := number ≤ checkpoint
 
+inductive Publication where
+  | copying
+  | uncertain
+  | settled
+  deriving DecidableEq
+
+def mayInstall (phase : Publication) : Prop := phase = .copying
+
+def switches (phase : Publication) : Prop := phase = .uncertain ∨ phase = .settled
+
+def mustStop (phase : Publication) (mirrored : Bool) : Prop :=
+  mirrored = false ∨ phase = .uncertain
+
+def publishedCheckpoint (phase : Publication) (previous captured : Nat) : Nat :=
+  match phase with
+  | .settled => captured
+  | .copying | .uncertain => previous
+
+/-- Once a rename is possible the mirror becomes primary.
+Only a settled publication with a mirror may continue serving after the switch. -/
+theorem continued_after_switch (phase : Publication) (mirrored : Bool) :
+    (switches phase ↔ ¬ mayInstall phase) ∧
+      (switches phase ∧ ¬ mustStop phase mirrored ↔ phase = .settled ∧ mirrored = true) := by
+  cases phase <;> cases mirrored <;> simp [switches, mustStop, mayInstall]
+
+/-- The newly covered frames form exactly the captured suffix of a settled publication. -/
+theorem newly_covered (phase : Publication) (previous captured number : Nat) :
+    covered number (publishedCheckpoint phase previous captured) ∧ ¬ covered number previous ↔
+      phase = .settled ∧ previous < number ∧ number ≤ captured := by
+  cases phase <;> simp [covered, publishedCheckpoint] <;> omega
+
+def controlHeader (action kind : UInt8) (sameParent sameWitness : Bool) : Prop :=
+  action = kind ∧ sameParent = true ∧ sameWitness = true
+
+def registerBasis (sameDatabase sameWitness : Bool) (prior current : Nat) : Prop :=
+  sameDatabase = true ∧ sameWitness = true ∧ prior = current
+
+def advancedEntry (expectedParent : Bool) (time : Option Int) : Option Int :=
+  if expectedParent then time else none
+
+def registerHead (current : Nat) (position : Option Nat) : Nat := position.getD current
+
+def firingPayload (changed trailing : Nat) : Prop := 0 < changed ∧ trailing = 0
+
+/-- A firing accounts for at least one slot, consumes its payload and cannot also be read as a different control. -/
+theorem firing_cannot_change_kind {action firing other : UInt8} {sameParent sameWitness : Bool}
+    {changed trailing : Nat}
+    (header : controlHeader action firing sameParent sameWitness)
+    (payload : firingPayload changed trailing) (different : other ≠ firing) :
+    0 < changed ∧ trailing = 0 ∧ ¬ controlHeader action other sameParent sameWitness := by
+  exact ⟨payload.1, payload.2, fun second => different (second.1.symm.trans header.1)⟩
+
+def collectionAdmitted (observed recorded : Nat) (sameClamp : Bool) : Prop :=
+  observed = recorded ∧ sameClamp = true
+
+def advancesClock (prior : Option Int) (offered : Int) : Prop :=
+  match prior with
+  | none => True
+  | some lower => lower < offered
+
+/-- Replaying the same witness or an earlier one cannot retire more receipts. -/
+theorem folded_clock_refuses_older {folded offered : Int} (older : offered ≤ folded) :
+    ¬ advancesClock (some folded) offered := Int.not_lt.mpr older
+
+theorem advanced_entry_has_parent (expected : Bool) (time : Option Int) (stamp : Int) :
+    advancedEntry expected time = some stamp ↔ expected = true ∧ time = some stamp := by
+  cases expected <;> simp [advancedEntry]
+
 def head (previous : Option Nat) (checkpoint : Nat) : Nat :=
   max checkpoint (previous.getD 0)
 
@@ -18,8 +86,24 @@ def head (previous : Option Nat) (checkpoint : Nat) : Nat :=
 def registerFloor (retained recorded through : Nat) : Prop :=
   retained ≤ recorded ∧ recorded ≤ through
 
+/-- A stationary pin edit reopens under the same head and recorded floor. -/
+theorem stationary_register_replays {sameDatabase sameWitness : Bool} {prior current retained through : Nat}
+    (basis : registerBasis sameDatabase sameWitness prior current)
+    (fits : registerFloor retained prior through) :
+    registerFloor retained current (registerHead through none) := by
+  rw [← basis.2.2]
+  exact fits
+
 def collectionFits (retained recorded requested through trailing : Nat) : Prop :=
   registerFloor retained recorded through ∧ requested ≤ through ∧ trailing = 0
+
+theorem replay_keeps_recorded_floor {retained recorded requested through trailing observed : Nat}
+    {sameClamp : Bool}
+    (fits : collectionFits retained recorded requested through trailing)
+    (admitted : collectionAdmitted observed recorded sameClamp) :
+    retained ≤ observed ∧ observed ≤ through ∧ sameClamp = true ∧ trailing = 0 := by
+  rw [admitted.1]
+  exact ⟨fits.1.1, fits.1.2, admitted.2, fits.2.2⟩
 
 /-- Every checkpoint with extra retained history admits the same collection bounds.
 Its reconstruction target covers the recorded floor without passing the head. -/

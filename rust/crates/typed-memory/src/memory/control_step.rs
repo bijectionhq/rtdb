@@ -38,6 +38,7 @@ pub(super) fn same_digest(signed: &[u8], actual: &[u8]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (action == kind && same_parent && same_witness),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.controlHeader
 pub(super) fn follows(action: u8, kind: u8, same_parent: bool, same_witness: bool) -> bool {
     same_parent && same_witness && action == kind
 }
@@ -46,6 +47,7 @@ pub(super) fn follows(action: u8, kind: u8, same_parent: bool, same_witness: boo
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (same_database && same_witness && prior == current),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.registerBasis
 pub(super) fn basis_stands(same_database: bool, same_witness: bool, prior: u64, current: u64) -> bool {
     prior == current && same_database && same_witness
 }
@@ -66,6 +68,7 @@ pub(super) fn stationary_entry(same_parent: bool, same_register: bool) -> Statio
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (if expected_parent { time } else { None }),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.advancedEntry
 pub(super) fn advanced_entry(expected_parent: bool, time: Option<i64>) -> Option<i64> {
     if !expected_parent { None } else { time }
 }
@@ -73,6 +76,7 @@ pub(super) fn advanced_entry(expected_parent: bool, time: Option<i64>) -> Option
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (match position { Some(next) => next, None => head }),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.registerHead
 pub(super) fn register_head(head: u64, position: Option<u64>) -> u64 {
     match position { None => head, Some(next) => next }
 }
@@ -80,6 +84,7 @@ pub(super) fn register_head(head: u64, position: Option<u64>) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (changed > 0 && trailing == 0),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.firingPayload
 pub(super) fn fires(changed: usize, trailing: usize) -> bool {
     trailing == 0 && changed != 0
 }
@@ -87,6 +92,7 @@ pub(super) fn fires(changed: usize, trailing: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (observed == recorded && same_clamp),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.collectionAdmitted
 pub(super) fn collection_admitted(observed: u64, recorded: u64, same_clamp: bool) -> bool {
     same_clamp && recorded == observed
 }
@@ -126,8 +132,9 @@ pub(super) fn collection_request(
 
 /// A clock record always advances the observed lower bound, including on replay.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (prior is None || prior->0 < offered),
+    out == (match prior { None => true, Some(lower) => lower < offered }),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.advancesClock
 pub(super) fn advances_clock(prior: Option<i64>, offered: i64) -> bool {
     match prior {
         Some(lower) => offered > lower,

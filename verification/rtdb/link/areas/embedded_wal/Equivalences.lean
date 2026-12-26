@@ -5,6 +5,59 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+def publicationOf : Publication → EmbeddedWal.Publication
+  | .Copying => .copying
+  | .Uncertain => .uncertain
+  | .Settled => .settled
+
+theorem link_may_install (phase : Publication) :
+    may_install phase ↔ EmbeddedWal.mayInstall (publicationOf phase) := by
+  cases phase <;> simp [may_install, EmbeddedWal.mayInstall, publicationOf]
+
+theorem link_switches (phase : Publication) :
+    switches phase ↔ EmbeddedWal.switches (publicationOf phase) := by
+  cases phase <;> simp [switches, EmbeddedWal.switches, publicationOf]
+
+theorem link_must_stop (phase : Publication) (mirrored : Bool) :
+    must_stop phase mirrored ↔ EmbeddedWal.mustStop (publicationOf phase) mirrored := by
+  cases phase <;> cases mirrored <;> simp [must_stop, EmbeddedWal.mustStop, publicationOf]
+
+theorem link_published_checkpoint (phase : Publication) (previous captured : Nat) :
+    published_checkpoint phase previous captured =
+      EmbeddedWal.publishedCheckpoint (publicationOf phase) previous captured := by
+  cases phase <;> simp [published_checkpoint, EmbeddedWal.publishedCheckpoint, publicationOf]
+
+theorem link_follows (action kind : UInt8) (sameParent sameWitness : Bool) :
+    follows action kind sameParent sameWitness ↔
+      EmbeddedWal.controlHeader action kind sameParent sameWitness := by
+  simp [follows, EmbeddedWal.controlHeader, and_assoc]
+
+theorem link_basis_stands (sameDatabase sameWitness : Bool) (prior current : Nat) :
+    basis_stands sameDatabase sameWitness prior current ↔
+      EmbeddedWal.registerBasis sameDatabase sameWitness prior current := by
+  simp [basis_stands, EmbeddedWal.registerBasis, and_assoc]
+
+theorem link_advanced_entry (expected : Bool) (time : Option Int) :
+    advanced_entry expected time = EmbeddedWal.advancedEntry expected time := by
+  cases expected <;> simp [advanced_entry, EmbeddedWal.advancedEntry]
+
+theorem link_register_head (current : Nat) (position : Option Nat) :
+    register_head current position = EmbeddedWal.registerHead current position := by
+  cases position <;> simp [register_head, EmbeddedWal.registerHead]
+
+theorem link_fires (changed trailing : Nat) :
+    fires changed trailing ↔ EmbeddedWal.firingPayload changed trailing := by
+  simp [fires, EmbeddedWal.firingPayload]
+
+theorem link_collection_admitted (observed recorded : Nat) (sameClamp : Bool) :
+    collection_admitted observed recorded sameClamp ↔
+      EmbeddedWal.collectionAdmitted observed recorded sameClamp := by
+  simp [collection_admitted, EmbeddedWal.collectionAdmitted]
+
+theorem link_advances_clock (prior : Option Int) (offered : Int) :
+    advances_clock prior offered ↔ EmbeddedWal.advancesClock prior offered := by
+  cases prior <;> simp [advances_clock, EmbeddedWal.advancesClock]
+
 theorem link_register_floor (retained recorded through : Nat) :
     register_floor retained recorded through ↔ EmbeddedWal.registerFloor retained recorded through := by
   simp [register_floor, EmbeddedWal.registerFloor]
@@ -26,6 +79,24 @@ theorem link_recovered_sequence_spec (previous : Option Nat) (checkpoint : Nat) 
     recovered_sequence_spec previous checkpoint = EmbeddedWal.head previous checkpoint := by
   cases previous <;> simp [recovered_sequence_spec, EmbeddedWal.head] <;> split <;> omega
 
+#print axioms link_may_install
+#print axioms link_switches
+#print axioms link_must_stop
+#print axioms link_published_checkpoint
+#print axioms EmbeddedWal.continued_after_switch
+#print axioms EmbeddedWal.newly_covered
+#print axioms link_follows
+#print axioms link_basis_stands
+#print axioms link_advanced_entry
+#print axioms link_register_head
+#print axioms link_fires
+#print axioms link_collection_admitted
+#print axioms link_advances_clock
+#print axioms EmbeddedWal.firing_cannot_change_kind
+#print axioms EmbeddedWal.folded_clock_refuses_older
+#print axioms EmbeddedWal.advanced_entry_has_parent
+#print axioms EmbeddedWal.stationary_register_replays
+#print axioms EmbeddedWal.replay_keeps_recorded_floor
 #print axioms link_register_floor
 #print axioms link_collection_fits
 #print axioms EmbeddedWal.older_checkpoint_replays_collection
