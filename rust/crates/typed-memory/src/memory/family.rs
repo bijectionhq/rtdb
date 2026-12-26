@@ -1462,7 +1462,7 @@ mod tests {
         ).unwrap();
         let closing = branch.family_cut();
         directory.attach_fork(&successor).unwrap();
-        directory.seal_successor(&branch, closing, &successor, transition::TerminalRetention::NONE).unwrap();
+        directory.seal_successor(branch.standalone_writer(), closing, successor.standalone_writer(), transition::TerminalRetention::NONE).unwrap();
         assert_eq!(directory.replay_fork(child, Some(&branch), None, Some(1)).unwrap(), ForkReplay::Spent);
         directory.drop_member(&mut branch).unwrap();
         let key = rtdb_value::retry_identity::lifecycle_key(0, [8; 24]);
@@ -1695,7 +1695,7 @@ mod tests {
         assert!(child.named_global_history.is_empty());
         assert!(directory.restore(&mut db, original, copy()).is_err());
         assert_eq!(directory.epoch(), 2);
-        assert!(matches!(directory.seal_successor(&db, original, &child, transition::TerminalRetention::NONE),
+        assert!(matches!(directory.seal_successor(db.standalone_writer(), original, child.standalone_writer(), transition::TerminalRetention::NONE),
             Err(transition::SealError::WrongParent(None))));
         assert!(!db.is_terminal());
     }
@@ -1713,8 +1713,8 @@ mod tests {
         let (mut detached, mut copies) = directory.fork_members([&db, &next]).unwrap();
         let copy = &copies[&root];
         let closing = copy.family_cut();
-        assert!(directory.seal_successor(copy, closing, &copies[&child], transition::TerminalRetention::NONE).is_err());
-        assert_eq!(detached.seal_successor(copy, closing, &copies[&child], transition::TerminalRetention::NONE).unwrap(), db.cut());
+        assert!(directory.seal_successor(copy.standalone_writer(), closing, copies[&child].standalone_writer(), transition::TerminalRetention::NONE).is_err());
+        assert_eq!(detached.seal_successor(copy.standalone_writer(), closing, copies[&child].standalone_writer(), transition::TerminalRetention::NONE).unwrap(), db.cut());
         assert!(copies.get_mut(&root).unwrap().restore(0, Timestamp(1)).is_err());
         assert!(db.restore(0, Timestamp(1)).is_ok());
     }

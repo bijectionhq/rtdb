@@ -169,7 +169,8 @@ impl FamilyState {
     ) -> Result<TimedCut, SealError> {
         let parent = self.members.get(&closing.database)
             .ok_or_else(|| rtdb_value::error::Anomaly::gone("Missing seal parent"))?;
-        self.families.seal_successor(parent, closing, self.members.get(&successor), retention)
+        let candidate = self.members.get(&successor).map(MemoryDatabase::standalone_writer);
+        self.families.seal_successor(parent.standalone_writer(), closing, candidate, retention)
     }
 
     /// Obtain the commitment over the exact filter materialized at birth.

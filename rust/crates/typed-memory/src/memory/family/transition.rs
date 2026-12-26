@@ -830,24 +830,38 @@ pub struct SplitTarget {
     pub filter: [u8; 32],
 }
 
-/// One borrowed writer and its native suspension evidence. Standalone
-/// members without a suspension register can be borrowed directly.
+/// The database identity belongs to the writer binding, even while the
+/// register is serving and has no fence receipt to inspect.
+pub trait MemberWriter: rtdb_typed::suspension::Writer {
+    fn database(self) -> [u8; 16];
+}
+
+/// An exclusive family owner lends a member and its suspension evidence
+/// together. A registered writer and a standalone writer cannot be mixed
+/// in a succession.
 pub struct SealWriter<'a, F = std::convert::Infallible> {
     database: &'a MemoryDatabase,
     suspended: Option<F>,
 }
 
-impl<'a> From<&'a MemoryDatabase> for SealWriter<'a> {
-    fn from(database: &'a MemoryDatabase) -> Self {
-        Self { database, suspended: None }
+impl MemoryDatabase {
+    /// Explicitly lend a standalone member with no suspension register.
+    /// Hosts retaining a register must use [`SealWriter::from_standing`].
+    pub fn standalone_writer(&self) -> SealWriter<'_> {
+        SealWriter { database: self, suspended: None }
     }
 }
 
 impl<'a, S> SealWriter<'a, &'a S> {
-    pub fn from_standing<W: rtdb_typed::suspension::Writer, R>(
+    /// Reject a swapped register before borrowing either its active status
+    /// or its fence. Hold both borrows through the seal decision.
+    pub fn from_standing<W: MemberWriter, R>(
         database: &'a MemoryDatabase, standing: &'a rtdb_typed::suspension::Standing<W, S, R>,
-    ) -> Self {
-        Self { database, suspended: standing.held() }
+    ) -> Result<Self, Anomaly> {
+        if standing.writer().database() != database.id {
+            return Err(invalid("The suspension register belongs to another database"));
+        }
+        Ok(Self { database, suspended: standing.held() })
     }
 }
 
@@ -939,14 +953,14 @@ impl Families {
     /// Pass a lookup miss through to preserve the priority of a moved head.
     /// Hosts with a suspension register lend both writers through
     /// [`SealWriter::from_standing`] so a refusal carries the applicable fence.
-    pub fn seal_successor<'a, F, W: Into<SealWriter<'a, F>>>(
-        &mut self, parent: W, expected: FamilyCut,
-        child: impl Into<Option<W>>, retention: TerminalRetention,
+    pub fn seal_successor<'a, F>(
+        &mut self, parent: SealWriter<'a, F>, expected: FamilyCut,
+        child: impl Into<Option<SealWriter<'a, F>>>, retention: TerminalRetention,
     ) -> Result<TimedCut, SealError<F>> {
-        let SealWriter { database: parent, suspended } = parent.into();
+        let SealWriter { database: parent, suspended } = parent;
         self.require_published(parent.id)?;
         self.check_member(parent)?;
-        let candidate: Option<SealWriter<'a, F>> = child.into().map(Into::into);
+        let candidate = child.into();
         let child = candidate.as_ref().map(|writer| writer.database);
         let mut family = parent.erasures.lock().expect("memory erase ledger");
         let id = DatabaseId(parent.id);

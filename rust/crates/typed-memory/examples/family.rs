@@ -50,12 +50,13 @@ fn main() -> Result<(), Anomaly> {
     let child = families.fork(&db, marker.basis.position(), KeptCopy { id: next, token_key: [3; 32] }, ForkShare::Continue)?;
     assert_eq!(families.head_at(next, families.epoch()), Some(child.cut().basis.position()));
     let closing = db.family_cut();
-    assert!(families.seal_successor(&db, closing, &copy, rtdb_typed_memory::memory::family::transition::TerminalRetention::NONE).is_err());
-    assert!(families.seal_successor(&db, closing, &child, rtdb_typed_memory::memory::family::transition::TerminalRetention::NONE).is_err());
+    let hold = rtdb_typed_memory::memory::family::transition::TerminalRetention::NONE;
+    assert!(families.seal_successor(db.standalone_writer(), closing, copy.standalone_writer(), hold).is_err());
+    assert!(families.seal_successor(db.standalone_writer(), closing, child.standalone_writer(), hold).is_err());
     let lower = LocalClock::Logical.witness(child.family_cut().time).unwrap();
     families.attach_fork_at(&child, lower)?;
     assert_eq!(families.next_reservation(), None);
-    families.seal_successor(&db, closing, &child, rtdb_typed_memory::memory::family::transition::TerminalRetention::NONE).unwrap();
+    families.seal_successor(db.standalone_writer(), closing, child.standalone_writer(), hold).unwrap();
     assert!(db.submit(&write(4), [4; 32], &visibility, Timestamp(4)).is_err());
 
     families.drop_member(&mut copy)?;

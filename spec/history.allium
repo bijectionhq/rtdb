@@ -1647,6 +1647,8 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A failed relation reveals only a fork source belonging to the requested parent, never a suspension of the candidate.
     -- Once the relation is established, refuse the candidate's suspension before checking its first frame and outstanding duties.
     -- The writer register supplies each suspension receipt. Refusal returns the exact selected receipt without sealing either member.
+    -- Bind the writer identity of each serving or suspended register to its own member before constructing a seal request.
+    -- The two borrowed members either both have registers or both explicitly belong to standalone operation.
     -- Admission requires the successor still at its first frame.
     -- A row branch requires no live deadline or reaction. A continuation rebinds ordinary duties at birth.
     -- Neither proves keyed cursor reconstruction. Such an enrollment blocks single succession.

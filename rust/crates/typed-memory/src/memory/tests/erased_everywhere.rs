@@ -470,7 +470,7 @@ fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
     ).unwrap();
     let cut = branch.family_cut();
     directory.attach_fork(&successor).unwrap();
-    let closing = directory.seal_successor(&branch, cut, &successor, hold).unwrap();
+    let closing = directory.seal_successor(branch.standalone_writer(), cut, successor.standalone_writer(), hold).unwrap();
     let mut members = BTreeMap::from([(parent, db), (child, branch), (next, successor)]);
     erase(members.get_mut(&parent).unwrap(), 4);
     let report = directory.begin().unwrap().settle(parent, &mut members).unwrap();
