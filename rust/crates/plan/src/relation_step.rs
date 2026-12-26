@@ -124,8 +124,8 @@ pub(crate) fn iid_scan_confinement_allowed(
 #[cfg_attr(verus_keep_ghost, verus_spec(count =>
     ensures
         (max_index is None) ==> (count == 0usize),
-        (max_index matches Some(i) && i < usize::MAX) ==> (count == i + 1),
-        (max_index matches Some(i) && i == usize::MAX) ==> (count == usize::MAX),
+        max_index matches Some(i) ==> (i < usize::MAX ==> (count == i + 1)),
+        max_index matches Some(i) ==> (i == usize::MAX ==> (count == usize::MAX)),
 ))]
 pub(crate) fn relation_parameter_count(max_index: Option<usize>) -> usize {
     match max_index {

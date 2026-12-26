@@ -223,9 +223,9 @@ pub fn adaptive_window_rows(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         committed_rows == 0u64 ==> out == Some(0u64),
-        (committed_rows > 0u64 && effective_distinct matches Some(ndv) && ndv > 0u64)
+        committed_rows > 0u64 && (effective_distinct matches Some(ndv) && ndv > 0u64)
             ==> (out matches Some(r) && r >= 1u64),
-        (committed_rows > 0u64 && !(effective_distinct matches Some(ndv) && ndv > 0u64))
+        committed_rows > 0u64 && !(effective_distinct matches Some(ndv) && ndv > 0u64)
             ==> out is None,
 ))]
 pub const fn mean_fanout_milli_calc(
@@ -286,13 +286,13 @@ pub const fn skew_fanout_bound_milli(committed_rows: u64, max_key_fanout: Option
         (!stale && !staged && public_clear_atemporal && prov_admissible && committed_rows == Some(0u64))
             ==> out,
         (!stale && !staged && public_clear_atemporal && prov_admissible
-            && committed_rows matches Some(r) && r > 0u64 && (unique || unkeyed))
+            && (committed_rows matches Some(r) && r > 0u64) && (unique || unkeyed))
             ==> out,
         (!stale && !staged && public_clear_atemporal && prov_admissible
-            && committed_rows matches Some(r) && r > 0u64 && !unique && !unkeyed && sketches_dropped)
+            && (committed_rows matches Some(r) && r > 0u64) && !unique && !unkeyed && sketches_dropped)
             ==> !out,
         (!stale && !staged && public_clear_atemporal && prov_admissible
-            && committed_rows matches Some(r) && r > 0u64 && !unique && !unkeyed && !sketches_dropped)
+            && (committed_rows matches Some(r) && r > 0u64) && !unique && !unkeyed && !sketches_dropped)
             ==> (out <==> (if is_inner_or_left { has_distinct || has_mean_fanout } else { has_distinct || has_selectivity })),
 ))]
 pub const fn step_stats_usable(
@@ -333,8 +333,8 @@ pub const fn step_stats_usable(
     ensures
         out <= 10_000u64,
         selectivity_bps is None ==> out == 10_000u64,
-        (selectivity_bps matches Some(bps) && bps <= 10_000u16) ==> out == bps as u64,
-        (selectivity_bps matches Some(bps) && bps > 10_000u16) ==> out == 10_000u64,
+        selectivity_bps matches Some(bps) ==> (bps <= 10_000u16 ==> out == bps as u64),
+        selectivity_bps matches Some(bps) ==> (bps > 10_000u16 ==> out == 10_000u64),
 ))]
 pub const fn multiplier_clamp_bps(selectivity_bps: Option<u16>) -> u64 {
     match selectivity_bps {

@@ -48,7 +48,7 @@ pub fn drop_retained_through(unreadable_by_micros: i64, retry_micros: i64) -> i6
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (out as int - 1) * 1_000 <= retained_through as int,
-        retained_through as int < (out as int) * 1_000,
+        (retained_through as int) < (out as int) * 1_000,
 ))]
 pub fn drop_expiry_millis(retained_through: i64) -> i64 {
     if retained_through >= 0 {

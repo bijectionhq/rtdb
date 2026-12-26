@@ -13,10 +13,13 @@
 use vstd::prelude::*;
 
 /// Maximum admitted slots per side and pairs per page (matches `equijoin::SIDE_LIMIT`).
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const SIDE_LIMIT: usize = 1024;
 /// Maximum join key columns (matches `join_key::MAX_JOIN_KEYS`).
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const MAX_JOIN_KEYS: usize = 8;
 /// Maximum decimal sum precision/scale (matches `model::MAX_DECIMAL_PRECISION`).
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const MAX_DECIMAL_PRECISION: u8 = 38;
 
 /// Emission decision when an `on_predicate` accepts a candidate right partner.

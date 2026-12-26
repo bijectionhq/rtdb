@@ -13,9 +13,11 @@
 use vstd::prelude::*;
 
 /// Ratio below which a point scan locates only selected IIDs from a live leaf (matches `partition::LOCATED_IID_FRACTION`).
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const LOCATED_IID_FRACTION: usize = 8;
 /// Minimum free memory headroom required before spawning parallel scan workers (8 MiB).
-pub const MIN_PARALLEL_HEADROOM: usize = 8 << 20;
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub const MIN_PARALLEL_HEADROOM: usize = 8 * 1024 * 1024;
 
 /// Precheck outcome for `PartitionScan::leaf_matches`.
 #[derive(Clone, Copy)]
@@ -120,7 +122,7 @@ pub fn initialize_short_circuits(scope_empty: bool, valid_empty: bool, system_em
 /// Whether a live leaf should locate only the queried IIDs rather than every row in the leaf.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> (iid_count as int * LOCATED_IID_FRACTION as int < leaf_len as int),
+        out <==> ((iid_count as int * LOCATED_IID_FRACTION as int) < (leaf_len as int)),
 ))]
 pub fn use_located_iids(iid_count: usize, leaf_len: usize) -> bool {
     match iid_count.checked_mul(LOCATED_IID_FRACTION) {

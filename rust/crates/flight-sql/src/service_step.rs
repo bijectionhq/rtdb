@@ -219,7 +219,7 @@ pub(crate) fn session_error_kind(has_bearer: bool) -> SessionErrorKind {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         value_len == 0 ==> (out matches Some(b) && b == 0usize),
-        (value_len > 0 && out matches Some(b)) ==> (b as int == key_len as int + delimiter_len as int + value_len as int),
+        value_len > 0 ==> (out matches Some(b) ==> (b as int == key_len as int + delimiter_len as int + value_len as int)),
         (value_len > 0 && out is None) ==> (key_len as int + delimiter_len as int + value_len as int > usize::MAX as int),
 ))]
 pub(crate) fn query_ticket_value_bound(

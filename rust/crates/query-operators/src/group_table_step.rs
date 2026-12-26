@@ -118,6 +118,14 @@ pub fn doubled_slots_bytes(current_slots: usize, cell_option_size: usize) -> usi
             if current_slots == 0 {
                 return 0;
             }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(current_slots as int * (2 * cell_option_size as int) > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires
+                        current_slots >= 1,
+                        2 * (cell_option_size as int) > usize::MAX as int;
+            }
             return usize::MAX;
         }
     };

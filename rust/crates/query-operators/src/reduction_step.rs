@@ -142,6 +142,15 @@ pub fn integer_square_fits_i64(square: u128) -> Option<i64> {
     ensures out as int == (value as int) * (ratio as int),
 ))]
 pub fn scale_duration_value(value: i64, ratio: i64) -> i128 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((i128::MIN as int) <= (value as int) * (ratio as int)
+            && (value as int) * (ratio as int) <= (i128::MAX as int))
+            by (nonlinear_arith)
+            requires
+                (i64::MIN as int) <= (value as int) && (value as int) <= (i64::MAX as int),
+                1 <= (ratio as int) && (ratio as int) <= 1_000_000_000;
+    }
     (value as i128) * (ratio as i128)
 }
 

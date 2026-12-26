@@ -1909,8 +1909,8 @@
       "mutate": [
         {
           "file": "rust/crates/xtql/src/bind_step.rs",
-          "find": "        ArgDemandKind::NullOnly | ArgDemandKind::Coalesce if result_is_null => {\n            SleepDemandAction::FoldNull\n        }",
-          "replace": "        ArgDemandKind::NullOnly | ArgDemandKind::Coalesce if result_is_null => {\n            SleepDemandAction::FallbackCall\n        }"
+          "find": "        ArgDemandKind::NullOnly | ArgDemandKind::Coalesce => {\n            if result_is_null {\n                SleepDemandAction::FoldNull",
+          "replace": "        ArgDemandKind::NullOnly | ArgDemandKind::Coalesce => {\n            if result_is_null {\n                SleepDemandAction::FallbackCall"
         }
       ],
       "expect": [

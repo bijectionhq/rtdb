@@ -17,13 +17,20 @@ verus! {
 fn seek_prefix_and_count_invariants_hold(
     product: usize, set_len: usize, key_len: usize, rest_len: usize,
 ) {
-    assert(seek_step::place_label_count_verdict(true, true, false) is Refused);
-    assert(seek_step::place_label_count_verdict(true, true, true) is AdmittedPlaceCount);
-    assert(seek_step::sought_column_role(true, true, true) is Pinned);
-    assert(seek_step::sought_column_role(false, true, true) is Window);
-    assert(seek_step::ordered_window_range_count(false, set_len) == 0usize);
-    assert(!seek_step::live_min_index_admitted(false, true, true));
-    assert(!seek_step::histories_cover_batch(3usize, 2usize));
+    let plcv0 = seek_step::place_label_count_verdict(true, true, false);
+    assert(plcv0 is Refused);
+    let plcv1 = seek_step::place_label_count_verdict(true, true, true);
+    assert(plcv1 is AdmittedPlaceCount);
+    let scr0 = seek_step::sought_column_role(true, true, true);
+    assert(scr0 is Pinned);
+    let scr1 = seek_step::sought_column_role(false, true, true);
+    assert(scr1 is Window);
+    let owrc = seek_step::ordered_window_range_count(false, set_len);
+    assert(owrc == 0usize);
+    let lmia = seek_step::live_min_index_admitted(false, true, true);
+    assert(!lmia);
+    let hcb = seek_step::histories_cover_batch(3usize, 2usize);
+    assert(!hcb);
     if let Some(next) = seek_step::prefix_product_step(product, set_len) {
         assert(next <= seek_step::MAX_ORDERED_PREFIXES);
     }
@@ -58,9 +65,12 @@ fn planning_access_window_and_multiplier_invariants_hold(
     if let Some(semi_mult) = planning_step::semi_or_anti_multiplier(false, true, prob, sel_bps) {
         assert(semi_mult <= 1_000u64);
     }
-    assert(!planning_step::relationship_count_valid(0usize));
-    assert(planning_step::join_order_determine_verdict(true, false, true, true, true, true, true, false) is Fixed);
-    assert(planning_step::probe_overhead_by_shape(0u8, fanout) == 1_000u64);
+    let rcv = planning_step::relationship_count_valid(0usize);
+    assert(!rcv);
+    let jodv = planning_step::join_order_determine_verdict(true, false, true, true, true, true, true, false);
+    assert(jodv is Fixed);
+    let pobs = planning_step::probe_overhead_by_shape(0u8, fanout);
+    assert(pobs == 1_000u64);
 }
 
 /// Recorded-answer replay bounds reject backward cuts, spatial valid-time capture is
@@ -68,13 +78,20 @@ fn planning_access_window_and_multiplier_invariants_hold(
 fn recorded_answer_replay_and_tag_invariants_hold(
     through: u64, basis: u64, window: u64, instant: i64, cut: i64,
 ) {
-    assert(recorded_answer_step::ranked_capture_refused(true, true, true, false));
-    assert(!recorded_answer_step::can_reuse_count_erasure(true, true, true, true, true, true));
-    assert(recorded_answer_step::recorded_body_tag_kind(true, true) is AggregatePage);
-    assert(recorded_answer_step::recorded_body_tag_kind(false, true) is LiveAggregate);
-    assert(recorded_answer_step::recorded_body_tag_kind(false, false) is Ordinary);
-    assert(!recorded_answer_step::agrees_row_visible(true, true, false));
-    assert(!recorded_answer_step::admits_place_set_dependency(true, 2usize));
+    let rcr = recorded_answer_step::ranked_capture_refused(true, true, true, false);
+    assert(rcr);
+    let crce = recorded_answer_step::can_reuse_count_erasure(true, true, true, true, true, true);
+    assert(!crce);
+    let rbtk0 = recorded_answer_step::recorded_body_tag_kind(true, true);
+    assert(rbtk0 is AggregatePage);
+    let rbtk1 = recorded_answer_step::recorded_body_tag_kind(false, true);
+    assert(rbtk1 is LiveAggregate);
+    let rbtk2 = recorded_answer_step::recorded_body_tag_kind(false, false);
+    assert(rbtk2 is Ordinary);
+    let arv = recorded_answer_step::agrees_row_visible(true, true, false);
+    assert(!arv);
+    let apsd = recorded_answer_step::admits_place_set_dependency(true, 2usize);
+    assert(!apsd);
     if recorded_answer_step::admits_series_replay_distance(through, basis, window) {
         assert(through >= basis && through - basis <= window);
     }
@@ -90,13 +107,20 @@ fn query_projection_and_counter_invariants_hold(
     cur: query_step::ProjectionKind, total: Option<i64>, delta: i64,
     key_bytes: u64, shown_bytes: u64,
 ) {
-    assert(query_step::combine_projections(cur, query_step::ProjectionKind::Expiry) is Expiry);
-    assert(query_step::projection_keeps_column(query_step::ProjectionKind::All, false));
-    assert(!query_step::projection_keeps_column(query_step::ProjectionKind::Expiry, true));
-    assert(!query_step::admits_section_resume(true, false, true));
-    assert(query_step::vector_cursor_layout(true, false) == 4u8);
-    assert(query_step::vector_cursor_layout(false, false) == 1u8);
-    assert(!query_step::live_rows_positive(0i64));
+    let cp = query_step::combine_projections(cur, query_step::ProjectionKind::Expiry);
+    assert(cp is Expiry);
+    let pkc0 = query_step::projection_keeps_column(query_step::ProjectionKind::All, false);
+    assert(pkc0);
+    let pkc1 = query_step::projection_keeps_column(query_step::ProjectionKind::Expiry, true);
+    assert(!pkc1);
+    let asr = query_step::admits_section_resume(true, false, true);
+    assert(!asr);
+    let vcl0 = query_step::vector_cursor_layout(true, false);
+    assert(vcl0 == 4u8);
+    let vcl1 = query_step::vector_cursor_layout(false, false);
+    assert(vcl1 == 1u8);
+    let lrp = query_step::live_rows_positive(0i64);
+    assert(!lrp);
     if delta > 0i64 {
         if let Some(sum) = query_step::checked_count_add(total, delta) {
             assert(total matches Some(t) && sum as int == t as int + delta as int);
@@ -113,17 +137,25 @@ fn query_projection_and_counter_invariants_hold(
 fn primary_window_and_release_invariants_hold(
     limit: usize, window_charge: u64, kept: u64, output_end: usize,
 ) {
-    assert(primary_step::destinations_within_window(Some(limit), limit, true));
-    assert(!primary_step::primary_ranges_admitted(true, true, true));
-    assert(!primary_step::primary_order_eligible(true, false, 1usize, true, false));
-    assert(primary_step::row_window_allowance(limit) >= primary_step::WINDOW_SLACK as u64);
-    assert(primary_step::choose_primary_access_path(false, true) is PrimaryKeySeek);
-    assert(primary_step::system_from_extra_bytes(true) == 8usize);
-    assert(primary_step::system_from_extra_bytes(false) == 0usize);
+    let dww = primary_step::destinations_within_window(Some(limit), limit, true);
+    assert(dww);
+    let pra = primary_step::primary_ranges_admitted(true, true, true);
+    assert(!pra);
+    let poe = primary_step::primary_order_eligible(true, false, 1usize, true, false);
+    assert(!poe);
+    let rwa = primary_step::row_window_allowance(limit);
+    assert(rwa >= primary_step::WINDOW_SLACK as u64);
+    let cpap = primary_step::choose_primary_access_path(false, true);
+    assert(cpap is PrimaryKeySeek);
+    let sfeb0 = primary_step::system_from_extra_bytes(true);
+    assert(sfeb0 == 8usize);
+    let sfeb1 = primary_step::system_from_extra_bytes(false);
+    assert(sfeb1 == 0usize);
     let released = primary_step::unkept_window_release(window_charge, kept);
     assert(released <= window_charge);
     if output_end < usize::MAX {
-        assert(primary_step::prefix_examined_end(output_end, true) == output_end + 1usize);
+        let pee = primary_step::prefix_examined_end(output_end, true);
+        assert(pee == output_end + 1usize);
     }
 }
 
@@ -134,12 +166,18 @@ fn purge_family_and_snapshot_invariants_hold(
 ) {
     let put_flags = purge_step::series_forget_flags(true, false, false, true, false, false);
     assert(put_flags.reached && !put_flags.stands);
-    assert(!purge_step::member_is_open(true, 1usize));
-    assert(!purge_step::member_is_open(false, 0usize));
-    assert(!purge_step::reflect_mask_applies(true, 5usize, 1usize));
-    assert(purge_step::erase_status_is_pending(true, false));
-    assert(purge_step::purge_settled_event_excluded(false, true, false));
-    assert(!purge_step::single_snapshot_allowed(2usize, false));
+    let mio0 = purge_step::member_is_open(true, 1usize);
+    assert(!mio0);
+    let mio1 = purge_step::member_is_open(false, 0usize);
+    assert(!mio1);
+    let rma = purge_step::reflect_mask_applies(true, 5usize, 1usize);
+    assert(!rma);
+    let esip = purge_step::erase_status_is_pending(true, false);
+    assert(esip);
+    let psee = purge_step::purge_settled_event_excluded(false, true, false);
+    assert(psee);
+    let ssa = purge_step::single_snapshot_allowed(2usize, false);
+    assert(!ssa);
     let next_shared = purge_step::shared_birth_min(shared, birth);
     assert(next_shared <= shared && next_shared <= birth);
     let origin = purge_step::erase_deadline_origin(requested, system_time);

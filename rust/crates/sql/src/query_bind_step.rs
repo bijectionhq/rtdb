@@ -71,10 +71,10 @@ pub(crate) fn set_op_widths_match(left_len: usize, right_len: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (first_projection is None) ==> (out is None),
-        (first_projection matches Some(i) && i as int + 1 < tail_count as int)
-            ==> (out matches Some(b) && b as int == i as int + 1 && b < tail_count),
-        (first_projection matches Some(i) && i as int + 1 >= tail_count as int)
-            ==> (out is None),
+        first_projection matches Some(i) ==> (i as int + 1 < tail_count as int
+            ==> (out matches Some(b) && b as int == i as int + 1 && b < tail_count)),
+        first_projection matches Some(i) ==> (i as int + 1 >= tail_count as int
+            ==> (out is None)),
 ))]
 pub(crate) fn pipeline_split_boundary(
     first_projection: Option<usize>,

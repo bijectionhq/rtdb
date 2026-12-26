@@ -56,7 +56,7 @@ pub fn saturating_add_u32(a: u32, b: u32) -> u32 {
 #[cfg_attr(verus_keep_ghost, verus_spec(matched =>
     ensures
         (at is None) ==> matched,
-        (at matches Some(target)) ==> (matched == (seen == target)),
+        at matches Some(target) ==> (matched == (seen == target)),
 ))]
 pub fn occurrence_matches(at: Option<usize>, seen: usize) -> bool {
     match at {

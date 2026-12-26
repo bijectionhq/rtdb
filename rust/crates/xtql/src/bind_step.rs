@@ -32,7 +32,7 @@ pub(crate) enum SleepDemandAction {
 /// Whether a top-level XTQL function's parameter vector matches supplied `parameter_indices` and `parameter_types`.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
-        (indices_len matches Some(n)) ==> (ok == (n == param_count)),
+        indices_len matches Some(n) ==> (ok == (n == param_count)),
         (indices_len is None && types_len > 0) ==> (ok == (types_len == param_count)),
         (indices_len is None && types_len == 0) ==> ok,
 ))]
@@ -60,8 +60,8 @@ pub(crate) fn compile_query_arity_valid(param_count: usize, arg_count: usize) ->
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
         (args_len is None) ==> ok,
-        (is_fn && args_len matches Some(n)) ==> (ok == (n == param_count)),
-        (!is_fn && args_len matches Some(n)) ==> (ok == (n == 0)),
+        is_fn ==> (args_len matches Some(n) ==> (ok == (n == param_count))),
+        !is_fn ==> (args_len matches Some(n) ==> (ok == (n == 0))),
 ))]
 pub(crate) fn subquery_arity_valid(
     is_fn: bool,
@@ -172,8 +172,12 @@ pub(crate) fn sleep_demand_action(
 ) -> SleepDemandAction {
     match demand {
         ArgDemandKind::Projection => SleepDemandAction::HoistEffect,
-        ArgDemandKind::NullOnly | ArgDemandKind::Coalesce if result_is_null => {
-            SleepDemandAction::FoldNull
+        ArgDemandKind::NullOnly | ArgDemandKind::Coalesce => {
+            if result_is_null {
+                SleepDemandAction::FoldNull
+            } else {
+                SleepDemandAction::FallbackCall
+            }
         }
         _ => SleepDemandAction::FallbackCall,
     }
@@ -239,7 +243,7 @@ pub(crate) fn planned_real_needs_round(rounds: bool, has_f32: bool, has_f64: boo
 /// Resolves `nulls_first` for XTQL `ORDER BY` (defaults to `descending` when omitted).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        (explicit matches Some(v)) ==> (out == v),
+        explicit matches Some(v) ==> (out == v),
         (explicit is None) ==> (out == descending),
 ))]
 pub(crate) fn sort_nulls_first_default(explicit: Option<bool>, descending: bool) -> bool {

@@ -148,7 +148,7 @@ proof fn flight_service_ticket_and_closed_session_sound(
         type_len as int + value_bound as int + 128 <= usize::MAX as int,
         session_closed && !is_session_close_route,
     ensures
-        type_len as int + value_bound as int < type_len as int + value_bound as int + 128,
+        (type_len as int + value_bound as int) < (type_len as int + value_bound as int + 128),
         !(is_session_close_route || !session_closed),
 {
 }

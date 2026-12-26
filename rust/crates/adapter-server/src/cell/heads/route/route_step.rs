@@ -93,7 +93,7 @@ pub fn confirmed_or_end_checks_capability(
     requires
         root_count < usize::MAX,
     ensures
-        cap == if has_pool_signer { root_count + 1 } else { root_count },
+        cap as int == if has_pool_signer { root_count as int + 1 } else { root_count as int },
 ))]
 pub fn grant_roots_capacity(root_count: usize, has_pool_signer: bool) -> usize {
     if has_pool_signer { root_count + 1 } else { root_count }

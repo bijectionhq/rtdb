@@ -213,10 +213,10 @@ pub(crate) fn tick_step_size(units_per_second: i64, divisor: i64) -> i64 {
     ensures
         out matches Some(ticks) ==> (ticks as int == seconds as int * per_sec as int + sub as int),
         out is None ==> (
-            seconds as int * per_sec as int < i64::MIN as int
-            || seconds as int * per_sec as int > i64::MAX as int
-            || seconds as int * per_sec as int + sub as int < i64::MIN as int
-            || seconds as int * per_sec as int + sub as int > i64::MAX as int
+            (seconds as int * per_sec as int) < (i64::MIN as int)
+            || (seconds as int * per_sec as int) > (i64::MAX as int)
+            || (seconds as int * per_sec as int + sub as int) < (i64::MIN as int)
+            || (seconds as int * per_sec as int + sub as int) > (i64::MAX as int)
         ),
 ))]
 pub(crate) fn instant_ticks_checked(seconds: i64, per_sec: i64, sub: i64) -> Option<i64> {
@@ -232,8 +232,8 @@ pub(crate) fn instant_ticks_checked(seconds: i64, per_sec: i64, sub: i64) -> Opt
     ensures
         out matches Some(ms) ==> (ms as int == days as int * millis_per_day as int),
         out is None ==> (
-            days as int * millis_per_day as int < i64::MIN as int
-            || days as int * millis_per_day as int > i64::MAX as int
+            (days as int * millis_per_day as int) < (i64::MIN as int)
+            || (days as int * millis_per_day as int) > (i64::MAX as int)
         ),
 ))]
 pub(crate) fn date_millis_checked(days: i64, millis_per_day: i64) -> Option<i64> {

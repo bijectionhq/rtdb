@@ -8,10 +8,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub const MAXIMUM_REGION_BYTES: u64 = 64 << 20;
-pub const MINIMUM_REGION_BYTES: u64 = 4 << 10;
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub const MAXIMUM_REGION_BYTES: u64 = 64 * 1024 * 1024;
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub const MINIMUM_REGION_BYTES: u64 = 4 * 1024;
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const RECORD_HEADER_BYTES: usize = 32;
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const MAX_KEY_BYTES: usize = 4096;
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const CHECKSUM_BYTES: u64 = 4;
 
 /// Action chosen by one step of the second-chance FIFO region eviction loop.
@@ -70,18 +75,17 @@ pub fn fit_geometry(capacity: u64, block_bytes: u64, extent_bytes: u64) -> Optio
     } else {
         extent_bytes
     };
-    let extent = (clamped_extent / block) * block;
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(quarter >= 1024);
         assert(1 <= block && block <= quarter);
         assert(block <= clamped_extent && clamped_extent <= quarter);
-        let q = clamped_extent / block;
+        let q: int = (clamped_extent as int) / (block as int);
         assert(q >= 1) by (nonlinear_arith)
-            requires block > 0, clamped_extent >= block, q == clamped_extent / block;
-        assert(q * block <= clamped_extent && q * block >= block && (q * block) % block == 0) by (nonlinear_arith)
-            requires block > 0, q >= 1, q == clamped_extent / block;
+            requires block > 0, clamped_extent >= block, q == (clamped_extent as int) / (block as int);
+        assert(q * (block as int) <= clamped_extent as int && q * (block as int) >= block as int && (q * (block as int)) % (block as int) == 0) by (nonlinear_arith)
+            requires block > 0, q >= 1, q == (clamped_extent as int) / (block as int);
     }
+    let extent = (clamped_extent / block) * block;
     Some((block, extent, region))
 }
 
@@ -285,7 +289,8 @@ pub fn recovered_entry_replaces(is_live: bool, has_prev: bool, prev_seq: u64, se
             && off as int == loc_offset as int + (blk as int) * (block_bytes as int + CHECKSUM_BYTES as int)
         ),
         out.is_none() <==> (
-            loc_offset as int + ((range_start / block_bytes) as int) * (block_bytes as int + CHECKSUM_BYTES as int) > u64::MAX as int
+            block_bytes as int + CHECKSUM_BYTES as int > u64::MAX as int
+            || loc_offset as int + ((range_start / block_bytes) as int) * (block_bytes as int + CHECKSUM_BYTES as int) > u64::MAX as int
         ),
 ))]
 pub fn record_block_offset(loc_offset: u64, range_start: u64, block_bytes: u64) -> Option<(u64, u64)> {

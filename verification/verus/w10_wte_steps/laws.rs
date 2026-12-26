@@ -86,7 +86,7 @@ proof fn ports_local_head_and_exposure_sound(
         ack_version <= covered,
     ensures
         !(!input_closed && is_writer && !has_failure),
-        (if ack_version >= covered { ack_version - covered } else { 0u64 }) == 0u64,
+        (if ack_version >= covered { ack_version as int - covered as int } else { 0int }) == 0int,
 {
 }
 
@@ -145,8 +145,8 @@ proof fn progress_disposal_and_counter_sound(
     ensures
         !(!is_disposed && !all_judged),
         had_prior && prior_end != new_end,
-        (if a <= u64::MAX - b { a + b } else { u64::MAX }) >= a,
-        (if a <= u64::MAX - b { a + b } else { u64::MAX }) >= b,
+        (if a <= u64::MAX - b { a as int + b as int } else { u64::MAX as int }) >= a as int,
+        (if a <= u64::MAX - b { a as int + b as int } else { u64::MAX as int }) >= b as int,
 {
 }
 
@@ -166,7 +166,7 @@ proof fn due_runner_retention_and_index_sound(
         bucket < num_buckets,
         (kind_index as int) * (num_buckets as int) + (num_buckets as int) <= usize::MAX as int,
     ensures
-        (if unreadable_by_micros <= i64::MAX - retry_micros { unreadable_by_micros + retry_micros } else { i64::MAX }) >= unreadable_by_micros,
+        (if unreadable_by_micros <= i64::MAX - retry_micros { unreadable_by_micros as int + retry_micros as int } else { i64::MAX as int }) >= unreadable_by_micros as int,
         (kind_index * num_buckets + bucket) < (kind_index as int) * (num_buckets as int) + (num_buckets as int),
         (if raw == 0u32 { 1u32 } else { raw }) >= 1u32,
 {

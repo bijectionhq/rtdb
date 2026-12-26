@@ -88,7 +88,7 @@ pub fn text_emit_total_valid(total_bytes: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         ({
-            let bitmap: int = (count as int) / 8 + if (count as int) % 8 == 0 { 0 } else { 1 };
+            let bitmap: int = (count as int) / 8 + if (count as int) % 8 == 0 { 0int } else { 1int };
             let exact: int = total_bytes as int + (count as int + 1) * (offset_size as int) + bitmap + 512;
             (exact <= usize::MAX as int ==> out as int == exact)
                 && (exact > usize::MAX as int ==> out == usize::MAX)
@@ -108,6 +108,14 @@ pub fn text_emit_charge_bytes(total_bytes: usize, count: usize, offset_size: usi
                     Some(v) => v,
                     None => usize::MAX,
                 };
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((count as int + 1) * (offset_size as int) > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires
+                        count as int + 1 > usize::MAX as int,
+                        offset_size >= 1;
             }
             return usize::MAX;
         }
@@ -239,19 +247,55 @@ pub fn grouped_spill_exceeds_allowance(
 ) -> bool {
     let aggs_part = match num_aggs.checked_mul(64) {
         Some(v) => v,
-        None => return total_local_groups > 0 || key_bytes > allowance,
+        None => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let per_group: int = 192 + 64 * (num_aggs as int) + 32 * (key_cols as int);
+                assert(total_local_groups > 0 ==> (total_local_groups as int) * per_group > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires per_group > usize::MAX as int;
+            }
+            return total_local_groups > 0 || key_bytes > allowance;
+        }
     };
     let keys_part = match key_cols.checked_mul(32) {
         Some(v) => v,
-        None => return total_local_groups > 0 || key_bytes > allowance,
+        None => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let per_group: int = 192 + 64 * (num_aggs as int) + 32 * (key_cols as int);
+                assert(total_local_groups > 0 ==> (total_local_groups as int) * per_group > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires per_group > usize::MAX as int;
+            }
+            return total_local_groups > 0 || key_bytes > allowance;
+        }
     };
     let s1 = match 192usize.checked_add(aggs_part) {
         Some(v) => v,
-        None => return total_local_groups > 0 || key_bytes > allowance,
+        None => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let per_group: int = 192 + 64 * (num_aggs as int) + 32 * (key_cols as int);
+                assert(total_local_groups > 0 ==> (total_local_groups as int) * per_group > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires per_group > usize::MAX as int;
+            }
+            return total_local_groups > 0 || key_bytes > allowance;
+        }
     };
     let est_per_group = match s1.checked_add(keys_part) {
         Some(v) => v,
-        None => return total_local_groups > 0 || key_bytes > allowance,
+        None => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let per_group: int = 192 + 64 * (num_aggs as int) + 32 * (key_cols as int);
+                assert(total_local_groups > 0 ==> (total_local_groups as int) * per_group > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires per_group > usize::MAX as int;
+            }
+            return total_local_groups > 0 || key_bytes > allowance;
+        }
     };
     let groups_bytes = match total_local_groups.checked_mul(est_per_group) {
         Some(v) => v,
@@ -297,10 +341,25 @@ pub fn merge_reservation_bytes(
         Some(v) => v,
         None => {
             if f64_extrema == 0 || usize_size == 0 {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(((global_groups as int + total_local_groups as int) * (f64_extrema as int)) * (usize_size as int) == 0)
+                        by (nonlinear_arith)
+                        requires f64_extrema == 0 || usize_size == 0;
+                }
                 return match map_bytes.checked_add(worker_bytes) {
                     Some(v) => v,
                     None => usize::MAX,
                 };
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(((global_groups as int + total_local_groups as int) * (f64_extrema as int)) * (usize_size as int) > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires
+                        global_groups as int + total_local_groups as int > usize::MAX as int,
+                        f64_extrema >= 1,
+                        usize_size >= 1;
             }
             return usize::MAX;
         }
@@ -309,10 +368,25 @@ pub fn merge_reservation_bytes(
         Some(v) => v,
         None => {
             if usize_size == 0 {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(((global_groups as int + total_local_groups as int) * (f64_extrema as int)) * (usize_size as int) == 0)
+                        by (nonlinear_arith)
+                        requires usize_size == 0;
+                }
                 return match map_bytes.checked_add(worker_bytes) {
                     Some(v) => v,
                     None => usize::MAX,
                 };
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(((global_groups as int + total_local_groups as int) * (f64_extrema as int)) * (usize_size as int) > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires
+                        (combined_groups as int) * (f64_extrema as int) > usize::MAX as int,
+                        combined_groups as int == global_groups as int + total_local_groups as int,
+                        usize_size >= 1;
             }
             return usize::MAX;
         }

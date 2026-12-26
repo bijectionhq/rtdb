@@ -12,7 +12,8 @@
 use vstd::prelude::*;
 
 /// Maximum WKB byte length accepted by `SpatialArea::Intersects` (matches `spatial::MAX_WKB_BYTES`).
-pub const MAX_WKB_BYTES: usize = 1 << 20;
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub const MAX_WKB_BYTES: usize = 1024 * 1024;
 
 /// Pure tag mirroring `spatial::Area`.
 #[derive(Clone, Copy)]

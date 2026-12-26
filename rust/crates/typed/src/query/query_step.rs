@@ -187,10 +187,10 @@ pub fn group_count_at_limit(held: usize, limit: usize) -> bool {
     requires delta > 0i64,
     ensures
         total is None ==> out is None,
-        (total matches Some(t) && (t as int) + (delta as int) <= i64::MAX as int)
-            ==> out == Some((t + delta) as i64),
-        (total matches Some(t) && (t as int) + (delta as int) > i64::MAX as int)
-            ==> out is None,
+        total matches Some(t) ==> ((t as int) + (delta as int) <= i64::MAX as int
+            ==> out == Some((t + delta) as i64)),
+        total matches Some(t) ==> ((t as int) + (delta as int) > i64::MAX as int
+            ==> out is None),
 ))]
 pub fn checked_count_add(total: Option<i64>, delta: i64) -> Option<i64> {
     match total {

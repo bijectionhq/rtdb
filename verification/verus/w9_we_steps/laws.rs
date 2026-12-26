@@ -102,7 +102,7 @@ proof fn cut_evidence_parked_and_window_sound(
         !is_parked == false,
         ({
             let rem = last - at;
-            let win = if rem < page_cap { rem + 1 } else { page_cap };
+            let win: int = if rem < page_cap { rem + 1 } else { page_cap as int };
             1 <= win && win <= page_cap && (win as int) <= (last - at) + 1
         }),
 {
