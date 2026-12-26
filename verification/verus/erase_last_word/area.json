@@ -37,6 +37,7 @@
     "proof::laws::no_proposal_passes_over_a_debt": "verification/verus/erase_last_word/laws.rs",
     "proof::word::publication_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
     "proof::word::review_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::word::repair": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
     "proof::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs"
   },
   "controls": {
@@ -347,6 +348,23 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
           "function": "review_need",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repair": {
+      "defect": "Loss of the sealing key is treated as a retryable read.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "if damaged || lost { Some(Repair::RestoreCopy) }",
+          "replace": "if damaged { Some(Repair::RestoreCopy) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "repair",
           "category": "postcondition not satisfied"
         }
       ]

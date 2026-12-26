@@ -45,18 +45,20 @@ fn named(line: &MissingLine) -> Option<Uuid> {
     }
 }
 
-/// Whether no retry of this build reads the record of an erase that failed with `error`: its bytes are damaged, its key is lost, or
-/// it does not decode. The ledger and the progress have a code of their own for the last.
-fn stays_unread(error: &Anomaly) -> bool {
-    is_damaged(error) || FailedRead::of(error) == FailedRead::Lost
-        || error.code.is_one_of(&[rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::ERASE_PROGRESS])
+/// Ledger and progress records each have their own decoding error.
+fn record_repair(error: &Anomaly) -> Option<word::Repair> {
+    word::repair(
+        is_damaged(error), FailedRead::of(error) == FailedRead::Lost,
+        error.code.is_one_of(&[rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::ERASE_PROGRESS]),
+    )
 }
 
 /// What ends the wait of the erase at `position`, a record of which failed with `error`, as an operator is told it.
-fn way_out(position: u64, error: &Anomaly) -> String {
+fn way_out(position: u64, error: &Anomaly, repair: word::Repair) -> String {
     let object = error.context.get("key").and_then(|key| key.as_str()).unwrap_or("not named");
-    let newer = if is_damaged(error) || FailedRead::of(error) == FailedRead::Lost { "Put" } else {
-        "A node of a build that knows its format ends the wait. If the bytes are damaged, put"
+    let newer = match repair {
+        word::Repair::RestoreCopy => "Put",
+        word::Repair::DecodeFormat => "A node of a build that knows its format ends the wait. If the bytes are damaged, put",
     };
     format!(
         "The database ended, and its erase at {position} gets no last word, because a record of it cannot be read (object: {object}). {} \
@@ -114,8 +116,8 @@ impl Reclamation<'_> {
     /// ledger, and an operator is told. The other erases go on, and so does the sweep of everything else. Any other failure ends
     /// the pass.
     fn set_aside(&self, issuer: Uuid, position: u64, error: Anomaly) -> Result<Word> {
-        if !stays_unread(&error) { return Err(error); }
-        self.storage.raise_ledger_short(issuer, &error, way_out(position, &error));
+        let Some(repair) = record_repair(&error) else { return Err(error) };
+        self.storage.raise_ledger_short(issuer, &error, way_out(position, &error, repair));
         Ok(Word::Wait)
     }
 
@@ -266,12 +268,14 @@ mod tests {
             crate::errors::ERASE_PROGRESS,
         ] {
             let error = Anomaly::from_code(code.clone(), "read");
-            assert!(stays_unread(&error), "{code:?}");
+            let repair = record_repair(&error).expect("a permanent read failure");
             let newer = code.is_one_of(&[rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::ERASE_PROGRESS]);
-            assert_eq!(way_out(9, &error).contains("A node of a build"), newer, "no newer build opens damaged bytes: {code:?}");
+            assert_eq!(way_out(9, &error, repair).contains("A node of a build"), newer, "no newer build opens damaged bytes: {code:?}");
         }
+        assert_eq!(word::repair(false, true, true), Some(word::Repair::RestoreCopy));
+        assert_eq!(word::repair(true, false, true), Some(word::Repair::RestoreCopy));
         for code in [rtdb_blob::error::REMOTE, rtdb_blob::error::KEY_HOME_BUSY, rtdb_blob::error::MISSING_OBJECT] {
-            assert!(!stays_unread(&Anomaly::from_code(code.clone(), "read")), "the next pass can read it: {code:?}");
+            assert!(record_repair(&Anomaly::from_code(code.clone(), "read")).is_none(), "the next pass can read it: {code:?}");
         }
     }
 

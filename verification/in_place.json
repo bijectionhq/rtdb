@@ -16437,6 +16437,7 @@
         "rtdb_erasure::passes::collection::end_run::begin": "rust/crates/erasure/src/passes/collection/end_run.rs",
         "rtdb_erasure::passes::collection::erase_retirement::members::closing": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
         "rtdb_erasure::passes::collection::erase_retirement::members::shared": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+        "rtdb_erasure::passes::collection::last_word::word::repair": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::review_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::publication_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
@@ -16683,6 +16684,12 @@
         "rtdb_erasure::settlement::source_region::purge_standing": "rust/crates/erasure/src/settlement/source_region.rs"
       },
       "controls": {
+        "erase_last_word_repair": {
+          "function": "rtdb_erasure::passes::collection::last_word::word::repair",
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "if damaged || lost { Some(Repair::RestoreCopy) }",
+          "replace": "if damaged { Some(Repair::RestoreCopy) }"
+        },
         "erase_last_word_may_judge": {
           "function": "rtdb_erasure::passes::collection::last_word::word::may_judge",
           "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",

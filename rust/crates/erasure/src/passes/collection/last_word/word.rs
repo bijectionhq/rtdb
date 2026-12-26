@@ -140,3 +140,22 @@ pub(super) fn waits(words: &[Word]) -> bool {
     }
     false
 }
+
+/// What could make an unreadable erase record usable again.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Repair { RestoreCopy, DecodeFormat }
+
+/// A damaged object or a lost key needs a copy even if decoding also failed.
+/// None propagates the read error to the caller for retry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(Repair::RestoreCopy)) <==> (damaged || lost),
+    (out == Some(Repair::DecodeFormat)) <==> (!damaged && !lost && undecodable),
+    out is None <==> (!damaged && !lost && !undecodable),
+))]
+pub(super) fn repair(damaged: bool, lost: bool, undecodable: bool) -> Option<Repair> {
+    if damaged || lost { Some(Repair::RestoreCopy) }
+    else if undecodable { Some(Repair::DecodeFormat) }
+    else { None }
+}
