@@ -221,13 +221,30 @@
         }
       ]
     },
-    "the_law_asks_nothing_of_the_admission": {
-      "defect": "The law speaks of every rewrite and not of an admitted one.",
+    "an_overtaken_plan_excludes_current_erases": {
+      "defect": "A plan without a mask is used to rule out current erases even after an erase overtook it.",
       "mutate": [
         {
           "file": "verification/verus/ledger_mark/laws.rs",
-          "find": "    if let PublicationAdmission::Admit = admit_publication(planned, current) {",
-          "replace": "    if let _ = admit_publication(planned, current) {"
+          "find": "    if let PublicationAdmission::Admit = admit_publication(planned, current) {\n        if !grants_mask {",
+          "replace": "    if let PublicationAdmission::Overtaken = admit_publication(planned, current) {\n        if !grants_mask {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ledger_mark/laws.rs",
+          "function": "no_current_erase_without_a_planned_entry",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_asks_nothing_of_the_admission": {
+      "defect": "The law claims that every rewrite has applied every current erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/ledger_mark/laws.rs",
+          "find": "    if let PublicationAdmission::Admit = admit_publication(planned, current) {\n        let applied = planned.covers(current);",
+          "replace": "    if let _ = admit_publication(planned, current) {\n        let applied = planned.covers(current);"
         }
       ],
       "expect": [
