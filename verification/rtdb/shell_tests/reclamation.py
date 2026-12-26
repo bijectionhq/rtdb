@@ -1588,13 +1588,23 @@ class ReclamationShellTests(ShellCase):
             "page-successors", law, "keyring.successors.remove(&leaf);", ("keyring.successors.clear();",),
         )
         self.check_rejected_replacements(
-            "page-successors", law, "next.iter().try_for_each", ("next.iter().take(1).try_for_each",),
+            "page-successors", law, "next.iter().enumerate().find_map", ("next.iter().take(1).enumerate().find_map",),
+        )
+        self.check_rejected_replacements(
+            "page-successors", law, "next.iter().take(count).cloned().collect()", ("next.clone()",),
+        )
+        self.check_rejected_replacements(
+            "page-successors", law, "rotation_step::replacement(next.len(), bad)", ("rotation_step::replacement(next.len(), None)",),
+        )
+        self.check_rejected_replacements(
+            "page-successors", "one successor is inserted only with a valid leaf and patch",
+            "rotation_step::admit_one(successor.patch.len())", ("rotation_step::admit_one(1)",),
         )
 
     def test_an_invalid_leaf_does_not_count_as_punctured(self):
         self.check_rejected_replacements(
             "page-successors", "only a missing cover punctures a valid leaf",
-            "Err(Error::Punctured)", ("Err(_)",),
+            "matches!(error, Error::Punctured)", ("true",),
         )
 
     def test_cell_refusals_raise_their_owner_declared_codes(self):

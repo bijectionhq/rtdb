@@ -10,18 +10,27 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.validPrefix
 pub open spec fn accepted(total: usize, bad: Option<usize>) -> usize {
     match bad { Some(i) => if i < total { i } else { total }, None => total }
 }
 
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.storedPrefix
 pub open spec fn installed(count: usize) -> Option<usize> {
     if count == 0 { None } else { Some(count) }
+}
+
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.replacement
+pub open spec fn replacement_spec(total: usize, bad: Option<usize>) -> (Option<usize>, bool) {
+    let count = accepted(total, bad);
+    (installed(count), count == total)
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (failure == Some(true)),
 ))]
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.coverPunctured
 pub(super) fn punctured(failure: Option<bool>) -> bool {
     match failure { Some(gone) => gone, None => false }
 }
@@ -65,7 +74,8 @@ pub(super) fn complete(count: usize, total: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.0 == installed(accepted(total, bad)),
+    ensures out == replacement_spec(total, bad),
+        out.0 == installed(accepted(total, bad)),
         out.1 == (accepted(total, bad) == total),
 ))]
 pub(super) fn replacement(total: usize, bad: Option<usize>) -> (Option<usize>, bool) {

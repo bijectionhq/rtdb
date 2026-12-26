@@ -19893,15 +19893,12 @@ rust/crates/keys/src/keyrings/keyring/format.rs	read_punctures	shell	Collects th
 rust/crates/keys/src/keyrings/keyring/format.rs	seal	shell	Checks cover exclusion and decode before sealing under the authenticated format
 rust/crates/keys/src/keyrings/keyring/format.rs	sealed_payload	shell	Splits the format word and returns the payload only for a supported header
 rust/crates/keys/src/keyrings/keyring/format.rs	text	shell	Maps UTF-8 decoding failure to the typed corruption error
-rust/crates/keys/src/keyrings/keyring/rotation.rs	add_successor	shell	Leaf::index validates the leaf and keyring_step::names_object validates the patch before set insertion
+rust/crates/keys/src/keyrings/keyring/rotation.rs	add_successor	shell	Validates the leaf and passes the patch length to rotation_step::admit_one before inserting the successor.
 rust/crates/keys/src/keyrings/keyring/rotation.rs	invalid_patch	shell	Builds the invalid patch name error
-rust/crates/keys/src/keyrings/keyring/rotation.rs	is_punctured	shell	Projects only the Punctured error from Cover::leaf
-rust/crates/keys/src/keyrings/keyring/rotation.rs	is_punctured	shell	Reports only the punctured cover error
+rust/crates/keys/src/keyrings/keyring/rotation.rs	is_punctured	shell	Projects Cover::leaf errors into rotation_step::punctured, identifying only Error::Punctured.
 rust/crates/keys/src/keyrings/keyring/rotation.rs	puncture	shell	passes the subtree to Cover::puncture and records it in the puncture set
-rust/crates/keys/src/keyrings/keyring/rotation.rs	replace_successors	shell	Applies the validated prefix of the ordered replacement and reports the first invalid patch
-rust/crates/keys/src/keyrings/keyring/rotation.rs	replace_successors	shell	Removes exactly the selected leaf and propagates each add_successor validation failure
-rust/crates/keys/src/keyrings/keyring/rotation.rs	successor_for	shell	Searches scopes in lineage order and returns the first matching successor
-rust/crates/keys/src/keyrings/keyring/rotation.rs	successor_for	shell	Walks the supplied lineage in order and returns the first successor accepted by edit_step::same_scope
+rust/crates/keys/src/keyrings/keyring/rotation.rs	replace_successors	shell	Removes only the requested leaf, projects the first rejected patch into replacement, installs its accepted prefix and reports invalid_patch on partial completion.
+rust/crates/keys/src/keyrings/keyring/rotation.rs	successor_for	shell	Walks the supplied lineage in order and returns the first successor accepted by edit_step::same_scope.
 rust/crates/keys/src/keyrings/keyring/rotation.rs	successors	shell	iterates the set stored under one leaf
 rust/crates/keys/src/keyrings/leases.rs	answer	shell	performs the requested clock read, key I/O or cache write
 rust/crates/keys/src/keyrings/leases.rs	can_use	shell	asks the lease rules whether a shared attempt is needed

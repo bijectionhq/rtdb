@@ -287,8 +287,9 @@
       ],
       "require": {
         "the keyring takes the first matching scope from the reader's lineage": "lineage\\.iter\\(\\)\\.find_map\\(\\|database\\| \\{\\s*successors\\(keyring, leaf\\)\\.find\\(\\|successor\\| \\{\\s*edit_step::same_scope\\(u128::from_be_bytes\\(successor\\.scope\\), u128::from_be_bytes\\(\\*database\\)\\)\\s*\\}\\)\\s*\\}\\)",
-        "only a missing cover punctures a valid leaf": "fn is_punctured\\(keyring: &Keyring, leaf: Leaf\\) -> bool \\{\\s*matches!\\(keyring\\.cover\\.leaf\\(leaf\\), Err\\(Error::Punctured\\)\\)\\s*\\}",
-        "replacement removes only the named leaf and validates the whole incoming set": "keyring\\.successors\\.remove\\(&leaf\\);\\s*next\\.iter\\(\\)\\.try_for_each\\(\\|successor\\| add_successor\\(keyring, leaf, successor\\.clone\\(\\)\\)\\)"
+        "only a missing cover punctures a valid leaf": "fn is_punctured\\(keyring: &Keyring, leaf: Leaf\\) -> bool \\{\\s*let failure = keyring\\.cover\\.leaf\\(leaf\\)\\.err\\(\\)\\.map\\(\\|error\\| matches!\\(error, Error::Punctured\\)\\);\\s*rotation_step::punctured\\(failure\\)\\s*\\}",
+        "replacement removes only the named leaf and validates the whole incoming set": "keyring\\.successors\\.remove\\(&leaf\\);\\s*if !rotation_step::needs_leaf\\(next\\.len\\(\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*leaf\\.index\\(\\)\\?;\\s*let bad = next\\.iter\\(\\)\\.enumerate\\(\\)\\.find_map\\(\\|\\(i, successor\\)\\| rotation_step::rejected_patch\\(i, successor\\.patch\\.len\\(\\)\\)\\);\\s*let \\(keep, complete\\) = rotation_step::replacement\\(next\\.len\\(\\), bad\\);\\s*if let Some\\(count\\) = keep \\{\\s*let set = if complete \\{ next\\.clone\\(\\) \\} else \\{ next\\.iter\\(\\)\\.take\\(count\\)\\.cloned\\(\\)\\.collect\\(\\) \\};\\s*keyring\\.successors\\.insert\\(leaf, set\\);\\s*\\}\\s*if complete \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(invalid_patch\\(\\)\\) \\}",
+        "one successor is inserted only with a valid leaf and patch": "leaf\\.index\\(\\)\\?;\\s*if !rotation_step::admit_one\\(successor\\.patch\\.len\\(\\)\\) \\{\\s*return Err\\(invalid_patch\\(\\)\\);\\s*\\}\\s*keyring\\s*\\.successors\\s*\\.entry\\(leaf\\)\\s*\\.or_default\\(\\)\\s*\\.insert\\(successor\\);"
       }
     },
     {

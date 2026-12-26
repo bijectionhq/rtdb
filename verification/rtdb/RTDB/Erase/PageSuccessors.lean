@@ -12,6 +12,36 @@ structure Link where
   patch : Leaf
   deriving DecidableEq
 
+def coverPunctured (failure : Option Bool) : Prop := failure = some true
+
+/-- The replacement walk ends before its first invalid patch.
+An empty prefix leaves no entry under the selected leaf. -/
+def validPrefix (total : Nat) (bad : Option Nat) : Nat := min total (bad.getD total)
+
+def storedPrefix (count : Nat) : Option Nat := if count = 0 then none else some count
+
+def replacement (total : Nat) (bad : Option Nat) : Option Nat × Bool :=
+  (storedPrefix (validPrefix total bad), decide (validPrefix total bad = total))
+
+theorem a_failed_replacement_preserves_only_the_accepted_prefix (total index : Nat) (bad : index < total) :
+    replacement total (some index) = (storedPrefix index, false) := by
+  simp [replacement, validPrefix, Nat.min_eq_right (Nat.le_of_lt bad), Nat.ne_of_lt bad]
+
+theorem complete_replacement (total : Nat) :
+    replacement total none = (storedPrefix total, true) := by
+  simp [replacement, validPrefix]
+
+theorem no_entry_before_the_first_patch (total : Nat) : (replacement total (some 0)).1 = none := by
+  simp [replacement, validPrefix, storedPrefix]
+
+theorem other_failures_are_not_punctures : ¬ coverPunctured (some false) ∧ ¬ coverPunctured none := by
+  simp [coverPunctured]
+
+#print axioms a_failed_replacement_preserves_only_the_accepted_prefix
+#print axioms complete_replacement
+#print axioms no_entry_before_the_first_patch
+#print axioms other_failures_are_not_punctures
+
 def nearest (links : Nat → Option Leaf) : List Nat → Option Leaf
   | [] => none
   | scope :: ancestors => (links scope).orElse (fun () => nearest links ancestors)

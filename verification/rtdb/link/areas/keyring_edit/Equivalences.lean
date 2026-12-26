@@ -59,6 +59,32 @@ theorem fresh_ordinal_reserves {N : Type} (s : RTDB.Erase.OrdinalAllocation.Stat
 
 open RTDB.Erase.PageSuccessors
 
+theorem link_punctured (failure : Option Bool) :
+    punctured failure ↔ RTDB.Erase.PageSuccessors.coverPunctured failure := by
+  simp [punctured, coverPunctured]
+
+theorem link_accepted (total : Nat) (bad : Option Nat) :
+    accepted total bad = RTDB.Erase.PageSuccessors.validPrefix total bad := by
+  cases bad with
+  | none => simp [accepted, validPrefix]
+  | some index =>
+    by_cases earlier : index < total
+    · simp [accepted, validPrefix, earlier, Nat.min_eq_right (Nat.le_of_lt earlier)]
+    · simp [accepted, validPrefix, earlier, Nat.min_eq_left (Nat.le_of_not_gt earlier)]
+
+theorem link_installed (count : Nat) :
+    installed count = RTDB.Erase.PageSuccessors.storedPrefix count := by
+  simp [installed, storedPrefix]
+
+theorem link_replacement_spec (total : Nat) (bad : Option Nat) :
+    replacement_spec total bad = RTDB.Erase.PageSuccessors.replacement total bad := by
+  simp [replacement_spec, link_accepted, link_installed, replacement]
+
+#print axioms link_punctured
+#print axioms link_accepted
+#print axioms link_installed
+#print axioms link_replacement_spec
+
 open scoped Classical in
 /-- A candidate supplies this scope only on an exact match.
 Otherwise the search continues at the next ancestor. -/

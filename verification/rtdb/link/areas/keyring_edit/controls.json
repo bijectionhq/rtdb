@@ -1,5 +1,33 @@
 [
   {
+    "name": "every_failed_lookup_is_punctured",
+    "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "find": "ensures out == (failure == Some(true))",
+    "replace": "ensures out == (failure is Some)",
+    "theorem": "link_punctured"
+  },
+  {
+    "name": "a_bad_patch_discards_the_valid_prefix",
+    "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "find": "Some(i) => if i < total { i } else { total }, None => total",
+    "replace": "Some(i) => if i < total { 0usize } else { total }, None => total",
+    "theorem": "link_accepted"
+  },
+  {
+    "name": "an_empty_prefix_leaves_an_entry",
+    "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "find": "if count == 0 { None } else { Some(count) }",
+    "replace": "Some(count)",
+    "theorem": "link_installed"
+  },
+  {
+    "name": "a_partial_prefix_reports_completion",
+    "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "find": "(installed(count), count == total)",
+    "replace": "(installed(count), true)",
+    "theorem": "link_replacement_spec"
+  },
+  {
     "name": "an_unrelated_scope_supplies_the_patch",
     "file": "rust/crates/keys/src/keyrings/edit_step.rs",
     "find": "recorded == reader",
