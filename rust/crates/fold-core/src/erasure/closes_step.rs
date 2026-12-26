@@ -28,6 +28,33 @@ pub(super) fn same_coverage(left: u64, right: u64) -> bool {
     left == right
 }
 
+/// What a lookup may do with the open runs of one ledger.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RunLookup {
+    Stale,
+    Skip,
+    Read,
+}
+
+/// A filter can rule out a unit only if its runs cover every retired entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Stale <==> through < retired,
+        out is Skip <==> through >= retired && !admits,
+        out is Read <==> through >= retired && admits,
+))]
+pub(super) fn run_lookup(retired: u64, through: u64, admits: bool) -> RunLookup {
+    if through < retired {
+        RunLookup::Stale
+    } else if admits {
+        RunLookup::Read
+    } else {
+        RunLookup::Skip
+    }
+}
+
 /// Whether the runs of a ledger that retired its entries through `retired` have to be asked. `runs` are the open ones: the last
 /// entry that they hold, and whether their filters admit the unit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -35,14 +62,21 @@ pub(super) fn same_coverage(left: u64, right: u64) -> bool {
 ))]
 pub fn asks(retired: u64, runs: Option<(u64, bool)>) -> bool {
     match runs {
-        Some((through, admits)) => through < retired || admits,
+        Some((through, admits)) => match run_lookup(retired, through, admits) {
+            RunLookup::Stale => true,
+            RunLookup::Read => true,
+            RunLookup::Skip => false,
+        },
         None => true,
     }
 }
 
 /// The answer for a unit that memory names (`held`) or does not, where a ledger of the chain `asks` its runs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out is Closed <==> held, out is Open <==> !held && !asks,
+    ensures
+        out is Closed <==> held,
+        out is Open <==> !held && !asks,
+        out is Ask <==> !held && asks,
 ))]
 pub fn closes(held: bool, asks: bool) -> Closes {
     if held { Closes::Closed } else if asks { Closes::Ask } else { Closes::Open }

@@ -586,9 +586,16 @@ impl LineageErasures {
 
     /// The runs that have to say whether they hold `unit`. `None` where a ledger retired an entry that no open run holds.
     pub fn runs_to_ask(&self, unit: &[u8; 32]) -> Option<Vec<Arc<dyn RunsOfUnits>>> {
-        self.retired().filter(|&(issuer, through)| self.asks(issuer, through, unit)).map(|(issuer, through)| {
-            self.runs.get(&issuer).filter(|runs| runs.0.through() >= through).map(|runs| Arc::clone(&runs.0))
-        }).collect()
+        let mut questions = Vec::new();
+        for (issuer, retired) in self.retired() {
+            let runs = self.runs.get(&issuer)?;
+            match closes_step::run_lookup(retired, runs.0.through(), runs.0.admits(unit)) {
+                closes_step::RunLookup::Stale => return None,
+                closes_step::RunLookup::Skip => {}
+                closes_step::RunLookup::Read => questions.push(Arc::clone(&runs.0)),
+            }
+        }
+        Some(questions)
     }
 
     /// Whether an erase of the chain closed the dependency a receipt recorded at `version` names by `digest` ([`dependency`]).
@@ -1518,6 +1525,7 @@ mod tests {
         root.open_runs([7; 16], Arc::new(Runs(4, gone)));
         assert_eq!(root.closes(&other), Closes::Ask, "the runs end before the retired entry");
         assert!(root.runs_to_ask(&other).is_none());
+        assert!(root.runs_to_ask(&gone).is_none());
         root.open_runs([7; 16], Arc::new(Runs(5, gone)));
         root.open_runs([7; 16], Arc::new(Runs(4, other)));
         assert_eq!((root.closes(&gone), root.closes(&other)), (Closes::Ask, Closes::Open), "runs that reach less far replace none");
@@ -1527,8 +1535,14 @@ mod tests {
         fork.retire_through([8; 16], 2);
         fork.extend_inherited(&root);
         assert_eq!(fork.closes(&other), Closes::Ask, "the ledger of the fork itself has no open run");
+        assert!(fork.runs_to_ask(&gone).is_none());
+        fork.open_runs([8; 16], Arc::new(Runs(1, gone)));
+        assert!(fork.runs_to_ask(&gone).is_none());
         fork.open_runs([8; 16], Arc::new(Runs(2, gone)));
         assert_eq!((fork.closes(&other), fork.runs_to_ask(&gone).unwrap().len()), (Closes::Open, 2));
+        fork.open_runs([8; 16], Arc::new(Runs(3, other)));
+        assert_eq!(fork.runs_to_ask(&gone).unwrap().iter().map(|runs| runs.through()).collect::<Vec<_>>(), [5]);
+        assert_eq!(fork.runs_to_ask(&other).unwrap().iter().map(|runs| runs.through()).collect::<Vec<_>>(), [3]);
         assert!(!fork.closes_in_memory(&gone));
     }
 

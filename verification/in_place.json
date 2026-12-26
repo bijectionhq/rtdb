@@ -25092,6 +25092,7 @@
         "rtdb_fold_core::erasure::closed_bounds::row_bound": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
         "rtdb_fold_core::erasure::closes_step::asks": "rust/crates/fold-core/src/erasure/closes_step.rs",
         "rtdb_fold_core::erasure::closes_step::closes": "rust/crates/fold-core/src/erasure/closes_step.rs",
+        "rtdb_fold_core::erasure::closes_step::run_lookup": "rust/crates/fold-core/src/erasure/closes_step.rs",
         "rtdb_fold_core::erasure::closes_step::same_coverage": "rust/crates/fold-core/src/erasure/closes_step.rs",
         "rtdb_fold_core::erasure::dependency_step::classify": "rust/crates/fold-core/src/erasure/dependency_step.rs",
         "rtdb_fold_core::erasure::dependency_step::closes": "rust/crates/fold-core/src/erasure/dependency_step.rs",
@@ -25316,11 +25317,29 @@
           "find": ".saturating_add(self.generations)\n",
           "replace": ".wrapping_add(self.generations)\n"
         },
+        "a_filter_authorizes_stale_runs": {
+          "function": "rtdb_fold_core::erasure::closes_step::run_lookup",
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "if through < retired {",
+          "replace": "if through < retired && !admits {"
+        },
         "a_filter_is_taken_for_a_no": {
           "function": "rtdb_fold_core::erasure::closes_step::closes",
           "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
           "find": "else if asks { Closes::Ask }",
           "replace": "else if asks { Closes::Open }"
+        },
+        "a_filter_skips_a_short_run": {
+          "function": "rtdb_fold_core::erasure::closes_step::asks",
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "RunLookup::Stale => true,",
+          "replace": "RunLookup::Stale => admits,"
+        },
+        "a_filter_treats_exact_coverage_as_stale": {
+          "function": "rtdb_fold_core::erasure::closes_step::run_lookup",
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "if through < retired {",
+          "replace": "if through <= retired {"
         },
         "a_first_run_needs_a_reservation": {
           "function": "rtdb_fold_core::temporal::repr::steps::reserve_runs",

@@ -11,6 +11,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// CLOSED-21: the mask asks exactly when the run reader must read or refuse for lack of coverage.
+/// A positive filter cannot authorize a read against a stale run.
+fn the_mask_and_the_run_reader_agree(retired: u64, through: u64, admits: bool, held: bool) {
+    let action = closes_step::run_lookup(retired, through, admits);
+    let question = closes_step::asks(retired, Some((through, admits)));
+    let verdict = closes_step::closes(held, question);
+    assert(question <==> !(action is Skip));
+    assert(verdict is Open <==> !held && action is Skip);
+    assert(verdict is Ask <==> !held && (action is Read || action is Stale));
+    assert(through < retired ==> action is Stale);
+    assert(through == retired && admits ==> action is Read);
+}
+
 /// CLOSED-20: equal through positions make the same lookup decision given the same filter verdict.
 /// A negative filter distinguishes unequal prefixes at the later retirement.
 fn coverage_is_exactly_the_retirement_boundary(left: u64, right: u64, retired: u64, admits: bool) {

@@ -59,6 +59,8 @@
     "proof::laws::a_lost_head_and_a_lost_marker_give_no_answer": "verification/verus/closed_units/laws.rs",
     "proof::laws::runs_kept_open_over_a_retirement_give_no_answer": "verification/verus/closed_units/laws.rs",
     "proof::closes_step::asks": "rust/crates/fold-core/src/erasure/closes_step.rs",
+    "proof::closes_step::run_lookup": "rust/crates/fold-core/src/erasure/closes_step.rs",
+    "proof::laws::the_mask_and_the_run_reader_agree": "verification/verus/closed_units/laws.rs",
     "proof::closes_step::closes": "rust/crates/fold-core/src/erasure/closes_step.rs",
     "proof::laws::a_unit_of_a_retired_entry_is_never_called_open": "verification/verus/closed_units/laws.rs",
     "proof::kept::may_leave": "rust/crates/erase-ledger/src/closed_units/kept.rs",
@@ -538,8 +540,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
-          "find": "Some((through, admits)) => through < retired || admits,\n        None => true,\n    }\n}",
-          "replace": "Some((_, admits)) => admits,\n        None => true,\n    }\n}"
+          "find": "RunLookup::Stale => true,",
+          "replace": "RunLookup::Stale => admits,"
         }
       ],
       "expect": [
@@ -547,6 +549,57 @@
           "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
           "function": "asks",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exactly_covering_run_is_refused": {
+      "defect": "The reader treats a run through the last retired entry as stale.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "if through < retired {",
+          "replace": "if through <= retired {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "function": "run_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_positive_filter_on_a_stale_run_starts_a_read": {
+      "defect": "The reader can start a lookup on incomplete coverage when the filter admits the unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "if through < retired {",
+          "replace": "if through < retired && !admits {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "function": "run_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mask_asks_about_the_opposite_filter_result": {
+      "defect": "The mask and the reader observe opposite filter results for the same unit.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_units/laws.rs",
+          "find": "let question = closes_step::asks(retired, Some((through, admits)));",
+          "replace": "let question = closes_step::asks(retired, Some((through, !admits)));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_units/laws.rs",
+          "function": "the_mask_and_the_run_reader_agree",
+          "category": "assertion failed"
         }
       ]
     },

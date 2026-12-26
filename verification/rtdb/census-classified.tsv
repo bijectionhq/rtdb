@@ -10052,7 +10052,7 @@ rust/crates/fold-core/src/erasure/mask.rs	read_through	shell	thin erasure-mask s
 rust/crates/fold-core/src/erasure/mask.rs	record_boundaries	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	record_part	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	resolution_parts	shell	thin erasure-mask shell over verified mask_step and erasure steps
-rust/crates/fold-core/src/erasure/mask.rs	runs_to_ask	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	runs_to_ask	shell	Looks up each retired issuer, propagates absent or stale runs as None, and clones only the runs selected by closes_step::run_lookup.
 rust/crates/fold-core/src/erasure/mask.rs	slot	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	subjects	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	t_e	shell	thin erasure-mask shell over verified mask_step and erasure steps
