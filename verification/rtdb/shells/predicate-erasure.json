@@ -162,6 +162,14 @@
         "rust/crates/fold-core/src/errors.rs"
       ],
       "require": {
+        "fold exposes the shared erasure refusal": "pub use rtdb_value::error::ERASED_SINCE_BASIS;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/error.rs"
+      ],
+      "require": {
         "ERASED_SINCE_BASIS is declared rtdb/erased-since-basis with kind Kind::Busy(BusyKind::Busy)": "pub\\s+const\\s+ERASED_SINCE_BASIS:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/erased-since-basis\",\\s*Kind::Busy\\(BusyKind::Busy\\),?\\s*\\);"
       }
     },

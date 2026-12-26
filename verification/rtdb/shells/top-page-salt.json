@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
       ],
       "require": {
-        "a salt is drawn whole, and a page without one is refused": "pub\\(super\\) fn draw\\(entropy: &dyn logkeeper_contract::effects::Entropy\\) -> Result<Self> \\{\\s*let mut salt = Self::MISSING;\\s*entropy\\.fill_bytes\\(&mut salt\\.0\\)\\.map_err\\(rtdb_effects::entropy_failed\\)\\?;\\s*salt\\.require\\(\\)\\s*\\}\\s*pub\\(super\\) fn require\\(self\\) -> Result<Self> \\{\\s*if self == Self::MISSING \\{ return Err\\(corrupt\\(",
+        "a salt is drawn whole, and a page without one is refused": "pub\\(super\\) fn draw\\(entropy: &dyn bijection_effects::Entropy\\) -> Result<Self> \\{\\s*let mut salt = Self::MISSING;\\s*entropy\\.fill_bytes\\(&mut salt\\.0\\)\\.map_err\\(rtdb_effects::entropy_failed\\)\\?;\\s*salt\\.require\\(\\)\\s*\\}\\s*pub\\(super\\) fn require\\(self\\) -> Result<Self> \\{\\s*if self == Self::MISSING \\{ return Err\\(corrupt\\(",
         "a top page opens only with its salt": "fn decode_top\\(bytes: &\\[u8\\]\\) -> Result<TopPage> \\{(?:(?!\\n\\})[\\s\\S])*?\\n    page\\.salt\\.require\\(\\)\\?;"
       }
     },
