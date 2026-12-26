@@ -6,6 +6,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Even an EOF with an embedded anomaly keeps the original value.
+/// A raw failure retains the original error and is damage exactly at EOF.
+fn typed_failure_precedes_eof<T>(anomaly: T, error: T, ended_early: bool) {
+    let typed: Result<T, (crate::errors_step::FailedRead, T)> =
+        crate::errors_step::read_failure(Ok(anomaly), true);
+    assert(typed == Ok(anomaly));
+    let raw: Result<T, (crate::errors_step::FailedRead, T)> =
+        crate::errors_step::read_failure(Err(error), ended_early);
+    assert(raw is Err);
+    if let Err((kind, original)) = raw {
+        assert(original == error);
+        assert((kind is Short) == ended_early);
+    }
+}
+
 /// A positive average is usable and nonzero. A negative weight may still contribute.
 /// Both signs of zero are excluded by both decisions.
 fn averaging_and_weight_use_the_same_bits(bits: u64) {

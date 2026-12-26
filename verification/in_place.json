@@ -45449,6 +45449,7 @@
         "rtdb_format::entity_history::tiling::Tiling::reaches": "rust/crates/format/src/entity_history/tiling.rs",
         "rtdb_format::errors::errors_step::blames_caller": "rust/crates/format/src/errors_step.rs",
         "rtdb_format::errors::errors_step::failed_read": "rust/crates/format/src/errors_step.rs",
+        "rtdb_format::errors::errors_step::read_failure": "rust/crates/format/src/errors_step.rs",
         "rtdb_format::event::event_step::decision_binding_len_valid": "rust/crates/format/src/event/event_step.rs",
         "rtdb_format::event::event_step::digest_copy_len": "rust/crates/format/src/event/event_step.rs",
         "rtdb_format::event::event_step::document_allocation_step": "rust/crates/format/src/event/event_step.rs",
@@ -50521,6 +50522,12 @@
           "file": "rust/crates/format/src/errors_step.rs",
           "find": "if ended_early { FailedRead::Short } else { FailedRead::Unseen }",
           "replace": "FailedRead::Short"
+        },
+        "w26_c09_errors_read_failure": {
+          "function": "rtdb_format::errors::errors_step::read_failure",
+          "file": "rust/crates/format/src/errors_step.rs",
+          "find": "Err((failed_read(ended_early), error))",
+          "replace": "Err((failed_read(!ended_early), error))"
         }
       }
     },

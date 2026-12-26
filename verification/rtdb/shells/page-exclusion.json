@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/format/src/errors.rs"],
+      "require": {
+        "only shared decoder codes are relabeled and their context survives": "let is = \\|code: Code\\| error\\.code == code;\\s*let \\(event, arrow\\) = \\(is\\(INVALID_EVENT_DATA\\), is\\(rtdb_columnar::errors::INVALID_ARROW\\)\\);\\s*if !errors_step::blames_caller\\(event, arrow, is\\(rtdb_columnar::errors::RTDB_INVALID_ARROW\\)\\) \\{ return error; \\}\\s*let context = std::mem::take\\(&mut error\\.context\\);\\s*let mut damage = self\\.because\\(error\\);\\s*damage\\.context\\.extend\\(context\\);\\s*damage",
+        "the typed refusal and the original EOF bit reach the read decision": "let ended_early = error\\.kind\\(\\) == std::io::ErrorKind::UnexpectedEof;\\s*match errors_step::read_failure\\(error\\.downcast::<Anomaly>\\(\\), ended_early\\) \\{\\s*Ok\\(anomaly\\) => anomaly,\\s*Err\\(\\(errors_step::FailedRead::Short, error\\)\\) => short\\(error\\),\\s*Err\\(\\(errors_step::FailedRead::Unseen, error\\)\\) => Anomaly::from_code\\(READ_FAILED, error\\.to_string\\(\\)\\),"
+      }
+    },
+    {
       "paths": [
         "rust/crates/format/src/held.rs"
       ],

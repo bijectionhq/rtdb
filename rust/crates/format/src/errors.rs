@@ -40,12 +40,11 @@ impl Damage {
 /// What a failed read of a file says. Bytes that end too early are a matter of the file, which `short` states. A failure of
 /// the store or of the disk keeps its own kind, because the next read may succeed.
 pub(crate) fn unread(error: std::io::Error, short: impl FnOnce(std::io::Error) -> Anomaly) -> Anomaly {
-    match error.downcast::<Anomaly>() {
+    let ended_early = error.kind() == std::io::ErrorKind::UnexpectedEof;
+    match errors_step::read_failure(error.downcast::<Anomaly>(), ended_early) {
         Ok(anomaly) => anomaly,
-        Err(error) => match errors_step::failed_read(error.kind() == std::io::ErrorKind::UnexpectedEof) {
-            errors_step::FailedRead::Short => short(error),
-            errors_step::FailedRead::Unseen => Anomaly::from_code(READ_FAILED, error.to_string()),
-        },
+        Err((errors_step::FailedRead::Short, error)) => short(error),
+        Err((errors_step::FailedRead::Unseen, error)) => Anomaly::from_code(READ_FAILED, error.to_string()),
     }
 }
 
@@ -274,6 +273,18 @@ mod tests {
     use super::*;
     use crate::{page_directory::PageDirectory, zone_map::{PAGE_ZONE_MAP_LEN, PageZoneMap}};
     use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn a_typed_store_error_survives_an_eof_wrapper_with_its_context() {
+        let store = Anomaly::from_code(INVALID_BUILD_ID, "wrong generation").with_context("page", 9.into());
+        let reported = CORRUPT_RUN_INDEX.unread(Error::new(ErrorKind::UnexpectedEof, store));
+        assert_eq!((reported.code, reported.context.get("page")), (INVALID_BUILD_ID, Some(&9.into())));
+        for code in [INVALID_EVENT_DATA, rtdb_columnar::errors::INVALID_ARROW, rtdb_columnar::errors::RTDB_INVALID_ARROW] {
+            let decoder = Anomaly::from_code(code, "bad field").with_context("page", 8.into());
+            let stored = CORRUPT_RUN_INDEX.stored(decoder);
+            assert_eq!((stored.code, stored.context.get("page")), (CORRUPT_RUN_INDEX.code(), Some(&8.into())));
+        }
+    }
 
     #[test]
     fn a_failed_read_is_damage_only_where_the_bytes_end() {

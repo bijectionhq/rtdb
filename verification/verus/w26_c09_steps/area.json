@@ -21,6 +21,8 @@
     "proof::plaintext_hold_step::looks_at_end": "rust/crates/effects/src/plaintext_hold_step.rs",
     "proof::errors_step::blames_caller": "rust/crates/format/src/errors_step.rs",
     "proof::errors_step::failed_read": "rust/crates/format/src/errors_step.rs",
+    "proof::errors_step::read_failure": "rust/crates/format/src/errors_step.rs",
+    "proof::laws::typed_failure_precedes_eof": "verification/verus/w26_c09_steps/laws.rs",
     "proof::sealed_step::one": "rust/crates/log/src/segment_log/sealed_step.rs",
     "proof::sealed_step::push": "rust/crates/log/src/segment_log/sealed_step.rs",
     "proof::counts::positive_average": "rust/crates/text/src/score/counts.rs",
@@ -47,6 +49,16 @@
     "proof::decision_step::request_of": "rust/crates/typed/src/submit/decision_step.rs"
   },
   "controls": {
+    "w26_c09_errors_read_failure": {
+      "defect": "The unwrapped error's I/O kind is reversed before classification.",
+      "mutate": [{"file":"rust/crates/format/src/errors_step.rs","find":"Err((failed_read(ended_early), error))","replace":"Err((failed_read(!ended_early), error))"}],
+      "expect": [{"file":"rust/crates/format/src/errors_step.rs","function":"read_failure","category":"postcondition not satisfied"}]
+    },
+    "replace_embedded_anomaly_with_eof": {
+      "defect": "An embedded refusal is discarded before reading the outer kind.",
+      "mutate": [{"file":"verification/verus/w26_c09_steps/laws.rs","find":"read_failure(Ok(anomaly), true)","replace":"read_failure(Err(anomaly), true)"}],
+      "expect": [{"file":"verification/verus/w26_c09_steps/laws.rs","function":"typed_failure_precedes_eof","category":"assertion failed"}]
+    },
     "bm25_drops_positive_infinity": {
       "defect": "The greatest positive non-NaN bit pattern falls back to unit normalization.",
       "mutate": [{

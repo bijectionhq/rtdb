@@ -3610,8 +3610,8 @@ rust/crates/format/src/envelope/log_headers.rs	replay_closure	verus	merge	r-w3-r
 rust/crates/format/src/envelope/prost_port.rs	protobuf_wire_port	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 rust/crates/format/src/envelope/wire.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 rust/crates/format/src/envelope/wire.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
-rust/crates/format/src/errors.rs	w26_c09_steps	verus	keep	r-w1-core	W26-C09: Pure decisions for BM25 corpus numbers, held plaintext, stored damage, sealed rows, source versions and recorded refusals. (w26_c09_steps)	inferred	active
-rust/crates/format/src/errors_step.rs	w26_c09_steps	verus	keep	r-w1-core	W26-C09: Pure decisions for BM25 corpus numbers, held plaintext, stored damage, sealed rows, source versions and recorded refusals. (w26_c09_steps)	design	active
+rust/crates/format/src/errors.rs	w26_c09_steps	verus	keep	r-w1-core	RTDB.Read.PageBytes (reported_damage_iff, blame_exhausted). Preserve a typed failure before classifying EOF and attribute shared decoder failures to stored bytes.	inferred	active
+rust/crates/format/src/errors_step.rs	w26_c09_steps	verus	keep	r-w1-core	RTDB.Read.PageBytes (reported_damage_iff, blame_exhausted). Preserve a typed failure before classifying EOF and attribute shared decoder failures to stored bytes.	design	active
 rust/crates/format/src/event.rs	byte_fields	verus	keep	r-w1-core	Fixed-width field reader (no Lean rule): a field is read from untrusted bytes whole or not at all, and the bytes after it are left exactly (byte_fields)	inferred	active
 rust/crates/format/src/event.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/format/src/event.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "ordinary_io_is_damage",
+    "file": "rust/crates/format/src/errors_step.rs",
+    "find": "if !ended_early { FailedRead::Unseen }",
+    "replace": "if ended_early { FailedRead::Unseen }",
+    "theorem": "link_failed_read_spec"
+  },
+  {
+    "name": "only_arrow_blames_the_caller",
+    "file": "rust/crates/format/src/errors_step.rs",
+    "find": "out == (event || (arrow || rtdb_arrow))",
+    "replace": "out == (arrow || rtdb_arrow)",
+    "theorem": "link_blames_caller"
+  }
+]

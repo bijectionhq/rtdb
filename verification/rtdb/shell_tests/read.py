@@ -1810,6 +1810,19 @@ class ReadShellTests(ShellCase):
             ("self.input.remaining()",),
         )
 
+    def test_unavailable_pages_keep_the_store_refusal_and_decoder_context(self):
+        for law, original, mutant in (
+            ("only shared decoder codes are relabeled and their context survives",
+             "is(rtdb_columnar::errors::RTDB_INVALID_ARROW)", "is(READ_FAILED)"),
+            ("only shared decoder codes are relabeled and their context survives",
+             "damage.context.extend(context);", ""),
+            ("the typed refusal and the original EOF bit reach the read decision",
+             "error.downcast::<Anomaly>(), ended_early", "Err(error), ended_early"),
+            ("the typed refusal and the original EOF bit reach the read decision",
+             "error.kind() == std::io::ErrorKind::UnexpectedEof", "true"),
+        ):
+            self.check_rejected_replacements("page-exclusion", law, original, (mutant,))
+
     def test_a_page_is_skipped_only_when_no_row_can_satisfy_the_predicate(self):
         for law, original, mutants in (
             ("an absent kind excludes and an unknown bound does not", "overlaps(match self", ("!overlaps(match self",)),

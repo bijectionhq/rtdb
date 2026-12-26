@@ -61,4 +61,29 @@ theorem an_unverified_page_is_another :
     firstByte.dec [8] = some 8 ∧ read firstByte id (firstByte.enc 7) [8] = none := by
   constructor <;> decide
 
+/-- These decoders also accept caller input. A stored page has no caller to blame. -/
+def sharedDecoder (event arrow rtdbArrow : Bool) : Prop :=
+  event = true ∨ arrow = true ∨ rtdbArrow = true
+
+inductive ReadFailure where
+  | damage
+  | unavailable
+
+def unreadAs (endedEarly : Bool) : ReadFailure :=
+  if endedEarly then .damage else .unavailable
+
+/-- A wrapped refusal from the store takes precedence over the outer I/O kind. -/
+def reportedFailure (embedded : Option V) (endedEarly : Bool) : Sum V ReadFailure :=
+  match embedded with
+  | some anomaly => .inl anomaly
+  | none => .inr (unreadAs endedEarly)
+
+theorem reported_damage_iff (embedded : Option V) (endedEarly : Bool) :
+    reportedFailure embedded endedEarly = .inr .damage ↔ embedded = none ∧ endedEarly = true := by
+  cases embedded <;> cases endedEarly <;> simp [reportedFailure, unreadAs]
+
+theorem blame_exhausted (event arrow rtdbArrow : Bool) :
+    ¬ sharedDecoder event arrow rtdbArrow ↔ event = false ∧ arrow = false ∧ rtdbArrow = false := by
+  cases event <;> cases arrow <;> cases rtdbArrow <;> simp [sharedDecoder]
+
 end RTDB.Read.PageBytes

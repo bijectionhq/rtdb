@@ -2100,7 +2100,8 @@ rust/crates/format/src/entity_history.rs	rust/crates/format	kernel+test	40	0	0	1
 rust/crates/format/src/entity_history/directory.rs	rust/crates/format	kernel	12	9	1	1	0	0	0	0	0	1	10	0	history_directory
 rust/crates/format/src/entity_history/entity_history_step.rs	rust/crates/format	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c05_steps
 rust/crates/format/src/entity_history/tiling.rs	rust/crates/format	kernel+test	7	3	0	0	0	0	0	0	3	1	3	0	history_directory;history_tiling
-rust/crates/format/src/errors.rs	rust/crates/format	kernel+test	10	0	0	2	0	3	0	2	3	0	0	0	-
+rust/crates/format/src/errors.rs	rust/crates/format	kernel+test	11	0	0	2	0	0	0	5	4	0	0	0	-
+rust/crates/format/src/errors_step.rs	rust/crates/format	kernel	4	1	2	0	0	0	0	0	0	1	3	0	w26_c09_steps
 rust/crates/format/src/event.rs	rust/crates/format	kernel+test	108	0	0	28	0	0	0	71	5	4	0	0	-
 rust/crates/format/src/event/event_step.rs	rust/crates/format	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w8_ffc_steps
 rust/crates/format/src/event/operation.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	decided_once;predecessor_step;receipt_lifetime;receipt_visibility;resolved_posting;stored_op
