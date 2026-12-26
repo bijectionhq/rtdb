@@ -43350,6 +43350,7 @@
         "rtdb_format::ipc::record_spans_step::bitmap_bytes": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::column_allocation": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::descriptor_columns": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::exact_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::fixed_span": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::inspect_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::needs_validity": "rust/crates/format/src/ipc/record_spans_step.rs",
@@ -45043,6 +45044,12 @@
           "file": "rust/crates/format/src/page_limit/footprint.rs",
           "find": "1 + (count - 1) / 8",
           "replace": "count / 8"
+        },
+        "lend_mismatched_partial_validity": {
+          "function": "rtdb_format::ipc::record_spans_step::exact_tail",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "Some(ones) => all_valid(ones, rows),",
+          "replace": "Some(ones) => ones <= rows,"
         },
         "skip_nulls_in_slice": {
           "function": "rtdb_format::ipc::record_spans_step::all_valid",

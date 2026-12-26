@@ -5,6 +5,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A clear bit rules out the all-valid exception when the borrowed tail differs.
+fn a_missing_row_prevents_tail_reuse(nulls: usize, rows: usize, ones: usize)
+    requires nulls > 0, ones < rows,
+{
+    let inspect = spans::inspect_tail(nulls, rows);
+    let lent = spans::exact_tail(Some(ones), rows);
+    assert(inspect && !lent);
+}
+
 /// The offset of the terminal word is the size of all earlier words.
 fn offsets_leave_one_terminal_word(rows: usize, width: usize) {
     if let Some((count, bytes)) = spans::offset_storage(rows, width) {

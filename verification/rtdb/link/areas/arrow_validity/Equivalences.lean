@@ -62,4 +62,28 @@ theorem omitted_iff_no_decoded_bytes (expected decoded : Nat) (exactSize : decod
 #print axioms link_omitted
 #print axioms omitted_iff_no_decoded_bytes
 
+theorem link_exact_tail (mismatch : Option Nat) (rows : Nat) :
+    exact_tail mismatch rows ↔ exactTail mismatch rows := by
+  cases mismatch <;> simp [exact_tail, exactTail, extent_eq]
+
+theorem selected_null_forces_a_copy (before selected after : List Bool) (missing : false ∈ selected) :
+    inspect_tail ((before ++ selected ++ after).count false) selected.length ∧
+    ¬ exact_tail (some (selected.filter id).length) selected.length := by
+  rw [link_inspect_tail, link_exact_tail]
+  exact clear_bit_refuses_mismatch before selected after missing
+
+theorem link_share_offsets (rows : Nat) (first : Option Nat) :
+    share_offsets rows first ↔ shareOffsets rows first := by
+  simp [share_offsets, shareOffsets, entryPresent_iff]
+
+theorem shared_offsets_preserve_child_rows {rows first : Nat} (lent : share_offsets rows (some first))
+    (index past : Nat) :
+    0 < rows ∧ childPosition first index = index ∧ childCount first past = past :=
+  borrowed_child_positions ((link_share_offsets _ _).mp lent) index past
+
+#print axioms link_exact_tail
+#print axioms selected_null_forces_a_copy
+#print axioms link_share_offsets
+#print axioms shared_offsets_preserve_child_rows
+
 end RTDB.Link.arrow_validity

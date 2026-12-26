@@ -35,6 +35,8 @@
     "proof::record_spans_step::stream_alignment": "rust/crates/format/src/ipc/record_spans_step.rs",
     "proof::record_spans_step::inspect_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
     "proof::record_spans_step::tail_index": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::laws::a_missing_row_prevents_tail_reuse": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::record_spans_step::exact_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
     "proof::record_spans_step::all_valid": "rust/crates/format/src/ipc/record_spans_step.rs",
     "proof::passthrough_step::valid_segment": "rust/crates/unit-store/src/passthrough_step.rs",
     "proof::passthrough_step::next_ceiling": "rust/crates/unit-store/src/passthrough_step.rs",
@@ -94,6 +96,16 @@
     "proof::laws::parameter_order_does_not_affect_the_bound": "verification/verus/w20_c10_steps/laws.rs"
   },
   "controls": {
+    "w20_c10_tail_set_count_as_extent": {
+      "defect": "A mismatched tail compares its set-bit count with itself.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","find":"Some(ones) => all_valid(ones, rows),","replace":"Some(ones) => all_valid(ones, ones),"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","function":"exact_tail","category":"postcondition not satisfied"}]
+    },
+    "w20_c10_missing_row_forgiven": {
+      "defect": "The caller treats a mismatched tail as already exact.",
+      "mutate": [{"file":"verification/verus/w20_c10_steps/laws.rs","find":"spans::exact_tail(Some(ones), rows)","replace":"spans::exact_tail(None, rows)"}],
+      "expect": [{"file":"verification/verus/w20_c10_steps/laws.rs","function":"a_missing_row_prevents_tail_reuse","category":"assertion failed"}]
+    },
     "w20_c10_empty_page_without_descriptors": {
       "defect": "A page with no columns receives no descriptor slot.",
       "mutate": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","find":"block.checked_mul(descriptor_columns(columns))","replace":"block.checked_mul(columns)"}],

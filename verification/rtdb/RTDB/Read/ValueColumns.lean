@@ -178,6 +178,18 @@ theorem empty_span_needs_no_tail (nulls : Nat) : ¬ inspectSpan nulls 0 := by
 #print axioms clear_bit_requires_inspection
 #print axioms empty_span_needs_no_tail
 
+/-- A borrowed validity tail either already agrees or covers every selected row with a set bit. -/
+def exactTail (mismatch : Option Nat) (rows : Nat) : Prop :=
+  ∀ ones, mismatch = some ones → sameExtent ones rows
+
+theorem clear_bit_refuses_mismatch (before selected after : List Bool) (missing : false ∈ selected) :
+    inspectSpan ((before ++ selected ++ after).count false) selected.length ∧
+    ¬ exactTail (some (selected.filter id).length) selected.length := by
+  obtain ⟨_, inspect, short⟩ := clear_bit_requires_inspection before selected after missing
+  exact ⟨inspect, fun accepted => short (accepted _ rfl)⟩
+
+#print axioms clear_bit_refuses_mismatch
+
 /-- A bit paired with validity contributes to the raw population even when it is hidden. -/
 def countSet (p : Bool → Bool → Bool) : List (Bool × Bool) → Nat
   | [] => 0
@@ -276,6 +288,18 @@ def start (vs : List (List V)) (i : Nat) : Nat := ((vs.take i).flatten).length
 def childCount (first past : Nat) : Nat := past - first
 
 def childPosition (first index : Nat) : Nat := first + index
+
+/-- A list can lend its offset vector only if it has a first row at child position zero. -/
+def shareOffsets (rows : Nat) (first : Option Nat) : Prop :=
+  entryPresent 0 rows ∧ first = some 0
+
+theorem borrowed_child_positions {rows first : Nat} (lent : shareOffsets rows (some first))
+    (index past : Nat) :
+    0 < rows ∧ childPosition first index = index ∧ childCount first past = past := by
+  have zero : first = 0 := Option.some.inj lent.2
+  exact ⟨entryPresent_iff.mp lent.1, by simp [childPosition, zero], by simp [childCount, zero]⟩
+
+#print axioms borrowed_child_positions
 
 inductive MapPart where
   | key

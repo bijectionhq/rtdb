@@ -110,8 +110,9 @@ pub(super) fn needs_validity(nulls: usize) -> bool { nulls != 0 }
 
 /// A single source can lend its offsets only when its values already start at zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> rows > 0 && first == Some(0usize),
+    out == (rows > 0 && first == Some(0usize)),
 ))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.shareOffsets
 pub(super) fn share_offsets(rows: usize, first: Option<usize>) -> bool {
     rows != 0 && matches!(first, Some(0))
 }
@@ -135,6 +136,19 @@ pub(super) fn tail_index(start: usize, rows: usize) -> Option<usize> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (set == rows)))]
 // lean-link: arrow_validity = RTDB.Read.ValueColumns.sameExtent
 pub(super) fn all_valid(set: usize, rows: usize) -> bool { set == rows }
+
+/// Only a mismatched bitmap needs a population count.
+/// Its tail can be ignored precisely when the slice needs no validity bits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (mismatch is None || mismatch == Some(rows)),
+))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.exactTail
+pub(super) fn exact_tail(mismatch: Option<usize>, rows: usize) -> bool {
+    match mismatch {
+        None => true,
+        Some(ones) => all_valid(ones, rows),
+    }
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {

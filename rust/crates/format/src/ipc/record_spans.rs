@@ -290,20 +290,20 @@ fn row_offsets<O: OffsetSizeTrait>(data: &ArrayData) -> Result<(&[O], usize, usi
 fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
     if let Some(nulls) = data.nulls().filter(|nulls| step::inspect_tail(nulls.null_count(), len)) {
         let bits = nulls.inner();
-        let offset = bits.offset() + start;
-        if !span_bitmap_matches(bits.inner(), offset, len) && !step::all_valid(bits.inner().count_set_bits_offset(offset, len), len) {
-            return false;
-        }
+        let Some(offset) = step::tail_index(bits.offset(), start) else { return false; };
+        let mismatch = (!span_bitmap_matches(bits.inner(), offset, len))
+            .then(|| bits.inner().count_set_bits_offset(offset, len));
+        if !step::exact_tail(mismatch, len) { return false; }
     }
-    let offset = data.offset() + start;
+    let Some(offset) = step::tail_index(data.offset(), start) else { return false; };
     match data.data_type() {
         DataType::Boolean => data.buffers().first().is_some_and(|bits| span_bitmap_matches(bits, offset, len)),
         DataType::Struct(_) => data.child_data().iter().all(|child| exact_span_layout(child, start, len)),
         DataType::List(_) | DataType::Map(_, _) => exact_span_list::<i32>(data, start, len),
         DataType::LargeList(_) => exact_span_list::<i64>(data, start, len),
         DataType::FixedSizeList(_, width) => {
-            let width = *width as usize;
-            data.child_data().first().is_some_and(|child| exact_span_layout(child, offset * width, len * width))
+            let Some((first, rows)) = step::fixed_span(offset, len, *width as usize) else { return false; };
+            data.child_data().first().is_some_and(|child| exact_span_layout(child, first, rows))
         }
         DataType::Null | DataType::FixedSizeBinary(_) | DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary => true,
         ty => ty.primitive_width().is_some(),
@@ -356,6 +356,7 @@ mod tests {
         }
         assert!(step::valid_alignment(16).is_none());
         assert_eq!(step::tail_index(usize::MAX, 1), None);
+        assert!(!step::share_offsets(1, None));
         assert!(!step::share_offsets(0, Some(0)));
         assert!(!step::share_offsets(2, Some(1)));
         assert!(step::share_offsets(2, Some(0)));
@@ -376,6 +377,10 @@ mod tests {
         assert!(!step::inspect_tail(1, 0));
         assert!(!step::all_valid(2, 3));
         assert!(step::all_valid(2, 2));
+        assert!(step::exact_tail(None, 3));
+        assert!(step::exact_tail(Some(3), 3));
+        assert!(!step::exact_tail(Some(2), 3));
+        assert!(!step::exact_tail(Some(4), 3));
     }
 
     #[test]

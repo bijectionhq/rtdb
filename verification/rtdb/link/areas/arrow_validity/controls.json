@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_mismatched_tail_with_a_missing_row_is_lent",
+    "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "find": "mismatch is None || mismatch == Some(rows)",
+    "replace": "mismatch is None || mismatch != Some(rows)",
+    "theorem": "link_exact_tail"
+  },
+  {
+    "name": "a_borrowed_offset_starts_at_one",
+    "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "find": "rows > 0 && first == Some(0usize)",
+    "replace": "rows > 0 && first == Some(1usize)",
+    "theorem": "link_share_offsets"
+  },
+  {
     "name": "a_single_null_needs_no_validity",
     "file": "rust/crates/format/src/ipc/record_spans_step.rs",
     "find": "out == (nulls > 0)",
