@@ -2985,6 +2985,7 @@
         "rtdb_adapter_server::protocol::interests::witnesses::witnesses_step::next_deadline": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
         "rtdb_adapter_server::protocol::interests::witnesses::witnesses_step::no_live_witnesses": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
         "rtdb_adapter_server::protocol::interests::witnesses::witnesses_step::restore_times": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+        "rtdb_adapter_server::protocol::interests::witnesses::witnesses_step::root": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
         "rtdb_adapter_server::protocol::interests::witnesses::witnesses_step::whole_after": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
         "rtdb_adapter_server::protocol::lapse_step::micros_until_lapse": "rust/crates/adapter-server/src/protocol/lapse_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::awaiting_claim": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
@@ -5949,6 +5950,12 @@
           "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
           "find": "    match due {\n        None => None,\n        Some((premise, wake)) => Some(restore(premise, wake)),\n    }\n",
           "replace": "    match due {\n        None => None,\n        Some((premise, wake)) => None,\n    }\n"
+        },
+        "w22_c15_witnesses_root": {
+          "function": "rtdb_adapter_server::protocol::interests::witnesses::witnesses_step::root",
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "        Root::Exact(places)\n",
+          "replace": "        Root::Exact(selected)\n"
         },
         "w22_c15_witnesses_whole_after": {
           "function": "rtdb_adapter_server::protocol::interests::witnesses::witnesses_step::whole_after",

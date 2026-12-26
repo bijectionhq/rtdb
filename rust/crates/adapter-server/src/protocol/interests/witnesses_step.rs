@@ -6,6 +6,38 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(crate) enum Root<T> {
+    Exact(T),
+    Membership,
+    Whole,
+}
+
+/// A captured scope is authoritative even when empty. Only an uncaptured,
+/// non-membership selection needs its predicate reconstructed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(member, ()), call_requires(grows, ()),
+    ensures match rows {
+        Some(places) => out == Root::<T>::Exact(places),
+        None => (call_ensures(member, (), true) && out == Root::<T>::Membership)
+            || (call_ensures(member, (), false) && (
+                (call_ensures(grows, (), true) && out == Root::<T>::Whole)
+                || (call_ensures(grows, (), false) && out == Root::<T>::Exact(selected)))),
+    },
+))]
+pub(crate) fn root<T, M: FnOnce() -> bool, G: FnOnce() -> bool>(
+    rows: Option<T>, member: M, selected: T, grows: G,
+) -> Root<T> {
+    if let Some(places) = rows {
+        Root::Exact(places)
+    } else if member() {
+        Root::Membership
+    } else if grows() {
+        Root::Whole
+    } else {
+        Root::Exact(selected)
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn covers_all(whole: bool, named: bool) -> bool {

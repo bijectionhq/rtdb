@@ -1899,7 +1899,7 @@ rust/crates/adapter-server/src/protocol/interests/witnesses.rs	amend_watch	shell
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	candidates	shell	Combines the ids returned by to_judge and disturbed for the touches on this page.
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	include	shell	Applies the whole-table and exact-place decisions to the digest set.
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	insert	shell	Registers the roll entry and forwards table dependencies to the posting index.
-rust/crates/adapter-server/src/protocol/interests/witnesses.rs	new	shell	Indexes the footprint provided by the selection, row scope, membership and router sections.
+rust/crates/adapter-server/src/protocol/interests/witnesses.rs	new	shell	Applies witnesses_step::root to the data table and appends the footprint's section and router postings.
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	next_wake	shell	Converts the earliest scheduled wake to the node clock.
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	observed	shell	Converts the two clocks to microseconds and hands the observation to judged.
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	recheck	shell	gives back what it holds

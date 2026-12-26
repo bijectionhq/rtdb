@@ -56,23 +56,24 @@ impl WatchedWitness {
     }
 
     pub fn new(interest: WitnessInterest, keys: &LineageKeys) -> Self {
+        use witnesses_step::Root;
         let selection = interest.evidence.selection();
         let data = selection.table.table_ref();
         let footprint = interest.evidence.footprint();
         let mut dependencies = BTreeMap::<TableRef, Places>::new();
         // Always index the data definition, including a selection whose membership set is empty.
         let root = dependencies.entry(data.clone()).or_default();
-        if let Some((places, _)) = footprint.row_scope() {
-            for place in places {
-                root.include(keys, &data, Some(place));
+        match witnesses_step::root(
+            footprint.row_scope().map(|(places, _)| places), || footprint.membership().is_some(),
+            &selection.places, || selection.predicate().grows(),
+        ) {
+            Root::Exact(places) => {
+                for place in places {
+                    root.include(keys, &data, Some(place));
+                }
             }
-        } else if footprint.membership().is_none() {
-            if selection.predicate().grows() {
-                root.include(keys, &data, None);
-            }
-            for place in &selection.places {
-                root.include(keys, &data, Some(place));
-            }
+            Root::Membership => {}
+            Root::Whole => root.include(keys, &data, None),
         }
         footprint.visit_watch_places(|section, place| {
             let table = &section.table;
@@ -200,6 +201,18 @@ mod tests {
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
         let evidence = WitnessEvidence::new(cut, 0, &ReaderScope::Unrestricted, selection, footprint, Timestamp(10));
         WatchedWitness::new(WitnessInterest::new(evidence, None, false), keys)
+    }
+
+    #[test]
+    fn an_empty_captured_scope_does_not_expand_to_the_original_selection() {
+        let keys = LineageKeys::derive(&[7; 32]).unwrap();
+        for selected in [BTreeSet::new(), BTreeSet::from([b"home".to_vec()])] {
+            let scope = DerivedFootprint::rows(BTreeSet::new(), None);
+            let witness = selecting(&keys, "data", selected, scope);
+            let root = &witness.dependencies[&TableRef::new("app", "data")];
+            assert!(!root.whole);
+            assert!(root.exact.is_empty());
+        }
     }
 
     #[test]

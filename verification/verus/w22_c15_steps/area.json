@@ -25,6 +25,7 @@
     "proof::opened_step::open_request": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::expected_floors": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::agrees": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::witnesses_step::root": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
     "proof::witnesses_step::whole_after": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
     "proof::witnesses_step::exact_addition": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
     "proof::witnesses_step::change_for": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
@@ -230,6 +231,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w22_c15_witnesses_root": {
+      "defect": "Indexes the original selection in place of the captured rows.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+        "find": "        Root::Exact(places)\n",
+        "replace": "        Root::Exact(selected)\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+        "function": "root",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w22_c15_witnesses_whole_after": {
       "defect": "Forgets a prior whole-table dependency.",

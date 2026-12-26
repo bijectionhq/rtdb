@@ -2735,6 +2735,16 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("pool-feed", law, original, (mutant,))
 
+    def test_witness_registration_preserves_the_scope_and_its_source(self):
+        law = "registration passes the captured rows and original selection separately"
+        for original, mutant in (
+            ("footprint.row_scope().map(|(places, _)| places)", "None"),
+            ("|| footprint.membership().is_some()", "|| false"),
+            ("Root::Membership => {}", "Root::Membership => root.include(keys, &data, None),"),
+            ("for place in places {", "for place in &selection.places {"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_pool_feed_close_reports_unavailable(self):
         self.check_rejected_replacements(
             "pool-feed",

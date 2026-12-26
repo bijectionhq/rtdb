@@ -255,8 +255,9 @@ rust/crates/adapter-server/src/protocol/interests/posting_step.rs	rust/crates/ad
 rust/crates/adapter-server/src/protocol/interests/read_step.rs	rust/crates/adapter-server	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	interest_postings
 rust/crates/adapter-server/src/protocol/interests/recheck_step.rs	rust/crates/adapter-server	kernel+test	14	11	0	0	0	0	0	0	3	0	10	0	witness_recheck
 rust/crates/adapter-server/src/protocol/interests/witness_step.rs	rust/crates/adapter-server	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	interest_postings
-rust/crates/adapter-server/src/protocol/interests/witnesses.rs	rust/crates/adapter-server	kernel+test	22	0	0	5	0	8	0	1	8	0	0	0	-
+rust/crates/adapter-server/src/protocol/interests/witnesses.rs	rust/crates/adapter-server	kernel+test	23	0	0	5	0	0	0	9	9	0	0	0	-
 rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs	rust/crates/adapter-server	kernel+test	3	0	2	0	0	0	0	0	1	0	2	0	-
+rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs	rust/crates/adapter-server	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w22_c15_steps
 rust/crates/adapter-server/src/protocol/lapse_step.rs	rust/crates/adapter-server	kernel	1	1	0	0	0	0	0	0	0	0	1	0	place_authority
 rust/crates/adapter-server/src/protocol/lifecycle.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/mod.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	0	0	0	5	1	0	0	-
