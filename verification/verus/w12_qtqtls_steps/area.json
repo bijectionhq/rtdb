@@ -5,6 +5,7 @@
     "rust/crates/typed-memory/src/memory/deadlines.rs",
     "rust/crates/typed-memory/src/memory/pending.rs",
     "rust/crates/lang/src/functions/collection.rs",
+    "rust/crates/lang/src/context.rs",
     "rust/crates/lang/src/value_ops.rs",
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/sql/src/bind.rs",
@@ -22,6 +23,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cancellation::check_observation": "rust/crates/lang/src/context/cancellation.rs",
+    "proof::laws::either_token_stops_evaluation": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::pending_step::projected_lower": "rust/crates/typed-memory/src/memory/pending_step.rs",
     "proof::laws::parked_deadline_agrees_with_firing": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::older_mark_requires_new_preparation": "verification/verus/w12_qtqtls_steps/laws.rs",
@@ -149,6 +152,16 @@
     "proof::laws::window_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs"
   },
   "controls": {
+    "ignore_reported_cancellation": {
+      "defect": "A cancelled expression reports success.",
+      "mutate": [{"file":"rust/crates/lang/src/context/cancellation.rs","find":"    if cancelled { Err(code) } else { Ok(()) }","replace":"    if cancelled { Ok(()) } else { Ok(()) }"}],
+      "expect": [{"file":"rust/crates/lang/src/context/cancellation.rs","function":"check_observation","category":"postcondition not satisfied"}]
+    },
+    "owner_cannot_stop_expression": {
+      "defect": "A cancelled owner with an uncancelled query is ignored at the evaluator boundary.",
+      "mutate": [{"file":"verification/verus/w12_qtqtls_steps/laws.rs","find":"token_cancellation_active(query, owner)","replace":"token_cancellation_active(query, false)"}],
+      "expect": [{"file":"verification/verus/w12_qtqtls_steps/laws.rs","function":"either_token_stops_evaluation","category":"assertion failed"}]
+    },
     "project_after_undo": {
       "defect": "A parked writer projects newly due deadlines after the page was undone.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/pending_step.rs", "find": "disclosed(may_fire(terminal, undone), Some(lower))", "replace": "disclosed(may_fire(terminal, false), Some(lower))"}],

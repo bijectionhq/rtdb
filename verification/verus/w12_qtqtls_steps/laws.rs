@@ -7,6 +7,7 @@
 //! `rtdb-typed` (`maintained/fused_top_k`, `query/window`).
 
 use crate::bind_step;
+use crate::cancellation;
 use crate::catalog_step;
 use crate::collection_step;
 use crate::context_step;
@@ -19,6 +20,17 @@ use crate::window_step;
 use vstd::prelude::*;
 
 verus! {
+
+/// An owner cancellation alone must stop evaluation with the same code as query cancellation.
+fn either_token_stops_evaluation<C>(query: bool, owner: bool, code: C) -> (out: Result<(), C>)
+    ensures
+        out == if query || owner { Err(code) } else { Ok(()) },
+{
+    let observed = expression_execution_step::token_cancellation_active(query, owner);
+    let outcome = cancellation::check_observation(observed, code);
+    assert((outcome is Err) <==> (query || owner));
+    outcome
+}
 
 /// Projection agrees with a firing at the same instant, including the due instant itself.
 fn parked_deadline_agrees_with_firing(at: i64, lower: i64, terminal: bool, undone: bool) {

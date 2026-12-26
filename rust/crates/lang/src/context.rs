@@ -13,6 +13,8 @@ use rtdb_value::{
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cancellation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod statement_instant;
 pub use statement_instant::StatementInstant;
 
@@ -31,11 +33,8 @@ pub trait Cancellation: Send + Sync {
     fn is_cancelled(&self) -> bool;
 
     fn check(&self) -> Result<()> {
-        if self.is_cancelled() {
-            Err(Anomaly::from_code(crate::errors::CANCELLED, "Query execution cancelled"))
-        } else {
-            Ok(())
-        }
+        cancellation::check_observation(self.is_cancelled(), crate::errors::CANCELLED)
+            .map_err(|code| Anomaly::from_code(code, "Query execution cancelled"))
     }
 }
 
@@ -47,6 +46,25 @@ impl Cancellation for NeverCancelled {
     fn is_cancelled(&self) -> bool {
         false
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn each_evaluation_check_observes_the_port_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct CancelAfterFirst(AtomicUsize);
+    impl Cancellation for CancelAfterFirst {
+        fn is_cancelled(&self) -> bool {
+            self.0.fetch_add(1, Ordering::Relaxed) != 0
+        }
+    }
+
+    let port = CancelAfterFirst(AtomicUsize::new(0));
+    assert!(port.check().is_ok());
+    assert_eq!(port.check().unwrap_err().code, crate::errors::CANCELLED);
+    assert_eq!(port.0.load(Ordering::Relaxed), 2);
+    assert!(!NeverCancelled.is_cancelled());
+    assert!(NeverCancelled.check().is_ok());
 }
 
 /// Passive catalog-name resolution port for `regclass` and `regproc` casts (Pass I §3.4, M18, M19).

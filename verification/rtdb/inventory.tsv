@@ -4862,6 +4862,8 @@ rust/crates/lang/src/common_type.rs	operator_row	verus	keep	r-w4-query	RTDB.Quer
 rust/crates/lang/src/common_type.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
 rust/crates/lang/src/comparison_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	design	active
 rust/crates/lang/src/context.rs	session_values	verus	keep	r-w4-query	Convert the captured wall time and cut to instants for statement clock selection (session_values).	design	active
+rust/crates/lang/src/context.rs	w12_qtqtls_steps	verus	keep	r-w4-query	Pass a single cancellation observation and the evaluator refusal code to check_observation (w12_qtqtls_steps).	design	active
+rust/crates/lang/src/context/cancellation.rs	w12_qtqtls_steps	verus	keep	r-w4-query	Either cancellation token stops expression evaluation and preserves the supplied refusal code (w12_qtqtls_steps).	design	active
 rust/crates/lang/src/context/statement_instant.rs	session_values	verus	keep	r-w4-query	Preserve pinned clocks exactly and choose the later observed time or read cut to nanosecond precision (session_values).	design	active
 rust/crates/lang/src/date_shift.rs	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
 rust/crates/lang/src/date_shift.rs	w19_c15_steps	verus	keep	r-w4-query	Series use the finest precision from the endpoints and stride (w19_c15_steps)	design	active

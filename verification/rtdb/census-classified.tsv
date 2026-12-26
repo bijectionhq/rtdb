@@ -19585,10 +19585,12 @@ rust/crates/lang/src/catalog.rs	union_combinations	shell	thin function catalog w
 rust/crates/lang/src/catalog.rs	volatility	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	window	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	with_builtins	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
-rust/crates/lang/src/context.rs	check_cancelled	shell	the cancellation's check decides; open callees: check (this file)
+rust/crates/lang/src/context.rs	check	shell	Reads the cancellation port once and renders the code returned by check_observation as an anomaly.
+rust/crates/lang/src/context.rs	check_cancelled	shell	Delegates directly to the evaluation context's cancellation port.
 rust/crates/lang/src/context.rs	entropy	shell	Projects the entropy port or returns the typed NO_ENTROPY anomaly
 rust/crates/lang/src/context.rs	format_regclass	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	format_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
+rust/crates/lang/src/context.rs	is_cancelled	shell	NeverCancelled is the constant inactive port used for folding and synchronous tests, with no external state to poll.
 rust/crates/lang/src/context.rs	observed	shell	Converts WallTime through query_instant and forwards the floor to observed_instant
 rust/crates/lang/src/context.rs	reserve	shell	the budget decides
 rust/crates/lang/src/context.rs	resolve_regclass	shell	EmptyCatalogNames returns the absent catalog entry without a lookup

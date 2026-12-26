@@ -59935,6 +59935,7 @@
         "rtdb_lang::comparison_step::strict_eq_result": "rust/crates/lang/src/comparison_step.rs",
         "rtdb_lang::comparison_step::truth_column_scratch_bytes": "rust/crates/lang/src/comparison_step.rs",
         "rtdb_lang::comparison_step::truth_test_is_true_mode": "rust/crates/lang/src/comparison_step.rs",
+        "rtdb_lang::context::cancellation::check_observation": "rust/crates/lang/src/context/cancellation.rs",
         "rtdb_lang::context::statement_instant::StatementInstant::as_instant": "rust/crates/lang/src/context/statement_instant.rs",
         "rtdb_lang::context::statement_instant::StatementInstant::at_floor": "rust/crates/lang/src/context/statement_instant.rs",
         "rtdb_lang::context::statement_instant::StatementInstant::is_pinned": "rust/crates/lang/src/context/statement_instant.rs",
@@ -61052,6 +61053,12 @@
           "file": "rust/crates/lang/src/series_members.rs",
           "find": "self.len as usize",
           "replace": "0usize"
+        },
+        "expression_reverses_cancellation": {
+          "function": "rtdb_lang::context::cancellation::check_observation",
+          "file": "rust/crates/lang/src/context/cancellation.rs",
+          "find": "    if cancelled { Err(code) } else { Ok(()) }",
+          "replace": "    if !cancelled { Err(code) } else { Ok(()) }"
         },
         "statement_clock_earlier_second": {
           "function": "rtdb_lang::context::statement_instant::StatementInstant::at_floor",

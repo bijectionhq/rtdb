@@ -8,6 +8,8 @@ mod deadlines_step;
 mod pending_step;
 #[path = "../../../rust/crates/lang/src/collection_step.rs"]
 mod collection_step;
+#[path = "../../../rust/crates/lang/src/context/cancellation.rs"]
+mod cancellation;
 #[path = "../../../rust/crates/lang/src/value_ops_step.rs"]
 mod value_ops_step;
 #[path = "../../../rust/crates/lang/src/catalog_step.rs"]
