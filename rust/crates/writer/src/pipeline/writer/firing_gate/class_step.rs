@@ -51,3 +51,22 @@ pub(super) fn arm_class(classes: &[SourceClass]) -> SourceClass {
     }
     arm
 }
+
+/// Reject both missing decisions and decisions without a recorded source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (decided == recorded)))]
+pub(super) fn complete(decided: usize, recorded: usize) -> bool {
+    decided == recorded
+}
+
+/// Within a retiring arm, keep the exact source whose class calls for retirement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> class is Retire,
+        out matches Some(kept) ==> kept == source,
+))]
+pub(super) fn retired_source<T>(source: T, class: SourceClass) -> Option<T> {
+    match class {
+        SourceClass::Retire => Some(source),
+        SourceClass::Live | SourceClass::Withhold => None,
+    }
+}

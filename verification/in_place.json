@@ -71627,6 +71627,8 @@
         "rtdb_writer::pipeline::writer::duty_step::told": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
         "rtdb_writer::pipeline::writer::erase_hold::hold_step::next": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
         "rtdb_writer::pipeline::writer::firing_gate::class_step::arm_class": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+        "rtdb_writer::pipeline::writer::firing_gate::class_step::complete": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+        "rtdb_writer::pipeline::writer::firing_gate::class_step::retired_source": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::event_ordinal": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::is_change_of_place": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::is_row_of_source": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",

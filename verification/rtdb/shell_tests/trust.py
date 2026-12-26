@@ -520,7 +520,7 @@ class TrustShellTests(ShellCase):
     def test_firing_gate_rule_mutants(self):
         for law, original, mutant in (
             ("L5 one observation decides every recorded source of a gated decision",
-             "Observed::Decided { observation, classes } if classes.len() == recorded.len() => (observation, classes),",
+             "Observed::Decided { observation, classes } if class_step::complete(classes.len(), recorded.len()) => (observation, classes),",
              "Observed::Decided { observation, classes } => (observation, classes),"),
             ("L3 a busy custody read withholds before any observation",
              "return Ok(GateVerdict::Withhold(authority.withheld()));", "{}"),
@@ -532,7 +532,7 @@ class TrustShellTests(ShellCase):
             ("L3 withhold dominates retire and only an all-live prefix judges the arm",
              "SourceClass::Withhold => GateVerdict::Withhold(authority.withheld()),", "SourceClass::Withhold => GateVerdict::Live,"),
             ("L2 the retirement set is exactly the retire-class sources",
-             "(class == SourceClass::Retire).then_some(source)", "(class != SourceClass::Withhold).then_some(source)"),
+             "class_step::retired_source(source, class)", "(class != SourceClass::Withhold).then_some(source)"),
             ("drift answers the definite drift refusal and retires nothing",
              "Observed::Drift(refusal) => return Ok(GateVerdict::Drift(refusal)),",
              "Observed::Drift(_) => return Ok(GateVerdict::Withhold(authority.withheld())),"),

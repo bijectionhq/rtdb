@@ -133,7 +133,7 @@ pub async fn gate<C: Clone + Send + Sync>(
     }).collect::<Vec<_>>();
     let differs = || Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing authority decided a different set of sources");
     let (observation, classes) = match authority.decide(target, &recorded).await? {
-        Observed::Decided { observation, classes } if classes.len() == recorded.len() => (observation, classes),
+        Observed::Decided { observation, classes } if class_step::complete(classes.len(), recorded.len()) => (observation, classes),
         Observed::Decided { .. } => return Err(differs()),
         Observed::Withhold => return Ok(GateVerdict::Withhold(authority.withheld())),
         Observed::Drift(refusal) => return Ok(GateVerdict::Drift(refusal)),
@@ -152,7 +152,7 @@ pub async fn gate<C: Clone + Send + Sync>(
         SourceClass::Retire => GateVerdict::Retire {
             observation,
             retired: sources.into_iter().zip(classes)
-                .filter_map(|(source, class)| (class == SourceClass::Retire).then_some(source)).collect(),
+                .filter_map(|(source, class)| class_step::retired_source(source, class)).collect(),
         },
     })
 }
@@ -298,6 +298,8 @@ mod tests {
         assert!(matches!(run(vec![source(1, SourceEvidence::Absent)], &drifted).unwrap(), GateVerdict::Drift(refusal) if refusal == drift));
         let anomalous = Authority::answering(Err(Anomaly::from_code(Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(), "foreign")));
         assert!(run(vec![source(1, recorded(1)), source(2, SourceEvidence::Absent)], &anomalous).is_err());
+        let surplus = Authority::answering(decided(vec![SourceClass::Live, SourceClass::Retire]));
+        assert!(run(vec![source(1, recorded(1)), source(2, SourceEvidence::Masked)], &surplus).is_err());
         let short = Authority::answering(decided(vec![]));
         assert!(run(vec![source(1, recorded(1))], &short).is_err(), "every recorded source needs its own class");
     }

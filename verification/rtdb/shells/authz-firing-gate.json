@@ -13,11 +13,11 @@
         "rust/crates/writer/src/pipeline/writer/firing_gate.rs"
       ],
       "require": {
-        "L5 one observation decides every recorded source of a gated decision": "(?s)let \\(observation, classes\\) = match authority\\.decide\\(target, &recorded\\)\\.await\\? \\{\\s*Observed::Decided \\{ observation, classes \\} if classes\\.len\\(\\) == recorded\\.len\\(\\) => \\(observation, classes\\),",
+        "L5 one observation decides every recorded source of a gated decision": "(?s)let \\(observation, classes\\) = match authority\\.decide\\(target, &recorded\\)\\.await\\? \\{\\s*Observed::Decided \\{ observation, classes \\} if class_step::complete\\(classes\\.len\\(\\), recorded\\.len\\(\\)\\) => \\(observation, classes\\),",
         "L3 a busy custody read withholds before any observation": "(?s)if sources\\.iter\\(\\)\\.any\\(\\|source\\| source\\.evidence == SourceEvidence::CustodyBusy\\) \\{\\s*return Ok\\(GateVerdict::Withhold\\(authority\\.withheld\\(\\)\\)\\);",
         "L15 masked and absent sources retire and owner orders are live, decided by data": "(?s)SourceEvidence::Masked \\| SourceEvidence::Absent => SourceClass::Retire,\\s*SourceEvidence::Owner\\(_\\) => SourceClass::Live,",
         "L3 withhold dominates retire and only an all-live prefix judges the arm": "Ok\\(match arm_class\\(&classes\\) \\{\\s*SourceClass::Withhold => GateVerdict::Withhold\\(authority\\.withheld\\(\\)\\),\\s*SourceClass::Live => GateVerdict::Live,\\s*SourceClass::Retire => GateVerdict::Retire \\{\\s*observation,",
-        "L2 the retirement set is exactly the retire-class sources": "retired: sources\\.into_iter\\(\\)\\.zip\\(classes\\)\\s*\\.filter_map\\(\\|\\(source, class\\)\\| \\(class == SourceClass::Retire\\)\\.then_some\\(source\\)\\)\\.collect\\(\\),",
+        "L2 the retirement set is exactly the retire-class sources": "retired: sources\\.into_iter\\(\\)\\.zip\\(classes\\)\\s*\\.filter_map\\(\\|\\(source, class\\)\\| class_step::retired_source\\(source, class\\)\\)\\.collect\\(\\),",
         "drift answers the definite drift refusal and retires nothing": "Observed::Drift\\(refusal\\) => return Ok\\(GateVerdict::Drift\\(refusal\\)\\),"
       },
       "forbid": {}
