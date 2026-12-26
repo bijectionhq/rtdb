@@ -39,6 +39,9 @@
     "proof::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::laws::successive_observations_reopen": "verification/verus/family_member/laws.rs",
+    "proof::member_step::hit_address": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::selected_unit": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::resumes_member": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::probe_shape": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::probe_results": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::probe_basis": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -99,6 +102,21 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "family_wrong_member": {
+      "defect": "A hit for another member reuses the selected label and place.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"same_member && bytes != 0","replace":"bytes != 0"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"hit_address","category":"postcondition not satisfied"}]
+    },
+    "family_undated_hit": {
+      "defect": "A place in scope suffices without a dated unit.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"selected && unit.is_some()","replace":"selected"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"selected_unit","category":"postcondition not satisfied"}]
+    },
+    "family_malformed_position": {
+      "defect": "A malformed continuation is counted as progress.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"    !repeated && formed\n","replace":"    !repeated\n"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"resumes_member","category":"postcondition not satisfied"}]
+    },
     "release_expired_probe": {
       "defect": "A transport reply with an expired delivery cutoff exposes binding evidence.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"Some(true) => Some(reply),\n        None | Some(false) => None,","replace":"Some(_) => Some(reply),\n        None => None,"}],

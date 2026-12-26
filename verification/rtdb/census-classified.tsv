@@ -1810,6 +1810,7 @@ rust/crates/adapter-server/src/data/service/family_subjects.rs	asked_member	shel
 rust/crates/adapter-server/src/data/service/family_subjects.rs	authorized_member	shell	OwnerGrant::check decides before the target is asked for; skew_micros bounds the skew
 rust/crates/adapter-server/src/data/service/family_subjects.rs	capability	shell	gives the capability of either authority
 rust/crates/adapter-server/src/data/service/family_subjects.rs	check	shell	asks the routing for the family, the member and its pool, then the delegation and the capability, which decide
+rust/crates/adapter-server/src/data/service/family_subjects.rs	check_member_reply	shell	Projects the decoded ceiling, resumes_member position and all hit_address and selected_unit outcomes into routed with the original grants
 rust/crates/adapter-server/src/data/service/family_subjects.rs	client_member_authority	shell	gathers the claim of the client; root_agrees and admits_client decide
 rust/crates/adapter-server/src/data/service/family_subjects.rs	cutoff	shell	gives the cutoff that the page already has
 rust/crates/adapter-server/src/data/service/family_subjects.rs	delegating_actor	shell	copies the actor after the proved key is the one of the capability
@@ -1825,6 +1826,7 @@ rust/crates/adapter-server/src/data/service/family_subjects.rs	member_position	s
 rust/crates/adapter-server/src/data/service/family_subjects.rs	open	shell	unscoped_head, selects_routes and work_positive decide; each refusal keeps its own text
 rust/crates/adapter-server/src/data/service/family_subjects.rs	protected	shell	puts one fixed error and its text together; its caller has already refused; open callees: member_error (this file)
 rust/crates/adapter-server/src/data/service/family_subjects.rs	read	shell	require_hit_support decides; read_page reads
+rust/crates/adapter-server/src/data/service/family_subjects.rs	read_family_member	shell	Dispatches work and reads_at under authorized_member, checking the peer witness and reply or member_served and local authority after the read
 rust/crates/adapter-server/src/data/service/family_subjects.rs	reader_scope	shell	gives back what it holds; open callees: capability (this file), reader_scope (adapter-server/src/data/adapter.rs)
 rust/crates/adapter-server/src/data/service/family_subjects.rs	relay_witness	shell	gives the witness of the page, or its round under the cutoff
 rust/crates/adapter-server/src/data/service/family_subjects.rs	release	shell	check decides whether the grant holds; the capability bounds the release
@@ -1845,6 +1847,7 @@ rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	decode
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	descendant_reader	shell	Collects routing, capability and grant metadata and carries the probe_expiry deadline.
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	encode	shell	maps the three probe states to protobuf and uses probe_basis and write_probe_point for the shared marks and issue versions
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	probe	shell	Seals the member delegation for a single RPC and passes the delivery cutoff and untouched reply to release_probe before decode.
+rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	read_descendant_probe	shell	Dispatches the authorized probe under probe_shape, rejects_binding and reads_at, with a peer witness or member_served and a bounded local grant
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	write_visibility	shell	Projects the capability's exact write labels and reader scope into DecisionVisibility.
 rust/crates/adapter-server/src/data/service/fences.rs	enrollment_cursor	shell	Wraps both fixed-width identifiers from read_cursor in database IDs.
 rust/crates/adapter-server/src/data/service/fences.rs	enrollment_page	shell	Encodes the cut page and the enrollment key of its resume item.

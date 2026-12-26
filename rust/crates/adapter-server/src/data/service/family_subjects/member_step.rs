@@ -95,6 +95,26 @@ pub(super) fn read_phase(wire: &[u8], context: [u8; 32]) -> Option<(Phase, &[u8]
     Some((phase(stated, context, tag[0])?, payload))
 }
 
+/// Check the address before consulting the place index or decoding the binding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_member && 0 < bytes <= limit && label_matches,
+))]
+pub(super) fn hit_address(same_member: bool, bytes: usize, limit: usize, label_matches: bool) -> bool {
+    same_member && bytes != 0 && bytes <= limit && label_matches
+}
+
+/// A selected place still needs a dated binding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> selected && unit is Some))]
+pub(super) fn selected_unit<T>(selected: bool, unit: Option<T>) -> bool {
+    selected && unit.is_some()
+}
+
+/// A returned position must decode and differ from the position that was sent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !repeated && formed))]
+pub(super) fn resumes_member(repeated: bool, formed: bool) -> bool {
+    !repeated && formed
+}
+
 /// A descendant probe is tied to a parent request and names at least one binding.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> digest == 32 && bindings > 0,

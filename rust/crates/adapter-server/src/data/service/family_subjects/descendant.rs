@@ -120,14 +120,14 @@ impl FamilySubjects {
             }
             FamilyMemberTarget::Writer(WriterTarget::Local { catalog, hold }) => {
                 let attachment = self.catalog.serving(&catalog).map_err(|_| incomplete())?;
-                if attachment.placed().database_id() != member.0 { return Err(protected()); }
+                if !step::member_served(&attachment.placed().database_id(), &member.0) { return Err(protected()); }
                 attachment.placed().authorize_provisioned(authority.authority.tenant_member()).map_err(member_error)?;
                 (None, Some(attachment), MemberRead::Writer, Some(hold))
             }
             FamilyMemberTarget::Dormant { database, hold } => (Some(database), None, MemberRead::Dormant, Some(hold)),
         };
         let database = attached.as_ref().map(|attachment| attachment.placed()).or(database.as_ref()).ok_or_else(incomplete)?;
-        if database.database_id() != member.0 { return Err(protected()); }
+        if !step::member_served(&database.database_id(), &member.0) { return Err(protected()); }
         let history = routing.family_subject_history(member).map_err(member_error)?;
         let delegated = request.delegation.as_ref().map(|delegation| {
             (self, delegation, member_read::descendant_probe_digest(&request))

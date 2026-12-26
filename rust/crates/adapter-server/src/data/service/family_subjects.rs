@@ -153,15 +153,18 @@ impl Selection {
             hits: reply.hits.len(),
             next: match &reply.next {
                 None => Next::End,
-                Some(next) if position == Some(next) || member_position(next.clone()).is_err() => Next::Stuck,
-                Some(_) => Next::Further,
+                Some(next) if member_step::resumes_member(
+                    position == Some(next), member_position(next.clone()).is_ok(),
+                ) => Next::Further,
+                Some(_) => Next::Stuck,
             },
             hits_fit: reply.hits.iter().all(|hit| {
-                hit.member_database_id == reply.member_database_id
-                    && (1..=MAX_KEY_BYTES).contains(&hit.place.len())
-                    && hit.label == hit.place
-                    && self.routes.admits_place(&hit.place)
-                    && BoundUnit::from_bytes(&hit.unit).is_some()
+                member_step::hit_address(
+                    hit.member_database_id == reply.member_database_id,
+                    hit.place.len(), MAX_KEY_BYTES, hit.label == hit.place,
+                ) && member_step::selected_unit(
+                    self.routes.admits_place(&hit.place), BoundUnit::from_bytes(&hit.unit),
+                )
             }),
         };
         if !routed(judged, ceiling, reply.rows_scanned, rows, self.grant.hits() as usize) {
@@ -949,6 +952,11 @@ mod tests {
         assert!(selection.check_member_reply(&proto::FamilyMemberPageReply { ceiling: None, ..reply.clone() }, member, None, 1, None).is_err(),
             "an intake never takes a lost ceiling for the birth of the member");
         assert!(check(&proto::FamilyMemberPageReply { rows_scanned: 2, ..reply.clone() }).is_err());
+        let next = proto::FamilyMemberPosition { table: Some(0), part: Some(1), ..Default::default() };
+        let resumed = proto::FamilyMemberPageReply { next: Some(next.clone()), ..reply.clone() };
+        assert!(check(&resumed).is_ok());
+        assert!(selection.check_member_reply(&resumed, member, Some(9), 1, Some(&next)).is_err());
+        assert!(check(&proto::FamilyMemberPageReply { next: Some(Default::default()), ..reply.clone() }).is_err());
         let mut wrong_member = reply.clone();
         wrong_member.hits[0].member_database_id = to_wire(DatabaseId([8; 16]));
         assert!(check(&wrong_member).is_err());

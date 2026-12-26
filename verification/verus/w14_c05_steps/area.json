@@ -8,6 +8,7 @@
     "rust/crates/keys/src/family_head/recovery/witness/authority.rs",
     "rust/crates/unit-store/src/unit.rs",
     "rust/crates/host/src/logkeeper_logs.rs",
+    "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs",
     "rust/crates/adapter-server/src/data/service/family_subjects.rs"
   ],
   "flags": [
