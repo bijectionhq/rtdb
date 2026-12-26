@@ -47,5 +47,33 @@
     "find": "else if same_base { SuccessorStep::Write } else { SuccessorStep::Refuse }",
     "replace": "else { SuccessorStep::Write }",
     "theorem": "link_edited"
+  },
+  {
+    "name": "doubt_reports_retiring_as_definite",
+    "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+    "find": "    else if in_doubt { BaseStep::Unsettled }\n    else if retiring { BaseStep::Retiring }",
+    "replace": "    else if retiring { BaseStep::Retiring }\n    else if in_doubt { BaseStep::Unsettled }",
+    "theorem": "link_base_decision"
+  },
+  {
+    "name": "strict_closure_allows_equal_generation",
+    "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+    "find": "Some(value) => value <= floor",
+    "replace": "Some(value) => value < floor",
+    "theorem": "link_swap_closed_spec"
+  },
+  {
+    "name": "unwritten_maintenance_reads_back",
+    "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+    "find": "    swap || writes\n",
+    "replace": "    swap || !writes\n",
+    "theorem": "link_read_back_spec"
+  },
+  {
+    "name": "final_retry_still_waits",
+    "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+    "find": "ensures out == (attempt + 1 < limit)",
+    "replace": "ensures out == (attempt <= limit)",
+    "theorem": "link_wait_before_retry"
   }
 ]

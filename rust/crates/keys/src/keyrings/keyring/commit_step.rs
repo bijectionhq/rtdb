@@ -4,8 +4,8 @@
 //! either finds the change written or answers that its fate is unknown (`base_step`). Only a read of the exact bytes settles
 //! such a send, and a change that has no bytes of its own cannot be found by one (`unanswered`).
 //!
-//! `logkeeper_proto::MutationSends` keeps the doubt. The Verus area `keyring_commit` proves this file. It has no Lean
-//! counterpart.
+//! `logkeeper_proto::MutationSends` keeps the doubt. The Verus area `keyring_commit` checks the decisions against
+//! the linked rules of `RTDB.Erase.PageSuccessors`.
 
 #![allow(unexpected_cfgs)]
 
@@ -16,6 +16,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: keyring_edit
 pub(super) enum BaseStep {
     /// Apply the change to the base and send it.
     Send,
@@ -29,10 +30,50 @@ pub(super) enum BaseStep {
     Unsettled,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.baseDecision
+pub(super) open spec fn base_decision(retiring: bool, closed: bool, spent: bool, in_doubt: bool) -> BaseStep {
+    if !retiring && !closed && !spent { BaseStep::Send }
+    else if in_doubt { BaseStep::Unsettled }
+    else if retiring { BaseStep::Retiring }
+    else if closed { BaseStep::Closed }
+    else { BaseStep::Exhausted }
+}
+
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.swapClosed
+pub(super) open spec fn swap_closed_spec(generation: Option<u64>, floor: u64) -> bool {
+    match generation { None => false, Some(value) => value <= floor }
+}
+
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.mayReadBack
+pub(super) open spec fn read_back_spec(writes: bool, swap: bool) -> bool {
+    swap || writes
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == swap_closed_spec(generation, floor),
+))]
+pub(super) fn swap_closed(generation: Option<u64>, floor: u64) -> bool {
+    match generation {
+        Some(generation) => floor >= generation,
+        None => false,
+    }
+}
+
+/// The last lost comparison still supplies a base to inspect, but there is no further send to delay.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (attempt + 1 < limit)))]
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.waitBeforeRetry
+pub(super) fn wait_before_retry(attempt: u32, limit: u32) -> bool {
+    attempt < limit && attempt + 1 < limit
+}
+
 /// The step on a base. `retiring` says that it is the retirement fence, `closed` that it closed the generation of this swap,
 /// `spent` that no attempt is left, and `in_doubt` that an earlier send had no answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == base_decision(retiring, closed, spent, in_doubt),
         out is Send <==> !retiring && !closed && !spent,
         out is Unsettled <==> in_doubt && (retiring || closed || spent),
         out is Closed ==> closed,
@@ -64,7 +105,11 @@ pub(super) enum Unanswered {
 }
 
 /// `writes` says that the change made new bytes, and `swap` that it is an erase's swap, whose base the generation fixes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Unsettled <==> !writes && !swap))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Unsettled <==> !writes && !swap,
+        out is ReadBack <==> read_back_spec(writes, swap),
+))]
 pub(super) fn unanswered(writes: bool, swap: bool) -> Unanswered {
     if writes || swap { Unanswered::ReadBack } else { Unanswered::Unsettled }
 }

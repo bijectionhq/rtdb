@@ -100,7 +100,7 @@ theorem a_different_reader_reaches_the_matching_parent (scope database : Nat) (p
     (ancestors : List Nat) (different : ¬ same_scope_spec scope database) :
     nearest (fun s => if scope = s then some patch else none) (database :: scope :: ancestors) =
       some patch := by
-  rw [← link_same_scope_spec, if_neg different]
+  rw [← link_same_scope_spec, ite_eq_right different]
   exact a_local_scope_precedes_ancestors _ _ _ _ (by simp)
 
 #print axioms link_same_scope_spec
@@ -133,5 +133,34 @@ theorem link_edited (current : LeafState) (over : List RTDB.Erase.PageSuccessors
 
 #print axioms link_fresh_ordinal
 #print axioms link_edited
+
+def baseStepOf : RTDB.Erase.PageSuccessors.BaseDecision → BaseStep
+  | .send => .Send
+  | .retiring => .Retiring
+  | .closed => .Closed
+  | .exhausted => .Exhausted
+  | .unsettled => .Unsettled
+
+theorem link_base_decision (retiring closed spent inDoubt : Bool) :
+    base_decision retiring closed spent inDoubt =
+      baseStepOf (RTDB.Erase.PageSuccessors.baseDecision retiring closed spent inDoubt) := by
+  cases retiring <;> cases closed <;> cases spent <;> cases inDoubt <;> rfl
+
+theorem link_swap_closed_spec (generation : Option Nat) (floor : Nat) :
+    swap_closed_spec generation floor ↔ RTDB.Erase.PageSuccessors.swapClosed generation floor := by
+  cases generation <;> simp [swap_closed_spec, RTDB.Erase.PageSuccessors.swapClosed]
+
+theorem link_read_back_spec (writes swap : Bool) :
+    read_back_spec writes swap ↔ RTDB.Erase.PageSuccessors.mayReadBack writes swap := by
+  cases writes <;> cases swap <;> simp [read_back_spec, RTDB.Erase.PageSuccessors.mayReadBack]
+
+theorem link_wait_before_retry (attempt limit : Nat) :
+    wait_before_retry attempt limit ↔ RTDB.Erase.PageSuccessors.waitBeforeRetry attempt limit := by
+  simp [wait_before_retry, RTDB.Erase.PageSuccessors.waitBeforeRetry]
+
+#print axioms link_base_decision
+#print axioms link_swap_closed_spec
+#print axioms link_read_back_spec
+#print axioms link_wait_before_retry
 
 end RTDB.Link.keyring_edit

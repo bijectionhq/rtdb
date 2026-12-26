@@ -203,6 +203,22 @@ struct Doubt {
 }
 
 impl Doubt {
+    /// A competing primary write can close the generation even on the last allowed comparison.
+    fn check_base(&self, stored: &keyhome::StoredKey<'_>, mutation: Mutation, attempt: u32) -> Result<Option<UpdateOutcome>> {
+        let generation = match mutation {
+            Mutation::Maintenance => None,
+            Mutation::Swap(generation) => Some(generation.get()),
+        };
+        let closed = commit_step::swap_closed(generation, stored.closed_through());
+        match commit_step::base_step(stored.payload() == RETIRING, closed, attempt == RETRIES, self.sends.in_doubt()) {
+            BaseStep::Send => Ok(None),
+            BaseStep::Retiring => Err(Error::Punctured),
+            BaseStep::Closed => Ok(Some(UpdateOutcome::SwapClosed { closed_through: stored.closed_through() })),
+            BaseStep::Exhausted => Err(Error::Conflict),
+            BaseStep::Unsettled => Err(Error::Unsettled(self.reason.clone())),
+        }
+    }
+
     /// `error` as the end of the change: it says that nothing was written only while every send had an answer.
     fn keep(&self, error: Error) -> Error {
         if self.sends.in_doubt() { Error::Unsettled(self.reason.clone()) } else { error }
@@ -479,84 +495,87 @@ impl Keyrings {
         mutation: Mutation,
         mut change: impl FnMut(&mut Keyring) -> Result<()>,
     ) -> Result<UpdateOutcome> {
-        let home = self.lineages.home();
         let path = path(lineage, name);
-        let missing = || Error::NotFound(name.as_str().to_owned());
-        let mut stored = home.read(&path).await?.ok_or_else(missing)?;
+        let mut stored = self.lineages.home().read(&path).await?.ok_or_else(|| Error::NotFound(name.as_str().to_owned()))?;
         let mut doubt = Doubt::default();
         let mut attempt = 0;
         loop {
-            // The slot lock serializes local edits only. Never renew a swap when a
-            // competing primary write supplied a newer base, even after unknown delivery.
-            let closed = matches!(mutation, Mutation::Swap(generation) if generation.get() <= stored.closed_through());
-            // The final lost CAS can itself supply the closure witness.
-            match commit_step::base_step(stored.payload() == RETIRING, closed, attempt == RETRIES, doubt.sends.in_doubt()) {
-                BaseStep::Send => {}
-                BaseStep::Retiring => return Err(Error::Punctured),
-                BaseStep::Closed => return Ok(UpdateOutcome::SwapClosed { closed_through: stored.closed_through() }),
-                BaseStep::Exhausted => return Err(Error::Conflict),
-                BaseStep::Unsettled => return Err(Error::Unsettled(doubt.reason)),
-            }
-            let current = self.open(lineage, name, stored.payload()).await.map_err(|error| doubt.keep(error))?;
-            let mut next = current.clone();
-            change(&mut next).map_err(|refused| doubt.keep(refused))?;
-            let sealed = if next == current {
-                None
-            } else {
-                Some(self.seal(lineage, name, &next).await.map_err(|error| doubt.keep(error))?)
+            if let Some(done) = doubt.check_base(&stored, mutation, attempt)? { return Ok(done); }
+            let sealed = self.edited_payload(lineage, name, stored.payload(), &mut change).await.map_err(|error| doubt.keep(error))?;
+            stored = match self.send_update(&path, name, mutation, &stored, sealed.as_deref(), &mut doubt).await? {
+                ControlFlow::Break(commit) => return Ok(UpdateOutcome::Committed(commit)),
+                ControlFlow::Continue(latest) => latest,
             };
-            let expected = sealed.as_deref().unwrap_or(stored.payload());
-            let pending = doubt.sends.begin();
-            let commit = if let Some(sealed) = &sealed {
-                let replacement = match mutation {
-                    Mutation::Maintenance => Change::Replace { base: &stored, payload: sealed },
-                    Mutation::Swap(generation) => Change::ReplaceThrough {
-                        base: &stored, payload: sealed, generation: generation.get(),
-                    },
-                };
-                home.commit(&path, replacement).await
-            } else {
-                home.commit(&path, Change::Keep).await
-            };
-            let latest = match commit {
-                Ok(settled) => {
-                    let (sent, result) = acknowledged(settled.held, expected, name);
-                    pending.finish(sent);
-                    match result.map_err(|error| doubt.keep(error))? {
-                        ControlFlow::Break(commit) => return Ok(UpdateOutcome::Committed(commit)),
-                        ControlFlow::Continue(latest) => latest,
-                    }
-                }
-                Err(Error::Unsettled(message) | Error::Unavailable(message)) => {
-                    pending.finish(Sent::Unknown);
-                    doubt.reason = message;
-                    match commit_step::unanswered(sealed.is_some(), matches!(mutation, Mutation::Swap(_))) {
-                        // A lagging secondary can repeat the pre-puncture base.
-                        // A no-op registration needs a confirmed primary comparison.
-                        Unanswered::Unsettled => return Err(Error::Unsettled(doubt.reason)),
-                        Unanswered::ReadBack => {}
-                    }
-                    // Exact read-back settles the primary without inventing a second send
-                    // or attesting that the recovery region caught up.
-                    let latest = home.read(&path).await.map_err(|error| doubt.keep(error))?
-                        .ok_or_else(|| doubt.keep(missing()))?;
-                    if latest.payload() == expected {
-                        return Ok(UpdateOutcome::Committed(KeyringCommit::Behind));
-                    }
-                    latest
-                }
-                Err(error) => {
-                    pending.finish(Sent::Refused);
-                    return Err(doubt.keep(error));
-                }
-            };
-            stored = latest;
-            if attempt + 1 < RETRIES {
-                let runtime = home.runtime();
+            if commit_step::wait_before_retry(attempt, RETRIES) {
+                let runtime = self.lineages.home().runtime();
                 let delay = jitter(attempt, runtime.entropy.as_ref()).map_err(|error| doubt.keep(error))?;
                 runtime.monotonic.sleep(delay).await;
             }
             attempt += 1;
+        }
+    }
+
+    async fn edited_payload(
+        &self, lineage: LineageId, name: &KeyringName, payload: &[u8], change: &mut impl FnMut(&mut Keyring) -> Result<()>,
+    ) -> Result<Option<Vec<u8>>> {
+        let current = self.open(lineage, name, payload).await?;
+        let mut next = current.clone();
+        change(&mut next)?;
+        if next == current { return Ok(None); }
+        Ok(Some(self.seal(lineage, name, &next).await?))
+    }
+
+    async fn send_update<'a>(
+        &'a self, path: &str, name: &KeyringName, mutation: Mutation, stored: &keyhome::StoredKey<'a>,
+        sealed: Option<&[u8]>, doubt: &mut Doubt,
+    ) -> Result<Update<'a>> {
+        let (replacement, expected) = match sealed {
+            Some(sealed) => {
+                let replacement = match mutation {
+                    Mutation::Maintenance => Change::Replace { base: stored, payload: sealed },
+                    Mutation::Swap(generation) => Change::ReplaceThrough {
+                        base: stored, payload: sealed, generation: generation.get(),
+                    },
+                };
+                (replacement, sealed)
+            }
+            None => (Change::Keep, stored.payload()),
+        };
+        let pending = doubt.sends.begin();
+        match self.lineages.home().commit(path, replacement).await {
+            Ok(settled) => {
+                let (sent, result) = acknowledged(settled.held, expected, name);
+                pending.finish(sent);
+                result.map_err(|error| doubt.keep(error))
+            }
+            Err(Error::Unsettled(message) | Error::Unavailable(message)) => {
+                pending.finish(Sent::Unknown);
+                doubt.reason = message;
+                let action = commit_step::unanswered(sealed.is_some(), matches!(mutation, Mutation::Swap(_)));
+                self.resolve_update(path, name, expected, action, doubt).await
+            }
+            Err(error) => {
+                pending.finish(Sent::Refused);
+                Err(doubt.keep(error))
+            }
+        }
+    }
+
+    /// A lagging secondary can repeat an unchanged base.
+    /// Only the exact bytes of an eligible readback settle the primary, leaving the recovery region behind.
+    async fn resolve_update<'a>(
+        &'a self, path: &str, name: &KeyringName, expected: &[u8], action: Unanswered, doubt: &Doubt,
+    ) -> Result<Update<'a>> {
+        match action {
+            Unanswered::Unsettled => return Err(Error::Unsettled(doubt.reason.clone())),
+            Unanswered::ReadBack => {}
+        }
+        let latest = self.lineages.home().read(path).await.map_err(|error| doubt.keep(error))?
+            .ok_or_else(|| doubt.keep(Error::NotFound(name.as_str().to_owned())))?;
+        if latest.payload() == expected {
+            Ok(ControlFlow::Break(KeyringCommit::Behind))
+        } else {
+            Ok(ControlFlow::Continue(latest))
         }
     }
 

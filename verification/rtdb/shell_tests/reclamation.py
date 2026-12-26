@@ -1514,9 +1514,11 @@ class ReclamationShellTests(ShellCase):
     def test_a_lost_compare_cannot_restore_an_old_erase_generation(self):
         law = "each new base checks the fixed generation and submits only a guarded swap"
         for original, replacement in (
-            ("generation.get() <= stored.closed_through()", "generation.get() < stored.closed_through()"),
+            ("commit_step::swap_closed(generation, stored.closed_through())", "false"),
             ("Mutation::Swap(generation) => Change::ReplaceThrough", "Mutation::Swap(generation) => Change::Replace"),
             ("generation: generation.get(),", "generation: stored.closed_through() + 1,"),
+            ("commit_step::wait_before_retry(attempt, RETRIES)", "true"),
+            ("Unanswered::Unsettled => return Err(Error::Unsettled(doubt.reason.clone())),", "Unanswered::Unsettled => {},"),
         ):
             self.check_rejected_replacements("page-successors", law, original, (replacement,))
 

@@ -328,4 +328,60 @@ theorem collection_keeps_the_replacements_of_any_retained_object
   obtain ⟨root, current, reached⟩ := live
   exact ⟨root, current, .replacement reached link⟩
 
+inductive BaseDecision where
+  | send
+  | retiring
+  | closed
+  | exhausted
+  | unsettled
+  deriving DecidableEq
+
+/-- What the compare-and-swap loop does on a freshly read base. Once an earlier send had no answer,
+no later base is answered as a definite refusal. -/
+def baseDecision (retiring closed spent inDoubt : Bool) : BaseDecision :=
+  if !retiring && !closed && !spent then .send
+  else if inDoubt then .unsettled
+  else if retiring then .retiring
+  else if closed then .closed
+  else .exhausted
+
+/-- A swap generation at or below the keyring's closed floor is closed. -/
+def swapClosed (generation : Option Nat) (floor : Nat) : Prop :=
+  match generation with
+  | none => False
+  | some value => value ≤ floor
+
+/-- Only a write that made new bytes, or a swap whose generation fixes its base, may settle by readback. -/
+def mayReadBack (writes swap : Bool) : Prop :=
+  swap = true ∨ writes = true
+
+/-- The final lost comparison still yields a base to inspect, with no further send to delay. -/
+def waitBeforeRetry (attempt limit : Nat) : Prop :=
+  attempt + 1 < limit
+
+theorem doubt_rules_out_definite_refusal (retiring closed spent : Bool) :
+    baseDecision retiring closed spent true ≠ .retiring ∧
+      baseDecision retiring closed spent true ≠ .closed ∧
+      baseDecision retiring closed spent true ≠ .exhausted := by
+  cases retiring <;> cases closed <;> cases spent <;> decide
+
+theorem closed_swap_never_sends {generation floor : Nat} (closed : swapClosed (some generation) floor)
+    (retiring spent inDoubt : Bool) :
+    baseDecision retiring true spent inDoubt ≠ .send ∧ generation ≤ floor := by
+  refine ⟨?_, closed⟩
+  cases retiring <;> cases spent <;> cases inDoubt <;> decide
+
+theorem unwritten_maintenance_cannot_read_back : ¬ mayReadBack false false := by
+  simp [mayReadBack]
+
+theorem final_attempt_does_not_wait (limit : Nat) :
+    ¬ waitBeforeRetry limit limit ∧ ∀ attempt, waitBeforeRetry attempt limit → attempt < limit := by
+  unfold waitBeforeRetry
+  exact ⟨by omega, fun _ h => by omega⟩
+
+#print axioms doubt_rules_out_definite_refusal
+#print axioms closed_swap_never_sends
+#print axioms unwritten_maintenance_cannot_read_back
+#print axioms final_attempt_does_not_wait
+
 end RTDB.Erase.PageSuccessors

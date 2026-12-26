@@ -1,5 +1,5 @@
 // What a run of sends lets the keyring loop answer (`rtdb_keys` `Keyrings::update`).
-use crate::commit_step::{BaseStep, Unanswered, base_step, unanswered};
+use crate::commit_step::{BaseStep, Unanswered, base_step, swap_closed, unanswered, wait_before_retry};
 use vstd::prelude::*;
 
 verus! {
@@ -44,6 +44,22 @@ pub fn a_fenced_base_takes_no_send(retiring: bool, closed: bool, spent: bool, in
 pub fn an_unwritten_change_is_not_read_back() {
     let step = unanswered(false, false);
     assert(step is Unsettled);
+}
+
+/// A swap generation at or below the keyring's closed floor stops before sending, and the last attempt does not wait.
+pub fn a_closed_swap_stops_and_final_attempt_does_not_wait(
+    generation: u64, floor: u64, attempt: u32, limit: u32, retiring: bool, spent: bool, in_doubt: bool,
+) {
+    let closed = swap_closed(Some(generation), floor);
+    assert(closed <==> generation <= floor);
+    assert(!swap_closed(None, floor));
+    if closed {
+        let step = base_step(retiring, closed, spent, in_doubt);
+        assert(!(step is Send));
+    }
+    let waits = wait_before_retry(attempt, limit);
+    assert(waits ==> attempt < limit && attempt + 1 < limit);
+    assert(!wait_before_retry(limit, limit));
 }
 
 }

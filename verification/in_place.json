@@ -63030,7 +63030,9 @@
         "rtdb_keys::keyrings::ggm::path::turn": "rust/crates/keys/src/keyrings/ggm/path.rs",
         "rtdb_keys::keyrings::ggm::tiles::tiles": "rust/crates/keys/src/keyrings/ggm/tiles.rs",
         "rtdb_keys::keyrings::keyring::commit_step::base_step": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+        "rtdb_keys::keyrings::keyring::commit_step::swap_closed": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
         "rtdb_keys::keyrings::keyring::commit_step::unanswered": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+        "rtdb_keys::keyrings::keyring::commit_step::wait_before_retry": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
         "rtdb_keys::keyrings::keyring::format::format_step::format_bytes": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
         "rtdb_keys::keyrings::keyring::format::format_step::leaf_layout": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
         "rtdb_keys::keyrings::keyring::format::format_step::read_format": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
@@ -64725,6 +64727,18 @@
           "file": "rust/crates/keys/src/keyrings/ring_step.rs",
           "find": "else { Landed::Other(latest) }",
           "replace": "else { Landed::Missing }"
+        },
+        "swap_closed_spares_equal_generation": {
+          "function": "rtdb_keys::keyrings::keyring::commit_step::swap_closed",
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "Some(generation) => floor >= generation,",
+          "replace": "Some(generation) => floor > generation,"
+        },
+        "retry_waits_after_final_attempt": {
+          "function": "rtdb_keys::keyrings::keyring::commit_step::wait_before_retry",
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "attempt < limit && attempt + 1 < limit",
+          "replace": "attempt < limit"
         },
         "witness_fails_to_replay": {
           "function": "rtdb_keys::family_head::recovery::witness_step::replay_mark",

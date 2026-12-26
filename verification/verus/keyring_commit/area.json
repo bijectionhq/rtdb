@@ -7,8 +7,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::commit_step::swap_closed": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+    "proof::commit_step::wait_before_retry": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
     "proof::commit_step::base_step": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
     "proof::commit_step::unanswered": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+    "proof::laws::a_closed_swap_stops_and_final_attempt_does_not_wait": "verification/verus/keyring_commit/laws.rs",
     "proof::laws::an_unanswered_send_is_never_refused": "verification/verus/keyring_commit/laws.rs",
     "proof::laws::a_spent_loop_sends_nothing": "verification/verus/keyring_commit/laws.rs",
     "proof::laws::a_fenced_base_takes_no_send": "verification/verus/keyring_commit/laws.rs",
@@ -37,8 +40,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
-          "find": "if !retiring && !closed && !spent {",
-          "replace": "if !retiring && !spent {"
+          "find": "    if !retiring && !closed && !spent {\n        BaseStep::Send",
+          "replace": "    if !retiring && !spent {\n        BaseStep::Send"
         }
       ],
       "expect": [
@@ -62,6 +65,40 @@
         {
           "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
           "function": "unanswered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_generation_is_not_closed": {
+      "defect": "A swap generation equal to the closed floor is treated as still open.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "Some(generation) => floor >= generation,",
+          "replace": "Some(generation) => floor > generation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "function": "swap_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "final_attempt_still_waits": {
+      "defect": "The last comparison waits even though no further send follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "attempt < limit && attempt + 1 < limit",
+          "replace": "attempt < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "function": "wait_before_retry",
           "category": "postcondition not satisfied"
         }
       ]
