@@ -1564,7 +1564,6 @@ rust/crates/adapter-server/src/ingress/family.rs	require_client_member	shell	pro
 rust/crates/adapter-server/src/ingress/family.rs	unavailable	shell	encodes the incomplete family exchange anomaly as a not-applied status
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/change_feed.rs	change_feed_bytes_refusal	shell	encodes the change feed budget dimension as an overloaded refusal
-rust/crates/adapter-server/src/protocol/change_feed.rs	change_feed_memory	shell	opens the fixed change feed sub-budget on the call memory
 rust/crates/adapter-server/src/protocol/change_feed.rs	changes_read_refusal	shell	passes cover presence and the registry count to has_read_evidence and maps encoding failures through reason_for_anomaly
 rust/crates/adapter-server/src/protocol/change_feed.rs	feed_item_bytes_refusal	shell	encodes the supplied byte ceiling and the exact offending item position as a page limit refusal
 rust/crates/adapter-server/src/protocol/change_feed.rs	feed_read_refusal	shell	passes the refusal with its read dependencies to ends_feed for pin settlement
