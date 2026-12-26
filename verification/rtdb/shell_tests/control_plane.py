@@ -4345,9 +4345,13 @@ class ControlPlaneShellTests(ShellCase):
             ("inherited-restore", "rewind uses the committed annex or the authenticated inherited floor",
              "let inherited = meta.inherited_birth_version().map(|version| version.0);", "let inherited = Some(cut.cut.basis.version().0);"),
             ("restore-scales", "a fork restore's proof agrees with the exact inherited version in the fold",
-             "meta.inherited_birth_version() == Some(version)", "meta.birth_edge().is_some_and(|edge| version.0 <= edge.through.0)"),
+             "meta.inherited_birth_version().map(|at| at.0)", "meta.birth_edge().map(|edge| edge.through.0)"),
+            ("restore-scales", "a fork restore's proof agrees with the exact inherited version in the fold",
+             "RestoreCutProof::ForkBirth(_) => basis::Basis::ForkBirth", "RestoreCutProof::ForkBirth(_) => basis::Basis::Local"),
             ("restore-scales", "a declared-loss restore proof is restricted to its successor and birth basis",
-             "version == meta.inherited_birth_version().unwrap_or(line_start)", "version.0 == meta.birth_edge().map_or(line_start.0, |edge| edge.through.0)"),
+             "basis::agrees(evidence, meta.succeeds_loss().is_some(),", "basis::agrees(evidence, true,"),
+            ("restore-scales", "a declared-loss restore proof is restricted to its successor and birth basis",
+             "line_start.0, version.0)", "version.0, version.0)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

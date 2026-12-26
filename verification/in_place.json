@@ -60539,6 +60539,7 @@
         "rtdb_tx::replay::visit::Visited::next": "rust/crates/tx/src/replay/visit.rs",
         "rtdb_tx::replay::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
         "rtdb_tx::replay::visit::Visited::replayed": "rust/crates/tx/src/replay/visit.rs",
+        "rtdb_tx::restore_proof::basis::agrees": "rust/crates/tx/src/restore_proof/basis.rs",
         "rtdb_tx::system_time::assign": "rust/crates/tx/src/system_time.rs",
         "rtdb_tx::system_time::earliest": "rust/crates/tx/src/system_time.rs",
         "rtdb_tx::system_time::finish_assignment": "rust/crates/tx/src/system_time.rs",
@@ -61554,6 +61555,12 @@
           "file": "rust/crates/tx/src/replay/visit.rs",
           "find": "        if image < start {\n            return None;\n        }",
           "replace": "        if false && image < start {\n            return None;\n        }"
+        },
+        "restore_basis_loss_ignores_ancestor": {
+          "function": "rtdb_tx::restore_proof::basis::agrees",
+          "file": "rust/crates/tx/src/restore_proof/basis.rs",
+          "find": "cut == inherited.unwrap_or(start)",
+          "replace": "cut == start"
         },
         "state_step_adapter_head_rebind_eligible_breaks_postcondition": {
           "function": "rtdb_tx::transact::state_step::adapter_head_rebind_eligible",

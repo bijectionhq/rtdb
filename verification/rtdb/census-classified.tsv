@@ -26353,6 +26353,7 @@ rust/crates/tx/src/replay.rs	verify_branch_prefix	shell	thin orchestration shell
 rust/crates/tx/src/replay.rs	verify_unchanged_head	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/request.rs	held_copies_admission	shell	encodes its arguments, each in its own field
 rust/crates/tx/src/resolution.rs	fingerprint	shell	passes its operations and options to intent_fingerprint; open callees: intent_fingerprint (this file)
+rust/crates/tx/src/restore_proof.rs	matches_folded_basis	shell	Projects the proof kind and folded ancestry into basis::agrees. Replay separately calls authenticates_restore for the evidence.
 rust/crates/tx/src/time_window.rs	check_not_before	shell	asks opening_wait about the two times
 rust/crates/tx/src/time_window.rs	erase_by	shell	Maps an absent legal_erase_by_bound to ERASE_BY_UNARMED without saturating the deadline.
 rust/crates/tx/src/time_window.rs	erase_stamp	shell	Requires a keeper ceiling, passes the Logkeeper stamp to opening::agrees and routes opening_wait to ERASE_STAMP_PENDING under witnessed-assignment.

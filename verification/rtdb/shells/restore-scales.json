@@ -114,8 +114,8 @@
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {
-        "a fork restore's proof agrees with the exact inherited version in the fold": "RestoreCutProof::ForkBirth\\(_\\) => meta\\.succeeds_loss\\(\\)\\.is_none\\(\\)\\s+&& meta\\.inherited_birth_version\\(\\) == Some\\(version\\),",
-        "a declared-loss restore proof is restricted to its successor and birth basis": "RestoreCutProof::DeclaredLoss => meta\\.succeeds_loss\\(\\)\\.is_some\\(\\)\\s+&& version == meta\\.inherited_birth_version\\(\\)\\.unwrap_or\\(line_start\\),\\s+_ => true,"
+        "a fork restore's proof agrees with the exact inherited version in the fold": "let evidence = match proof \\{\\s*RestoreCutProof::Genesis \\| RestoreCutProof::Exact\\(_\\) => basis::Basis::Local,\\s*RestoreCutProof::ForkBirth\\(_\\) => basis::Basis::ForkBirth,\\s*RestoreCutProof::DeclaredLoss => basis::Basis::DeclaredLoss,\\s*\\};\\s*basis::agrees\\(evidence, meta\\.succeeds_loss\\(\\)\\.is_some\\(\\), meta\\.inherited_birth_version\\(\\)\\.map\\(\\|at\\| at\\.0\\), line_start\\.0, version\\.0\\)\\s*\\}",
+        "a declared-loss restore proof is restricted to its successor and birth basis": "RestoreCutProof::DeclaredLoss => basis::Basis::DeclaredLoss,\\s*\\};\\s*basis::agrees\\(evidence, meta\\.succeeds_loss\\(\\)\\.is_some\\(\\), meta\\.inherited_birth_version\\(\\)\\.map\\(\\|at\\| at\\.0\\), line_start\\.0, version\\.0\\)\\s*\\}"
       }
     },
     {

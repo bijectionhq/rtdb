@@ -1,5 +1,5 @@
 {
-  "summary": "Which record says how far back a database can be restored. A database that was born of another or succeeds a lost one is never told that it has no floor, and a birth record gives one only if it names this database and the version that the database was opened at. That the record is authentic stays with the callers.",
+  "summary": "Which record says how far back a database can be restored. A database that was born of another or succeeds a lost one is never told that it has no floor, and a birth record gives one only if it names this database and the version that the database was opened at. Replay binds a fork or a loss successor to that inherited version. A loss successor with no ancestor takes the certified start of its own log. Record authentication stays with the callers.",
   "flags": [
     "--edition",
     "2024",
@@ -8,9 +8,13 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/restore.rs"
+    "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/tx/src/restore_proof.rs"
   ],
   "required_functions": {
+    "proof::basis::agrees": "rust/crates/tx/src/restore_proof/basis.rs",
+    "proof::laws::fork_floor_agrees_with_replay": "verification/verus/restore_floor/laws.rs",
+    "proof::laws::inherited_loss_agrees_with_replay": "verification/verus/restore_floor/laws.rs",
     "proof::floor_step::source": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
     "proof::floor_step::birth_floor": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
     "proof::laws::an_inherited_history_has_a_floor": "verification/verus/restore_floor/laws.rs",
@@ -20,6 +24,74 @@
     "proof::laws::a_loss_floor_is_the_surviving_cut": "verification/verus/restore_floor/laws.rs"
   },
   "controls": {
+    "a_loss_successor_uses_a_fork_proof": {
+      "defect": "A loss successor can substitute a fork birth for a declaration of loss at the same inherited cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/basis.rs",
+          "find": "!after_loss && matches!(inherited,",
+          "replace": "matches!(inherited,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/basis.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_declared_loss_discards_the_inherited_cut": {
+      "defect": "Replay accepts the start of the replacement log even when an ancestor fixes a different cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/basis.rs",
+          "find": "cut == inherited.unwrap_or(start)",
+          "replace": "cut == start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/basis.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_is_compared_to_the_start_of_its_log": {
+      "defect": "The writer takes the start of the new line for the inherited version against which replay checks the fork.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "find": "birth_floor(true, inherited, cut)",
+          "replace": "birth_floor(true, Some(start), cut)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "function": "fork_floor_agrees_with_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_successor_loses_its_ancestor_on_replay": {
+      "defect": "The writer restores the inherited version but replay sees only the log start.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "find": "agrees(Basis::DeclaredLoss, true, Some(at), start, cut)",
+          "replace": "agrees(Basis::DeclaredLoss, true, None, start, cut)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "function": "inherited_loss_agrees_with_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_fork_reaches_back_for_ever": {
       "defect": "A fork is told that nothing left its history, so a restore below its birth is let through.",
       "mutate": [

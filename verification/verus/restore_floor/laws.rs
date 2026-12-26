@@ -1,9 +1,29 @@
 //! Below what no restore goes.
 
-use crate::floor_step::{FloorSource, LossBirth, LossRoot, loss_floor, source};
+use crate::basis::{Basis, agrees};
+use crate::floor_step::{FloorSource, LossBirth, LossRoot, birth_floor, loss_floor, source};
 use vstd::prelude::*;
 
 verus! {
+
+/// An authenticated fork birth agrees with replay exactly where the writer can take that floor.
+fn fork_floor_agrees_with_replay(inherited: Option<u64>, start: u64, cut: u64) -> (out: bool)
+    ensures out,
+{
+    let floor = birth_floor(true, inherited, cut);
+    agrees(Basis::ForkBirth, false, inherited, start, cut) == floor.is_some()
+        && !agrees(Basis::DeclaredLoss, false, inherited, start, cut)
+}
+
+/// The inherited cut of a loss successor outranks its own log start, even when the two differ.
+fn inherited_loss_agrees_with_replay(at: u64, start: u64, cut: u64) -> (out: bool)
+    ensures out,
+{
+    let birth = LossBirth { own: true, succeeds: true, cut: Some(cut) };
+    let floor = loss_floor(birth, LossRoot::Inherited(Some(at)));
+    agrees(Basis::DeclaredLoss, true, Some(at), start, cut) == floor.is_some()
+        && !agrees(Basis::ForkBirth, true, Some(at), start, cut)
+}
 
 /// LAW: a history that began on another one always has somebody who tells its floor: the head or a birth record.
 fn an_inherited_history_has_a_floor(raised: u64, succeeds_loss: bool, born: bool, unwoken: bool) -> (out: FloorSource)

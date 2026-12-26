@@ -5618,6 +5618,8 @@ rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	retire	r-w4-
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/restore_proof.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active
+rust/crates/tx/src/restore_proof.rs	restore_floor	verus	keep	r-w1-core	Replay checks the folded ancestry against the restore proof (restore_floor)	design	active
+rust/crates/tx/src/restore_proof/basis.rs	restore_floor	verus	keep	r-w1-core	Replay agrees with the inherited version or the successor's own certified log start (restore_floor)	design	active
 rust/crates/tx/src/system_time.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the assignment of system times after the last commit	inferred	active
 rust/crates/tx/src/system_time.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time signed clock code, observation and successful predecessor (earliest, predecessor, assign)	design	active
