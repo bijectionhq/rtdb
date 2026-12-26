@@ -21,6 +21,15 @@
     "proof::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::laws::successive_observations_reopen": "verification/verus/family_member/laws.rs",
+    "proof::member_step::probe_shape": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::probe_results": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::probe_basis": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::write_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::read_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::laws::point_round_trip": "verification/verus/family_member/laws.rs",
+    "proof::laws::canonical_point": "verification/verus/family_member/laws.rs",
+    "proof::laws::every_probe_answers": "verification/verus/family_member/laws.rs",
+    "proof::laws::shared_mark": "verification/verus/family_member/laws.rs",
     "proof::member_step::stands": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::admits_client": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::admits_delegate": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -87,6 +96,71 @@
       "defect": "The last head still at the floor is dropped.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "    position < floor\n}", "replace": "    position <= floor\n}"}],
       "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "retired_head", "category": "postcondition not satisfied"}]
+    },
+    "probe_long_digest": {
+      "defect": "A parent digest with trailing bytes is accepted.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "find": "digest == 32 && bindings != 0",
+        "replace": "digest >= 32 && bindings != 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "function": "probe_shape",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "probe_short_batch": {
+      "defect": "A missing answer is silently dropped by zip.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "find": "if results.len() == asked { Some(results) }",
+        "replace": "if results.len() <= asked { Some(results) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "function": "probe_results",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "probe_replaces_basis": {
+      "defect": "A later live binding overwrites a different basis.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "find": "Some(false) => None,",
+        "replace": "Some(false) => Some(observed),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "function": "probe_basis",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "probe_drops_zero": {
+      "defect": "A present zero is omitted from a unit or issuer point.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "find": "    (identity, Some(version))\n}",
+        "replace": "    (identity, if version == 0 { None } else { Some(version) })\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "function": "write_probe_point",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "probe_missing_version": {
+      "defect": "A missing version is read as zero.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "find": "(None, _) | (_, None) => None,",
+        "replace": "(Some(id), None) => Some((id, 0)),\n        (None, _) => None,"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "function": "read_probe_point",
+        "category": "postcondition not satisfied"
+      }]
     },
     "two_authorities_stand": {
       "defect": "A request with a delegation and a routed client stands on the delegation.",

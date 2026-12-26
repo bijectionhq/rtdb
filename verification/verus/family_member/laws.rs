@@ -2,6 +2,7 @@ use vstd::prelude::*;
 
 use crate::member_step::{admits_client, admits_delegate, completes, cursor_fits, reads_at, stands, work, ActorKey, ClientClaim, Seat};
 use crate::member_reply::{answers, routed, Reply};
+use crate::member_step::{probe_basis, probe_results, probe_shape, read_probe_point, write_probe_point};
 
 verus! {
 
@@ -36,6 +37,45 @@ fn successive_observations_reopen(epoch: u64, prior: u64, first: u64, second: u6
                 assert(combined);
             }
         }
+    }
+}
+
+/// M59 over a parsed identity and its version field, for both live units and issuer marks.
+pub(crate) fn point_round_trip<T>(identity: T, version: u64) -> (out: Option<(T, u64)>)
+    ensures out == Some((identity, version)),
+{
+    let (id, field) = write_probe_point(identity, version);
+    read_probe_point(Some(id), field)
+}
+
+/// Missing identities and absent versions have no canonical representation.
+pub(crate) fn canonical_point<T>(identity: Option<T>, field: Option<u64>) {
+    if let Some((id, at)) = read_probe_point(identity, field) {
+        let written = write_probe_point(id, at);
+        assert(identity == Some(written.0) && field == written.1);
+    } else {
+        assert(identity is None || field is None);
+    }
+}
+
+/// An admitted batch cannot lose a binding to a short or long zip.
+pub(crate) fn every_probe_answers<T>(digest: usize, asked: usize, results: Vec<T>) {
+    if probe_shape(digest, asked) {
+        if let Some(batch) = probe_results(results, asked) {
+            assert(digest == 32 && asked > 0 && asked == batch@.len() && batch@ == results@);
+        } else {
+            assert(results@.len() != asked);
+        }
+    }
+}
+
+/// A change in the version of an issuer cannot be hidden behind one shared mark.
+pub(crate) fn shared_mark(first: u64, next: u64) {
+    let start = probe_basis(None, first);
+    assert(start == Some(first));
+    if let Some(previous) = start {
+        let merged = probe_basis(Some(previous == next), next);
+        assert(merged == if first == next { Some(first) } else { None });
     }
 }
 

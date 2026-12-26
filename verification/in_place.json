@@ -2547,6 +2547,11 @@
         "rtdb_adapter_server::data::service::family_subjects::member_step::phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::position_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::probe_basis": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::probe_results": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::probe_shape": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::read_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::write_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::reads_at": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::stands": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::work": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -3343,6 +3348,36 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "    !sealed && predecessor == at && same_database",
           "replace": "    !sealed && predecessor == at"
+        },
+        "probe_long_digest": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::probe_shape",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "digest == 32 && bindings != 0",
+          "replace": "digest >= 32 && bindings != 0"
+        },
+        "probe_short_batch": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::probe_results",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if results.len() == asked { Some(results) }",
+          "replace": "if results.len() <= asked { Some(results) }"
+        },
+        "probe_replaces_basis": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::probe_basis",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "Some(false) => None,",
+          "replace": "Some(false) => Some(observed),"
+        },
+        "probe_drops_zero": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::write_probe_point",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "    (identity, Some(version))\n}",
+          "replace": "    (identity, if version == 0 { None } else { Some(version) })\n}"
+        },
+        "probe_missing_version": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::read_probe_point",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "(None, _) | (_, None) => None,",
+          "replace": "(Some(id), None) => Some((id, 0)),\n        (None, _) => None,"
         },
         "truncated_coordinates": {
           "function": "rtdb_adapter_server::data::service::family_subjects::member_step::coordinate_span",

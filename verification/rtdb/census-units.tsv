@@ -4,7 +4,7 @@ bench/filesystem-observer	out-of-scope	98	0	0	0	0	0	0	0	98	0	-	0	-	0
 lang/rust	test	9	0	0	0	0	0	0	0	9	0	-	0	-	0
 rust/crates/acceptance	out-of-scope	160	0	0	0	0	0	0	0	160	0	-	0	-	0
 rust/crates/adapter-api	kernel	1652	321	6	34	0	185	4	771	278	53	27.33	327	24.75	0
-rust/crates/adapter-server	kernel	3780	553	9	104	0	257	26	1403	1230	198	28.32	561	23.85	0
+rust/crates/adapter-server	kernel	3786	558	9	104	0	256	26	1404	1231	198	28.47	566	24.01	0
 rust/crates/analytical-client	kernel	74	17	1	0	0	1	0	17	26	12	50.00	18	50.00	0
 rust/crates/auth	kernel	426	58	0	25	0	3	2	191	123	24	29.75	58	20.79	0
 rust/crates/azure	out-of-scope	124	0	0	0	0	0	0	0	124	0	-	0	-	0

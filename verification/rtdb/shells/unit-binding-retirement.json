@@ -61,7 +61,7 @@
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
-        "AD1 descendant Live requires the exact dated binding unit": "let unit = BoundUnit::from_bytes\\(&live\\.unit\\)\\.filter\\(\\|unit\\| \\*unit == binding\\.intent\\.unit\\(\\)\\)\\.ok_or_else\\(incomplete\\)\\?;"
+        "AD1 descendant Live requires the exact dated binding unit": "let unit = BoundUnit::from_bytes\\(&live\\.unit\\)\\.filter\\(\\|unit\\| \\*unit == binding\\.intent\\.unit\\(\\)\\);\\s*let \\(unit, issued\\) = read_probe_point\\(unit, live\\.issued\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*DescendantBindingProbe::Live \\{ unit, issued: Version\\(issued\\), basis: basis\\.clone\\(\\) \\}"
       }
     },
     {

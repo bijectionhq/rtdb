@@ -9,6 +9,7 @@ use rtdb_typed::erase::binding::{BindingRef, BoundUnit, DescendantBindingProbe, 
 use rtdb_value::{coord::Version, error::UnsupportedKind, labels::{DecisionVisibility, WriteLabels}};
 
 use super::*;
+use super::member_step::{probe_basis, probe_results, probe_shape, read_probe_point, write_probe_point};
 use proto::binding_probe_result::{Live, State};
 
 struct MemberProbe {
@@ -72,7 +73,7 @@ impl FamilySubjects {
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<MemberPage<proto::DescendantBindingProbeReply>, Status> {
         let routing = self.routing().ok_or_else(incomplete)?;
-        if request.parent_request_digest.len() != 32 || request.bindings.is_empty() {
+        if !probe_shape(request.parent_request_digest.len(), request.bindings.len()) {
             return Err(protected());
         }
         let digest = member_read::descendant_probe_digest(&request);
@@ -170,17 +171,19 @@ fn encode(results: Vec<DescendantBindingProbe>) -> Result<proto::DescendantBindi
     let bindings = results.into_iter().map(|result| {
         let state = match result {
             DescendantBindingProbe::Live { unit, issued, basis: observed } => {
-                if basis.as_ref().is_some_and(|basis| basis != &observed) { return Err(incomplete()); }
-                basis = Some(observed);
-                State::Live(Live { unit: unit.bytes().into(), issued: Some(issued.0) })
+                let agrees = basis.as_ref().map(|prior| prior == &observed);
+                basis = Some(probe_basis(agrees, observed).ok_or_else(incomplete)?);
+                let (unit, issued) = write_probe_point(unit, issued.0);
+                State::Live(Live { unit: unit.bytes().into(), issued })
             }
             DescendantBindingProbe::Freezing => State::Freezing(proto::Empty {}),
             DescendantBindingProbe::NotLive => State::NotLive(proto::Empty {}),
         };
         Ok(proto::BindingProbeResult { state: Some(state) })
-    }).collect::<Result<_, _>>()?;
-    let basis = basis.unwrap_or_default().into_iter().map(|(issuer, through)| proto::BindingProbeMark {
-        issuer: Bytes::copy_from_slice(&issuer.0), through: Some(through.0),
+    }).collect::<Result<_, Status>>()?;
+    let basis = basis.unwrap_or_default().into_iter().map(|(issuer, through)| {
+        let (issuer, through) = write_probe_point(issuer, through.0);
+        proto::BindingProbeMark { issuer: Bytes::copy_from_slice(&issuer.0), through }
     }).collect();
     Ok(proto::DescendantBindingProbeReply { bindings, basis })
 }
@@ -188,17 +191,18 @@ fn encode(results: Vec<DescendantBindingProbe>) -> Result<proto::DescendantBindi
 fn decode(
     reply: proto::DescendantBindingProbeReply, bindings: &[BindingRef],
 ) -> Result<Vec<DescendantBindingProbe>, Status> {
-    if reply.bindings.len() != bindings.len() { return Err(incomplete()); }
+    let results = probe_results(reply.bindings, bindings.len()).ok_or_else(incomplete)?;
     let mut basis = BTreeMap::new();
     for mark in reply.basis {
-        let issuer = DatabaseId::from_slice(&mark.issuer).ok_or_else(incomplete)?;
-        if basis.insert(issuer, Version(mark.through.ok_or_else(incomplete)?)).is_some() { return Err(incomplete()); }
+        let (issuer, through) = read_probe_point(DatabaseId::from_slice(&mark.issuer), mark.through).ok_or_else(incomplete)?;
+        if basis.insert(issuer, Version(through)).is_some() { return Err(incomplete()); }
     }
-    reply.bindings.into_iter().zip(bindings).map(|(result, binding)| {
+    results.into_iter().zip(bindings).map(|(result, binding)| {
         Ok(match result.state.ok_or_else(incomplete)? {
             State::Live(live) => {
-                let unit = BoundUnit::from_bytes(&live.unit).filter(|unit| *unit == binding.intent.unit()).ok_or_else(incomplete)?;
-                DescendantBindingProbe::Live { unit, issued: Version(live.issued.ok_or_else(incomplete)?), basis: basis.clone() }
+                let unit = BoundUnit::from_bytes(&live.unit).filter(|unit| *unit == binding.intent.unit());
+                let (unit, issued) = read_probe_point(unit, live.issued).ok_or_else(incomplete)?;
+                DescendantBindingProbe::Live { unit, issued: Version(issued), basis: basis.clone() }
             }
             State::Freezing(_) => DescendantBindingProbe::Freezing,
             State::NotLive(_) => DescendantBindingProbe::NotLive,
@@ -242,6 +246,26 @@ mod tests {
         let refused = super::super::member_error(Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, "Another policy"));
         assert_eq!(anomaly(refused).code, rtdb_log::errors::REPLICATION_DIFFERS);
         assert_eq!(anomaly(incomplete()).code, rtdb_writer::errors::INCOMPLETE);
+    }
+
+    #[test]
+    fn a_probe_keeps_zero_versions_and_refuses_missing_marks_or_disagreeing_bases() {
+        let issuer = DatabaseId([3; 16]);
+        let descendant = DatabaseId([4; 16]);
+        let unit = BoundUnit::new_dated(1, 0, [5; 10]).unwrap();
+        let binding = BindingRef { place: vec![1], subject: [2; 32], intent: BindingIntent::Adopt { unit, descendant } };
+        let live = |through| DescendantBindingProbe::Live { unit, issued: Version(0), basis: [(issuer, Version(through))].into() };
+        assert!(encode(vec![live(0), live(1)]).is_err());
+        let mut reply = encode(vec![live(0)]).unwrap();
+        let asked = std::slice::from_ref(&binding);
+        assert_eq!(decode(reply.clone(), asked).unwrap(), vec![live(0)]);
+        assert!(decode(reply.clone(), &[]).is_err());
+        let mut unmarked = reply.clone();
+        unmarked.basis[0].through = None;
+        assert!(decode(unmarked, asked).is_err());
+        let Some(State::Live(point)) = reply.bindings[0].state.as_mut() else { unreachable!() };
+        point.issued = None;
+        assert!(decode(reply, asked).is_err());
     }
 
     #[test]

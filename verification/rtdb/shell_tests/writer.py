@@ -718,6 +718,8 @@ class WriterShellTests(ShellCase):
              "attach.unit.as_deref().and_then(BoundUnit::from_bytes)", "BoundUnit::new_dated(0, 0, [0; 10])"),
             ("AD1 descendant Live requires the exact dated binding unit",
              "BoundUnit::from_bytes(&live.unit)", "Some(binding.intent.unit())"),
+            ("AD1 descendant Live requires the exact dated binding unit",
+             "read_probe_point(unit, live.issued)", "read_probe_point(unit, Some(0))"),
             ("AD1 a stale proposal refuses before the carrier reads binding state",
              "&& !binding_time.admits_proposal(unit)", "&& false"),
             ("AD1 ordered binding disclosure requires every selected write label",
