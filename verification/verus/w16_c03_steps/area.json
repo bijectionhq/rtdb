@@ -21,6 +21,7 @@
   "required_functions": {
     "proof::net_step::write_prefix": "rust/crates/net/src/net_step.rs",
     "proof::laws::partial_write_reassembles": "verification/verus/w16_c03_steps/laws.rs",
+    "proof::laws::successive_short_transfers": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::nonempty_store": "rust/crates/net/src/net_step.rs",
     "proof::laws::clients_use_the_imported_store": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::chain_policy": "rust/crates/net/src/net_step.rs",
@@ -78,6 +79,11 @@
     "proof::laws::io_requires_a_live_sample_and_pending_timer": "verification/verus/w16_c03_steps/laws.rs"
   },
   "controls": {
+    "second_short_offer_discards_tail": {
+      "defect": "The second retry skips bytes the transport was offered but did not consume.",
+      "mutate": [{"file":"verification/verus/w16_c03_steps/laws.rs","find":"let tail = rest.split_at(second).1;","replace":"let tail = rest.split_at(again.len()).1;"}],
+      "expect": [{"file":"verification/verus/w16_c03_steps/laws.rs","function":"successive_short_transfers","category":"assertion failed"}]
+    },
     "host_port_lost_before_resolution": {
       "defect": "The check substitutes a default for the parsed port and admits port zero.",
       "mutate": [{"file":"verification/verus/w16_c03_steps/laws.rs","find":"let accepted = net_step::names_endpoint(port, host, blank);","replace":"let accepted = net_step::names_endpoint(1, host, blank);"}],

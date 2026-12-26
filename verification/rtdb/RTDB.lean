@@ -270,6 +270,7 @@ import RTDB.Trust.ReactionFiring
 import RTDB.Trust.ReceiptScope
 import RTDB.Trust.RecordedPermit
 import RTDB.Trust.RootStaleness
+import RTDB.Trust.StreamTransfer
 import RTDB.Trust.WirePermit
 import RTDB.Transaction.ClaimPair
 import RTDB.Transaction.SeriesInstant

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "zero_room_on_last_byte",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "if len > 1 { Some((len / 2) as nat)",
+    "replace": "if len > 0 { Some((len / 2) as nat)",
+    "theorem": "link_short_part_spec"
+  },
+  {
+    "name": "short_write_loses_last_byte",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "Some(width) => frame.take(width as int),",
+    "replace": "Some(width) => frame.take(0),",
+    "theorem": "link_write_prefix_spec"
+  },
+  {
+    "name": "short_write_offers_suffix",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "Some(width) => frame.take(width as int),",
+    "replace": "Some(width) => frame.skip(width as int),",
+    "theorem": "link_write_prefix_spec"
+  }
+]

@@ -1828,6 +1828,14 @@ class TrustShellTests(ShellCase):
 
     def test_peer_io_lifetime_is_terminal(self):
         for law, original, mutant in (
+            ("short reads advance by the received bytes within the offered room",
+             "step::short_part(buf.remaining())", "step::short_part(buf.capacity())"),
+            ("short reads advance by the received bytes within the offered room",
+             "buf.advance(read);", "buf.advance(limit);"),
+            ("short writes offer the selected prefix and return the actual count",
+             'step::write_prefix(buf, rtdb_effects::buggify!("net::short_write"))', "buf"),
+            ("short writes offer the selected prefix and return the actual count",
+             "Pin::new(&mut *self.inner).poll_write(cx, buf)", "Poll::Ready(Ok(buf.len()))"),
             ("the resolver receives the whole checked host and parsed port",
              "c.is_whitespace() || c.is_control()", "c.is_ascii_whitespace()"),
             ("the resolver receives the whole checked host and parsed port",

@@ -15,11 +15,29 @@ pub open spec fn stands(usable: bool, now: i64, end: i64) -> bool {
     now < end && usable
 }
 
+// lean-link: stream_transfer = RTDB.Trust.StreamTransfer.shortPart
+pub open spec fn short_part_spec(len: nat) -> Option<nat> {
+    if len > 1 { Some((len / 2) as nat) } else { None }
+}
+
+// lean-link: stream_transfer = RTDB.Trust.StreamTransfer.writePrefix
+pub open spec fn write_prefix_spec(frame: Seq<u8>, short: bool) -> Seq<u8> {
+    if short {
+        match short_part_spec(frame.len()) {
+            None => frame,
+            Some(width) => frame.take(width as int),
+        }
+    } else {
+        frame
+    }
+}
+
 }
 
 /// The part of a transfer of `len` bytes that a short read or write makes. One byte cannot be cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        (match out { Some(width) => Some(width as nat), None => None }) == short_part_spec(len as nat),
         out is None <==> len <= 1,
         out matches Some(part) ==> part == len / 2 && 0 < part && part < len,
 ))]
@@ -29,6 +47,7 @@ pub(crate) fn short_part(len: usize) -> Option<usize> {
 
 /// A short write may withhold a suffix but cannot change the offset of the next byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == write_prefix_spec(buf@, short),
     out@.len() <= buf@.len(),
     out@ == buf@.subrange(0, out@.len() as int),
     buf@.len() > 0 ==> out@.len() > 0,

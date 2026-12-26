@@ -17,9 +17,17 @@ fn short_writes_resume_at_the_first_unwritten_byte() {
         for short in [false, true] {
             let offered = crate::net_step::write_prefix(input, short);
             assert_eq!(offered.len(), if short && len > 1 { len / 2 } else { len });
+            let read_room = crate::net_step::short_part(len).unwrap_or(len);
+            let room = if short { read_room } else { len };
+            assert_eq!(offered, &input[..room]);
             for written in 0..=offered.len() {
                 let retry = crate::net_step::write_prefix(&input[written..], false);
                 assert_eq!([&offered[..written], retry].concat(), input);
+                let second = crate::net_step::write_prefix(&input[written..], true);
+                for more in 0..=second.len() {
+                    let tail = &input[written + more..];
+                    assert_eq!([&offered[..written], &second[..more], tail].concat(), input);
+                }
             }
         }
     }
@@ -109,6 +117,9 @@ mod tests {
         let mut received = [0; PAYLOAD.len()];
         reader.read_exact(&mut received).await.unwrap();
         assert_eq!(received.as_slice(), PAYLOAD);
+        writer.write_all(b"firstsecond").await.unwrap();
+        assert_eq!(crate::read_stated(&mut reader, 5, 5).await.unwrap().as_slice(), b"first");
+        assert_eq!(crate::read_stated(&mut reader, 6, 6).await.unwrap().as_slice(), b"second");
         let report = guard.finish();
         for site in ["net::short_read", "net::short_write"] {
             assert_eq!(report.sites.get(site).is_some_and(|stats| stats.fires > 1), is_compiled());

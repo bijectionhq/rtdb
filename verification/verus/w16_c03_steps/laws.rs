@@ -82,6 +82,30 @@ fn partial_write_reassembles(buf: &[u8], short: bool, written: usize) {
     }
 }
 
+/// Read room and write credit agree. Neither a partial transfer nor a second short offer loses the tail.
+fn successive_short_transfers(frame: &[u8], first: usize, second: usize) {
+    let offered = net_step::write_prefix(frame, true);
+    match net_step::short_part(frame.len()) {
+        None => assert(offered@ == frame@),
+        Some(room) => assert(offered@.len() == room && room > 0),
+    }
+    if first <= offered.len() {
+        let sent = offered.split_at(first).0;
+        let rest = frame.split_at(first).1;
+        let again = net_step::write_prefix(rest, true);
+        if second <= again.len() {
+            let next = again.split_at(second).0;
+            let tail = rest.split_at(second).1;
+            assert(sent@ =~= frame@.subrange(0, first as int));
+            assert(next@ =~= rest@.subrange(0, second as int));
+            assert(next@ + tail@ =~= rest@);
+            assert(sent@ + rest@ =~= frame@);
+            assert(sent@ + (next@ + tail@) == frame@);
+            assert(first as int + second + tail@.len() == frame@.len());
+        }
+    }
+}
+
 /// Both listener policies retain precisely the admitted trust store.
 fn clients_use_the_imported_store<T>(anchors: usize, imported: T, mandatory: bool) {
     let admitted = net_step::nonempty_store(anchors, imported);
