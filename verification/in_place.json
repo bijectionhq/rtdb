@@ -94726,6 +94726,12 @@
           "find": "(Grant { version, time, fit }, assigned)",
           "replace": "(Grant { version: Version(0), time, fit }, assigned)"
         },
+        "suspended_drop_a_shorter_reading_takes_the_frontier_back": {
+          "function": "rtdb_writer::pipeline::suspension::read_frontier::released",
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "    if read < through { through } else { read }\n",
+          "replace": "    through\n"
+        },
         "suspended_drop_forgets_the_breach_position": {
           "function": "rtdb_writer::pipeline::suspension::read_frontier::assess_scan",
           "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",

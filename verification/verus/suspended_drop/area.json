@@ -13,6 +13,7 @@
     "proof::read_frontier::assess_scan": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
     "proof::laws::a_breach_without_a_position_seals_the_cut": "verification/verus/suspended_drop/laws.rs",
     "proof::read_frontier::released": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+    "proof::laws::a_short_scan_preserves_the_longer_release": "verification/verus/suspended_drop/laws.rs",
     "proof::laws::a_suspended_writer_drops_only_what_it_read_as_erasure": "verification/verus/suspended_drop/laws.rs",
     "proof::laws::a_reading_leaves_no_gap": "verification/verus/suspended_drop/laws.rs",
     "proof::read_frontier::park": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
@@ -87,8 +88,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
-          "find": "if read < through { through } else { read }",
-          "replace": "through"
+          "find": "    if read < through { through } else { read }\n",
+          "replace": "    through\n"
         }
       ],
       "expect": [

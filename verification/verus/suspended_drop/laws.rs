@@ -46,6 +46,15 @@ fn a_reading_leaves_no_gap(erasure: Ghost<spec_fn(u64) -> bool>, fence: u64, log
     read_after(drop_limit(read, log_floor), fence)
 }
 
+/// An erasure-only rescan of a shorter tail cannot retract a previous release.
+fn a_short_scan_preserves_the_longer_release(read: u64, through: u64, shorter: u64)
+    requires shorter <= through,
+{
+    let first = crate::read_frontier::released(read, through);
+    let again = release(Some(SuspendedReading::Erasure), first, shorter);
+    assert(again == Release::Advance(first));
+}
+
 /// A tail without evidence must stay available for retry on both paths.
 fn an_unread_tail_blocks_both_park_and_release(read: u64, through: u64) -> (out: (Park, Release))
     ensures out.0 == Park::Retain, out.1 == Release::Page,
