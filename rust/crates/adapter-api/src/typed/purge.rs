@@ -40,7 +40,7 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
         seal: Bytes::new(),
         kept_totals: evidence.kept_totals.iter().map(kept_total_to_wire).collect(),
         durable_settlement: evidence.durable_settlement.as_ref().map(|settlement| settlement_to_wire(settlement, position)),
-        family_mask_digest: evidence.family_mask_digest.map_or_else(Bytes::new, |digest| Bytes::copy_from_slice(&digest)),
+        family_mask_digest: Bytes::copy_from_slice(purge_step::write_mask(&evidence.family_mask_digest)),
         retired: evidence.retired.map(|retired| proto::purge_receipt::Retirement {
             floor: retired.floor,
             digest: Bytes::copy_from_slice(&retired.digest),
@@ -252,7 +252,7 @@ fn evidence_from_wire(receipt: &proto::PurgeReceipt, issuer: DatabaseId, erased:
         log_holds,
         lost_regions,
         key_home: key_home_from_wire(receipt.key_home)?,
-        family_mask_digest: mask_from_wire(&receipt.family_mask_digest)?,
+        family_mask_digest: purge_step::read_mask(&receipt.family_mask_digest).map_err(|_| invalid_receipt())?,
         retired: receipt.retired.as_ref().map(|retired| retirement_from_wire(retired, erased)).transpose()?,
     })
 }
@@ -292,11 +292,6 @@ fn key_home_from_wire(home: i32) -> Result<Option<KeyHomeKind>, Status> {
         proto::KeyHomeKind::AttestedBuckets => Some(KeyHomeKind::AttestedBuckets),
         proto::KeyHomeKind::LocalFiles => Some(KeyHomeKind::LocalFiles),
     })
-}
-
-fn mask_from_wire(digest: &[u8]) -> Result<Option<[u8; 32]>, Status> {
-    if !purge_step::states_mask(digest.len()) { return Ok(None); }
-    receipt_bytes(digest).map(Some)
 }
 
 fn retirement_from_wire(retired: &proto::purge_receipt::Retirement, erased: u64) -> Result<Retirement, Status> {
@@ -372,7 +367,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_present_zero_mask_survives_and_partial_masks_are_refused() {
+        for mask in [None, Some([0; 32]), Some([1; 32])] {
+            let bytes = purge_step::write_mask(&mask);
+            assert_eq!(bytes.len(), if mask.is_some() { 32 } else { 0 });
+            assert_eq!(purge_step::read_mask(bytes).ok(), Some(mask));
+        }
+        for len in [1, 31, 33] {
+            assert!(purge_step::read_mask(&vec![0; len]).is_err());
+        }
+    }
+
+    #[test]
     fn a_purge_line_refuses_reserved_surfaces() {
+        for surface in [
+            StoreSurface::Pages, StoreSurface::Log, StoreSurface::Objects, StoreSurface::Backups,
+            StoreSurface::Derived, StoreSurface::IndexSections, StoreSurface::IndexHead,
+            StoreSurface::IndexRouters, StoreSurface::Replica,
+        ] {
+            assert_eq!(stored_surface(surface_kind(surface)), Some(surface));
+        }
+        assert_eq!(stored_surface(proto::PurgeSurface::Unspecified), None);
         let mut line = proto::SurfacePurge {
             surface: proto::PurgeSurface::Pages as i32,
             status: Some(proto::surface_purge::Status::Deleted(proto::Empty {})),
@@ -569,6 +584,9 @@ mod tests {
         let mut truncated_digest = receipt.clone();
         truncated_digest.retired.as_mut().unwrap().digest = Bytes::from_static(&[9; 31]);
         assert!(from_wire(&truncated_digest).is_err());
+        let mut truncated_mask = receipt.clone();
+        truncated_mask.family_mask_digest = Bytes::from_static(&[8; 31]);
+        assert!(from_wire(&truncated_mask).is_err());
         let mut incomplete = receipt.clone();
         incomplete.durable_settlement.as_mut().unwrap().key_shredded_positions.pop();
         assert!(from_wire(&incomplete).is_err());

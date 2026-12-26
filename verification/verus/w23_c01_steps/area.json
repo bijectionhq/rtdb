@@ -32,6 +32,9 @@
     "proof::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::outcome_step::repeats_event": "rust/crates/adapter-api/src/typed/outcome_step.rs",
     "proof::outcome_step::names_event": "rust/crates/adapter-api/src/typed/outcome_step.rs",
+    "proof::outcome_step::read_event": "rust/crates/adapter-api/src/typed/outcome_step.rs",
+    "proof::purge_step::write_mask": "rust/crates/adapter-api/src/typed/purge_step.rs",
+    "proof::purge_step::read_mask": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::positions_rise": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::log_is_held": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::holds_admitted": "rust/crates/adapter-api/src/typed/purge_step.rs",
@@ -62,6 +65,9 @@
     "proof::laws::a_second_replay_raises_nothing": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::a_record_follows_one_state_only": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::a_repeated_id_names_the_event": "verification/verus/w23_c01_steps/laws.rs",
+    "proof::laws::repeated_event_round_trip": "verification/verus/w23_c01_steps/laws.rs",
+    "proof::laws::mask_round_trip": "verification/verus/w23_c01_steps/laws.rs",
+    "proof::laws::mask_canonical": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::rising_positions_are_distinct": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::a_settled_log_line_has_no_hold": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::a_request_precedes_its_receipt": "verification/verus/w23_c01_steps/laws.rs",
@@ -73,6 +79,97 @@
     "proof::laws::what_case_passes_over_has_none": "verification/verus/w23_c01_steps/laws.rs"
   },
   "controls": {
+    "w23_c01_outcome_read_event": {
+      "defect": "The generation mismatch is reported as a width error.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/outcome_step.rs",
+          "find": "return Err(EventError::Generation);",
+          "replace": "return Err(EventError::Width);"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/outcome_step.rs", "function": "read_event", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w23_c01_outcome_read_event_nil": {
+      "defect": "Every nil event with the right width is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/outcome_step.rs",
+          "find": "if !names_event(event) { return Err(EventError::Nil); }",
+          "replace": "if event.is_empty() { return Err(EventError::Nil); }"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/outcome_step.rs", "function": "read_event", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w23_c01_purge_write_mask": {
+      "defect": "A present digest is silently omitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
+          "find": "Some(digest) => digest.as_slice(),",
+          "replace": "Some(_) => &[],"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/purge_step.rs", "function": "write_mask", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w23_c01_purge_read_mask": {
+      "defect": "Empty bytes are read as a present zero digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
+          "find": "if !states_mask(bytes.len()) { return Ok(None); }",
+          "replace": "if !states_mask(bytes.len()) { return Ok(Some([0u8; 32])); }"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/purge_step.rs", "function": "read_mask", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w23_c01_mask_round_trip": {
+      "defect": "Drops the original digest on a readback.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c01_steps/laws.rs",
+          "find": "let read = purge_step::read_mask(wire);",
+          "replace": "let read = purge_step::read_mask(&[]);"
+        }
+      ],
+      "expect": [
+        {"file": "verification/verus/w23_c01_steps/laws.rs", "function": "mask_round_trip", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w23_c01_mask_canonical": {
+      "defect": "Normalizes a present digest to absent bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c01_steps/laws.rs",
+          "find": "let again = purge_step::write_mask(&mask);",
+          "replace": "let again = purge_step::write_mask(&None);"
+        }
+      ],
+      "expect": [
+        {"file": "verification/verus/w23_c01_steps/laws.rs", "function": "mask_canonical", "category": "assertion failed"}
+      ]
+    },
+    "w23_c01_repeated_event_round_trip": {
+      "defect": "Omits the generation from an otherwise valid deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c01_steps/laws.rs",
+          "find": "outcome_step::read_event(event.as_slice(), event.as_slice())",
+          "replace": "outcome_step::read_event(&[], event.as_slice())"
+        }
+      ],
+      "expect": [
+        {"file": "verification/verus/w23_c01_steps/laws.rs", "function": "repeated_event_round_trip", "category": "postcondition not satisfied"}
+      ]
+    },
     "w23_c01_journal_body_end": {
       "defect": "Leaves the sealed tag in the body.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "Some(bytes - width)", "replace": "Some(bytes)"}],

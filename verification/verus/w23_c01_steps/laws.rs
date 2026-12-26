@@ -45,6 +45,44 @@ fn a_record_follows_one_state_only(
     }
 }
 
+/// A repeated generation opens exactly the named, non-nil event.
+fn repeated_event_round_trip(event: [u8; 16]) -> (out: Result<[u8; 16], outcome_step::EventError>)
+    ensures
+        out == Ok(event) <==> outcome_step::named(event@),
+        out == Err(outcome_step::EventError::Nil) <==> !outcome_step::named(event@),
+{
+    let read = outcome_step::read_event(event.as_slice(), event.as_slice());
+    if let Ok(id) = read {
+        assert(id =~= event);
+    }
+    read
+}
+
+/// M59. Absence and a present zero digest retain their distinct representations.
+fn mask_round_trip(mask: Option<[u8; 32]>) -> (out: Result<Option<[u8; 32]>, purge_step::MaskWidth>)
+    ensures out == Ok(mask),
+{
+    let wire = purge_step::write_mask(&mask);
+    let read = purge_step::read_mask(wire);
+    if let Some(expected) = mask {
+        if let Ok(Some(actual)) = read {
+            assert(actual =~= expected);
+        }
+    }
+    read
+}
+
+/// M59. Any accepted mask encodes back to every original byte.
+fn mask_canonical(wire: &[u8]) {
+    match purge_step::read_mask(wire) {
+        Ok(mask) => {
+            let again = purge_step::write_mask(&mask);
+            assert(again@ =~= wire@);
+        }
+        Err(_) => assert(wire@.len() != 0 && wire@.len() != 32),
+    }
+}
+
 /// A generation that repeats the id of an event names that event as well.
 proof fn a_repeated_id_names_the_event(generation: Seq<u8>, event: Seq<u8>)
     requires generation =~= event, outcome_step::named(event),

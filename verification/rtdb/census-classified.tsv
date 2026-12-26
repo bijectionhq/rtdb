@@ -621,7 +621,7 @@ rust/crates/adapter-api/src/typed/fences.rs	value	shell	gathers the inputs and a
 rust/crates/adapter-api/src/typed/fences.rs	value_to_wire	shell	maps each value to its wire variant
 rust/crates/adapter-api/src/typed/outcome.rs	address	shell	maps the address of a deadline; a missing row or table is refused
 rust/crates/adapter-api/src/typed/outcome.rs	applied	shell	maps each field of an applied reply and passes on the refusal of its parts
-rust/crates/adapter-api/src/typed/outcome.rs	armed	shell	outcome_step::repeats_event and outcome_step::names_event decide; builds the armed deadline
+rust/crates/adapter-api/src/typed/outcome.rs	armed	shell	read_event checks the repeated event before conversion to a UUID and maps generation, width and nil errors to tonic
 rust/crates/adapter-api/src/typed/outcome.rs	cancelled	shell	maps the fields of a cancelled deadline; a missing one is refused
 rust/crates/adapter-api/src/typed/outcome.rs	edited	shell	maps the fields of a deadline edit; a missing outcome is refused
 rust/crates/adapter-api/src/typed/outcome.rs	fixed	shell	converts bytes into an array of the width that the caller asks for
@@ -682,6 +682,8 @@ rust/crates/adapter-api/src/typed/purge.rs	discharge_to_wire	shell	names each di
 rust/crates/adapter-api/src/typed/purge.rs	evidence_from_wire	shell	decodes each part of the evidence and passes on its refusal
 rust/crates/adapter-api/src/typed/purge.rs	family_from_wire	shell	purge_step::leads_family decides; decodes the databases
 rust/crates/adapter-api/src/typed/purge.rs	from_wire	shell	decodes the cut and the evidence, and refuses a receipt that does not stand
+rust/crates/adapter-api/src/typed/purge.rs	held_frames	shell	maps each protobuf hold reason to its typed variant and leaves Unspecified absent
+rust/crates/adapter-api/src/typed/purge.rs	hold_reason	shell	names each typed hold reason with its corresponding protobuf variant
 rust/crates/adapter-api/src/typed/purge.rs	invalid_hold	shell	names the refusal of a log hold
 rust/crates/adapter-api/src/typed/purge.rs	invalid_receipt	shell	names the refusal of a receipt
 rust/crates/adapter-api/src/typed/purge.rs	invalid_settlement	shell	names the refusal of a settlement
@@ -695,14 +697,15 @@ rust/crates/adapter-api/src/typed/purge.rs	log_hold_to_wire	shell	copies one log
 rust/crates/adapter-api/src/typed/purge.rs	log_holds_from_wire	shell	purge_step::log_is_held and purge_step::holds_admitted decide; decodes each hold
 rust/crates/adapter-api/src/typed/purge.rs	lost_region_from_wire	shell	decodes one lost region
 rust/crates/adapter-api/src/typed/purge.rs	lost_region_to_wire	shell	copies one lost region
-rust/crates/adapter-api/src/typed/purge.rs	mask_from_wire	shell	purge_step::states_mask decides; decodes the digest
 rust/crates/adapter-api/src/typed/purge.rs	member_from_wire	shell	purge_step::member_fits decides; decodes the discharge of one database
 rust/crates/adapter-api/src/typed/purge.rs	receipt_bytes	shell	converts bytes into an array of the width that the field has
 rust/crates/adapter-api/src/typed/purge.rs	retirement_from_wire	shell	purge_step::is_retired decides; decodes the digest
 rust/crates/adapter-api/src/typed/purge.rs	settlement_from_wire	shell	purge_step::positions_rise and DurableSettlement::settles decide; refuses members that are out of order
 rust/crates/adapter-api/src/typed/purge.rs	settlement_to_wire	shell	copies the members of a settlement and its shredded positions
 rust/crates/adapter-api/src/typed/purge.rs	stands	shell	purge_step::receipt_stands decides over purge_step::times_in_order and purge_step::happened_by
+rust/crates/adapter-api/src/typed/purge.rs	stored_surface	shell	maps a decoded protobuf surface to its typed variant and leaves Unspecified absent
 rust/crates/adapter-api/src/typed/purge.rs	surface_from_wire	shell	decodes one surface line; an unknown surface or a missing status is refused
+rust/crates/adapter-api/src/typed/purge.rs	surface_kind	shell	names each typed store surface with its corresponding protobuf variant
 rust/crates/adapter-api/src/typed/purge.rs	surface_to_wire	shell	copies one surface line, and names its state on the wire
 rust/crates/adapter-api/src/typed/purge.rs	to_wire	shell	copies the fields of a purge outcome into its receipt
 rust/crates/adapter-api/src/typed/reply_bytes.rs	flush	shell	no buffered sink outside the vector

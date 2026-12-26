@@ -82,17 +82,35 @@ fn fixed<const N: usize>(bytes: &[u8]) -> Result<[u8; N], Status> {
 
 /// The edit generation repeats the event id, so a reply in which they differ states something that was never recorded.
 fn armed(wire: &proto::ArmedRowDeadline) -> Result<Armed, Status> {
-    if !outcome_step::repeats_event(&wire.edit_generation, &wire.event_id) {
-        return Err(invalid("a deadline's edit generation is its event id"));
-    }
-    let event_id: [u8; 16] = fixed(&wire.event_id)?;
-    if !outcome_step::names_event(&event_id) { return Err(invalid("an armed deadline names its event")); }
+    use outcome_step::EventError;
+    let event_id = outcome_step::read_event(&wire.edit_generation, &wire.event_id).map_err(|error| match error {
+        EventError::Generation => invalid("a deadline's edit generation is its event id"),
+        EventError::Width => invalid("an applied reply has a digest or identity of the wrong width"),
+        EventError::Nil => invalid("an armed deadline names its event"),
+    })?;
     Ok(Armed { at_micros: wire.at_micros, event_id: uuid::Uuid::from_bytes(event_id) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repeated_event_must_be_named_and_exactly_sixteen_bytes() {
+        let mut wire = proto::ArmedRowDeadline {
+            event_id: bytes::Bytes::from_static(&[0; 15]),
+            edit_generation: bytes::Bytes::from_static(&[1; 15]),
+            at_micros: 11,
+        };
+        assert_eq!(armed(&wire).unwrap_err().message(), "a deadline's edit generation is its event id");
+        wire.edit_generation = wire.event_id.clone();
+        assert_eq!(armed(&wire).unwrap_err().message(), "an applied reply has a digest or identity of the wrong width");
+        let mut id = [0u8; 16];
+        id[15] = 9;
+        wire.event_id = bytes::Bytes::copy_from_slice(&id);
+        wire.edit_generation = wire.event_id.clone();
+        assert_eq!(armed(&wire).unwrap().event_id.into_bytes(), id);
+    }
 
     #[test]
     fn an_armed_deadline_without_an_event_is_refused() {

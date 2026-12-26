@@ -93,6 +93,37 @@ pub(super) fn states_mask(bytes: usize) -> bool {
     bytes != 0
 }
 
+/// An absent mask has no bytes. A present mask always has all 32, including a zero digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match *mask {
+        None => out@.len() == 0,
+        Some(digest) => out@ == digest@,
+    },
+))]
+pub(super) fn write_mask(mask: &Option<[u8; 32]>) -> &[u8] {
+    match mask {
+        None => &[],
+        Some(digest) => digest.as_slice(),
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct MaskWidth;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Ok(None) <==> bytes@.len() == 0,
+        out is Err <==> (bytes@.len() != 0 && bytes@.len() != 32),
+        out matches Ok(Some(digest)) ==> digest@ == bytes@,
+))]
+pub(super) fn read_mask(bytes: &[u8]) -> Result<Option<[u8; 32]>, MaskWidth> {
+    if !states_mask(bytes.len()) { return Ok(None); }
+    if bytes.len() != 32 { return Err(MaskWidth); }
+    let mut digest = [0u8; 32];
+    digest.copy_from_slice(bytes);
+    Ok(Some(digest))
+}
+
 /// Whether something that may have a time had it by `observed`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> dated_by(at, observed)))]
 pub(super) fn happened_by(at: Option<i64>, observed: i64) -> bool {
