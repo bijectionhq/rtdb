@@ -72000,6 +72000,7 @@
         "rtdb_tx::time_window::opening::agrees": "rust/crates/tx/src/time_window/opening.rs",
         "rtdb_tx::time_window::opening::bounds_cross": "rust/crates/tx/src/time_window/opening.rs",
         "rtdb_tx::time_window::opening::opening_wait": "rust/crates/tx/src/time_window/opening.rs",
+        "rtdb_tx::time_window::opening::resolution_deadline": "rust/crates/tx/src/time_window/opening.rs",
         "rtdb_tx::transact::adapter_resolve::basis_held::is_before": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
         "rtdb_tx::transact::adapter_resolve::basis_held::is_held": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
         "rtdb_tx::transact::adapter_resolve::basis_held::retired_floor": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
@@ -72749,6 +72750,12 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
           "find": "    beyond == 0 && named == loaded",
           "replace": "    beyond <= 1 && named == loaded"
+        },
+        "erase_resolution_ignores_family_deadline": {
+          "function": "rtdb_tx::time_window::opening::resolution_deadline",
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "find": "if let Some(issued) = family { due = due.min(issued); }",
+          "replace": "if let Some(issued) = family { due = due.max(issued); }"
         },
         "erase_stamp_ignores_witness": {
           "function": "rtdb_tx::time_window::opening::agrees",

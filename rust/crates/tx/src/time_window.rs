@@ -84,6 +84,7 @@ mod fit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opening;
 pub use fit::{TimeWindow, WindowFit};
+pub(crate) use opening::resolution_deadline;
 
 impl TimeWindow {
     /// The window `request` is granted within. A typed submission's `within` is judged at the granted instant, both
@@ -149,6 +150,16 @@ mod tests {
         assert_eq!(WINDOW.fit(Timestamp(200)), WindowFit::Late);
         assert_eq!(TimeWindow::OPEN.fit(Timestamp(i64::MIN)), WindowFit::Inside);
         assert_eq!(TimeWindow::OPEN.fit(Timestamp(i64::MAX)), WindowFit::Inside);
+    }
+
+    #[test]
+    fn a_resolution_keeps_the_earliest_deadline_and_is_due_immediately_if_late() {
+        assert_eq!(resolution_deadline(10, 30, None, None), 30);
+        assert_eq!(resolution_deadline(10, 30, Some(40), Some(50)), 30);
+        assert_eq!(resolution_deadline(10, 30, Some(15), Some(20)), 15);
+        assert_eq!(resolution_deadline(10, 30, Some(25), Some(20)), 20);
+        assert_eq!(resolution_deadline(10, 30, Some(i64::MIN), None), 10);
+        assert_eq!(resolution_deadline(10, i64::MAX, None, Some(9)), 10);
     }
 
     #[test]

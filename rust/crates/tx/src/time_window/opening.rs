@@ -64,6 +64,19 @@ pub open spec fn agrees_spec(decision: i64, ceiling: i64, assigned: i64, witness
     decision == ceiling && assigned == ceiling && witnessed == ceiling
 }
 
+// lean-link: erase_admission = RTDB.Writer.EraseAdmission.resolutionDeadline
+pub open spec fn resolution_deadline_spec(commit: i64, legal: i64, family: Option<i64>, first: Option<i64>) -> i64 {
+    let inherited: i64 = match family {
+        Some(issued) => if issued < legal { issued } else { legal },
+        None => legal,
+    };
+    let due: i64 = match first {
+        Some(prior) => if prior < inherited { prior } else { inherited },
+        None => inherited,
+    };
+    if commit < due { due } else { commit }
+}
+
 } // verus!
 
 /// The erase carries exactly the decision time and the keeper ceiling that bounded it.
@@ -72,4 +85,20 @@ pub open spec fn agrees_spec(decision: i64, ceiling: i64, assigned: i64, witness
 ))]
 pub fn agrees(decision: i64, ceiling: i64, assigned: i64, witnessed: i64) -> bool {
     assigned == decision && witnessed == ceiling && decision == ceiling
+}
+
+/// A member inherits both the issuer's deadline and the first local part's deadline.
+/// A deadline that has passed makes the new part due at its commit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == resolution_deadline_spec(commit, legal, family, first),
+    commit <= out,
+    commit <= legal ==> out <= legal,
+    family matches Some(issued) ==> (out <= issued || out == commit),
+    first matches Some(prior) ==> (out <= prior || out == commit),
+))]
+pub(crate) fn resolution_deadline(commit: i64, legal: i64, family: Option<i64>, first: Option<i64>) -> i64 {
+    let mut due = legal;
+    if let Some(issued) = family { due = due.min(issued); }
+    if let Some(prior) = first { due = due.min(prior); }
+    due.max(commit)
 }

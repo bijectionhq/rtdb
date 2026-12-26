@@ -1,20 +1,57 @@
 {
-  "summary": "When a submission's window opens. opening_wait gives the rest until not_before while the keepers' witnessed lower bound lies below it, and nothing once it is reached; bounds_cross says that a window holds no instant. Link area window_opening proves both equal to Lean RTDB.Writer.Window.checkNotBefore and Window.empty. The erase stamp must agree with the decision and the keeper ceiling.",
+  "summary": "When a submission's window opens. opening_wait gives the rest until not_before while the keepers' witnessed lower bound lies below it, and nothing once it is reached. bounds_cross says that a window holds no instant. Link area window_opening proves both equal to Lean RTDB.Writer.Window.checkNotBefore and Window.empty. The erase stamp must agree with the decision and the keeper ceiling. A family resolution keeps the earliest of its legal, issuer and first local part deadlines, becoming due immediately if late.",
   "caller_sources": [
     "rust/crates/tx/src/time_window.rs",
-    "rust/crates/tx/src/transact/decide.rs"
+    "rust/crates/tx/src/transact/decide.rs",
+    "rust/crates/tx/src/transact/decide/resolve.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::opening::agrees": "rust/crates/tx/src/time_window/opening.rs",
+    "proof::opening::resolution_deadline": "rust/crates/tx/src/time_window/opening.rs",
+    "proof::laws::a_later_part_cannot_restart_a_resolution": "verification/verus/window_opening/laws.rs",
     "proof::opening::opening_wait": "rust/crates/tx/src/time_window/opening.rs",
     "proof::opening::bounds_cross": "rust/crates/tx/src/time_window/opening.rs",
     "proof::laws::the_wait_reaches_the_opening": "verification/verus/window_opening/laws.rs",
     "proof::laws::an_open_window_starts_at_or_below_the_witness": "verification/verus/window_opening/laws.rs"
   },
   "controls": {
+    "a_later_part_restarts_the_deadline": {
+      "defect": "A member ignores an earlier deadline from the first local part.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "find": "if let Some(prior) = first { due = due.min(prior); }",
+          "replace": "if let Some(prior) = first { due = due.max(prior); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "function": "resolution_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resolution_backdates_its_deadline": {
+      "defect": "A late resolution records a deadline before its own commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "find": "    due.max(commit)",
+          "replace": "    due"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "function": "resolution_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "admit_a_decision_below_the_ceiling": {
       "defect": "A stamp with a decision below its witnessed ceiling can arm a deadline early.",
       "mutate": [

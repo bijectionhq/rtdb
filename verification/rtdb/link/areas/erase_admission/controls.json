@@ -1,5 +1,19 @@
 [
   {
+    "name": "ignore_an_earlier_issuer_deadline",
+    "file": "rust/crates/tx/src/time_window/opening.rs",
+    "find": "Some(issued) => if issued < legal { issued } else { legal }",
+    "replace": "Some(issued) => legal",
+    "theorem": "link_resolution_deadline_spec"
+  },
+  {
+    "name": "ignore_a_deadline_from_the_first_part",
+    "file": "rust/crates/tx/src/time_window/opening.rs",
+    "find": "Some(prior) => if prior < inherited { prior } else { inherited }",
+    "replace": "Some(prior) => inherited",
+    "theorem": "link_resolution_deadline_spec"
+  },
+  {
     "name": "accept_a_different_assignment",
     "file": "rust/crates/tx/src/time_window/opening.rs",
     "find": "decision == ceiling && assigned == ceiling && witnessed == ceiling",

@@ -33,4 +33,17 @@ theorem cutoff_exact {decision ceiling assigned witness : Int}
   unfold witnessed at valid
   omega
 
+/-- A resolution owes the earliest of its legal, family and first-part deadlines, immediately when late. -/
+def resolutionDeadline (commit legal : Int) (family first : Option Int) : Int :=
+  max commit (min legal (min (family.getD legal) (first.getD legal)))
+
+theorem resolution_cannot_restart_the_clock {decision ceiling assigned witness duration : Int}
+    (valid : witnessed decision ceiling assigned witness) (positive : 0 ≤ duration)
+    (family first : Option Int) :
+    let due := resolutionDeadline assigned (assigned + duration) family first
+    assigned ≤ due ∧ due ≤ witness + duration ∧
+      (∀ inherited, family = some inherited ∨ first = some inherited → due ≤ inherited ∨ due = assigned) := by
+  have same := (cutoff_exact valid duration).2
+  cases family <;> cases first <;> simp [resolutionDeadline, Int.min_def, Int.max_def] <;> grind
+
 end RTDB.Writer.EraseAdmission

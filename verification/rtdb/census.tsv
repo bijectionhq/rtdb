@@ -4036,9 +4036,9 @@ rust/crates/tx/src/text_erase.rs	rust/crates/tx	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
 rust/crates/tx/src/text_name_step.rs	rust/crates/tx	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	text_name_step
 rust/crates/tx/src/text_place_step.rs	rust/crates/tx	kernel+test	11	4	0	0	0	0	0	0	3	4	4	0	text_place_step
 rust/crates/tx/src/text_room.rs	rust/crates/tx	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
-rust/crates/tx/src/time_window.rs	rust/crates/tx	kernel+test	13	0	0	1	0	1	0	4	7	0	0	0	-
+rust/crates/tx/src/time_window.rs	rust/crates/tx	kernel+test	14	0	0	1	0	1	0	4	8	0	0	0	-
 rust/crates/tx/src/time_window/fit.rs	rust/crates/tx	kernel	2	1	0	0	0	0	0	0	0	1	1	0	system_time
-rust/crates/tx/src/time_window/opening.rs	rust/crates/tx	kernel	3	0	3	0	0	0	0	0	0	0	3	0	-
+rust/crates/tx/src/time_window/opening.rs	rust/crates/tx	kernel	4	0	4	0	0	0	0	0	0	0	4	0	-
 rust/crates/tx/src/transact.rs	rust/crates/tx	kernel	55	0	0	16	0	1	0	37	0	1	0	0	-
 rust/crates/tx/src/transact/adapter_resolve.rs	rust/crates/tx	kernel	3	0	0	1	0	2	0	0	0	0	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/basis_held.rs	rust/crates/tx	kernel+test	4	0	3	0	0	0	0	0	1	0	3	0	-

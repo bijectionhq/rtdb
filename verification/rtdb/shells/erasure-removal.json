@@ -297,7 +297,7 @@
         "rust/crates/tx/src/transact/decide/resolve.rs"
       ],
       "require": {
-        "a family resolution's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)": "let erase_by = crate::time_window::erase_by\\(cut\\.system_time, legal_erasure_bound\\)\\?;\\s*let erase_by = \\[masks\\.family_due\\(issuer, erased_at\\), first\\]\\.into_iter\\(\\)\\.flatten\\(\\)\\.fold\\(erase_by, Timestamp::min\\)\\.max\\(cut\\.system_time\\);[\\s\\S]*?erasure: Some\\(erase_by\\),"
+        "a family resolution's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)": "let masks = view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\);\\s*let \\(issuer, erased_at\\) = \\(resolution\\.erase\\.issuer, resolution\\.erase\\.position\\);\\s*let first = masks\\.resolution_parts\\(issuer, erased_at\\)\\.map\\(\\|first\\| first\\.erase_by\\.0\\);\\s*let erase_by = crate::time_window::erase_by\\(cut\\.system_time, legal_erasure_bound\\)\\?;\\s*let erase_by = Timestamp\\(crate::time_window::resolution_deadline\\(\\s*cut\\.system_time\\.0, erase_by\\.0, masks\\.family_due\\(issuer, erased_at\\)\\.map\\(\\|due\\| due\\.0\\), first,\\s*\\)\\);[\\s\\S]*?erasure: Some\\(erase_by\\),"
       }
     },
     {

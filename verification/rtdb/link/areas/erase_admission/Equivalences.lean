@@ -22,6 +22,12 @@ theorem link_agrees_spec (decision ceiling assigned witness : Int) :
   unfold agrees_spec EraseAdmission.witnessed
   omega
 
+theorem link_resolution_deadline_spec (commit legal : Int) (family first : Option Int) :
+    resolution_deadline_spec commit legal family first = EraseAdmission.resolutionDeadline commit legal family first := by
+  cases family <;> cases first <;>
+    simp [resolution_deadline_spec, EraseAdmission.resolutionDeadline, Int.min_def, Int.max_def] <;> grind
+
+#print axioms link_resolution_deadline_spec
 #print axioms link_agrees_spec
 #print axioms link_is_leg_live_spec
 #print axioms link_runs_from_spec

@@ -74,9 +74,11 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     // later than that is due at once.
     let masks = view.head.snapshot().lineage_erasures();
     let (issuer, erased_at) = (resolution.erase.issuer, resolution.erase.position);
-    let first = masks.resolution_parts(issuer, erased_at).map(|first| first.erase_by);
+    let first = masks.resolution_parts(issuer, erased_at).map(|first| first.erase_by.0);
     let erase_by = crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?;
-    let erase_by = [masks.family_due(issuer, erased_at), first].into_iter().flatten().fold(erase_by, Timestamp::min).max(cut.system_time);
+    let erase_by = Timestamp(crate::time_window::resolution_deadline(
+        cut.system_time.0, erase_by.0, masks.family_due(issuer, erased_at).map(|due| due.0), first,
+    ));
     let dependency = masks.custody_edep(issuer, erased_at);
     metadata.set_custody_edep(dependency, &effects);
     let receipt = Receipt {
