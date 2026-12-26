@@ -171,8 +171,16 @@ impl KeyRange {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holds(key@)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.holds(key@),
+        out == lex::selects_key(self.low(), self.high(), key@),
+    ))]
     pub fn contains(&self, key: &[u8]) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lex::before_is_precedes(key@, self.low());
+            if let Some(end) = self.high() { lex::before_is_precedes(key@, end); }
+        }
         !matches!(lex_native::compare(key, self.start.as_slice()), Ordering::Less) && match &self.end {
             Some(end) => matches!(lex_native::compare(key, end.as_slice()), Ordering::Less),
             None => true,

@@ -168,6 +168,28 @@ pub open spec fn precedes(a: Seq<u8>, b: Seq<u8>) -> bool
     }
 }
 
+// lean-link: lex_order
+pub open spec fn below_stop(key: Seq<u8>, stop: Option<Seq<u8>>) -> bool {
+    match stop {
+        Some(end) => precedes(key, end),
+        None => true,
+    }
+}
+
+/// A point touch includes the left endpoint and excludes the right one.
+// lean-link: lex_order = RTDB.Read.Changes.contains
+pub open spec fn selects_key(start: Seq<u8>, stop: Option<Seq<u8>>, key: Seq<u8>) -> bool {
+    !precedes(key, start) && below_stop(key, stop)
+}
+
+/// Each start must fall strictly below the opposite stop.
+// lean-link: lex_order = RTDB.Read.Changes.intersects
+pub open spec fn crosses_ranges(
+    left: Seq<u8>, left_stop: Option<Seq<u8>>, right: Seq<u8>, right_stop: Option<Seq<u8>>,
+) -> bool {
+    below_stop(right, left_stop) && below_stop(left, right_stop)
+}
+
 pub proof fn before_is_precedes(a: Seq<u8>, b: Seq<u8>)
     ensures before(a, b) == precedes(a, b),
     decreases a.len(),

@@ -33,6 +33,10 @@ pub open spec fn below(key: Seq<u8>, high: Option<&[u8]>) -> bool {
 }
 
 impl KeyBounds<'_> {
+    pub open spec fn stop_bytes(self) -> Option<Seq<u8>> {
+        match self.high { Some(end) => Some(end@), None => None }
+    }
+
     pub open spec fn holds(self, key: Seq<u8>) -> bool { !lex::before(key, self.low@) && below(key, self.high) }
 
     /// It holds its own lower bound, so it is not empty.
@@ -115,8 +119,16 @@ impl<'a> KeyBounds<'a> {
         proper
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holds(key@)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.holds(key@),
+        out == lex::selects_key(self.low@, self.stop_bytes(), key@),
+    ))]
     pub fn contains(self, key: &[u8]) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lex::before_is_precedes(key@, self.low@);
+            if let Some(end) = self.high { lex::before_is_precedes(key@, end@); }
+        }
         !matches!(compare(key, self.low), Ordering::Less) && is_below(key, self.high)
     }
 
@@ -163,6 +175,7 @@ impl<'a> KeyBounds<'a> {
 
     /// Whether each range begins before the other ends. For two ranges that hold a key each, they then share one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == lex::crosses_ranges(self.low@, self.stop_bytes(), other.low@, other.stop_bytes()),
         !out ==> forall|key: Seq<u8>| !(#[trigger] self.holds(key) && other.holds(key)),
         out && self.proper() && other.proper() ==> exists|key: Seq<u8>| #[trigger] self.holds(key) && other.holds(key),
     ))]
@@ -170,6 +183,8 @@ impl<'a> KeyBounds<'a> {
         let met = is_below(other.low, self.high) && is_below(self.low, other.high);
         #[cfg(verus_keep_ghost)]
         proof! {
+            if let Some(end) = self.high { lex::before_is_precedes(other.low@, end@); }
+            if let Some(end) = other.high { lex::before_is_precedes(self.low@, end@); }
             assert forall|key: Seq<u8>| #[trigger] self.holds(key) && other.holds(key) implies met by {
                 if let Some(high) = self.high { lex::trails(other.low@, key, high@); }
                 if let Some(high) = other.high { lex::trails(self.low@, key, high@); }
