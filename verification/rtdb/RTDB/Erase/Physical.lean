@@ -216,6 +216,13 @@ A torn record obliges the opener to observe a fresh barrier. -/
 def localSettlement (memory : Int) (publication : Option Int) : Option Int :=
   publication.map (fun atTime => if memory < atTime then atTime else memory)
 
+def receiptBacked (durable published : Bool) : Prop :=
+  durable = true → published = true
+
+theorem durable_receipt_has_settlement (memory : Int) (publication : Option Int) :
+    receiptBacked true publication.isSome ↔ (localSettlement memory publication).isSome = true := by
+  cases publication <;> simp [receiptBacked, localSettlement]
+
 theorem local_settlement_requires_publication (memory : Int) :
     localSettlement memory none = none := rfl
 

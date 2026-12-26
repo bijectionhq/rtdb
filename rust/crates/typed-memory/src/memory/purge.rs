@@ -973,7 +973,9 @@ impl MemoryDatabase {
             .filter(|erase| erase.ids.contains(id))
             .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::NotFound).code(), "No such erase was recorded"))?;
         let (erased, requested_at, target, erase_by) = (all_copies.erased, all_copies.requested_at, all_copies.target, all_copies.erase_by);
-        if (durable && all_copies.published_at.is_none()) || Self::erase_is_pending(&family, issuer, all_copies) {
+        if !purge_step::receipt_backed(durable, all_copies.published_at.is_some())
+            || Self::erase_is_pending(&family, issuer, all_copies)
+        {
             return Ok(ErasureState::Pending {
                 erased, requested_at, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
             });

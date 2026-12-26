@@ -244,6 +244,13 @@ pub fn single_snapshot_allowed(members_len: usize, has_parent: bool) -> bool {
     members_len == 1 && !has_parent
 }
 
+/// A durable receipt requires a recorded publication even when no member work remains.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!durable || published)))]
+// lean-link: embedded_wal = RTDB.Erase.Physical.receiptBacked
+pub(super) fn receipt_backed(durable: bool, published: bool) -> bool {
+    published || !durable
+}
+
 /// A single-member image can owe only the issuing commit's keys.
 /// A published erase has already discharged that obligation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -260,6 +267,9 @@ pub fn snapshot_key_matches(at: u64, target: Option<u64>, published: bool) -> bo
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn only_an_unpublished_erase_can_restore_its_own_key_target() {
+    assert!(receipt_backed(false, false));
+    assert!(!receipt_backed(true, false));
+    assert!(receipt_backed(true, true));
     assert!(snapshot_key_matches(7, None, true));
     assert!(snapshot_key_matches(7, None, false));
     assert!(snapshot_key_matches(7, Some(7), false));

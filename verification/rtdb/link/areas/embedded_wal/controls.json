@@ -1,5 +1,19 @@
 [
   {
+    "name": "local_settlement_ignores_publication",
+    "file": "rust/crates/typed/src/purge_step.rs",
+    "find": "if barrier < memory { memory } else { barrier }",
+    "replace": "memory",
+    "theorem": "link_removal_time"
+  },
+  {
+    "name": "volatile_receipt_requires_publication_too",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "out == (!durable || published)",
+    "replace": "out == published",
+    "theorem": "link_receipt_backed"
+  },
+  {
     "name": "pin_refusal_crosses_databases",
     "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "find": "armed && !remains && same_database && head == proposed && same_parent",

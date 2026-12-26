@@ -103765,6 +103765,7 @@
         "rtdb_typed_memory::memory::purge_step::reflect_mask_applies": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::reflect_skip_up_to_date": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::registered_root": "rust/crates/typed-memory/src/memory/purge_step.rs",
+        "rtdb_typed_memory::memory::purge_step::receipt_backed": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::release_key_expired": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::scan_peers": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::series_forget_flags": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -105479,6 +105480,12 @@
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
           "find": ") -> bool {\n    erase_seq > epoch && (!same_db || folded_reached)\n}",
           "replace": ") -> bool {\n    erase_seq > epoch && folded_reached\n}"
+        },
+        "snapshot_receipt_without_publication": {
+          "function": "rtdb_typed_memory::memory::purge_step::receipt_backed",
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "find": "published || !durable",
+          "replace": "true"
         },
         "snapshot_reassigns_keys_to_another_erase": {
           "function": "rtdb_typed_memory::memory::purge_step::snapshot_key_matches",

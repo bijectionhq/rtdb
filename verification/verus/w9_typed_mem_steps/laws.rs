@@ -199,6 +199,8 @@ fn purge_family_and_snapshot_invariants_hold(
 /// A surviving key belongs to this issuer and cannot survive its publication.
 fn snapshot_target_is_local(at: u64, target: u64, published: bool, told: u64) {
     let accepted = purge_step::snapshot_key_matches(at, Some(target), published);
+    let backed = purge_step::receipt_backed(true, published);
+    assert(backed ==> !accepted);
     let expired = purge_step::release_key_expired(Some(target), told);
     let settled = purge_step::snapshot_key_matches(at, None, published);
     assert(settled);

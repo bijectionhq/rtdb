@@ -1,9 +1,24 @@
 import RTDB.Link.Generated
+import RTDB.Erase.Physical
 import RTDB.Recovery.EmbeddedWal
 
 namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
+
+theorem link_receipt_backed (durable published : Bool) :
+    receipt_backed durable published ↔ RTDB.Erase.Physical.receiptBacked durable published := by
+  cases durable <;> cases published <;> simp [receipt_backed, RTDB.Erase.Physical.receiptBacked]
+
+theorem link_removal_time (memory barrier : Int) :
+    some (removal_time memory barrier) = RTDB.Erase.Physical.localSettlement memory (some barrier) := by
+  change some (removal_time memory barrier) = some (if memory < barrier then barrier else memory)
+  apply congrArg some
+  unfold removal_time
+  split <;> split <;> omega
+
+#print axioms link_receipt_backed
+#print axioms link_removal_time
 
 theorem link_refused_pin_image (armed remains sameDatabase : Bool) (head proposed : Nat) (sameParent : Bool) :
     refused_pin_image armed remains sameDatabase head proposed sameParent ↔

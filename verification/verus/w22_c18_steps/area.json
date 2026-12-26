@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::purge_step::local_file_time": "rust/crates/typed/src/purge_step.rs",
     "proof::purge_step::issuer_position": "rust/crates/typed/src/purge_step.rs",
     "proof::purge_step::current_source": "rust/crates/typed/src/purge_step.rs",
     "proof::purge_step::settles": "rust/crates/typed/src/purge_step.rs",
@@ -83,6 +84,11 @@
     "proof::laws::every_tag_byte_has_two_lowercase_hex_digits": "verification/verus/w22_c18_steps/laws.rs"
   },
   "controls": {
+    "local_receipt_predates_memory": {
+      "defect": "A regressing clock dates file removal before in-memory settlement.",
+      "mutate": [{"file": "rust/crates/typed/src/purge_step.rs", "find": "if memory < barrier { barrier } else { memory }", "replace": "barrier"}],
+      "expect": [{"file": "rust/crates/typed/src/purge_step.rs", "function": "local_file_time", "category": "postcondition not satisfied"}]
+    },
     "w22_c18_purge_issuer_position": {
       "defect": "Uses zero for coverage in member coordinates.",
       "mutate": [

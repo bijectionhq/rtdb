@@ -4434,8 +4434,8 @@ rust/crates/typed-memory/src/memory/place_census.rs	rust/crates/typed-memory	ker
 rust/crates/typed-memory/src/memory/points.rs	rust/crates/typed-memory	kernel+test	6	0	0	0	0	2	0	2	2	0	0	0	-
 rust/crates/typed-memory/src/memory/predecessor.rs	rust/crates/typed-memory	kernel+test	79	0	0	6	0	0	1	71	1	0	0	0	-
 rust/crates/typed-memory/src/memory/predecessor_step.rs	rust/crates/typed-memory	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w11_ttqel_steps
-rust/crates/typed-memory/src/memory/purge.rs	rust/crates/typed-memory	kernel+test	122	0	0	5	0	4	0	111	1	1	0	0	-
-rust/crates/typed-memory/src/memory/purge_step.rs	rust/crates/typed-memory	kernel+test	26	16	9	0	0	0	0	0	1	0	25	0	w24_c01_steps;w9_typed_mem_steps
+rust/crates/typed-memory/src/memory/purge.rs	rust/crates/typed-memory	kernel+test	123	0	0	5	0	7	0	109	1	1	0	0	-
+rust/crates/typed-memory/src/memory/purge_step.rs	rust/crates/typed-memory	kernel+test	27	16	10	0	0	0	0	0	1	0	26	0	w24_c01_steps;w9_typed_mem_steps
 rust/crates/typed-memory/src/memory/reads.rs	rust/crates/typed-memory	kernel	10	0	0	0	0	3	0	7	0	0	0	0	-
 rust/crates/typed-memory/src/memory/retention.rs	rust/crates/typed-memory	kernel+test	84	0	0	13	0	0	0	67	2	2	0	0	-
 rust/crates/typed-memory/src/memory/retention_step.rs	rust/crates/typed-memory	kernel+test	33	17	8	0	0	0	0	0	3	5	25	0	w7_typed_mem_steps
@@ -4702,8 +4702,8 @@ rust/crates/typed/src/planning/planning_step.rs	rust/crates/typed	kernel+test	35
 rust/crates/typed/src/primary_order.rs	rust/crates/typed	kernel	2	2	0	0	0	0	0	0	0	0	2	0	contributor_page;primary_walk;window_rows
 rust/crates/typed/src/procedure.rs	rust/crates/typed	kernel	14	0	0	0	0	0	0	11	0	3	0	0	-
 rust/crates/typed/src/procedure_step.rs	rust/crates/typed	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w22_c03_steps
-rust/crates/typed/src/purge.rs	rust/crates/typed	kernel+test	30	0	0	0	0	0	0	20	4	6	0	0	-
-rust/crates/typed/src/purge_step.rs	rust/crates/typed	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w22_c18_steps
+rust/crates/typed/src/purge.rs	rust/crates/typed	kernel+test	31	0	0	0	0	2	0	19	4	6	0	0	-
+rust/crates/typed/src/purge_step.rs	rust/crates/typed	kernel	15	14	1	0	0	0	0	0	0	0	15	0	w22_c18_steps
 rust/crates/typed/src/query.rs	rust/crates/typed	kernel+test	128	0	0	3	0	2	0	75	39	9	0	0	-
 rust/crates/typed/src/query/aggregate.rs	rust/crates/typed	kernel+test	25	0	0	0	0	1	0	14	8	2	0	0	-
 rust/crates/typed/src/query/aggregate_step.rs	rust/crates/typed	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	w23_c13_steps

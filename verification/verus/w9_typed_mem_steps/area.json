@@ -105,6 +105,7 @@
     "proof::purge_step::detach_is_singleton": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::release_key_expired": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::snapshot_key_matches": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::receipt_backed": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::laws::snapshot_target_is_local": "verification/verus/w9_typed_mem_steps/laws.rs",
     "proof::laws::purge_family_and_snapshot_invariants_hold": "verification/verus/w9_typed_mem_steps/laws.rs",
     "proof::purge_step::inherits_decision_step": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -124,6 +125,11 @@
     "proof::purge_step::probe_binding_issued_valid": "rust/crates/typed-memory/src/memory/purge_step.rs"
   },
   "controls": {
+    "receipt_precedes_publication": {
+      "defect": "A durable erase can be reported before the local files were replaced.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/purge_step.rs", "find": "published || !durable", "replace": "published || durable"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/purge_step.rs", "function": "receipt_backed", "category": "postcondition not satisfied"}]
+    },
     "planning_unkeyed_fanout_boundary": {
       "defect": "Wrap oversized unkeyed fanout to zero.",
       "mutate": [

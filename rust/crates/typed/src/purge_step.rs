@@ -19,12 +19,18 @@ pub open spec fn closed(complete: bool, judged: bool, retired: bool) -> bool {
 pub open spec fn recovered(objects: bool, logged: bool) -> bool {
     objects && logged
 }
+
+// lean-link: embedded_wal = RTDB.Erase.Physical.localSettlement
+pub open spec fn removal_time(memory: i64, barrier: i64) -> i64 {
+    if barrier < memory { memory } else { barrier }
+}
 }
 
 /// RTDB.Erase.Physical.localSettlement. Date a local file surface no
 /// earlier than either the purge or the sample taken after publication.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == removal_time(memory, barrier),
         memory <= out,
         barrier <= out,
         out == memory || out == barrier,
