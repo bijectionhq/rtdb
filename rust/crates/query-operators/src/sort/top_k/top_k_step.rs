@@ -2,8 +2,81 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+/// With a complete first word the first cell need not be read again.
+pub(super) open spec fn tied_prefix<C: Fn(usize) -> Ordering>(cell: C, complete: bool, end: usize) -> bool {
+    forall|i: usize| i < end && (i > 0 || !complete) ==> #[trigger] call_ensures(cell, (i,), Ordering::Equal)
+}
+
+pub(super) open spec fn arrival(left: u64, right: u64) -> Ordering {
+    if left == right { Ordering::Equal } else if left < right { Ordering::Less } else { Ordering::Greater }
+}
+}
+
+/// A differing word decides at once.
+/// A tied prefix reopens the entire first cell, and only a tie on every key consults arrival order.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        keys > 0,
+        forall|i: usize| i < keys ==> #[trigger] call_requires(cell, (i,)),
+    ensures
+        first != Ordering::Equal ==> out == first,
+        first == Ordering::Equal ==> {
+            ||| (tied_prefix(cell, complete, keys) && out == arrival(left, right))
+            ||| (out != Ordering::Equal && exists|i: usize|
+                i < keys && (i > 0 || !complete) && tied_prefix(cell, complete, i)
+                && #[trigger] call_ensures(cell, (i,), out))
+        },
+))]
+pub(super) fn compare_row<C: Fn(usize) -> Ordering>(
+    first: Ordering, complete: bool, keys: usize, left: u64, right: u64, cell: C,
+) -> Ordering {
+    if !matches!(first, Ordering::Equal) { return first; }
+    let mut at = if complete { 1usize } else { 0usize };
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            first == Ordering::Equal,
+            at <= keys,
+            at > 0 || !complete,
+            tied_prefix(cell, complete, at),
+            forall|i: usize| i < keys ==> #[trigger] call_requires(cell, (i,)),
+        decreases keys - at,
+    ))]
+    while at < keys {
+        let order = cell(at);
+        if !matches!(order, Ordering::Equal) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(call_ensures(cell, (at,), order));
+            }
+            return order;
+        }
+        at += 1;
+    }
+    if left < right { Ordering::Less } else if left > right { Ordering::Greater } else { Ordering::Equal }
+}
+
+/// Only the uninstalled page's own slot may borrow its columns.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match incoming {
+        Some((slot, columns)) => out == if slot == requested { Some(columns) } else { None },
+        None => out is None,
+    },
+))]
+pub(super) fn incoming_columns<T>(requested: u32, incoming: Option<(u32, T)>) -> Option<T> {
+    match incoming {
+        Some((slot, columns)) if requested == slot => Some(columns),
+        _ => None,
+    }
+}
 
 /// Growing a full allocation only helps while the selection can still gain a row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -209,6 +282,26 @@ pub(super) fn skipped(offset: usize, rows: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_full_tie_consults_arrival() {
+        use Ordering::{Equal, Greater, Less};
+        assert_eq!(compare_row(Less, false, 1, 8, 2, |_| Greater), Less);
+        let suffix = |at: usize| if at == 0 { Greater } else { Less };
+        assert_eq!(compare_row(Equal, false, 2, 1, 2, suffix), Greater);
+        assert_eq!(compare_row(Equal, true, 2, 2, 1, suffix), Less);
+        assert_eq!(compare_row(Equal, true, 1, 2, 1, suffix), Greater);
+        assert_eq!(compare_row(Equal, false, 2, 1, 1, |_| Equal), Equal);
+        assert_eq!(compare_row(Equal, false, 2, 0, u64::MAX, |_| Equal), Less);
+    }
+
+    #[test]
+    fn a_reused_slot_sees_only_its_incoming_columns() {
+        let columns = [3, 5];
+        assert_eq!(incoming_columns(7, Some((7, &columns))), Some(&columns));
+        assert_eq!(incoming_columns(6, Some((7, &columns))), None);
+        assert_eq!(incoming_columns::<&[usize]>(7, None), None);
+    }
 
     #[test]
     fn a_worker_preserves_zero_null_and_the_last_admitted_occurrence() {

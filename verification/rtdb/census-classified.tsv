@@ -24534,7 +24534,9 @@ rust/crates/query-operators/src/sort/mod.rs	stands_after	shell	passes the succes
 rust/crates/query-operators/src/sort/mod.rs	type_bytes	shell	folds retained sizes into the checked array charge
 rust/crates/query-operators/src/sort/mod.rs	validate	shell	passes each type to sort key validation
 rust/crates/query-operators/src/sort/top_k.rs	absent_source	shell	Constructs the typed missing source page anomaly
+rust/crates/query-operators/src/sort/top_k.rs	column	shell	Borrows the columns selected by incoming_columns or binds the corresponding retained page column.
 rust/crates/query-operators/src/sort/top_k.rs	compact	shell	Gathers the surviving rows when may_compact permits, rebinds their columns and installs the page with compact_positions preserving arrival order.
+rust/crates/query-operators/src/sort/top_k.rs	compare	shell	Supplies the first word comparison, key readers and original occurrences to compare_row.
 rust/crates/query-operators/src/sort/top_k.rs	cutoff_precedes	shell	Passes the heap root and its borrowed page to the batch cutoff check.
 rust/crates/query-operators/src/sort/top_k.rs	decrement_source	shell	Applies evict to the live count and returns the slot and retained charges only on Release.
 rust/crates/query-operators/src/sort/top_k.rs	finish	shell	Sorts by RowOrder, releases the prefix selected by skipped and transfers positions and the remaining_charge reservation to MemoryRun.

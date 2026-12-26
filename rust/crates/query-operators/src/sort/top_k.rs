@@ -57,19 +57,17 @@ impl RowOrder<'_> {
     #[inline]
     #[allow(clippy::indexing_slicing, reason = "`try_new` refuses a plan without keys.")]
     fn compare(&self, left: HeapItem, right: HeapItem) -> Ordering {
-        let first = self.keys[0].words(left.word, right.word);
-        if first != Ordering::Equal { return first; }
-        for (at, key) in self.keys.iter().enumerate().skip(usize::from(self.keys[0].is_word())) {
-            let order = key.cells(self.column(left, at), left.row as usize, self.column(right, at), right.row as usize);
-            if order != Ordering::Equal { return order; }
-        }
-        left.seq.cmp(&right.seq)
+        let leading = self.keys[0];
+        let first = leading.words(left.word, right.word);
+        step::compare_row(first, leading.is_word(), self.keys.len(), left.seq, right.seq, |at| {
+            self.keys[at].cells(self.column(left, at), left.row as usize, self.column(right, at), right.row as usize)
+        })
     }
 
     #[inline]
     #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "A heap item names a live source, and `push_batch` and `compact` admit a source only when each of its key columns binds.")]
     fn column(&self, item: HeapItem, at: usize) -> SortColumn<'_> {
-        if let Some((slot, columns)) = self.incoming && slot == item.batch { return columns[at]; }
+        if let Some(columns) = step::incoming_columns(item.batch, self.incoming) { return columns[at]; }
         let batch = &self.sources[item.batch as usize].as_ref().expect("live source").batch;
         SortColumn::bind(&batch.columns[self.key_columns[at]], batch.len, self.keys[at].kind).expect("admitted TopK source batch")
     }

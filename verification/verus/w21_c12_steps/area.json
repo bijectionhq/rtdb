@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::top_k_step::compare_row": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::incoming_columns": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::reserve_selection": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::first_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::numbers_rows": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
@@ -96,6 +98,21 @@
     "proof::laws::one_new_leaf_uses_one_component": "verification/verus/w21_c12_steps/laws.rs"
   },
   "controls": {
+    "top_k_inverts_arrival": {
+      "defect": "A later row wins a tie on all sort keys.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "if left < right { Ordering::Less } else if left > right", "replace": "if left < right { Ordering::Greater } else if left > right"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "compare_row", "category": "postcondition not satisfied"}]
+    },
+    "top_k_discards_decisive_word": {
+      "defect": "A differing first word is treated as an equal key.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "if !matches!(first, Ordering::Equal) { return first; }", "replace": "if !matches!(first, Ordering::Equal) { return Ordering::Equal; }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "compare_row", "category": "postcondition not satisfied"}]
+    },
+    "top_k_borrows_a_different_page": {
+      "defect": "An item on a retained page reads the incoming columns.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "if requested == slot => Some(columns)", "replace": "if requested != slot => Some(columns)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "incoming_columns", "category": "postcondition not satisfied"}]
+    },
     "top_k_short_free_list": {
       "defect": "The free list grows from the source capacity instead of its own length.",
       "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "Some((slots, target - free, bytes))", "replace": "Some((slots, slots, bytes))"}],
