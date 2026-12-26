@@ -88,14 +88,12 @@ impl ErasedSubjects {
     /// What replaces the version of `iid` in `table` at `system_from` and event ordinal `ordinal`, where the erase
     /// reaches it.
     pub fn slot(&self, table: &TableRef, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> Option<Slot> {
-        if self.of(table).and_then(|subjects| subjects.get(&iid)).is_some_and(|erased| {
+        let whole = self.of(table).and_then(|subjects| subjects.get(&iid)).is_some_and(|erased| {
             EraseMark { time: self.t_e, version: self.version, ordinal: *erased }.covers(system_from, version, ordinal)
-        }) {
-            return Some(Slot::Erased);
-        }
+        });
         let version = EraseMark { time: system_from, version, ordinal };
-        self.versions_of(table).and_then(|versions| versions.get(&iid)).is_some_and(|versions| versions.contains(&version))
-            .then_some(Slot::Tombstone)
+        let exact = !whole && self.versions_of(table).and_then(|versions| versions.get(&iid)).is_some_and(|versions| versions.contains(&version));
+        Slot::for_version(whole, exact)
     }
 }
 
@@ -291,8 +289,9 @@ impl ErasedIids {
     /// where an erase of its entity covers it, and a tombstone over its own valid-time slice, where an erase by unit
     /// named it exactly; `None` where no erase reaches it.
     pub fn slot(&self, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> Option<Slot> {
-        if self.erased.get(&iid).is_some_and(|mark| mark.covers(system_from, version, ordinal)) { return Some(Slot::Erased); }
-        self.tombstoned_at(iid, system_from, version, ordinal).map(|_| Slot::Tombstone)
+        let whole = self.erased.get(&iid).is_some_and(|mark| mark.covers(system_from, version, ordinal));
+        let exact = !whole && self.tombstoned_at(iid, system_from, version, ordinal).is_some();
+        Slot::for_version(whole, exact)
     }
 
     /// The admission time of the erase that named the version of `iid` at `system_from` and event ordinal `ordinal`

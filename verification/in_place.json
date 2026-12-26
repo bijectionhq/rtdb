@@ -26930,6 +26930,7 @@
         "rtdb_fold_core::erasure::mask::mask_step::row_boundary_retention": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
         "rtdb_fold_core::erasure::mask::mask_step::source_prefix_covers": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
         "rtdb_fold_core::erasure::mask_step::EventMask::of": "rust/crates/fold-core/src/erasure/mask_step.rs",
+        "rtdb_fold_core::erasure::mask_step::Slot::for_version": "rust/crates/fold-core/src/erasure/mask_step.rs",
         "rtdb_fold_core::erasure::mask_step::admits": "rust/crates/fold-core/src/erasure/mask_step.rs",
         "rtdb_fold_core::erasure::mask_step::reaches": "rust/crates/fold-core/src/erasure/mask_step.rs",
         "rtdb_fold_core::erasure::missed_step::each": "rust/crates/fold-core/src/erasure/missed_step.rs",
@@ -27073,6 +27074,18 @@
           "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
           "find": "left: i64::MIN,",
           "replace": "left: point,"
+        },
+        "a_whole_erase_yields_to_an_exact_erase": {
+          "function": "rtdb_fold_core::erasure::mask_step::Slot::for_version",
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "find": "if whole {\n            Some(Slot::Erased)",
+          "replace": "if whole && !exact {\n            Some(Slot::Erased)"
+        },
+        "a_named_version_keeps_its_payload": {
+          "function": "rtdb_fold_core::erasure::mask_step::Slot::for_version",
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "find": "} else if exact {\n            Some(Slot::Tombstone)",
+          "replace": "} else if exact {\n            None"
         },
         "a_closed_unit_keeps_its_payload": {
           "function": "rtdb_fold_core::erasure::mask_step::EventMask::of",

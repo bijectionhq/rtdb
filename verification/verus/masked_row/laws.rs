@@ -1,9 +1,22 @@
-use crate::mask_step::EventMask;
+use crate::mask_step::{EventMask, Slot};
 use crate::masked_row::{MaskedRow, masked_row};
 use crate::time::EventOp;
 use vstd::prelude::*;
 
 verus! {
+
+/// A whole-row erase suppresses all non-markers.
+/// An exact erase or a closed unit removes the payload without exposing an older value.
+fn version_slot_reaches_reader(op: EventOp, whole: bool, named: bool, closed: bool) {
+    let slot = Slot::for_version(whole, !whole && named);
+    let mask = EventMask::of(op, slot, closed);
+    let shown = crate::read_op::operation(mask, op);
+    assert(shown is None <==> whole && !(op is Erase));
+    assert(shown == Some(EventOp::Erase) <==> op is Erase);
+    assert(shown == Some(EventOp::Delete) <==> !whole && op is Delete);
+    assert(shown == Some(EventOp::Put) <==> !whole && !named && !closed && op is Put);
+    assert(shown == Some(EventOp::Redacted) <==> !whole && (op is Redacted || (op is Put && (named || closed))));
+}
 
 /// A visible marker can stop a read only when the mask left a put.
 fn marked_after_mask(mask: EventMask, op: EventOp) -> (out: bool)

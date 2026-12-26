@@ -22,6 +22,25 @@ pub enum Slot {
     Tombstone,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Slot {
+    /// A whole-row erase wins even if a unit also names this exact version.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == Some(Slot::Erased) <==> whole,
+        out == Some(Slot::Tombstone) <==> !whole && exact,
+        out is None <==> !whole && !exact,
+    ))]
+    pub(super) fn for_version(whole: bool, exact: bool) -> Option<Slot> {
+        if whole {
+            Some(Slot::Erased)
+        } else if exact {
+            Some(Slot::Tombstone)
+        } else {
+            None
+        }
+    }
+}
+
 /// What a mask makes of one version.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -159,6 +178,14 @@ pub(super) fn admits(planned: Option<u64>, current: Option<u64>) -> PublicationA
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_erase_takes_precedence_over_a_named_version() {
+        assert_eq!(Slot::for_version(true, true), Some(Slot::Erased));
+        assert_eq!(Slot::for_version(true, false), Some(Slot::Erased));
+        assert_eq!(Slot::for_version(false, true), Some(Slot::Tombstone));
+        assert_eq!(Slot::for_version(false, false), None);
+    }
 
     #[test]
     fn a_mask_drops_only_what_a_whole_erase_covers() {
