@@ -1,10 +1,20 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use vstd::prelude::*;
+use crate::{array_step, operator_step, physical_step, score_step};
 
 verus! {
 
-
+fn replay_cannot_evaluate_a_temporal_bound(stored: bool, plain: bool, predicates: usize, valid: bool, system: bool) {
+    let eligible = physical_step::scan_candidate(stored, plain, predicates);
+    let source = if eligible {
+        physical_step::ReplaySource::CandidateScan { valid_literal: valid, system_literal: system }
+    } else {
+        physical_step::ReplaySource::Other
+    };
+    let answer = physical_step::reread::<usize>(source);
+    assert(answer == physical_step::Replay::Answer(stored && plain && predicates == 0 && valid && system));
+}
 
 /// The server never makes an empty queue and never opens a connection that can call nothing.
 proof fn an_admitted_operator_can_be_served()

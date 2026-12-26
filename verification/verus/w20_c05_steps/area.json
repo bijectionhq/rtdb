@@ -16,14 +16,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::plan_step::reread": "rust/crates/plan/src/physical/plan_step.rs",
-    "proof::plan_step::rescans": "rust/crates/plan/src/physical/plan_step.rs",
-    "proof::plan_step::is_whole_sort": "rust/crates/plan/src/physical/plan_step.rs",
-    "proof::plan_step::is_projected": "rust/crates/plan/src/physical/plan_step.rs",
-    "proof::plan_step::order_slot": "rust/crates/plan/src/physical/plan_step.rs",
-    "proof::plan_step::is_float_key": "rust/crates/plan/src/physical/plan_step.rs",
-    "proof::plan_step::is_joined_mark": "rust/crates/plan/src/physical/plan_step.rs",
-    "proof::plan_step::stack_growth": "rust/crates/plan/src/physical/plan_step.rs",
+    "proof::physical_step::reread": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::scan_candidate": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::scan_replay": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::is_whole_sort": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::order_slot": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::stack_growth": "rust/crates/plan/src/physical_step.rs",
+    "proof::laws::replay_cannot_evaluate_a_temporal_bound": "verification/verus/w20_c05_steps/laws.rs",
     "proof::operator_step::queued_connections": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
     "proof::operator_step::connection_streams": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
     "proof::operator_step::connection_calls": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
@@ -75,6 +77,31 @@
     "proof::laws::a_longer_probe_reserves_no_less": "verification/verus/w20_c05_steps/laws.rs"
   },
   "controls": {
+    "plan_replays_computed_projection": {
+      "defect": "A computed expression can run twice on a replay.",
+      "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"positional: true, child: Some(input)","replace":"positional: _, child: Some(input)"}],
+      "expect": [{"file":"rust/crates/plan/src/physical_step.rs","function":"reread","category":"postcondition not satisfied"}]
+    },
+    "plan_sort_ignores_fetch": {
+      "defect": "A trimmed sort is treated as a full input.",
+      "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"!(offset || fetch)","replace":"!offset"}],
+      "expect": [{"file":"rust/crates/plan/src/physical_step.rs","function":"is_whole_sort","category":"postcondition not satisfied"}]
+    },
+    "plan_order_reverses_offset": {
+      "defect": "An ordering suffix is indexed into the partition prefix.",
+      "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"at.checked_sub(partition)","replace":"partition.checked_sub(at)"}],
+      "expect": [{"file":"rust/crates/plan/src/physical_step.rs","function":"order_slot","category":"postcondition not satisfied"}]
+    },
+    "plan_undersized_stack": {
+      "defect": "Recursive lowering receives half its intended stack space.",
+      "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"(128 * 1024, 2 * 1024 * 1024)","replace":"(128 * 1024, 1024 * 1024)"}],
+      "expect": [{"file":"rust/crates/plan/src/physical_step.rs","function":"stack_growth","category":"postcondition not satisfied"}]
+    },
+    "plan_replay_drops_system_bound": {
+      "defect": "Scan replay ignores a computed system-time bound.",
+      "mutate": [{"file":"verification/verus/w20_c05_steps/laws.rs","find":"system_literal: system","replace":"system_literal: true"}],
+      "expect": [{"file":"verification/verus/w20_c05_steps/laws.rs","function":"replay_cannot_evaluate_a_temporal_bound","category":"assertion failed"}]
+    },
     "w20_c05_operator_queued_connections": {
       "defect": "Makes a queue that holds no connection.",
       "mutate": [

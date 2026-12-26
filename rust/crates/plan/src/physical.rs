@@ -10,7 +10,7 @@ use crate::{
     AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
     WindowFunction, WindowNumericOrderColumn, number_bound::{Compared, partition_limit},
-    physical_step::{self, Operand, Storage}, sorted_prefix::{Key, prefix_width, sorted_by},
+    physical_step::{self, Operand, Replay, ReplaySource, Storage}, sorted_prefix::{Key, prefix_width, sorted_by},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -87,17 +87,27 @@ impl WindowInputOrder {
             let (projections, extends) = match source.operator() {
                 PhysicalOperator::Project { expressions } | PhysicalOperator::Rename { expressions, .. } => (expressions, false),
                 PhysicalOperator::Extend { expressions } => (expressions, true),
-                PhysicalOperator::Sort { order_by: provided }
-                | PhysicalOperator::SortLimit { order_by: provided, offset: None, fetch: None } => {
+                sort @ (PhysicalOperator::Sort { order_by: provided }
+                    | PhysicalOperator::SortLimit { order_by: provided, .. }) => {
+                    if let PhysicalOperator::SortLimit { offset, fetch, .. } = sort
+                        && !physical_step::is_whole_sort(offset.is_some(), fetch.is_some())
+                    {
+                        return None;
+                    }
                     let sorted: Vec<Key> = provided.iter()
                         .map(|key| Key { column: key.expr.direct_column_id().map(|id| id.0), descending: key.descending, nulls_first: key.nulls_first })
                         .collect();
-                    // A key of the partition has no direction, and `sorted_by` reads none.
-                    let directions = partition_by.iter().map(|_| (false, false))
-                        .chain(order_by.iter().map(|key| (key.descending, key.nulls_first)));
-                    let asked: Vec<Key> = columns.iter().zip(directions)
-                        .map(|(id, (descending, nulls_first))| Key { column: Some(id.0), descending, nulls_first })
-                        .collect();
+                    let mut asked = Vec::with_capacity(width);
+                    for (at, id) in columns.iter().enumerate() {
+                        let (descending, nulls_first) = match physical_step::order_slot(at, partition_by.len()) {
+                            None => (false, false),
+                            Some(slot) => {
+                                let key = order_by.get(slot)?;
+                                (key.descending, key.nulls_first)
+                            }
+                        };
+                        asked.push(Key { column: Some(id.0), descending, nulls_first });
+                    }
                     return sorted_by(&sorted, &asked, partition_by.len()).then_some(Self { keys });
                 }
                 _ => return None,
@@ -188,28 +198,33 @@ fn projection_source(projections: &[NamedExpr], id: ColumnId) -> Option<ColumnId
 /// nothing here computes a value: columns are copied, a stored scan has no predicate and literal bounds, and rows are literals.
 fn replayable(mut input: &PhysicalNode) -> bool {
     loop {
-        match input.operator() {
+        let source = match input.operator() {
             PhysicalOperator::Rename { expressions, .. }
             | PhysicalOperator::Project { expressions }
-            | PhysicalOperator::Extend { expressions }
-                if expressions.iter().all(NamedExpr::is_positional) => {
-                let Some(child) = input.children().first() else { return false; };
-                input = child;
-            }
-            PhysicalOperator::Scan { scan, source, .. } => {
+            | PhysicalOperator::Extend { expressions } => ReplaySource::Projection {
+                positional: expressions.iter().all(NamedExpr::is_positional),
+                child: input.children().first().map(Arc::as_ref),
+            },
+            PhysicalOperator::Scan { scan, source, .. }
+                if physical_step::scan_candidate(source.is_stored(), scan.access.is_plain(), scan.predicates.len()) => {
                 let literal = |time: &crate::TemporalFilter| time.expressions().into_iter()
                     .all(|expr| matches!(expr, Expr::Literal(_)));
-                return physical_step::scan_candidate(source.is_stored(), scan.access.is_plain(), scan.predicates.len())
-                    && physical_step::scan_replay(literal(&scan.valid_time), literal(&scan.system_time));
+                ReplaySource::CandidateScan {
+                    valid_literal: literal(&scan.valid_time), system_literal: literal(&scan.system_time),
+                }
             }
-            PhysicalOperator::Values { rows } => {
-                return rows.iter().flatten().all(|expr| matches!(expr, Expr::Literal(_)));
-            }
-            PhysicalOperator::LiteralPages { pages } => {
-                return pages.iter().flatten().flatten().all(|expr| matches!(expr, Expr::Literal(_)));
-            }
-            PhysicalOperator::ArrowLiteralPages { .. } => return true,
-            _ => return false,
+            PhysicalOperator::Values { rows } => ReplaySource::Rows {
+                literal: rows.iter().flatten().all(|expr| matches!(expr, Expr::Literal(_))),
+            },
+            PhysicalOperator::LiteralPages { pages } => ReplaySource::Rows {
+                literal: pages.iter().flatten().flatten().all(|expr| matches!(expr, Expr::Literal(_))),
+            },
+            PhysicalOperator::ArrowLiteralPages { .. } => ReplaySource::ArrowPages,
+            _ => ReplaySource::Other,
+        };
+        match physical_step::reread(source) {
+            Replay::Inspect(child) => input = child,
+            Replay::Answer(answer) => return answer,
         }
     }
 }
@@ -301,7 +316,8 @@ impl PhysicalNode {
     }
 
     pub fn lower_with_scan_paths(relation: Arc<Relation>, select: &impl Fn(&Scan) -> ScanPath) -> Arc<Self> {
-        stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
+        let (reserve, stack) = physical_step::stack_growth();
+        stacker::maybe_grow(reserve, stack, || {
             let children = relation.children().into_iter()
                 .map(|child| Self::lower_with_scan_paths(Arc::clone(child), select)).collect();
             Self::with_inputs(relation, children, select, None)

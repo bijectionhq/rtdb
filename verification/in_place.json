@@ -48657,11 +48657,15 @@
         "rtdb_plan::output_sources::source_of": "rust/crates/plan/src/output_sources.rs",
         "rtdb_plan::output_sources::sources": "rust/crates/plan/src/output_sources.rs",
         "rtdb_plan::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::is_whole_sort": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::order_slot": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::reread": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::row_number_key": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::scan_candidate": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::scan_replay": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::stack_growth": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::plan_shape::by_column": "rust/crates/plan/src/plan_shape.rs",
         "rtdb_plan::plan_shape::cheapest_first": "rust/crates/plan/src/plan_shape.rs",
         "rtdb_plan::relation_step::aggregate_distinct_allowed": "rust/crates/plan/src/relation_step.rs",
@@ -49815,6 +49819,30 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "position, float, descending, nulls_first })",
           "replace": "position, float, descending, nulls_first: false })"
+        },
+        "plan_replays_computed_projection": {
+          "function": "rtdb_plan::physical_step::reread",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "positional: true, child: Some(input)",
+          "replace": "positional: _, child: Some(input)"
+        },
+        "plan_sort_ignores_fetch": {
+          "function": "rtdb_plan::physical_step::is_whole_sort",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "!(offset || fetch)",
+          "replace": "!offset"
+        },
+        "plan_order_reverses_offset": {
+          "function": "rtdb_plan::physical_step::order_slot",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "at.checked_sub(partition)",
+          "replace": "partition.checked_sub(at)"
+        },
+        "plan_undersized_stack": {
+          "function": "rtdb_plan::physical_step::stack_growth",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "(128 * 1024, 2 * 1024 * 1024)",
+          "replace": "(128 * 1024, 1024 * 1024)"
         },
         "window_projection_keeps_a_computed_key": {
           "function": "rtdb_plan::physical_step::resolve_projection",

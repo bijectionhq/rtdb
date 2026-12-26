@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/plan/src/physical_step.rs"]
+mod physical_step;
 #[path = "../../../rust/crates/adapter-server/src/admin/root_admin/operator_step.rs"]
 mod operator_step;
 #[path = "../../../rust/crates/eval/src/run/arrays/array_step.rs"]

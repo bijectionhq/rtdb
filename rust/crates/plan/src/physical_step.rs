@@ -3,6 +3,31 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A sort can supply an entire window only when it neither skips nor trims rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!offset && !fetch),
+))]
+pub(crate) fn is_whole_sort(offset: bool, fetch: bool) -> bool {
+    !(offset || fetch)
+}
+
+/// Partition keys form the undirected prefix, followed by the order keys in their written order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> at >= partition,
+    out matches Some(slot) ==> slot + partition == at,
+))]
+pub(crate) fn order_slot(at: usize, partition: usize) -> Option<usize> {
+    at.checked_sub(partition)
+}
+
+/// Stack reserve and fresh stack size for one recursive lowering call, in bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == 131072, out.1 == 2097152, out.1 == 16 * out.0,
+))]
+pub(crate) fn stack_growth() -> (usize, usize) {
+    (128 * 1024, 2 * 1024 * 1024)
+}
+
 /// Only an extension carries its input columns without looking through its expressions.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !out <==> (extends && carried),
@@ -90,6 +115,43 @@ pub(crate) fn scan_replay(valid_literal: bool, system_literal: bool) -> bool {
     valid_literal && system_literal
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ReplaySource<T> {
+    Projection { positional: bool, child: Option<T> },
+    CandidateScan { valid_literal: bool, system_literal: bool },
+    Rows { literal: bool },
+    ArrowPages,
+    Other,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Replay<T> { Inspect(T), Answer(bool) }
+
+/// A projection can only inherit replayability from a real child and without computing a value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match source {
+        ReplaySource::Projection { positional, child } => match child {
+            Some(input) => if positional { Replay::Inspect(input) } else { Replay::Answer(false) },
+            None => Replay::Answer(false),
+        },
+        ReplaySource::CandidateScan { valid_literal, system_literal } =>
+            Replay::Answer(repeatable(valid_literal, system_literal)),
+        ReplaySource::Rows { literal } => Replay::Answer(literal),
+        ReplaySource::ArrowPages => Replay::Answer(true),
+        ReplaySource::Other => Replay::Answer(false),
+    },
+))]
+pub(crate) fn reread<T>(source: ReplaySource<T>) -> Replay<T> {
+    match source {
+        ReplaySource::Projection { positional: true, child: Some(input) } => Replay::Inspect(input),
+        ReplaySource::Projection { .. } | ReplaySource::Other => Replay::Answer(false),
+        ReplaySource::CandidateScan { valid_literal, system_literal } =>
+            Replay::Answer(scan_replay(valid_literal, system_literal)),
+        ReplaySource::Rows { literal } => Replay::Answer(literal),
+        ReplaySource::ArrowPages => Replay::Answer(true),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> arguments > 0,
 ))]
@@ -100,6 +162,25 @@ pub(crate) fn correlated_mark(arguments: usize) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn computed_and_missing_inputs_cannot_be_replayed() {
+        let project = |positional, child| reread(ReplaySource::Projection { positional, child });
+        assert!(matches!(project(true, Some(7)), Replay::Inspect(7)));
+        assert!(matches!(project(false, Some(7)), Replay::Answer(false)));
+        assert!(matches!(project(true, None), Replay::Answer(false)));
+        assert!(matches!(reread::<u32>(ReplaySource::Rows { literal: false }), Replay::Answer(false)));
+    }
+
+    #[test]
+    fn the_first_order_key_follows_the_entire_partition_prefix() {
+        assert_eq!(order_slot(2, 3), None);
+        assert_eq!(order_slot(3, 3), Some(0));
+        assert_eq!(order_slot(4, 3), Some(1));
+        assert!(is_whole_sort(false, false));
+        assert!(!is_whole_sort(true, false));
+        assert!(!is_whole_sort(false, true));
+    }
 
     #[test]
     fn only_a_column_and_literal_form_a_number_test() {
