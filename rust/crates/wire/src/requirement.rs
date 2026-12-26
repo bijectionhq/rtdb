@@ -56,7 +56,7 @@ impl<'a> Requirement<'a> {
             return Some(Self::Feature(name));
         };
         ServedRevisions::new(revisions.split('|').map(str::to_owned))
-            .filter(|accepted| accepted.to_string() == name)
+            .filter(|accepted| rtdb_value::canonical::is_encoding(name.as_bytes(), accepted.to_string().as_bytes()))
             .map(Self::ServedRevision)
     }
 }
@@ -85,9 +85,12 @@ mod tests {
         let name = accepted.to_string();
         assert_eq!(name, format!("admission.served-revision={}|{}", commit('a'), commit('b')));
         assert_eq!(Requirement::parse(&name), Some(Requirement::ServedRevision(accepted)));
+        let reversed = format!("{SERVED_REVISION_FEATURE}={}|{}", commit('b'), commit('a'));
+        assert_eq!(reversed.len(), name.len());
+        assert_eq!(Requirement::parse(&reversed), None);
         for malformed in [
             String::new(), "a".repeat(39), "A".repeat(40), format!("{}|", commit('a')),
-            format!("{}|{}", commit('b'), commit('a')), format!("{}|{}", commit('a'), commit('a')),
+            format!("{}|{}", commit('a'), commit('a')),
         ] {
             assert_eq!(Requirement::parse(&format!("{SERVED_REVISION_FEATURE}={malformed}")), None, "{malformed:?}");
         }

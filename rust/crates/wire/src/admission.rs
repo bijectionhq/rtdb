@@ -28,7 +28,7 @@ pub fn decode_write_admission(bytes: &[u8]) -> Result<v1::WriteAdmission> {
     } else {
         v1::WriteAdmission::decode(bytes)
     }.map_err(|_| invalid_write_admission())?;
-    if admission.encode_to_vec() != bytes {
+    if !rtdb_value::canonical::is_encoding(bytes, &admission.encode_to_vec()) {
         return Err(invalid_write_admission());
     }
     open_admission_body(&admission)?;
@@ -326,6 +326,11 @@ mod tests {
         let wire = decode_write_admission(&bytes).unwrap();
         assert_eq!(open_write_admission(&wire, &realm).unwrap(), admission);
         assert_ne!(absent, bytes);
+
+        let mut with_unknown = bytes.clone();
+        prost::encoding::uint64::encode(1_000, &1, &mut with_unknown);
+        assert_eq!(v1::WriteAdmission::decode(with_unknown.as_slice()).unwrap(), wire);
+        assert!(decode_write_admission(&with_unknown).is_err());
 
         // A second occurrence of the singular field can merge to the same message.
         let repeated = v1::WriteAdmission { provenance: None, client_tag: wire.client_tag.clone() };

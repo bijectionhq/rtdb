@@ -30546,7 +30546,7 @@ rust/crates/wire/data.rs	told	shell	passes the three protobuf fields to told::cu
 rust/crates/wire/limit.rs	admitted_bound	shell	projects protobuf kinds and coordinates into delivery_limit, row_delivery, told and exact_bytes and translates refusals
 rust/crates/wire/message_sizes.rs	*	out-of-scope	build-script helper included only by wire/build.rs and adapter-api/build.rs; never compiled into any shipped library
 rust/crates/wire/src/admission.rs	decode_proved_actor	shell	decodes prost v1::Actor fields using admission_rule::exact_bytes and CellName::try_from
-rust/crates/wire/src/admission.rs	decode_write_admission	shell	decodes canonical prost v1::WriteAdmission bytes and calls open_admission_body
+rust/crates/wire/src/admission.rs	decode_write_admission	shell	checks the prost re-encoding with canonical::is_encoding before open_admission_body
 rust/crates/wire/src/admission.rs	encode_actor	shell	packs TenantSelector and the number from proof_wire_number into prost v1::Actor
 rust/crates/wire/src/admission.rs	encode_write_admission	shell	one prost encoding of the converted admission
 rust/crates/wire/src/admission.rs	fixed	shell	wraps admission_rule::exact_bytes with invalid_write_admission
@@ -30595,6 +30595,7 @@ rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes both pools t
 rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes both pools to set_target
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
 rust/crates/wire/src/requirement.rs	accepts	shell	asks RevisionSet whether the served commit is a member
+rust/crates/wire/src/requirement.rs	fmt	shell	writes the feature prefix and joins ordered RevisionSet entries with a pipe
 rust/crates/wire/src/requirement.rs	new	shell	constructs a RevisionSet through its domain validator
 rust/crates/writer/src/due.rs	apply_report	shell	assembles keyed duties and delegates duplicate reduction to the join rule
 rust/crates/writer/src/due.rs	arm_after_erase	shell	forwards an invitation to the due reporter or returns the port's default response
