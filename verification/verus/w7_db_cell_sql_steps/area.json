@@ -77,6 +77,7 @@
     "proof::residency_step::clamp_nonnegative_i64": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::parser_step::script_has_single_statement": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::script_statement_separated": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::charge_work": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::advance_level": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -1139,6 +1140,23 @@
         {
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "function": "script_statement_separated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_work_saturates": {
+      "defect": "Saturation admits excess work at the maximum limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if used > limit || units > limit - used { None } else { Some(used + units) }",
+          "replace": "if used.saturating_add(units) > limit { None } else { Some(used.saturating_add(units)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "charge_work",
           "category": "postcondition not satisfied"
         }
       ]

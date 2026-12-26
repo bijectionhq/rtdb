@@ -54,6 +54,8 @@
 -- Common value operands of SQL predicates need parentheses around boolean predicates.
 -- SQL expression parsing, binding, folding and evaluation respect the parser budget independently of the calling thread stack.
 -- Every production that can reach itself again takes a level of that budget, and a chain of operators, set operations or joins is bounded in length.
+-- A parser work charge beyond the remaining budget fails even at the largest representable limit.
+-- A refused recursion entry consumes neither depth nor work.
 -- A JSON parameter is bounded in nesting as SQL expressions are, so no text a client sends can exhaust the stack and abort the process.
 -- Resolving expression operands preserves lexical parameter order on the same admitted syntax regardless of the calling thread stack.
 -- SQL array subscripts index from one; integer JSON access indexes from zero.

@@ -125,6 +125,15 @@ pub fn script_statement_separated(saw_semicolon: bool, at_eof: bool) -> bool {
     saw_semicolon || at_eof
 }
 
+/// A charge must fit in the remaining budget, including when the limit is usize::MAX.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> used + units > limit,
+    out matches Some(total) ==> total == used + units && total <= limit,
+))]
+pub(crate) fn charge_work(used: usize, units: usize, limit: usize) -> Option<usize> {
+    if used > limit || units > limit - used { None } else { Some(used + units) }
+}
+
 /// Array dimensions, recursive calls and expression trees each charge one level at a time.
 #[cfg_attr(verus_keep_ghost, verus_spec(next =>
     ensures

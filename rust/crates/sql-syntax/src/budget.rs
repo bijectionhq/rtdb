@@ -71,10 +71,9 @@ impl ParseBudget {
 
     /// Charges `units` of parser work (including nested expression / `POSITION` complexity).
     pub fn charge_work(&mut self, units: usize) -> Result<()> {
-        let next = self.work.saturating_add(units);
-        if next > self.max_work {
+        let Some(next) = parser_step::charge_work(self.work, units, self.max_work) else {
             return Err(Anomaly::from_code(crate::errors::PARSE_WORK_LIMIT, "SQL statement exceeds parse work budget"));
-        }
+        };
         self.work = next;
         Ok(())
     }
@@ -120,5 +119,24 @@ impl ParseBudget {
 
     pub fn work(&self) -> usize {
         self.work
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_maximum_work_limit_rejects_overflow_without_consuming_depth() {
+        let mut budget = ParseBudget::with_limits(MemoryBudget::new(1024), 1, usize::MAX);
+        budget.charge_work(usize::MAX - 1).unwrap();
+        assert_eq!(budget.charge_work(2).unwrap_err().code, crate::errors::PARSE_WORK_LIMIT);
+        assert_eq!(budget.work(), usize::MAX - 1);
+        budget.enter().unwrap();
+        assert_eq!(budget.enter().unwrap_err().code, crate::errors::PARSE_DEPTH_LIMIT);
+        budget.leave();
+        budget.charge_work(0).unwrap();
+        assert_eq!(budget.enter().unwrap_err().code, crate::errors::PARSE_WORK_LIMIT);
+        assert_eq!((budget.depth(), budget.work()), (0, usize::MAX));
     }
 }

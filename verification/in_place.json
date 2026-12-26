@@ -46369,6 +46369,7 @@
         "rtdb_sql_syntax::parser::query::query_step::set_word": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
         "rtdb_sql_syntax::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::charge_work": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::advance_level": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::between_lhs_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::binary_string_spans_valid": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -46450,6 +46451,12 @@
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "if inner > enclosing { inner } else { enclosing }",
           "replace": "enclosing"
+        },
+        "w7_db_cell_sql_steps_charge_work": {
+          "function": "rtdb_sql_syntax::parser_step::charge_work",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if used > limit || units > limit - used { None } else { Some(used + units) }",
+          "replace": "if used.saturating_add(units) > limit { None } else { Some(used.saturating_add(units)) }"
         },
         "parser_array_dim_allows_max_plus_one": {
           "function": "rtdb_sql_syntax::parser_step::advance_level",
