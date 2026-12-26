@@ -56,8 +56,7 @@ fn below(stand: &Stand) -> Option<(SegmentId, Digest32)> {
     for _ in 0..=stand.tail.len() {
         match &segment.genesis.predecessor {
             Predecessor::Segment { id, base, end, chain, .. } => {
-                let empty = end.next() == Some(*base);
-                match stand.tail.iter().find(|before| empty && before.id == *id) {
+                match stand.tail.iter().find(|before| super::image_end::follow_empty(base.0, end.0, id.0, before.id.0)) {
                     Some(before) => segment = before,
                     None => return Some((*id, *chain)),
                 }

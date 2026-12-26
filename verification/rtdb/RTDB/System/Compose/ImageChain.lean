@@ -114,7 +114,21 @@ theorem Consumed.acknowledged {H : C → E → C} {base : C} {step : S → E →
       rw [split, List.foldl_append, List.length_append, ← List.append_assoc, ← Nat.add_assoc]
       exact all
 
-/-! ## The two comparisons -/
+/-! ## The predecessor walk and the image comparisons -/
+
+/-- A seat may look through exactly the named empty predecessor in its retained tail. -/
+def followEmpty (base through named candidate : Nat) : Bool :=
+  decide (through + 1 = base ∧ named = candidate)
+
+/-- Following a retained segment cannot skip a record or switch to another segment's opening. -/
+theorem followed_segment_holds_nothing {base through named candidate : Nat}
+    (followed : followEmpty base through named candidate = true) :
+    named = candidate ∧ ∀ position : Nat, ¬ (base ≤ position ∧ position ≤ through) := by
+  simp only [followEmpty, decide_eq_true_eq] at followed
+  obtain ⟨boundary, same⟩ := followed
+  refine ⟨same, ?_⟩
+  intro position
+  omega
 
 /-- The end of a packet: its segment, its last position and the chain there. -/
 structure End (C : Type) where

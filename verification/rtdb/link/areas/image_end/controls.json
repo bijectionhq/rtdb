@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_different_empty_predecessor",
+    "file": "rust/crates/log/src/segment_log/image_end.rs",
+    "find": "through + 1 == base && named == candidate",
+    "replace": "through + 1 == base",
+    "theorem": "link_follow_empty_spec"
+  },
+  {
     "name": "another_chain_continues",
     "file": "rust/crates/log/src/segment_log/image_end.rs",
     "find": "segment != prior.segment || chain@ == prior.chain@,",

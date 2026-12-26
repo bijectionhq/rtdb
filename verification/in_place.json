@@ -52693,6 +52693,7 @@
         "rtdb_log::segment_log::groups::claim_rows": "rust/crates/log/src/segment_log/groups.rs",
         "rtdb_log::segment_log::groups::split": "rust/crates/log/src/segment_log/groups.rs",
         "rtdb_log::segment_log::image_end::continues": "rust/crates/log/src/segment_log/image_end.rs",
+        "rtdb_log::segment_log::image_end::follow_empty": "rust/crates/log/src/segment_log/image_end.rs",
         "rtdb_log::segment_log::image_end::names": "rust/crates/log/src/segment_log/image_end.rs",
         "rtdb_log::segment_log::image_end::same_chain": "rust/crates/log/src/segment_log/image_end.rs",
         "rtdb_log::segment_log::landed::Failure::into_error": "rust/crates/log/src/segment_log/landed.rs",
@@ -53056,6 +53057,12 @@
           "file": "rust/crates/log/src/held_votes/quorum_step.rs",
           "find": "bytes <= budget && bytes <= u32::MAX as usize",
           "replace": "bytes <= budget"
+        },
+        "image_end_follows_a_gapped_predecessor": {
+          "function": "rtdb_log::segment_log::image_end::follow_empty",
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "find": "named == candidate && through < base && base - through == 1",
+          "replace": "named == candidate && through < base"
         },
         "keeper_release_accepts_another_end": {
           "function": "rtdb_log::database_scope::release_step::newest",

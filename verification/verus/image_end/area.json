@@ -1,5 +1,8 @@
 {
   "summary": "The end of an image: a packet right after the last one a fold took starts on its keeper chain, and a checkpoint names a fold only at its last position, and only under its chain or under a segment that holds no record yet.",
+  "caller_sources": [
+    "rust/crates/log/src/segment_log/consumed.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -10,6 +13,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::image_end::follow_empty": "rust/crates/log/src/segment_log/image_end.rs",
     "proof::image_end::same_chain": "rust/crates/log/src/segment_log/image_end.rs",
     "proof::image_end::continues": "rust/crates/log/src/segment_log/image_end.rs",
     "proof::image_end::names": "rust/crates/log/src/segment_log/image_end.rs",
@@ -18,6 +22,16 @@
     "proof::laws::the_next_packet_starts_on_the_chain": "verification/verus/image_end/laws.rs"
   },
   "controls": {
+    "an_unrelated_candidate_is_followed": {
+      "defect": "Walk through a retained segment other than the one the predecessor names.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/image_end.rs", "find": "named == candidate && through < base && base - through == 1", "replace": "through < base && base - through == 1"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/image_end.rs", "function": "follow_empty", "category": "postcondition not satisfied"}]
+    },
+    "a_gap_counts_as_empty": {
+      "defect": "Follow a predecessor whose end is more than one position below its base.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/image_end.rs", "find": "named == candidate && through < base && base - through == 1", "replace": "named == candidate && through < base"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/image_end.rs", "function": "follow_empty", "category": "postcondition not satisfied"}]
+    },
     "another_chain_continues": {
       "defect": "A packet that opens on another chain is taken as the next one.",
       "mutate": [

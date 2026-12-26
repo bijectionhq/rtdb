@@ -53,6 +53,20 @@ pub open spec fn names_spec(tip: PacketEnd, segment: u128, base: u64, through: u
     through == tip.last && if segment == tip.segment { chain@ == tip.chain@ } else { through < base }
 }
 
+/// Follow a retained predecessor only when it is the named, empty segment.
+// lean-link: image_end = RTDB.System.Compose.ImageChain.followEmpty
+pub open spec fn follow_empty_spec(base: u64, through: u64, named: u128, candidate: u128) -> bool {
+    through + 1 == base && named == candidate
+}
+
+}
+
+/// The last log position has no successor and cannot precede an empty segment's base.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == follow_empty_spec(base, through, named, candidate),
+))]
+pub(super) fn follow_empty(base: u64, through: u64, named: u128, candidate: u128) -> bool {
+    named == candidate && through < base && base - through == 1
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -110,4 +124,15 @@ pub(super) fn names(tip: PacketEnd, segment: u128, base: u64, through: u64, chai
     } else {
         through < base
     }
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_named_immediate_empty_predecessor_can_be_skipped() {
+    assert!(follow_empty(1, 0, 3, 3));
+    assert!(follow_empty(u64::MAX, u64::MAX - 1, 3, 3));
+    assert!(!follow_empty(1, 0, 3, 4));
+    assert!(!follow_empty(2, 0, 3, 3));
+    assert!(!follow_empty(2, 2, 3, 3));
+    assert!(!follow_empty(0, u64::MAX, 3, 3));
 }

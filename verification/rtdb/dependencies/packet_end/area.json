@@ -33,6 +33,7 @@
     "proof::laws::the_next_seal_continues_the_last": "verification/rtdb/dependencies/packet_end/laws.rs",
     "proof::laws::a_first_packet_stands_on_the_sealed_chain": "verification/rtdb/dependencies/packet_end/laws.rs",
     "proof::laws::only_its_own_seal_names_a_packet": "verification/rtdb/dependencies/packet_end/laws.rs",
+    "proof::image_end::follow_empty": "rust/crates/log/src/segment_log/image_end.rs",
     "proof::image_end::same_chain": "rust/crates/log/src/segment_log/image_end.rs",
     "proof::image_end::continues": "rust/crates/log/src/segment_log/image_end.rs",
     "proof::image_end::names": "rust/crates/log/src/segment_log/image_end.rs"

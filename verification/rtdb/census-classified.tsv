@@ -20217,6 +20217,9 @@ rust/crates/log/src/segment_log/commitment.rs	step_predecessor_for_birth	shell	r
 rust/crates/log/src/segment_log/commitment.rs	validate_retained_operation	shell	reports an unsupported extension
 rust/crates/log/src/segment_log/commitment.rs	verify_opening	shell	passes the accepted row to verify_stored_frame
 rust/crates/log/src/segment_log/commitment.rs	verify_stored_frame	shell	checks record and batch commitments then invokes opening verification
+rust/crates/log/src/segment_log/consumed.rs	acknowledged	shell	Forwards the seat's segment, the chain from below and the receipt expectation to ConsumedTo::sent. The bounded walk remains in below.
+rust/crates/log/src/segment_log/consumed.rs	admits	shell	Projects the checkpoint's segment, base, position and chain into admits_end or admits_named for each receiver.
+rust/crates/log/src/segment_log/consumed.rs	of	shell	Passes the previous tail and current batch seal of an accepted page to ConsumedTo::read.
 rust/crates/log/src/served.rs	append	shell	appends the records, once more after a self-seal at the same cursor, and folds them in order
 rust/crates/log/src/served.rs	append_owed	shell	appends the owed prefix where takes_log says so, and then drains it
 rust/crates/log/src/served.rs	attempt	shell	stores what Breaks::begin answers

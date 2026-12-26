@@ -27,6 +27,12 @@ theorem link_names_spec (last : PacketEnd) (segment base through : Nat) (chain :
   by_cases same : segment = last.segment <;>
     simp [names_spec, ImageChain.names, same, Vector.toList_inj]
 
+theorem link_follow_empty_spec (base through named candidate : Nat) :
+    follow_empty_spec base through named candidate ↔
+      ImageChain.followEmpty base through named candidate = true := by
+  simp only [follow_empty_spec, ImageChain.followEmpty, decide_eq_true_eq] <;> omega
+
+#print axioms link_follow_empty_spec
 #print axioms link_continues_spec
 #print axioms link_names_spec
 

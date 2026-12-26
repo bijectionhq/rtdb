@@ -2978,12 +2978,12 @@ rust/crates/log/src/segment_log/authority.rs	rust/crates/log	kernel	17	11	0	0	0	
 rust/crates/log/src/segment_log/charge.rs	rust/crates/log	kernel	9	8	1	0	0	0	0	0	0	0	9	0	codec;retained_watch_ack
 rust/crates/log/src/segment_log/commitment.rs	rust/crates/log	kernel+test	43	0	0	2	0	4	0	30	4	3	0	0	-
 rust/crates/log/src/segment_log/commitment/commitment_step.rs	rust/crates/log	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w13_c02_steps
-rust/crates/log/src/segment_log/consumed.rs	rust/crates/log	kernel	6	0	0	1	0	5	0	0	0	0	0	0	-
+rust/crates/log/src/segment_log/consumed.rs	rust/crates/log	kernel	6	0	0	1	0	1	0	4	0	0	0	0	-
 rust/crates/log/src/segment_log/cover.rs	rust/crates/log	kernel	6	5	0	0	0	0	0	0	0	1	5	0	packet_cover
 rust/crates/log/src/segment_log/drop_step.rs	rust/crates/log	kernel	4	0	4	0	0	0	0	0	0	0	4	0	-
 rust/crates/log/src/segment_log/frame_step.rs	rust/crates/log	kernel	9	5	0	0	0	0	0	0	0	4	5	0	frame_lookup
 rust/crates/log/src/segment_log/groups.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	append_groups
-rust/crates/log/src/segment_log/image_end.rs	rust/crates/log	kernel	4	1	2	0	0	0	0	0	0	1	3	0	image_end;packet_end
+rust/crates/log/src/segment_log/image_end.rs	rust/crates/log	kernel+test	6	1	3	0	0	0	0	0	1	1	4	0	image_end;packet_end
 rust/crates/log/src/segment_log/landed.rs	rust/crates/log	kernel	11	8	0	0	0	0	0	0	0	3	8	0	landed_batch
 rust/crates/log/src/segment_log/landing.rs	rust/crates/log	kernel	6	2	0	0	0	0	0	0	0	4	2	0	append_landing;landed_batch
 rust/crates/log/src/segment_log/nomination_step.rs	rust/crates/log	kernel+test	4	1	0	0	0	0	0	0	1	2	1	0	stale_nomination
