@@ -74,7 +74,7 @@ impl CoveredRoot {
     }
 }
 
-pub(super) open spec fn bound(database: u128, root: RegisteredRoot, cp: Checkpoint) -> bool {
+pub(crate) open spec fn bound(database: u128, root: RegisteredRoot, cp: Checkpoint) -> bool {
     &&& cp.db.db.0 == database
     &&& cp.through.0 == root.0
     &&& cp.last_masking.0 <= root.0 < u64::MAX

@@ -542,12 +542,82 @@
     "proof::visit::Replayed::covered": "rust/crates/tx/src/replay/visit.rs",
     "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::admitted_park": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::parked::ParkedObject::written": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+    "proof::parked::ParkedObject::registration": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::annex_step::is": "rust/crates/log/src/scoped_head/annex_step.rs",
     "proof::annex_step::accounted": "rust/crates/log/src/scoped_head/annex_step.rs",
     "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
+    "park_without_admission": {
+      "defect": "A stored object alone authorizes a park for a cut or writer the register never admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "find": "if !admission.names(database, epoch, root.0) { return Err(ParkRefusal::Admission); }",
+          "replace": "let _ = admission;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_for_another_writer": {
+      "defect": "An admitted writer installs an object protected by another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "find": "self.database != database || self.epoch != epoch ||",
+          "replace": "self.database != database ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_ignores_masking_and_chain": {
+      "defect": "An equal image digest stands for a different chain, placement or masking frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "find": "!self.checkpoint.matches(&checkpoint.reference())",
+          "replace": "!logkeeper_contract::digest_eq(&self.checkpoint.root, &checkpoint.root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_receipt_changes_epoch": {
+      "defect": "The object receipt drops the epoch that claimed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "find": "Self { database, epoch, checkpoint: checkpoint.reference() }",
+          "replace": "Self { database, epoch: 0, checkpoint: checkpoint.reference() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stamp_that_was_made_counts_as_refused": {
       "defect": "A write that was stamped counts as refused.",
       "mutate": [
@@ -8419,6 +8489,7 @@
     "rust/release/build.py",
     "rust/release/manifest.py",
     "rust/crates/reclaim-ledger/src/collection/opening.rs",
+    "rust/crates/reclaim-ledger/src/collection/parked.rs",
     "rust/crates/reclaim-ledger/src/root_history.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",

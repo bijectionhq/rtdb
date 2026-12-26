@@ -128,6 +128,9 @@ mod boundary;
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/edit.rs"]
 mod edit;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/parked/identity.rs"]
+mod parked;
+
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/basis.rs"]
 mod basis;
 
@@ -866,7 +869,7 @@ fn replayed_takeover(
     carried_takeover(register, epoch, history, newest, staging, required, withheld)
 }
 
-/// A sealed head that the register admitted registers its root. The check
+/// A sealed head that the register admitted registers its stored root. The check
 /// comes before the seal, so an unchanged register cannot refuse afterwards.
 /// No `other` writer of the database can use the admission.
 fn admitted_park(
@@ -885,9 +888,12 @@ fn admitted_park(
     };
     let foreign = admission.names(database, other, root.0);
     assert(foreign == (other == epoch));
-    let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;
-    let own = admission.names(database, epoch, root.0);
-    assert(own);
+    let stored = parked::ParkedObject::written(database, epoch, checkpoint);
+    let record = match stored.registration(database, epoch, root, checkpoint, admission) {
+        Ok(record) => record,
+        Err(parked::ParkRefusal::Checkpoint) => return None,
+        Err(parked::ParkRefusal::Admission | parked::ParkRefusal::Storage) => { assert(false); return None; }
+    };
     match register.edited(epoch, edit::RootEdit::Park(record)) {
         Ok(edited) => Some(edited),
         Err(edit::Refused::Fenced) => { assert(false); None }

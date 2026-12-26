@@ -54830,6 +54830,8 @@
         "rtdb_reclaim_ledger::collection::object_names::reserve": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
         "rtdb_reclaim_ledger::collection::object_names::take_in": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
         "rtdb_reclaim_ledger::collection::object_names::take_unadded": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+        "rtdb_reclaim_ledger::collection::parked::identity::ParkedObject::registration": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+        "rtdb_reclaim_ledger::collection::parked::identity::ParkedObject::written": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
         "rtdb_reclaim_ledger::collection::readback::same_bytes": "rust/crates/reclaim-ledger/src/collection/readback.rs",
         "rtdb_reclaim_ledger::collection::readback::settle": "rust/crates/reclaim-ledger/src/collection/readback.rs",
         "rtdb_reclaim_ledger::collection::register::CoveredRoot::clone": "rust/crates/reclaim-ledger/src/collection/register.rs",
@@ -54953,6 +54955,12 @@
           "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
           "find": "        i += 1;\n    }\n    out\n",
           "replace": "        i += 1;\n    }\n    { let _ = out; Vec::new() }\n"
+        },
+        "a_park_registers_another_epochs_object": {
+          "function": "rtdb_reclaim_ledger::collection::parked::identity::ParkedObject::registration",
+          "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
+          "find": "self.database != database || self.epoch != epoch ||",
+          "replace": "self.database != database ||"
         },
         "a_publication_stands_at_the_first_position": {
           "function": "rtdb_reclaim_ledger::root_history::publication::position",

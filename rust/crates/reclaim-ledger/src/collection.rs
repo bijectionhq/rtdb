@@ -1303,13 +1303,12 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
         admission: ParkAdmission, stored: ParkedObject,
     ) -> Result<()> {
-        let record = sealed_root(database, root, checkpoint)?;
-        if !admission.names(database.as_u128(), authority.epoch.0, root.0) {
-            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The sealed head was admitted for another writer or cut"));
-        }
-        if !stored.stands_for(database, authority.epoch.0, checkpoint) {
-            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The stored root object belongs to another sealed head"));
-        }
+        let record = stored.registration(database.as_u128(), authority.epoch.0, root, checkpoint, admission)
+            .map_err(|refusal| Anomaly::from_code(crate::errors::ROOT_REGISTRY, match refusal {
+                parked::ParkRefusal::Checkpoint => "The checkpoint must name a root at this database and physical cut",
+                parked::ParkRefusal::Admission => "The sealed head was admitted for another writer or cut",
+                parked::ParkRefusal::Storage => "The stored root object belongs to another sealed head",
+            }))?;
         self.edit_roots(database, authority.epoch.0, RootEdit::Park(record)).await.map(drop)
     }
 

@@ -22705,7 +22705,7 @@ rust/crates/reclaim-ledger/src/collection.rs	observe_boundary	shell	passes the b
 rust/crates/reclaim-ledger/src/collection.rs	observe_root	shell	one tagged read; RootRegister::decode decides what the bytes hold
 rust/crates/reclaim-ledger/src/collection.rs	outstanding_segment_drops	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	owed_a_drop	shell	thin collection shell; drop_gate::owed decides
-rust/crates/reclaim-ledger/src/collection.rs	park_checkpoint	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	park_checkpoint	shell	projects the writer and checkpoint to ParkedObject::registration and sends only the resulting covered root to edit_roots
 rust/crates/reclaim-ledger/src/collection.rs	parse	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	parse_disposal_unit_key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	parse_named_key	shell	thin collection projection or adapter over verified steps
@@ -22857,6 +22857,7 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded_loss	shell	read
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	replace_loss_holds	shell	skips identical records and maps unsuccessful tagged replacement to busy
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	settled	shell	projects the recorded stage to loss_step::settled
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	tagged_loss_holds	shell	one tagged read followed by LossHolds::decode and its storable_loss check
+rust/crates/reclaim-ledger/src/collection/parked.rs	store_parked	shell	claims the object for the writer epoch and writes it before issuing ParkedObject::written, propagating each error
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	claim_staged_payload	shell	one put of the payload; require_open_claims then reads the mark of a disposal; open callees: require_open_claims (unit-store/src/publication/claims.rs)
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	encode	shell	serializes the epoch, seal fields and protected unit digests in their existing order
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	forget_staged_payload	shell	deletes the one record that its arguments name; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
