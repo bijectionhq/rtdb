@@ -1,0 +1,30 @@
+[
+  {
+    "name": "the_current_writer_has_already_ended",
+    "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "find": "{ epoch < registered || lapsed }",
+    "replace": "{ epoch <= registered || lapsed }",
+    "theorem": "link_over"
+  },
+  {
+    "name": "fork_birth_inherits_a_writer_lease",
+    "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "find": "epoch != 0 && over(epoch, registered, lapsed)",
+    "replace": "over(epoch, registered, lapsed)",
+    "theorem": "link_waiting"
+  },
+  {
+    "name": "an_unreported_upload_waits_another_margin",
+    "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "find": "if !told { due } else { later }",
+    "replace": "if told { due } else { later }",
+    "theorem": "link_revisit_at"
+  },
+  {
+    "name": "the_last_upload_postpones_earlier_ones",
+    "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "find": "Some(held) => if held <= next { held } else { next }",
+    "replace": "Some(held) => next",
+    "theorem": "link_sooner"
+  }
+]

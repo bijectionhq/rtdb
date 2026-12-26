@@ -173,6 +173,27 @@ class ReclamationShellTests(ShellCase):
             ("let descriptor = &file.descriptor;\n                        let source = sources.bind(catalog.database_id())?;",),
         )
 
+    def test_unrooted_uploads_take_no_credit_for_a_failed_read_or_a_live_lease(self):
+        wait = "only an ended uncovered writer upload waits for a root"
+        unread = "unread root evidence never establishes upload coverage"
+        evidence = "root coverage accumulates only evidence read for the published root and its log"
+        revisit = "the keeper lower bound selects the earliest pending or reported upload check"
+        for law, original, mutant in (
+            (wait, "epoch.0, self.registered_epoch, lapsed(expires, lower)", "epoch.0, self.registered_epoch, true"),
+            (wait, "(!self.reaches(claim)).then_some(expires)", "Some(expires)"),
+            (unread, "        None\n    })\n}", '        panic!("no reading")\n    })\n}'),
+            (evidence, "roots.published.last()", "roots.published.first()"),
+            (evidence, 'read_cover(db, "version", self.version_at(db, at).await)', "Some(u64::MAX)"),
+            (evidence, 'read_cover(db, "tenure", tenures_ended(log).await)', "None"),
+            (evidence, 'read_cover(db, "time", self.witnessed_through(db, at, digest).await)', "Some(u64::MAX)"),
+            (revisit, "cover.waits(claim, Some(lower))).min()", "cover.waits(claim, Some(lower))).max()"),
+            (revisit, "let told = lapsed(due, Some(lower));", "let told = true;"),
+            (revisit, "unrooted_step::earliest(again,", "unrooted_step::earliest(None,"),
+            (revisit, "unrooted_step::next_look(told, due.0, later)", "later"),
+            (revisit, "again.map(Timestamp)", "None"),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (mutant,))
+
     def test_only_a_matching_incident_can_excuse_missing_disposal_coverage(self):
         ending = "only a dropped ending names a position for an unread incident"
         lookup = "retirement is consulted only on an absent tombstone and read failures propagate"

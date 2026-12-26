@@ -10,8 +10,20 @@ use vstd::prelude::*;
 verus! {
 
 /// Nobody can still write under the epoch of an upload.
+// lean-link: unrooted_upload = RTDB.Erase.Unrooted.ended
 pub(super) open spec fn over(epoch: u64, registered: u64, lapsed: bool) -> bool { epoch < registered || lapsed }
 
+// lean-link: unrooted_upload = RTDB.Erase.Unrooted.eligible
+pub(super) open spec fn waiting(epoch: u64, registered: u64, lapsed: bool) -> bool {
+    epoch != 0 && over(epoch, registered, lapsed)
+}
+
+// lean-link: unrooted_upload = RTDB.Erase.Unrooted.revisit
+pub(super) open spec fn revisit_at(told: bool, due: i64, later: i64) -> i64 {
+    if !told { due } else { later }
+}
+
+// lean-link: unrooted_upload = RTDB.Erase.Unrooted.earlier
 pub(super) open spec fn sooner(held: Option<i64>, next: i64) -> i64 {
     match held {
         Some(held) => if held <= next { held } else { next },
@@ -36,7 +48,7 @@ pub(super) fn lease_is_over(epoch: u64, registered: u64, lapsed: bool) -> bool {
 }
 
 /// Whether only a missing root can still hold an upload. Epoch zero is the birth of a fork, which has its own rule.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> epoch != 0 && over(epoch, registered, lapsed)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> waiting(epoch, registered, lapsed)))]
 pub(super) fn may_wait(epoch: u64, registered: u64, lapsed: bool) -> bool {
     epoch != 0 && lease_is_over(epoch, registered, lapsed)
 }
@@ -51,7 +63,11 @@ pub(super) fn known_time(time: i64) -> Option<u64> {
 }
 
 /// When a pass looks at an upload again: when it is due, or a margin from now where a pass has told of it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures told ==> out == later, !told ==> out == due))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == revisit_at(told, due, later),
+    told ==> out == later,
+    !told ==> out == due,
+))]
 pub(super) fn next_look(told: bool, due: i64, later: i64) -> i64 {
     if told { later } else { due }
 }
@@ -68,6 +84,16 @@ pub(super) fn earliest(held: Option<i64>, next: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reporting_one_overdue_upload_cannot_postpone_another() {
+        let reported = next_look(true, -10, i64::MAX);
+        let waiting = next_look(false, -1, i64::MAX);
+        assert_eq!(reported, i64::MAX);
+        assert_eq!(earliest(Some(reported), waiting), -1);
+        assert_eq!(earliest(Some(waiting), reported), -1);
+        assert_eq!(earliest(None, next_look(false, i64::MIN, 0)), i64::MIN);
+    }
 
     #[test]
     fn an_ended_upload_waits_and_the_birth_of_a_fork_does_not() {

@@ -1332,7 +1332,8 @@ rust/crates/erasure/src/passes/collection/root_names/number_set.rs	rust/crates/e
 rust/crates/erasure/src/passes/collection/root_objects.rs	rust/crates/erasure	kernel+test	6	0	0	0	0	4	0	0	2	0	0	0	-
 rust/crates/erasure/src/passes/collection/rooted.rs	rust/crates/erasure	kernel+test	7	0	0	1	0	4	0	0	1	1	0	0	-
 rust/crates/erasure/src/passes/collection/tests.rs	rust/crates/erasure	test	204	0	0	0	0	0	0	0	204	0	0	0	-
-rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	rust/crates/erasure	kernel	8	0	0	0	0	8	0	0	0	0	0	0	-
+rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	rust/crates/erasure	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
+rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs	rust/crates/erasure	kernel+test	8	2	4	0	0	0	0	0	2	0	6	0	w22_c05_steps
 rust/crates/erasure/src/passes/collection/withdrawal.rs	rust/crates/erasure	kernel+test	9	4	0	0	0	0	0	0	4	1	4	0	point_withdrawal
 rust/crates/erasure/src/passes/collector.rs	rust/crates/erasure	kernel	18	0	0	2	0	15	0	1	0	0	0	0	-
 rust/crates/erasure/src/passes/collector/collector_step.rs	rust/crates/erasure	kernel	7	5	0	0	0	0	0	0	0	2	5	0	w19_c05_steps
