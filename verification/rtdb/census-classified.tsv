@@ -549,6 +549,8 @@ rust/crates/adapter-api/src/typed/fences.rs	submit_premises	shell	writes the cla
 rust/crates/adapter-api/src/typed/fences.rs	upper_bytes	shell	projects the end of a span
 rust/crates/adapter-api/src/typed/fences.rs	value	shell	gathers the inputs and acts on the result; fences_step::told_value decides
 rust/crates/adapter-api/src/typed/fences.rs	value_to_wire	shell	maps each value to its wire variant
+rust/crates/adapter-api/src/typed/owner_counter.rs	address_from_wire	shell	fixed widths use try_into and read_identity checks tenure after Key::valid from typed/src/owner_counter.rs, which remains open
+rust/crates/adapter-api/src/typed/owner_counter.rs	address_to_wire	shell	packs the key and the tenure and actor fields of write_identity into the protobuf
 rust/crates/adapter-api/src/typed/planning.rs	answer_cut	shell	names_database decides; refuses an absent cut
 rust/crates/adapter-api/src/typed/planning.rs	at_least	shell	builds the selector of a lowest cut
 rust/crates/adapter-api/src/typed/planning.rs	check_dependencies	shell	dependencies_fit decides; words the refusal

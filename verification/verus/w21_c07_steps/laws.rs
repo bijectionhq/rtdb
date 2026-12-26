@@ -1,10 +1,30 @@
 //! Laws over the steps of a sort, a nested column, a set of anchors, a counter address and a key cell.
 
 use crate::{address::{self, Address}, flat_keys_step, order_step, trust_step};
+use crate::{address::Tenure, counter_identity::{Problem, read_identity, write_identity}, fence::{FenceActor, actors_are_ordered}};
 use std::cmp::Ordering;
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_division_less_than_divisor}, prelude::*, std_specs::cmp::OrdSpec};
 
 verus! {
+
+/// M59: all tenure and actor fields survive writing and reading, including owner zero.
+fn counter_identity_round_trip(
+    tenure: Tenure, actor: FenceActor, key_valid: bool,
+) -> (out: Result<(Tenure, FenceActor), Problem>)
+    ensures out == (if key_valid && tenure.epoch > 0 { Ok((tenure, actor)) } else { Err(Problem::InvalidAddress) }),
+{
+    let fields = write_identity(tenure, actor);
+    let out = read_identity(fields, key_valid);
+    proof {
+        if let Ok(identity) = out {
+            actors_are_ordered();
+            assert(identity.1.bytes() == actor.bytes());
+            assert(identity.1 == actor);
+            assert(identity.0 == tenure);
+        }
+    }
+    out
+}
 
 /// The classes of a type do not depend on the order in which its legs are read.
 proof fn the_order_of_legs_does_not_count(legs: order_step::Legs, one: order_step::LegClass, other: order_step::LegClass)

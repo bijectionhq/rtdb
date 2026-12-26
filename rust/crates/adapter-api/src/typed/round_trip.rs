@@ -1259,7 +1259,13 @@ fn a_lost_number_of_a_request_is_refused_and_never_read_as_zero() {
         database_id: Bytes::copy_from_slice(&[1; 16]), owner: Some(0), epoch: 1, window_end_micros: 10,
         scope: Bytes::from_static(b"meter"), actor: Bytes::copy_from_slice(&[5; 32]),
     };
-    assert_eq!(owner_counter::address_from_wire(&address).unwrap().tenure.owner, 0);
+    let decoded = owner_counter::address_from_wire(&address).unwrap();
+    assert_eq!(decoded.tenure.owner, 0);
+    assert_eq!(protobuf(owner_counter::address_to_wire(&decoded)), address);
+    let no_tenure = proto::OwnerCounterAddress { owner: None, epoch: 0, ..address.clone() };
+    assert_eq!(owner_counter::address_from_wire(&no_tenure).unwrap_err().message(), "Invalid owner counter address");
+    let no_key = proto::OwnerCounterAddress { owner: None, scope: Bytes::new(), ..address.clone() };
+    assert_eq!(owner_counter::address_from_wire(&no_key).unwrap_err().message(), "Invalid owner counter address");
     let lost = owner_counter::address_from_wire(&proto::OwnerCounterAddress { owner: None, ..address }).unwrap_err();
     assert_eq!(lost.message(), "owner_counter.owner is missing");
 }

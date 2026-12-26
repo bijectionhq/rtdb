@@ -1,9 +1,13 @@
 use bytes::Bytes;
-use rtdb_typed::owner_counter::{Add, Key};
+use rtdb_typed::owner_counter::{Add, Address, Key, Outcome, Settlement};
+use rtdb_value::coord::Version;
 use tonic::Status;
 
-use crate::{status::field_refused, told::field::present};
+use crate::{status::field_refused, told::field::{Lack, Refused, present}};
 use super::{invalid_request_status, proto};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod identity;
 
 pub fn add_to_wire(add: &Add) -> proto::OwnerCounterAdd {
     proto::OwnerCounterAdd {
@@ -29,49 +33,38 @@ pub fn add_from_wire(wire: &proto::OwnerCounterAdd) -> Result<Add, Status> {
     Ok(add)
 }
 
-use rtdb_typed::{fence::FenceActor, owner_counter::{Address, Outcome, Settlement, Tenure}};
-use rtdb_value::coord::{DatabaseId, Version};
-
 pub fn address_to_wire(address: &Address) -> proto::OwnerCounterAddress {
+    let (database, owner, epoch, actor) = identity::write_identity(address.tenure, address.actor);
     proto::OwnerCounterAddress {
-        database_id: Bytes::copy_from_slice(&address.tenure.database.0),
-        owner: Some(address.tenure.owner),
-        epoch: address.tenure.epoch,
+        database_id: Bytes::copy_from_slice(&database),
+        owner,
+        epoch,
         window_end_micros: address.key.window_end_micros,
         scope: Bytes::copy_from_slice(&address.key.scope),
-        actor: Bytes::copy_from_slice(&address.actor.digest()),
+        actor: Bytes::copy_from_slice(&actor),
     }
 }
 
 pub fn address_from_wire(wire: &proto::OwnerCounterAddress) -> Result<Address, Status> {
-    let database = DatabaseId(
-        wire.database_id
-            .as_ref()
-            .try_into()
-            .map_err(|_| invalid_request_status("Invalid counter database"))?,
-    );
+    let database = wire.database_id
+        .as_ref()
+        .try_into()
+        .map_err(|_| invalid_request_status("Invalid counter database"))?;
     let actor = wire
         .actor
         .as_ref()
         .try_into()
-        .map(FenceActor::new)
         .map_err(|_| invalid_request_status("Invalid counter actor"))?;
     let key = Key {
         window_end_micros: wire.window_end_micros,
         scope: wire.scope.to_vec(),
     };
-    if !key.valid() || wire.epoch == 0 {
-        return Err(invalid_request_status("Invalid owner counter address"));
-    }
-    Ok(Address {
-        tenure: Tenure {
-            database,
-            owner: present("owner_counter.owner", wire.owner).map_err(field_refused)?,
-            epoch: wire.epoch,
-        },
-        actor,
-        key,
-    })
+    let fields = (database, wire.owner, wire.epoch, actor);
+    let (tenure, actor) = identity::read_identity(fields, key.valid()).map_err(|problem| match problem {
+        identity::Problem::InvalidAddress => invalid_request_status("Invalid owner counter address"),
+        identity::Problem::MissingOwner => field_refused(Refused { field: "owner_counter.owner", lack: Lack::Missing }),
+    })?;
+    Ok(Address { tenure, actor, key })
 }
 
 pub fn settlement_to_wire(settlement: &Settlement) -> proto::OwnerCounterSettlement {

@@ -1,6 +1,7 @@
 {
   "summary": "Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/typed/owner_counter.rs",
     "rust/crates/cell-records/src/records/drop.rs",
     "rust/crates/eval/src/run/column/nested.rs",
     "rust/crates/identity/src/trust.rs",
@@ -16,6 +17,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::counter_identity::write_identity": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs",
+    "proof::counter_identity::read_identity": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs",
+    "proof::laws::counter_identity_round_trip": "verification/verus/w21_c07_steps/laws.rs",
     "proof::order_step::refuses": "rust/crates/query-operators/src/sort/order_step.rs",
     "proof::order_step::is_exact": "rust/crates/query-operators/src/sort/order_step.rs",
     "proof::order_step::is_inexact": "rust/crates/query-operators/src/sort/order_step.rs",
@@ -68,6 +72,21 @@
     "proof::laws::one_counter_has_one_tenure_and_actor": "verification/verus/w21_c07_steps/laws.rs"
   },
   "controls": {
+    "counter_owner_zero_lost": {
+      "defect": "The encoder treats owner zero as absent.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs", "find": "Some(tenure.owner), tenure.epoch,", "replace": "if tenure.owner == 0 { None } else { Some(tenure.owner) }, tenure.epoch,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs", "function": "write_identity", "category": "postcondition not satisfied"}]
+    },
+    "counter_reassigned_actor": {
+      "defect": "Reading a counter replaces its authenticated actor with a fixed identity.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs", "find": "FenceActor::new(actor)", "replace": "FenceActor::new([0u8; 32])"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs", "function": "read_identity", "category": "postcondition not satisfied"}]
+    },
+    "counter_no_epoch": {
+      "defect": "A valid key admits a counter without a tenure epoch.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs", "find": "if !key_valid || epoch == 0 {", "replace": "if !key_valid {"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs", "function": "read_identity", "category": "postcondition not satisfied"}]
+    },
     "w21_c07_flat_place_word": {
       "defect": "Refuse the last legal group number.",
       "mutate": [{

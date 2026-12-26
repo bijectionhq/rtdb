@@ -192,6 +192,8 @@
         "rtdb_adapter_api::typed::fences::fences_step::same_bytes": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
         "rtdb_adapter_api::typed::fences::fences_step::told_value": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
         "rtdb_adapter_api::typed::fences::fences_step::written_end": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+        "rtdb_adapter_api::typed::owner_counter::identity::read_identity": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs",
+        "rtdb_adapter_api::typed::owner_counter::identity::write_identity": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs",
         "rtdb_adapter_api::typed::planning::planning_step::all_said": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
         "rtdb_adapter_api::typed::planning::planning_step::dependencies_fit": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
         "rtdb_adapter_api::typed::planning::planning_step::identifier_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
@@ -1970,6 +1972,12 @@
           "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
           "find": "    database && birth\n",
           "replace": "    database\n"
+        },
+        "counter_identity_no_key": {
+          "function": "rtdb_adapter_api::typed::owner_counter::identity::read_identity",
+          "file": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs",
+          "find": "if !key_valid || epoch == 0 {",
+          "replace": "if epoch == 0 {"
         },
         "selection_mixed_scan": {
           "function": "rtdb_adapter_api::evidence::pool_step::scan_window",

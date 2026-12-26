@@ -84,7 +84,8 @@ rust/crates/adapter-api/src/typed/epochs.rs	rust/crates/adapter-api	kernel+test	
 rust/crates/adapter-api/src/typed/fences.rs	rust/crates/adapter-api	kernel+test	27	0	0	0	0	0	0	24	3	0	0	0	-
 rust/crates/adapter-api/src/typed/fences/fences_step.rs	rust/crates/adapter-api	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w15_c07_steps
 rust/crates/adapter-api/src/typed/outcome.rs	rust/crates/adapter-api	kernel+test	7	0	0	0	0	6	0	0	1	0	0	0	-
-rust/crates/adapter-api/src/typed/owner_counter.rs	rust/crates/adapter-api	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
+rust/crates/adapter-api/src/typed/owner_counter.rs	rust/crates/adapter-api	kernel	6	0	0	0	0	4	0	2	0	0	0	0	-
+rust/crates/adapter-api/src/typed/owner_counter/identity.rs	rust/crates/adapter-api	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w21_c07_steps
 rust/crates/adapter-api/src/typed/planning.rs	rust/crates/adapter-api	kernel+test	37	0	0	0	0	0	0	33	3	1	0	0	-
 rust/crates/adapter-api/src/typed/planning/planning_step.rs	rust/crates/adapter-api	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w18_c10_steps
 rust/crates/adapter-api/src/typed/publication.rs	rust/crates/adapter-api	kernel+test	20	0	0	0	0	12	0	0	6	2	0	0	-
