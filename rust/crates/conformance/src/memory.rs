@@ -119,6 +119,74 @@ impl Memory {
         }
     }
 
+    fn submit_named(
+        &mut self, database: Database, batch: &Batch, retry_key: rtdb_value::retry_identity::RetryIdentity,
+    ) -> Result<Decision> {
+        self.now = self.now.max(batch.at);
+        let db = match database {
+            Database::Parent => &mut self.parent,
+            Database::Fork => self.fork.as_mut().ok_or("fork was not opened")?,
+        };
+        let id = DatabaseId(db.cut().basis.database_id());
+        let request = Submit {
+            fence_lineage: batch.fence_lineage(),
+            blinding: None,
+            database_id: LogId::of(id).bytes(),
+            retry_key,
+            guards: batch.guards.clone(),
+            ops: batch.ops.clone(),
+            alternative: batch.alternative.clone(),
+            within: batch.within,
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        let mut writer = self.directory.as_ref().map(Directory::open).transpose()?;
+        let evidence = if let Some(lease) = batch.generation_lease(id.0) {
+            let order = match &mut writer {
+                Some(local) => local.submit_with_lease(&request, PRINCIPAL, &visibility, batch.at, &lease)?,
+                None => db.submit_ordered_with_erasure(&request, PRINCIPAL, &visibility, batch.at,
+                    &Order { attempt: None }, None, Some(&lease)),
+            };
+            match order {
+                SubmitOrder::Settled(evidence) => Ok(evidence),
+                SubmitOrder::RecordedRefusal { cause, .. } => Ok(Evidence::Refused(cause)),
+                SubmitOrder::Refused(refusal) | SubmitOrder::Conflict { refusal, .. } => Err(refusal),
+                other => return Err(format!("unexpected memory ordering outcome {other:?}").into()),
+            }
+        } else if let Some(local) = &mut writer {
+            local.submit(&request, PRINCIPAL, &visibility, batch.at)?
+        } else {
+            db.submit(&request, PRINCIPAL, &visibility, batch.at)
+        };
+        if let (Some(dir), Some(writer)) = (&self.directory, writer) {
+            dir.recover(writer, db)?;
+        }
+        Ok(
+            match evidence {
+                Ok(Evidence::Applied {
+                    head,
+                    batch_digest,
+                    adds,
+                    row_deadlines,
+                    branch,
+                    fit_denials,
+                    ..
+                }) => Decision::Applied(Receipt {
+                    position: head.cut.through.0,
+                    digest: batch_digest,
+                    time: head.time,
+                    deadlines: row_deadlines,
+                    branch,
+                    fit_denials,
+                    adds: adds.into_iter().map(|add| add.effective_delta).collect(),
+                }),
+                Ok(Evidence::Validated { .. }) => Decision::Validated,
+                Ok(Evidence::Refused(cause) | Evidence::Unrecorded(cause)) | Err(cause) => {
+                    Decision::Refused(cause)
+                }
+            },
+        )
+    }
+
     pub fn isolated() -> Self {
         Self::new(MemoryDatabase::create([1; 16], [7; 32]))
     }
@@ -244,69 +312,8 @@ impl Runner for Memory {
     }
 
     async fn submit_on(&mut self, database: Database, batch: &Batch) -> Result<Decision> {
-        self.now = self.now.max(batch.at);
-        let db = match database {
-            Database::Parent => &mut self.parent,
-            Database::Fork => self.fork.as_mut().ok_or("fork was not opened")?,
-        };
-        let id = DatabaseId(db.cut().basis.database_id());
-        let request = Submit {
-            fence_lineage: batch.fence_lineage(),
-            blinding: None,
-            database_id: LogId::of(id).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([batch.retry.max(1); 16]).unwrap(),
-            guards: batch.guards.clone(),
-            ops: batch.ops.clone(),
-            alternative: batch.alternative.clone(),
-            within: batch.within,
-        };
-        let visibility = DecisionVisibility::unrestricted();
-        let mut writer = self.directory.as_ref().map(Directory::open).transpose()?;
-        let evidence = if let Some(lease) = batch.generation_lease(id.0) {
-            let order = match &mut writer {
-                Some(local) => local.submit_with_lease(&request, PRINCIPAL, &visibility, batch.at, &lease)?,
-                None => db.submit_ordered_with_erasure(&request, PRINCIPAL, &visibility, batch.at,
-                    &Order { attempt: None }, None, Some(&lease)),
-            };
-            match order {
-                SubmitOrder::Settled(evidence) => Ok(evidence),
-                SubmitOrder::RecordedRefusal { cause, .. } => Ok(Evidence::Refused(cause)),
-                SubmitOrder::Refused(refusal) | SubmitOrder::Conflict { refusal, .. } => Err(refusal),
-                other => return Err(format!("unexpected memory ordering outcome {other:?}").into()),
-            }
-        } else if let Some(local) = &mut writer {
-            local.submit(&request, PRINCIPAL, &visibility, batch.at)?
-        } else {
-            db.submit(&request, PRINCIPAL, &visibility, batch.at)
-        };
-        if let (Some(dir), Some(writer)) = (&self.directory, writer) {
-            dir.recover(writer, db)?;
-        }
-        Ok(
-            match evidence {
-                Ok(Evidence::Applied {
-                    head,
-                    batch_digest,
-                    adds,
-                    row_deadlines,
-                    branch,
-                    fit_denials,
-                    ..
-                }) => Decision::Applied(Receipt {
-                    position: head.cut.through.0,
-                    digest: batch_digest,
-                    time: head.time,
-                    deadlines: row_deadlines,
-                    branch,
-                    fit_denials,
-                    adds: adds.into_iter().map(|add| add.effective_delta).collect(),
-                }),
-                Ok(Evidence::Validated { .. }) => Decision::Validated,
-                Ok(Evidence::Refused(cause) | Evidence::Unrecorded(cause)) | Err(cause) => {
-                    Decision::Refused(cause)
-                }
-            },
-        )
+        let key = rtdb_value::retry_identity::RetryIdentity::perpetual([batch.retry.max(1); 16])?;
+        self.submit_named(database, batch, key)
     }
 
     fn database_id(&self, database: Database) -> Result<DatabaseId> {
@@ -571,6 +578,59 @@ impl Runner for Memory {
     async fn fork(&mut self, at: u64) -> Result<()> {
         if self.directory.is_some() { return Err("standalone fork".into()); }
         self.fork = Some(self.parent.fork([2; 16], at, [8; 32], ForkShare::Branch(None))?);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Database, Decision, Memory, Reopen, Result, Runner, Timestamp};
+    use crate::vectors::{Fixture, HERE, row, table_unit};
+    use rtdb_typed::submit::{Mutation, Refusal};
+    use rtdb_value::retry_identity::RetryIdentity;
+
+    async fn bounded(mut runner: Memory) -> Result<Vec<Decision>> {
+        let fixture = Fixture { epoch: Timestamp(0) };
+        let table = fixture.def("bounded");
+        let schema = fixture.batch(1, vec![Mutation::Define(table.clone())]);
+        let defined = runner.submit(&schema).await?;
+        assert!(matches!(defined, Decision::Applied(_)));
+        let write = |body: &str, time: i64| {
+            let mut record = row(HERE, 1, body);
+            record.units.insert(table_unit("bounded"));
+            let mut batch = fixture.batch(2, vec![Mutation::Put { table: table.table.clone(), row: record }]);
+            batch.at = Timestamp(time);
+            batch
+        };
+        let key = RetryIdentity::bounded(Timestamp(3_000_000), [9; 24])?;
+        let submit = |db: &mut Memory, body: &str, at| db.submit_named(Database::Parent, &write(body, at), key.clone());
+        let first = submit(&mut runner, "first", 2_000_000)?;
+        let Decision::Applied(receipt) = &first else { return Err("bounded write did not commit".into()) };
+        let position = receipt.position;
+        runner.wait_until(Timestamp(2_999_999)).await?;
+        let replay = submit(&mut runner, "first", 4_000_000)?;
+        assert_eq!(replay, first);
+        let conflict = submit(&mut runner, "other", 4_000_000)?;
+        assert_eq!(conflict, Decision::Refused(Refusal::KeyConflict));
+        runner.wait_until(Timestamp(3_000_000)).await?;
+        let expired = submit(&mut runner, "first", 4_000_000)?;
+        assert_eq!(expired, Decision::Refused(Refusal::KeyExpired));
+        runner.wait_until(Timestamp(1)).await?;
+        let changed = submit(&mut runner, "other", 4_000_000)?;
+        assert_eq!(changed, expired);
+        let perpetual = runner.submit(&schema).await?;
+        assert_eq!(perpetual, defined);
+        assert_eq!(runner.parent.cut().basis.position(), position);
+        Ok(vec![defined, first, replay, conflict, expired, changed, perpetual])
+    }
+
+    #[tokio::test]
+    async fn the_witnessed_horizon_survives_reopen_and_clock_regression() -> Result<()> {
+        let reference = bounded(Memory::isolated()).await?;
+        for schedule in [Reopen::Wal, Reopen::Checkpoint] {
+            let actual = bounded(Memory::reopening(schedule)?).await?;
+            assert_eq!(actual, reference, "{schedule:?}");
+        }
         Ok(())
     }
 }
