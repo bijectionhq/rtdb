@@ -771,6 +771,8 @@ impl Families {
         Ok(actual.agrees(source) && self.filter_digest(child.id) == digest)
     }
 
+    /// Only a published, unfiltered child can stand for the whole parent.
+    /// A hidden preparation still belongs to the expiry and discard protocol.
     pub fn seal_successor(
         &mut self, parent: &mut MemoryDatabase, expected: FamilyCut, successor: Id, retention: TerminalRetention,
     ) -> Result<TimedCut, SealError> {
@@ -782,7 +784,9 @@ impl Families {
         let direct = self.root(successor) == self.root(parent.id)
             && family.live_child_of(DatabaseId(successor), id, Version(parent.head))
             && family.terminal(DatabaseId(successor)).is_none();
-        match family_step::seal(expected.agrees(parent.family_cut()), direct) {
+        match family_step::seal(
+            expected.agrees(parent.family_cut()), direct, self.published(successor), self.filter_digest(successor).is_none(),
+        ) {
             family_step::Seal::HeadMoved => Err(SealError::HeadMoved),
             family_step::Seal::WrongParent => Err(SealError::WrongParent),
             family_step::Seal::Admit => {
@@ -792,9 +796,8 @@ impl Families {
         }
     }
 
-    /// Attachment publishes the fork without spending its reservation.
     /// Replacement or split, in caller-specified interval order. Nothing is
-    /// sealed until all reservations, ancestry and filter commitments agree.
+    /// sealed until every fork is attached and ancestry and filters agree.
     pub fn seal_split(
         &mut self, parent: &mut MemoryDatabase, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
         retention: TerminalRetention,
@@ -824,12 +827,12 @@ impl Families {
             if !transition_step::splits_into(&key, key == parent.id, seen.insert(key)) {
                 return Err(invalid("Invalid split child identity").into());
             }
-            let reserved = self.fork_source(key).filter(|_| family.terminal(DatabaseId(key)).is_none());
+            let attached = self.fork_source(key).filter(|_| self.published(key) && family.terminal(DatabaseId(key)).is_none());
             let direct = family.live_child_of(DatabaseId(key), DatabaseId(source.database), Version(source.position));
             let decision = transition_step::admits_child(
-                reserved.is_some(),
+                attached.is_some(),
                 direct,
-                reserved.is_some_and(|actual| actual.agrees(source)),
+                attached.is_some_and(|actual| actual.agrees(source)),
                 self.filter_digest(key) == Some(child.filter),
             );
             match decision {

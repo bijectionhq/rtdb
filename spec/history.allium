@@ -1851,7 +1851,7 @@ invariant AlignedBirth {
 -- Its control entry creates no user global, retry receipt or witnessed lower bound.
 -- A retained copy of a rewind takes the original head before truncation, after all fallible rewind checks and before either result is visible.
 -- Refusal of the cap, copy identity, deadline reconciliation or marker publishes neither result.
--- Terminal succession compares the standing head before checking that the live child forked directly at that exact position.
+-- Terminal succession compares the standing head before checking that the published, live, unfiltered child forked directly at that exact position.
 -- A successful terminal succession closes further write admission in the shared family ledger.
 -- A detached simulation copies every live family member or refuses the capture, rebinding pending purge leases exclusively to the copied histories.
 -- Local restore admission and succession.
@@ -1859,7 +1859,8 @@ invariant AlignedBirth {
 -- The optional retained copy is a distinct child born at that head and consumes one intake epoch without changing the parent.
 -- A family restore compares selection identity and time against the engine under the same exclusive borrow that commits the transition.
 -- A terminal split seals the published current head only after every child is distinct, live, directly forked at the named source and has the committed filter.
--- Both reserved and attached forks qualify. A direct member, retired identity or terminal fork cannot qualify, even with a matching host receipt.
+-- Only attached forks qualify. A pending preparation, direct member, retired identity or terminal fork cannot qualify, even with a matching host receipt.
+-- Later ordinary drop preserves a terminal decision. Recovery rejects a child retired by expiry or discard before publication.
 -- An ancestor source must lie at or below every intervening birth cut, even with a matching reservation.
 -- A rejected split leaves the original open.
 

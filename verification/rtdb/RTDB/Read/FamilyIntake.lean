@@ -130,6 +130,20 @@ theorem expiry_preserves_attached (id child : Nat) (root : Option Nat)
     ¬ expires id child root (some true) deadline lower :=
   fun h => attach_prevents_discard id child root h.1
 
+/-- For a prepared fork to succeed a whole database, it must have left
+the reservation protocol and it must carry the full parent history. -/
+def preparedSuccessor (owners : Nat) (sameParent : Bool) (birth : Option Nat)
+    (cut : Nat) (attached whole : Bool) : Prop :=
+  directChild owners sameParent birth cut ∧ attached = true ∧ whole = true
+
+theorem a_prepared_successor_is_whole_and_cannot_expire
+    {owners cut : Nat} {birth : Option Nat} {sameParent attached whole : Bool}
+    (admit : preparedSuccessor owners sameParent birth cut attached whole)
+    (id child : Nat) (root : Option Nat) (deadline : Int) (lower : Option Int) :
+    whole = true ∧ ¬ expires id child root (some attached) deadline lower := by
+  obtain ⟨_, rfl, full⟩ := admit
+  exact ⟨full, expiry_preserves_attached id child root deadline lower⟩
+
 theorem expiry_without_witness_impossible (id child : Nat) (root : Option Nat)
     (attached : Option Bool) (deadline : Int) :
     ¬ expires id child root attached deadline none := by

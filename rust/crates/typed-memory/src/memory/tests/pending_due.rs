@@ -120,6 +120,7 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
     let hold = crate::memory::family::transition::TerminalRetention::new(
         Timestamp(6), std::time::Duration::from_micros(45), 45,
     ).unwrap();
+    families.attach_fork(&child).unwrap();
     families.seal_successor(&mut db, closing, [2; 16], hold).unwrap();
     assert!(db.prepare_pending(scope, None, 128, Timestamp(50)).is_ok());
     assert!(db.prepare_pending(scope, None, 128, Timestamp(51)).is_err());

@@ -15286,8 +15286,10 @@ fn range_split_checks_every_physical_child_before_it_seals() {
     let target = |child, filter| SplitTarget { child, filter };
     let one = || target(first, first_digest);
     let two = || target(second, second_digest);
-    assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(second, first_digest)], family::transition::TerminalRetention::NONE),
-        Err(SealError::WrongFilter(id)) if id == second));
+    assert!(matches!(directory.seal_successor(&mut db, closing, first, family::transition::TerminalRetention::NONE),
+        Err(SealError::WrongParent)));
+    assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE),
+        Err(SealError::NotReserved(id)) if id == second));
     assert!(matches!(directory.seal_split(&mut db, closing, None, &[target(first, second_digest), two()], family::transition::TerminalRetention::NONE),
         Err(SealError::WrongFilter(id)) if id == first));
     let live = [&db, &a, &b];
@@ -15326,15 +15328,23 @@ fn range_split_checks_every_physical_child_before_it_seals() {
         assert!(directory.discard_fork(second, None, ForkReservation::Born(reserved)).is_err());
         let root = members.get_mut(&parent).unwrap();
         assert!(matches!(directory.seal_split(root, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE), Err(SealError::Database(_))));
+        assert!(matches!(other.seal_split(root, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE),
+            Err(SealError::NotReserved(id)) if id == second));
         assert!(!root.is_terminal());
+        other.attach_fork(&members[&second]).unwrap();
+        let root = members.get_mut(&parent).unwrap();
         assert_eq!(other.seal_split(root, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE).unwrap(), first);
         other.drop_member(members.get_mut(&first).unwrap()).unwrap();
         assert_eq!(other.fork_source(first), None);
         assert_eq!(other.filter_digest(first), None);
         assert!(!other.snapshot().unwrap().windows(32).any(|bytes| bytes == first_digest));
     }
+    directory.attach_fork(&b).unwrap();
+    assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(second, first_digest)], family::transition::TerminalRetention::NONE),
+        Err(SealError::WrongFilter(id)) if id == second));
     for (n, share) in [(8, ForkShare::Branch(None)), (9, ForkShare::Continue)] {
         let whole = directory.fork(&db, 1, KeptCopy { id: [n; 16], token_key: [n; 32] }, share).unwrap();
+        directory.attach_fork(&whole).unwrap();
         assert_eq!(directory.filter_digest(whole.id), None);
         assert!(matches!(directory.seal_split(&mut db, closing, Some(closing), &[target(whole.id, first_digest)], family::transition::TerminalRetention::NONE),
             Err(SealError::WrongFilter(id)) if id == whole.id));
@@ -15345,6 +15355,7 @@ fn range_split_checks_every_physical_child_before_it_seals() {
     directory.attach_fork(&ended).unwrap();
     let successor = directory.fork(&ended, 2, KeptCopy { id: [6; 16], token_key: [6; 32] }, ForkShare::Continue).unwrap();
     let cut = ended.family_cut();
+    directory.attach_fork(&successor).unwrap();
     directory.seal_successor(&mut ended, cut, successor.id, family::transition::TerminalRetention::NONE).unwrap();
     for invalid in [copy.id, ended.id, [7; 16]] {
         assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(invalid, first_digest)], family::transition::TerminalRetention::NONE),
@@ -15380,6 +15391,8 @@ fn split_source_cannot_cross_the_earliest_intervening_birth() {
     let late = directory.fork(&root, 2, copy(4), ForkShare::Branch(Some(&filter))).unwrap();
     let early = directory.fork(&root, 1, copy(5), ForkShare::Branch(Some(&filter))).unwrap();
     let late_target = SplitTarget { child: late.id, filter: directory.filter_digest(late.id).unwrap() };
+    directory.attach_fork(&late).unwrap();
+    directory.attach_fork(&early).unwrap();
     let early_digest = directory.filter_digest(early.id).unwrap();
     let early_target = || SplitTarget { child: early.id, filter: early_digest };
     // Position two is within the writer's immediate birth but beyond the

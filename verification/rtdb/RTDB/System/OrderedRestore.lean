@@ -190,7 +190,7 @@ theorem single_replacement {explicitSource closingTimed sourceTimed inherited ow
   · simp [same] at other
   · exact bound
 
-/-- A reservation is supplied by the host. The engine also checks the physical
+/-- The first fact is native attachment. The engine checks the physical
 parent cut and compares the filter recorded for this exact child. -/
 def splitChild (reserved atSource sameFilter : Bool) : Prop :=
   reserved = true ∧ atSource = true ∧ sameFilter = true
@@ -199,6 +199,14 @@ def splitChild (reserved atSource sameFilter : Bool) : Prop :=
 def splitReady {Child : Type} (facts : Child → Bool × Bool × Bool) (children : List Child) : Prop :=
   children ≠ [] ∧ children.Nodup ∧ ∀ child ∈ children,
     splitChild (facts child).1 (facts child).2.1 (facts child).2.2
+
+theorem pending_blocks_split {Child : Type} {facts : Child → Bool × Bool × Bool}
+    {children : List Child} {child : Child} (selected : child ∈ children)
+    (pending : (facts child).1 = false) : ¬ splitReady facts children := by
+  intro ready
+  have good := (ready.2.2 child selected).1
+  rw [pending] at good
+  contradiction
 
 theorem wrong_filter_blocks_split {Child : Type} {facts : Child → Bool × Bool × Bool}
     {children : List Child} {child : Child} (selected : child ∈ children)

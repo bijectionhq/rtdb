@@ -469,6 +469,7 @@ fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
         Timestamp(3), std::time::Duration::from_micros(10), 10,
     ).unwrap();
     let cut = branch.family_cut();
+    directory.attach_fork(&successor).unwrap();
     let closing = directory.seal_successor(&mut branch, cut, next, hold).unwrap();
     let mut members = BTreeMap::from([(parent, db), (child, branch), (next, successor)]);
     erase(members.get_mut(&parent).unwrap(), 4);

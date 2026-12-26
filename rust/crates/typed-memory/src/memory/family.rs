@@ -1189,6 +1189,7 @@ mod tests {
             &branch, branch.family_cut().position, KeptCopy { id: next, token_key: [9; 32] }, ForkShare::Continue,
         ).unwrap();
         let closing = branch.family_cut();
+        directory.attach_fork(&successor).unwrap();
         directory.seal_successor(&mut branch, closing, next, transition::TerminalRetention::NONE).unwrap();
         assert_eq!(directory.replay_fork(child, Some(&branch), None, Some(1)).unwrap(), ForkReplay::Spent);
         directory.drop_member(&mut branch).unwrap();
@@ -1399,6 +1400,7 @@ mod tests {
         directory.register_root(&db).unwrap();
         let next = directory.fork(&db, 0, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Continue).unwrap();
         assert!(directory.fork_members([&db]).is_err());
+        directory.attach_fork(&next).unwrap();
         let (mut detached, mut copies) = directory.fork_members([&db, &next]).unwrap();
         let copy = copies.get_mut(&root).unwrap();
         let closing = copy.family_cut();

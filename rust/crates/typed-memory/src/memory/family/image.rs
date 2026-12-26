@@ -172,6 +172,9 @@ impl Families {
         }
         // A terminal decision outlives the route of every successor. Its
         // physical birth edge remains even when the child has been dropped.
+        // Expiry and explicit discard can only retire a hidden preparation.
+        let was_published = |id| self.published(id) || self.retired.get(&id)
+            .is_some_and(|entry| entry.root() == Some(root) && entry.closure().is_none());
         for &id in parents.keys() {
             use super::transition::{FamilyCut, TerminalRoute};
             let Some(seal) = ledger.seal_record(DatabaseId(id)) else { continue };
@@ -179,7 +182,9 @@ impl Families {
             match &seal.route {
                 TerminalRoute::Frozen => {}
                 TerminalRoute::Successor { child, .. } => {
-                    if parents.get(child) != Some(&Some((DatabaseId(id), Version(closing)))) {
+                    if !was_published(*child) || self.filter_digest(*child).is_some()
+                        || parents.get(child) != Some(&Some((DatabaseId(id), Version(closing))))
+                    {
                         return Err(invalid());
                     }
                 }
@@ -188,7 +193,9 @@ impl Families {
                         database: id, position: closing, time: Some(seal.cut.system_time),
                     });
                     for target in children {
-                        if parents.get(&target.child) != Some(&Some((DatabaseId(source.database), Version(source.position)))) {
+                        if !was_published(target.child)
+                            || parents.get(&target.child) != Some(&Some((DatabaseId(source.database), Version(source.position))))
+                        {
                             return Err(invalid());
                         }
                         if self.members.contains_key(&target.child)

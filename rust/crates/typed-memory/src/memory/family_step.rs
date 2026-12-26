@@ -437,12 +437,12 @@ fn a_seal_binds_the_database_position_and_optional_reading() {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is HeadMoved) <==> !same_head,
-    (out is WrongParent) <==> (same_head && !direct_child),
-    (out is Admit) <==> (same_head && direct_child),
+    (out is WrongParent) <==> (same_head && !(direct_child && published && whole)),
+    (out is Admit) <==> (same_head && direct_child && published && whole),
 ))]
-pub fn seal(same_head: bool, direct_child: bool) -> Seal {
+pub fn seal(same_head: bool, direct_child: bool, published: bool, whole: bool) -> Seal {
     if !same_head { Seal::HeadMoved }
-    else if !direct_child { Seal::WrongParent }
+    else if !direct_child || !published || !whole { Seal::WrongParent }
     else { Seal::Admit }
 }
 

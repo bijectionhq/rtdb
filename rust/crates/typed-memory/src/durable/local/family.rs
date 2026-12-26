@@ -695,7 +695,12 @@ mod tests {
                 state.prepare_fork(root, 0, KeptCopy { id: [n; 16], token_key: [n; 32] },
                     ForkShare::Branch(None), lower(1_000))?;
             }
-            state.attach([5; 16], lower(due - 1))
+            let closing = state.member(root).unwrap().family_cut();
+            assert!(matches!(state.seal_successor(closing, [4; 16], TerminalRetention::NONE), Err(SealError::WrongParent)));
+            assert!(!state.member(root).unwrap().is_terminal());
+            state.attach([5; 16], lower(due - 1))?;
+            state.seal_successor(closing, [5; 16], TerminalRetention::NONE).unwrap();
+            Ok(())
         })?;
         db.checkpoint()?;
         drop(db);
@@ -712,6 +717,7 @@ mod tests {
         assert_eq!(db.next_reservation()?, None);
         db.observe(|state| {
             assert!(state.member([5; 16]).is_some());
+            assert_eq!(state.member(root).unwrap().terminal().unwrap().successor(), Some([5; 16]));
             for n in [4, 6] {
                 let closed = state.fork_closure([n; 16]).unwrap();
                 assert_eq!(closed.expired_at(), Some(Timestamp(due)));
