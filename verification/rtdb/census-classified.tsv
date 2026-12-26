@@ -2259,7 +2259,7 @@ rust/crates/adapter-server/src/protocol/native.rs	lower_bound_debits	shell	conve
 rust/crates/adapter-server/src/protocol/native.rs	lower_branches	shell	decodes both mutation arms and validates their shared unit identifiers
 rust/crates/adapter-server/src/protocol/native.rs	lower_common_guards	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_condition	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-server/src/protocol/native.rs	lower_data_submit	shell	converts between native submit fields and the typed transaction representation
+rust/crates/adapter-server/src/protocol/native.rs	lower_data_submit	shell	Relays data_frame refusals and its byte charge to the decoder, checks ordered_transaction and binds the admitted transaction to the writer log.
 rust/crates/adapter-server/src/protocol/native.rs	lower_hold	shell	builds hold sets and rejects repeated entries using distinct_entries
 rust/crates/adapter-server/src/protocol/native.rs	lower_mutations	shell	projects oneof carriers through typed decoders after outer_debits admission, retaining definition coverage and visibility from definition
 rust/crates/adapter-server/src/protocol/native.rs	lower_publication_part	shell	converts between native submit fields and the typed transaction representation

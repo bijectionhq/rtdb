@@ -92,6 +92,8 @@
     "proof::change_feed_step::needs_opening": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::native_step::lease_absent": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::ordered_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::data_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::laws::data_writer_admission": "verification/verus/w13_c10_steps/laws.rs",
     "proof::native_step::ordered_transaction": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::awaiting_claim": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::has_bindings": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
@@ -969,6 +971,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "native_foreign_writer": {
+      "defect": "A frame for another database reaches the data writer.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"if named != writer { return DataFrame::WrongDatabase; }","replace":"if named != writer { return DataFrame::Decode(size); }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"data_frame","category":"postcondition not satisfied"}]
+    },
+    "native_charge_lost": {
+      "defect": "An admitted frame reaches the row decoder with a zero charge.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"    DataFrame::Decode(size)\n}","replace":"    DataFrame::Decode(0)\n}"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"data_frame","category":"postcondition not satisfied"}]
     },
     "w13_c10_native_ordered_frame": {
       "defect": "The ordered frame drops the generation lease requirement.",

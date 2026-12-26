@@ -46,6 +46,31 @@ pub(crate) fn ordered_frame(tag: bool, lease: bool, epochs: bool, quorum: bool) 
     tag || lease || epochs || quorum
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DataFrame {
+    EnvelopeExceeded,
+    RequiresOrder,
+    WrongDatabase,
+    Decode(usize),
+}
+
+/// The envelope takes precedence over routing, and routing precedes the writer check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is EnvelopeExceeded <==> bytes is None,
+    out is RequiresOrder <==> bytes is Some && ordered,
+    out is WrongDatabase <==> bytes is Some && !ordered && named != writer,
+    out is Decode <==> bytes is Some && !ordered && named == writer,
+    out matches DataFrame::Decode(size) ==> bytes == Some(size),
+))]
+pub(super) fn data_frame(bytes: Option<usize>, ordered: bool, named: [u8; 16], writer: [u8; 16]) -> DataFrame {
+    let Some(size) = bytes else { return DataFrame::EnvelopeExceeded; };
+    if ordered { return DataFrame::RequiresOrder; }
+    if named != writer { return DataFrame::WrongDatabase; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(named =~= writer); }
+    DataFrame::Decode(size)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == transaction_control(fences, custody),
 ))]

@@ -257,16 +257,17 @@ pub fn lower_data_submit(
     wire_bytes: usize,
     memory: &Arc<MemoryBudget>,
 ) -> Result<tx::Submit, DataSubmitError> {
+    use native_step::DataFrame;
     let frame = submit(request, wire_bytes)?;
-    let append_bytes = frame.append_bytes.ok_or(DataSubmitError::EnvelopeExceeded)?;
-    if native_step::ordered_frame(
+    let ordered = native_step::ordered_frame(
         frame.client_admission_tag.is_some(), frame.generation_lease.is_some(), request.expect_epochs.is_some(), request.require_keeper_quorum,
-    ) {
-        return Err(DataSubmitError::RequiresOrderedControl);
-    }
-    if frame.database != writer.database {
-        return Err(invalid_request_status("adapter submission names another database").into());
-    }
+    );
+    let append_bytes = match native_step::data_frame(frame.append_bytes, ordered, frame.database.0, writer.database.0) {
+        DataFrame::EnvelopeExceeded => return Err(DataSubmitError::EnvelopeExceeded),
+        DataFrame::RequiresOrder => return Err(DataSubmitError::RequiresOrderedControl),
+        DataFrame::WrongDatabase => return Err(invalid_request_status("adapter submission names another database").into()),
+        DataFrame::Decode(size) => size,
+    };
     let transaction = decode_transaction(request, frame.within, append_bytes, memory)?;
     if native_step::ordered_transaction(!transaction.fences.is_empty(), request.custody_edep.is_some()) {
         return Err(invalid_request_status("Fence premises and erasure dependency stamps require an ordered adapter submission").into());
@@ -1185,6 +1186,12 @@ mod tests {
             assert_eq!(lower_data_submit(&binding, &wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), submit);
             let strict = proto::SubmitRequest { require_keeper_quorum: true, ..wire.clone() };
             let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
+            let other = DatabaseId([0x55; 16]);
+            let foreign = WriterBinding { database: other, db_log: LogId::of(other), epoch: WriterEpoch(4) };
+            assert!(matches!(lower_data_submit(&foreign, &wire, wire.encoded_len(), &memory),
+                Err(DataSubmitError::Malformed(status)) if status.message() == "adapter submission names another database"));
+            assert!(matches!(lower_data_submit(&foreign, &strict, strict.encoded_len(), &memory),
+                Err(DataSubmitError::RequiresOrderedControl)));
             let order = DecodedSubmit::decode(&strict, strict.encoded_len(), &memory).unwrap().order.unwrap();
             assert_eq!(order.commit_requirement, rtdb_history::commit_proof::CommitRequirement::KeeperQuorum);
             assert!(matches!(lower_data_submit(&binding, &strict, strict.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));

@@ -5,6 +5,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Only a local, unordered submission can consume the admitted byte charge.
+fn data_writer_admission(
+    bytes: Option<usize>, named: [u8; 16], writer: [u8; 16], tag: bool, lease: bool,
+    epochs: bool, quorum: bool, fences: bool, custody: bool,
+) {
+    let ordered = native::ordered_frame(tag, lease, epochs, quorum);
+    let route = native::data_frame(bytes, ordered, named, writer);
+    let control = native::ordered_transaction(fences, custody);
+    assert((route is Decode && !control) <==> (bytes is Some && named == writer
+        && !tag && !lease && !epochs && !quorum && !fences && !custody));
+    assert(route matches native::DataFrame::Decode(charge) ==> bytes == Some(charge));
+    assert(bytes is None ==> route is EnvelopeExceeded);
+    assert(bytes is Some && (tag || lease || epochs || quorum) ==> route is RequiresOrder);
+}
+
 /// A fence no-op carries the original fence list, and only from this database and log.
 fn validation_names_both_owners(
     requested: [u8; 16], basis: [u8; 16], log: [u8; 32], head: [u8; 32], fences: Option<u64>,

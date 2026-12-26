@@ -723,6 +723,12 @@ class ProtocolsShellTests(ShellCase):
 
     def test_native_submit_evidence_and_mutation_carriers(self):
         for law, original, mutant in (
+            ("the data writer sees only its own unordered frame at the original charge",
+             "frame.database.0, writer.database.0", "frame.database.0, frame.database.0"),
+            ("the data writer sees only its own unordered frame at the original charge",
+             "DataFrame::Decode(size) => size", "DataFrame::Decode(_) => 0"),
+            ("the data writer sees only its own unordered frame at the original charge",
+             "!transaction.fences.is_empty(), request.custody_edep.is_some()", "!transaction.fences.is_empty(), false"),
             ("a validation binds the receipt database and the exact head log before releasing fence state",
              "receipt.basis.database_id(), receipt.adapter.as_ref()", "database.0, receipt.adapter.as_ref()"),
             ("a validation binds the receipt database and the exact head log before releasing fence state",
