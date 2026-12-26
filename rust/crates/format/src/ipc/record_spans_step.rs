@@ -1,0 +1,101 @@
+//! Arrow V5 spans use one alignment for the metadata and every buffer in the body.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+pub(super) enum Alignment { Eight, SixtyFour }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out matches Some(Alignment::Eight)) <==> bytes == 8,
+    (out matches Some(Alignment::SixtyFour)) <==> bytes == 64,
+    out is None <==> bytes != 8 && bytes != 64,
+))]
+pub(super) fn valid_alignment(bytes: usize) -> Option<Alignment> {
+    match bytes {
+        8 => Some(Alignment::Eight),
+        64 => Some(Alignment::SixtyFour),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if alignment is Eight { 8usize } else { 64usize },
+))]
+pub(super) fn width(alignment: Alignment) -> usize {
+    match alignment { Alignment::Eight => 8, Alignment::SixtyFour => 64 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (alignment is Eight && stream == 8 || alignment is SixtyFour && stream == 64),
+))]
+pub(super) fn stream_alignment(alignment: Alignment, stream: usize) -> bool {
+    width(alignment) == stream
+}
+
+/// Even a record with no fields needs a descriptor for each input page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if columns > 0 { columns } else { 1usize },
+))]
+pub(super) fn descriptor_columns(columns: usize) -> usize {
+    if columns == 0 { 1 } else { columns }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    rows as int <= 8 * out as int < rows as int + 8,
+))]
+pub(super) fn bitmap_bytes(rows: usize) -> usize {
+    if rows == 0 { 0 } else { (rows - 1) / 8 + 1 }
+}
+
+/// The Boolean payload needs a second bitmap beside the validity bits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !boolean ==> out == 0,
+    boolean ==> rows as int <= 8 * out as int < rows as int + 8,
+))]
+pub(super) fn value_scratch(boolean: bool, rows: usize) -> usize {
+    if boolean { bitmap_bytes(rows) } else { 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nulls > 0))]
+pub(super) fn needs_validity(nulls: usize) -> bool { nulls != 0 }
+
+/// A single source can lend its offsets only when its values already start at zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> rows > 0 && first == Some(0usize),
+))]
+pub(super) fn share_offsets(rows: usize, first: Option<usize>) -> bool {
+    rows != 0 && matches!(first, Some(0))
+}
+
+/// An empty selection has no trailing bits, and an all-valid source needs no validity buffer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nulls > 0 && rows > 0))]
+pub(super) fn inspect_tail(nulls: usize, rows: usize) -> bool {
+    needs_validity(nulls) && rows != 0
+}
+
+/// The terminal offset is one past the last selected row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> start as int + rows as int > usize::MAX as int,
+    out matches Some(index) ==> index as int == start as int + rows as int,
+))]
+pub(super) fn tail_index(start: usize, rows: usize) -> Option<usize> {
+    start.checked_add(rows)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> set == rows))]
+pub(super) fn all_valid(set: usize, rows: usize) -> bool { set == rows }
+
+/// Calculate the gap without rounding the byte count past the address space.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out < 64,
+    alignment is Eight ==> out < 8 && (bytes as int + out as int) % 8 == 0,
+    alignment is SixtyFour ==> (bytes as int + out as int) % 64 == 0,
+))]
+pub(super) fn padding(bytes: usize, alignment: Alignment) -> usize {
+    let width = width(alignment);
+    let used = bytes % width;
+    if used == 0 { 0 } else { width - used }
+}

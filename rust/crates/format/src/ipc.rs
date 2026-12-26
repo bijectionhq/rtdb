@@ -38,6 +38,8 @@ pub mod read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_step;
 mod record_spans;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_spans_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod slice_rules;

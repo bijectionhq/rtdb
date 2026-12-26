@@ -11,11 +11,12 @@ use rtdb_value::error::Result;
 use rtdb_columnar::ipc::{message_frame::placed_buffer, schema_translation_bound};
 
 use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, buffer_of, canonical, child_of, column_shape::ColumnShape, funded::sole_grant, invalid,
+    record_spans_step as step,
     slice_rules::{moved_offset, span_bitmap_matches}, zeros};
 
 /// One uncompressed IPC record whose value buffers still belong to the input pages.
 pub struct RecordSpans {
-    alignment: usize,
+    alignment: step::Alignment,
     rows: usize,
     nodes: Vec<arrow_ipc::FieldNode>,
     buffers: Vec<Vec<Buffer>>,
@@ -59,9 +60,7 @@ impl RecordSpans {
 
     fn plan(pages: &[&RecordBatch], copies: Vec<Arc<MemoryReservation>>, alignment: usize, memory: &Arc<MemoryBudget>, exact: bool) -> Result<Option<Self>> {
         let Some(first) = pages.first() else { return Ok(None) };
-        if !matches!(alignment, 8 | 64) {
-            return Err(invalid("Unsupported Arrow record span alignment"));
-        }
+        let alignment = step::valid_alignment(alignment).ok_or_else(|| invalid("Unsupported Arrow record span alignment"))?;
         if pages.iter().any(|page| page.schema_ref() != first.schema_ref()) {
             return Ok(None);
         }
@@ -69,7 +68,7 @@ impl RecordSpans {
             return Ok(None);
         }
         let schema_bound = schema_translation_bound(first.schema_ref())?;
-        let page_bound = allocation_mul(allocation_mul(pages.len(), 512)?, first.num_columns().max(1))?;
+        let page_bound = allocation_mul(allocation_mul(pages.len(), 512)?, step::descriptor_columns(first.num_columns()))?;
         let mut plan = Self {
             alignment,
             rows: pages.iter().try_fold(0usize, |rows, page| allocation_add(rows, page.num_rows()))?,
@@ -96,8 +95,8 @@ impl RecordSpans {
         };
         let charge = sole_grant(&mut self.charge)?;
         let descriptors = allocation_add(4096, allocation_mul(sources.len(), 512)?)?;
-        let scratch = if data_type == &DataType::Boolean { rows.div_ceil(8) } else { 0 };
-        let bound = allocation_add(descriptors, allocation_add(scratch, rows.div_ceil(8))?)?;
+        let scratch = step::value_scratch(data_type == &DataType::Boolean, rows);
+        let bound = allocation_add(descriptors, allocation_add(scratch, step::bitmap_bytes(rows))?)?;
         charge.extend(bound)?;
         self.nodes.push(arrow_ipc::FieldNode::new(
             i64::try_from(rows).map_err(invalid)?, i64::try_from(nulls).map_err(invalid)?,
@@ -105,7 +104,7 @@ impl RecordSpans {
         if matches!(data_type, DataType::Null) {
             return Ok(true);
         }
-        if nulls == 0 {
+        if !step::needs_validity(nulls) {
             self.buffers.push(Vec::new());
         } else {
             let mut validity = BooleanBufferBuilder::new(rows);
@@ -164,7 +163,7 @@ impl RecordSpans {
         let count = allocation_add(rows, 1)?;
         let bytes = allocation_mul(count, size_of::<O>())?;
         let shared = match sources {
-            [source] if !source.is_empty() && source.buffer::<O>(0).first().is_some_and(|first| first.as_usize() == 0) => Some(
+            [source] if step::share_offsets(source.len(), source.buffer::<O>(0).first().map(|first| first.as_usize())) => Some(
                 buffer_of(source, 0)?.slice_with_length(allocation_mul(source.offset(), size_of::<O>())?, bytes),
             ),
             _ => None,
@@ -213,7 +212,7 @@ impl RecordSpans {
         let mut length = 0i64;
         let buffers = self.buffers.iter().map(|spans| {
             let bytes = spans.iter().try_fold(0usize, |bytes, span| allocation_add(bytes, span.len()))?;
-            let (stated, next) = placed_buffer(length, bytes, self.alignment)
+            let (stated, next) = placed_buffer(length, bytes, step::width(self.alignment))
                 .ok_or_else(|| invalid("Arrow body length exceeds the format"))?;
             let descriptor = arrow_ipc::Buffer::new(length, stated);
             length = next;
@@ -244,7 +243,7 @@ impl RecordSpans {
         let (ipc_message, body_len) = self.metadata()?;
         let framed_len = pad(allocation_add(ipc_message.len(), PREFIX_BYTES)?, self.alignment)?;
         i32::try_from(framed_len - PREFIX_BYTES).map_err(invalid)?;
-        let options = IpcWriteOptions::try_new(self.alignment, false, arrow_ipc::MetadataVersion::V5).map_err(invalid)?;
+        let options = IpcWriteOptions::try_new(step::width(self.alignment), false, arrow_ipc::MetadataVersion::V5).map_err(invalid)?;
         let mut frame = Vec::with_capacity(framed_len);
         write_message(
             &mut frame,
@@ -261,14 +260,14 @@ impl RecordSpans {
                 output.write_all(span)?;
                 len += span.len();
             }
-            output.write_all(zeros(len.next_multiple_of(self.alignment) - len))?;
+            output.write_all(zeros(step::padding(len, self.alignment)))?;
         }
         Ok(())
     }
 
     /// Writes this record with canonical Arrow V5 stream framing and schema translation.
     pub fn write_stream(&self, schema: &Schema, mut sink: impl Write) -> Result<()> {
-        if self.alignment != STREAM_ALIGNMENT {
+        if !step::stream_alignment(self.alignment, STREAM_ALIGNMENT) {
             return Err(invalid("Arrow stream alignment differs from its record"));
         }
         let schema_bytes = canonical::schema_message(schema)?;
@@ -292,10 +291,10 @@ fn row_offsets<O: OffsetSizeTrait>(data: &ArrayData) -> Result<(&[O], usize, usi
 }
 
 fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
-    if let Some(nulls) = data.nulls().filter(|nulls| nulls.null_count() != 0) {
+    if let Some(nulls) = data.nulls().filter(|nulls| step::inspect_tail(nulls.null_count(), len)) {
         let bits = nulls.inner();
         let offset = bits.offset() + start;
-        if !span_bitmap_matches(bits.inner(), offset, len) && bits.inner().count_set_bits_offset(offset, len) != len {
+        if !span_bitmap_matches(bits.inner(), offset, len) && !step::all_valid(bits.inner().count_set_bits_offset(offset, len), len) {
             return false;
         }
     }
@@ -316,10 +315,12 @@ fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
 
 fn exact_span_list<O: OffsetSizeTrait>(data: &ArrayData, start: usize, len: usize) -> bool {
     let offsets = data.buffer::<O>(0);
-    let (Some(child), Some(first), Some(last)) = (data.child_data().first(), offsets.get(start), offsets.get(start + len)) else {
+    let tail = step::tail_index(start, len).and_then(|index| offsets.get(index));
+    let (Some(child), Some(first), Some(last)) = (data.child_data().first(), offsets.get(start), tail) else {
         return false;
     };
-    exact_span_layout(child, first.as_usize(), last.as_usize() - first.as_usize())
+    let Some(rows) = moved_offset(last.as_usize(), first.as_usize(), 0) else { return false; };
+    exact_span_layout(child, first.as_usize(), rows)
 }
 
 fn supported(data_type: &DataType) -> bool {
@@ -332,8 +333,8 @@ fn supported(data_type: &DataType) -> bool {
     }
 }
 
-fn pad(bytes: usize, alignment: usize) -> Result<usize> {
-    bytes.checked_next_multiple_of(alignment).ok_or_else(|| invalid("Arrow IPC span length overflow"))
+fn pad(bytes: usize, alignment: step::Alignment) -> Result<usize> {
+    bytes.checked_add(step::padding(bytes, alignment)).ok_or_else(|| invalid("Arrow IPC span length overflow"))
 }
 
 #[cfg(test)]
@@ -341,6 +342,22 @@ mod tests {
     use super::*;
     use arrow_array::{ArrayRef, BooleanArray, Int32Array, ListArray, StringArray, types::Int32Type};
     use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator}};
+
+    #[test]
+    fn a_span_and_its_padding_end_on_the_requested_boundary() {
+        for width in [8, 64] {
+            let alignment = step::valid_alignment(width).unwrap();
+            for bytes in [0, 1, 7, 8, 63, 64, 65, usize::MAX - 63, usize::MAX] {
+                assert_eq!(pad(bytes, alignment).ok(), bytes.checked_next_multiple_of(width));
+                assert!(step::padding(bytes, alignment) < width);
+            }
+        }
+        assert!(step::valid_alignment(16).is_none());
+        assert_eq!(step::tail_index(usize::MAX, 1), None);
+        assert!(!step::share_offsets(0, Some(0)));
+        assert!(!step::share_offsets(2, Some(1)));
+        assert!(step::share_offsets(2, Some(0)));
+    }
 
     #[test]
     fn exact_spans_borrow_zero_based_nested_offsets_and_rebase_other_slices() {

@@ -27616,6 +27616,18 @@
         "rtdb_format::ipc::read_step::stream_source_needs_copy": "rust/crates/format/src/ipc/read_step.rs",
         "rtdb_format::ipc::read_step::version_is_native": "rust/crates/format/src/ipc/read_step.rs",
         "rtdb_format::ipc::read_step::zstd_buffer_valid": "rust/crates/format/src/ipc/read_step.rs",
+        "rtdb_format::ipc::record_spans_step::all_valid": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::bitmap_bytes": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::descriptor_columns": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::inspect_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::needs_validity": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::padding": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::share_offsets": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::stream_alignment": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::tail_index": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::valid_alignment": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::value_scratch": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::width": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::slice_rules::cleaned_last_byte": "rust/crates/format/src/ipc/slice_rules.rs",
         "rtdb_format::ipc::slice_rules::leg_spans": "rust/crates/format/src/ipc/slice_rules.rs",
         "rtdb_format::ipc::slice_rules::moved_offset": "rust/crates/format/src/ipc/slice_rules.rs",
@@ -28330,6 +28342,78 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "accept_sixteen_byte_spans": {
+          "function": "rtdb_format::ipc::record_spans_step::valid_alignment",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "64 => Some(Alignment::SixtyFour)",
+          "replace": "16 | 64 => Some(Alignment::SixtyFour)"
+        },
+        "short_record_alignment": {
+          "function": "rtdb_format::ipc::record_spans_step::width",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "Alignment::SixtyFour => 64",
+          "replace": "Alignment::SixtyFour => 8"
+        },
+        "stream_alignment_ignored": {
+          "function": "rtdb_format::ipc::record_spans_step::stream_alignment",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "width(alignment) == stream",
+          "replace": "width(alignment) >= stream"
+        },
+        "empty_schema_free": {
+          "function": "rtdb_format::ipc::record_spans_step::descriptor_columns",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "if columns == 0 { 1 } else { columns }",
+          "replace": "columns"
+        },
+        "span_loses_last_bit": {
+          "function": "rtdb_format::ipc::record_spans_step::bitmap_bytes",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "(rows - 1) / 8 + 1",
+          "replace": "rows / 8"
+        },
+        "omit_boolean_bitmap": {
+          "function": "rtdb_format::ipc::record_spans_step::value_scratch",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "if boolean { bitmap_bytes(rows) } else { 0 }",
+          "replace": "0"
+        },
+        "ignore_only_null": {
+          "function": "rtdb_format::ipc::record_spans_step::needs_validity",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "{ nulls != 0 }",
+          "replace": "{ nulls > 1 }"
+        },
+        "borrow_unbased_offsets": {
+          "function": "rtdb_format::ipc::record_spans_step::share_offsets",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "rows != 0 && matches!(first, Some(0))",
+          "replace": "rows != 0 && first.is_some()"
+        },
+        "skip_one_row_validity": {
+          "function": "rtdb_format::ipc::record_spans_step::inspect_tail",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "needs_validity(nulls) && rows != 0",
+          "replace": "needs_validity(nulls) && rows > 1"
+        },
+        "terminal_offset_unshifted": {
+          "function": "rtdb_format::ipc::record_spans_step::tail_index",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "start.checked_add(rows)",
+          "replace": "Some(rows)"
+        },
+        "skip_nulls_in_slice": {
+          "function": "rtdb_format::ipc::record_spans_step::all_valid",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "{ set == rows }",
+          "replace": "{ set <= rows }"
+        },
+        "unnecessary_record_padding": {
+          "function": "rtdb_format::ipc::record_spans_step::padding",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "if used == 0 { 0 } else { width - used }",
+          "replace": "width - used"
+        },
         "exact_match_ends_inside_symbol": {
           "function": "rtdb_format::fsst::stream::advance",
           "file": "rust/crates/format/src/fsst/stream.rs",

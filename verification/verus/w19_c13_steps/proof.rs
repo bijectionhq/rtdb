@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/format/src/ipc/record_spans_step.rs"]
+mod record_spans_step;
 #[path = "../../../rust/crates/sql/src/syntax_walk_step.rs"]
 mod syntax_walk_step;
 #[path = "../../../rust/crates/query/src/trace_step.rs"]

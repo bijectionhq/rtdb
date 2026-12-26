@@ -1,10 +1,28 @@
 //! Consequences of composing the shipped step contracts.
 
+use crate::{record_spans_step as spans, series_step, storage_step, syntax_walk_step, trace_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn eight_more_rows_cost_one_byte(rows: usize, boolean: bool)
+    requires rows as int + 8 <= usize::MAX,
+{
+    let now = spans::bitmap_bytes(rows);
+    let next = spans::bitmap_bytes(rows + 8);
+    let scratch = spans::value_scratch(boolean, rows);
+    assert(next == now + 1);
+    assert(scratch == if boolean { now } else { 0usize });
+}
 
+fn each_alignment_is_a_whole_number_of_bitmap_bytes(bytes: usize, requested: usize) {
+    if let Some(alignment) = spans::valid_alignment(requested) {
+        let width = spans::width(alignment);
+        let gap = spans::padding(bytes, alignment);
+        assert(width == requested && gap < requested);
+        assert((bytes as int + gap as int) % 8 == 0);
+    }
+}
 
 proof fn nested_pairs_preserve_left_to_right_order<T>(a: T, b: T, c: T)
     ensures
