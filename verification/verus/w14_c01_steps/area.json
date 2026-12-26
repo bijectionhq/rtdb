@@ -8,6 +8,7 @@
     "rust/crates/cell/src/agent/mover.rs",
     "rust/crates/adapter-api/src/typed/answer.rs",
     "rust/crates/typed/src/query/ranked.rs",
+    "rust/crates/typed/src/query/spatial.rs",
     "rust/crates/typed/src/query/spatial_join.rs"
   ],
   "flags": [
@@ -88,10 +89,23 @@
     "proof::answer_admission::decide_spatial_progress": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::fused_page_header_valid": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::fused_rank_in_window": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::join_limit": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::valid_distance": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::laws::nearest_request_matches_answer_bounds": "verification/verus/w14_c01_steps/laws.rs",
     "proof::answer_admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs"
   },
   "controls": {
+    "the_last_join_slot_is_lost": {
+      "defect": "A join cannot use the advertised upper bound.",
+      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "requested != 0 && requested <= cap", "replace": "requested != 0 && requested < cap"}],
+      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "join_limit", "category": "postcondition not satisfied"}]
+    },
+    "a_negative_zero_distance_is_refused": {
+      "defect": "The finite distance check drops one valid representation of zero.",
+      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000", "replace": "bits < 0x7ff0_0000_0000_0000"}],
+      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "valid_distance", "category": "postcondition not satisfied"}]
+    },
     "w14_c01_pin_bound_bounded_window": {
       "defect": "Shortens a window that fits the range of an instant.",
       "mutate": [

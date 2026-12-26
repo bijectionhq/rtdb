@@ -112,6 +112,14 @@ theorem decode_finite {a : Nat} (n : ¬ isNan a) (fin : ¬ magnitude a = 9218868
   unfold decode
   rw [ite_eq_right n, ite_eq_right fin]
 
+/-- A spatial distance is finite and has a clear sign after identifying both encodings of zero. -/
+def finiteNonnegative (bits : Nat) : Prop :=
+  magnitude bits < 9218868437227405312 ∧ numeric bits < 9223372036854775808
+
+theorem finiteNonnegative_decodes {bits : Nat} (valid : finiteNonnegative bits) :
+    decode bits = .finite bits := by
+  exact decode_finite (Nat.not_lt_of_ge (Nat.le_of_lt valid.1)) (Nat.ne_of_lt valid.1)
+
 theorem minus_zero_is_number : ¬ isNan 9223372036854775808 := by
   unfold isNan magnitude
   decide

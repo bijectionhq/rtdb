@@ -71554,8 +71554,10 @@
         "rtdb_typed::query::answer_admission::decide_spatial_progress": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::fused_page_header_valid": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::fused_rank_in_window": "rust/crates/typed/src/query/answer_admission.rs",
+        "rtdb_typed::query::answer_admission::join_limit": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs",
+        "rtdb_typed::query::answer_admission::valid_distance": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::binding::a_digest_names_one_read": "rust/crates/typed/src/query/binding.rs",
         "rtdb_typed::query::binding::a_seal_names_one_page": "rust/crates/typed/src/query/binding.rs",
         "rtdb_typed::query::binding::at_cut": "rust/crates/typed/src/query/binding.rs",
@@ -72657,6 +72659,18 @@
           "file": "rust/crates/typed/src/read/row_page.rs",
           "find": "(self.rows, self.last)",
           "replace": "(self.rows, None)"
+        },
+        "spatial_join_ignores_limit_cap": {
+          "function": "rtdb_typed::query::answer_admission::join_limit",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "requested != 0 && requested <= cap",
+          "replace": "requested != 0"
+        },
+        "spatial_distance_allows_infinity": {
+          "function": "rtdb_typed::query::answer_admission::valid_distance",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "bits < 0x7ff0_0000_0000_0000",
+          "replace": "bits <= 0x7ff0_0000_0000_0000"
         },
         "unknown_group_key_restarts_the_page": {
           "function": "rtdb_typed::query::whole_answer::positioned_page",

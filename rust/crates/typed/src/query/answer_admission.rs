@@ -31,6 +31,11 @@ pub enum SpatialProgressDecision {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: spatial_distance = RTDB.Query.Binary64.finiteNonnegative
+pub open spec fn valid_distance_spec(bits: u64) -> bool {
+    bits < 9218868437227405312 || bits == 9223372036854775808
+}
+
 pub open spec fn admits_vector_route_spec(
     route: VectorRouteKind,
     served_exact: bool,
@@ -82,6 +87,18 @@ pub open spec fn decide_spatial_progress_spec(
     }
 }
 } // verus!
+
+/// Every sign-clear finite binary64 value and the other encoding of zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == valid_distance_spec(bits)))]
+pub(super) fn valid_distance(bits: u64) -> bool {
+    bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000
+}
+
+/// Both requested dimensions of a nearest join and the pair budget of a spatial join are positive.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (1 <= requested <= cap)))]
+pub(super) fn join_limit(requested: u32, cap: u32) -> bool {
+    requested != 0 && requested <= cap
+}
 
 /// Whether the served vector mode matches the requested mode and recall override.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

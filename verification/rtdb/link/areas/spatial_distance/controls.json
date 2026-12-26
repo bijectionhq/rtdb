@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_distance_includes_positive_infinity",
+    "file": "rust/crates/typed/src/query/answer_admission.rs",
+    "find": "bits < 9218868437227405312",
+    "replace": "bits <= 9218868437227405312",
+    "theorem": "link_valid_distance_spec"
+  }
+]

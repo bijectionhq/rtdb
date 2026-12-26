@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_value::coord::Cut;
 
-use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, check_ranked_cut};
+use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, answer_admission as admission, check_ranked_cut};
 use crate::{
     filter::Predicate,
     model::{F64, IndexKind, MAX_ANSWER_ROWS, TableDef, Value},
@@ -76,7 +76,6 @@ impl JoinCursor {
         area: &super::SpatialArea, start: Option<&Self>, next: Option<&Self>,
         pending: Option<&super::RankedCursor>, right_len: usize, pairs: usize, limit: u32,
     ) -> bool {
-        use super::answer_admission as admission;
         let prior_left = start.and_then(|cursor| cursor.left.as_ref());
         let prior_right = start.and_then(|cursor| cursor.right.as_ref());
         let decision = admission::decide_spatial_progress(
@@ -214,13 +213,13 @@ impl Query {
                 return Err("A correlated nearest read resumes its left ranking through its own cursor".into()),
             _ => return Err("A correlated nearest read ranks its left facts by text, exact vector or spatial index".into()),
         };
-        if limit == 0 || limit > JOIN_LEFT_ROWS {
+        if !admission::join_limit(limit, JOIN_LEFT_ROWS) {
             return Err(format!("A correlated nearest page ranks 1 to {JOIN_LEFT_ROWS} left facts"));
         }
-        if *per == 0 || *per > NEAREST_PER {
+        if !admission::join_limit(*per, NEAREST_PER) {
             return Err(format!("A correlated nearest read lists 1 to {NEAREST_PER} facts per left fact"));
         }
-        if !radius_m.0.is_finite() || radius_m.0 < 0.0 {
+        if !admission::valid_distance(radius_m.0.to_bits()) {
             return Err("A correlated nearest distance must be finite and nonnegative".into());
         }
         if self.section_after.is_some() {
@@ -229,7 +228,7 @@ impl Query {
         if self.predicate.has_membership() || right.predicate.has_membership() {
             return Err("A correlated nearest read reads named places on both sides".into());
         }
-        if after.as_ref().is_some_and(|after| after.skip != 0 || after.right.is_some()) {
+        if after.as_ref().is_some_and(|after| !admission::nearest_cursor_clean(after.skip, after.right.is_some())) {
             return Err("A correlated nearest cursor resumes only its left ranking".into());
         }
         // Only a point column: a geometry column could hold a line or polygon, which has no one origin.
@@ -251,10 +250,10 @@ impl Query {
     /// The join's own bounds and both sides' shapes, against their tables.
     pub fn check_join(&self, left: &TableDef, right_def: &TableDef) -> Result<(), String> {
         let Shape::SpatialJoin { right, distance_m, limit, after, project, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        if *limit == 0 || *limit > MAX_ANSWER_ROWS {
+        if !admission::join_limit(*limit, MAX_ANSWER_ROWS) {
             return Err(format!("A spatial join page holds 1 to {MAX_ANSWER_ROWS} pairs"));
         }
-        if distance_m.is_some_and(|distance| !distance.0.is_finite() || distance.0 < 0.0) {
+        if distance_m.is_some_and(|distance| !admission::valid_distance(distance.0.to_bits())) {
             return Err("A spatial join distance must be finite and nonnegative".into());
         }
         if self.section_after.is_some() {

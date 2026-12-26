@@ -557,7 +557,7 @@ pub(super) enum Area {
 }
 
 fn checked_distance(metres: f64) -> Result<f64, GeometryRefusal> {
-    if metres.is_finite() && metres >= 0.0 { Ok(metres) }
+    if super::answer_admission::valid_distance(metres.to_bits()) { Ok(metres) }
     else { Err(rtdb_geometry::invalid("Invalid spatial distance")) }
 }
 
@@ -679,7 +679,7 @@ fn point(lon: f64, lat: f64) -> bool {
     (-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat)
 }
 
-fn distance(metres: F64) -> bool { metres.0.is_finite() && metres.0 >= 0.0 }
+fn distance(metres: F64) -> bool { super::answer_admission::valid_distance(metres.0.to_bits()) }
 
 fn ground_point(position: [f64; 2]) -> Geometry {
     Geometry::new(GeometryKind::Point, Coords::Point(position), GeometrySpace::wgs84_xy())
@@ -691,9 +691,12 @@ mod tests {
 
     #[test]
     fn the_knn_radius_sentinel_is_never_a_measured_distance() {
-        assert!(checked_distance(-0.0).is_ok());
-        assert!(checked_distance(f64::from_bits(1)).is_ok());
-        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -f64::from_bits(1)] {
+        for value in [0.0, -0.0, f64::from_bits(1), f64::MAX] {
+            assert!(distance(F64(value)));
+            assert_eq!(checked_distance(value).unwrap().to_bits(), value.to_bits());
+        }
+        for value in [f64::NAN, -f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -f64::from_bits(1)] {
+            assert!(!distance(F64(value)));
             assert!(checked_distance(value).is_err());
         }
     }

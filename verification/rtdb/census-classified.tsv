@@ -29995,10 +29995,10 @@ rust/crates/typed/src/query/resumable/equality.rs	strategy	shell	keeps the first
 rust/crates/typed/src/query/resumable/equality.rs	validate	shell	equality_step::is_anchored decides
 rust/crates/typed/src/query/resumable/equality.rs	window_end	shell	finds the first key that join_frontier::holds_partners does not settle
 rust/crates/typed/src/query/spatial.rs	charge_candidate	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/typed/src/query/spatial.rs	checked_distance	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	checked_distance	shell	Passes the measured bits to valid_distance and maps rejection to GeometryRefusal.
 rust/crates/typed/src/query/spatial.rs	competitive_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	cover	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/typed/src/query/spatial.rs	distance	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	distance	shell	Projects a radius to valid_distance or constructs the prepared distance area and propagates geometry errors.
 rust/crates/typed/src/query/spatial.rs	entries	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	first_reach	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	fmt	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
@@ -30048,6 +30048,9 @@ rust/crates/typed/src/query/spatial.rs	sought_cell	shell	thin spatial query wrap
 rust/crates/typed/src/query/spatial.rs	span	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	split	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	widen	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial_join.rs	check	shell	Propagates check_cut and reports a stale page on a failed binding::same_digest.
+rust/crates/typed/src/query/spatial_join.rs	check_cut	shell	Passes the outer and embedded cursor cuts to check_ranked_cut in order and propagates the first refusal.
+rust/crates/typed/src/query/spatial_join.rs	join_predicates	shell	Borrows the left and right predicates from either join shape.
 rust/crates/typed/src/query/staged.rs	additions	shell	Iterates replacement rows and delegates visibility to Row::live_at.
 rust/crates/typed/src/query/staged.rs	changes	shell	Zips keys with the same map's values and borrows each replacement.
 rust/crates/typed/src/query/staged.rs	edits	shell	Looks up the supplied row key in the overlay map.

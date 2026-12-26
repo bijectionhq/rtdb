@@ -1,9 +1,18 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{answer_step, fold_step, history_pin_bound_step, images_step, mover_step, program_step};
+use crate::{answer_admission, answer_step, fold_step, history_pin_bound_step, images_step, mover_step, program_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// Exact nearest answers with one probe per left hit use the same domain as the request.
+fn nearest_request_matches_answer_bounds(limit: u32, rows: u32, per: u32, cap: u32, radius: u64, hits: usize) {
+    let left = answer_admission::join_limit(limit, rows);
+    let right = answer_admission::join_limit(per, cap);
+    let distance = answer_admission::valid_distance(radius);
+    let accepted = answer_admission::admits_nearest_join_bounds(true, limit, rows, per, cap, distance, hits, hits);
+    assert(accepted == (left && right && answer_admission::valid_distance_spec(radius)));
+}
 
 /// The order in which a register lists its fences does not change the one that ends first.
 proof fn earliest_fence_ignores_the_order(held: Option<i64>, one: i64, other: i64)
