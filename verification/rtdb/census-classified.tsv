@@ -24155,7 +24155,6 @@ rust/crates/session/src/statement_read.rs	table_names	shell	passes the call to t
 rust/crates/session/src/statement_read.rs	tracked_scalar	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	try_open_arrow	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	try_open_arrow_fallback	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
-rust/crates/session/src/statement_read.rs	under_trace_parent	shell	passes the call on with its own arguments
 rust/crates/session/src/statement_read.rs	visible_cut	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	with_default_valid_time	shell	passes the time to the inner admission, which decides
 rust/crates/session/src/statement_read.rs	with_default_valid_time_range	shell	passes the range to the inner admission, which decides
