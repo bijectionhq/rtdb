@@ -31,6 +31,10 @@
     "proof::directory_step::exact_cut": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::footprint_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::head_numbers_stand": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::parked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::place_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::within_window": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -98,6 +102,74 @@
     "proof::laws::a_node_that_writes_also_reads": "verification/verus/w18_c10_steps/laws.rs"
   },
   "controls": {
+    "refusal_states_head": {
+      "defect": "A refused head also states evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "version == 0 && none_there(stated) && told",
+          "replace": "version == 0 && told"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "refusal_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_parked_chain": {
+      "defect": "A parked chain stops before the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    chain == 32 && through == at",
+          "replace": "    chain == 32 && through <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "parked_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_awake_genesis": {
+      "defect": "An awake head opens a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    !sealed && predecessor == at && same_database",
+          "replace": "    !sealed && predecessor == at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "awake_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "future_writer_epoch": {
+      "defect": "A writer epoch outruns the observed head version.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "epoch != 0 && epoch <= version && whole",
+          "replace": "epoch != 0 && whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "head_numbers_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "foreign_floor": {
       "defect": "An observation covers another database\u2019s restore floor.",
       "mutate": [

@@ -247,9 +247,58 @@ pub(super) fn footprint_fits(
     id_bytes == 16 && head != 0 && own_floor && own_cut && covers_time(order, cut) && valid_bound
 }
 
+/// Only a positive position can have a frame digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (0 < epoch && epoch <= version && (digest is Some ==> digest->0 == 32 && at > 0)),
+))]
+pub(super) fn head_numbers_stand(epoch: u64, version: u64, at: u64, digest: Option<usize>) -> bool {
+    let whole = match digest {
+        Some(bytes) => bytes == 32 && at != 0,
+        None => true,
+    };
+    epoch != 0 && epoch <= version && whole
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!sealed && predecessor == at && same_database),
+))]
+pub(super) fn awake_fits(sealed: bool, predecessor: u64, at: u64, same_database: bool) -> bool {
+    !sealed && predecessor == at && same_database
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (chain == 32 && through == at),
+))]
+pub(super) fn parked_fits(chain: usize, through: u64, at: u64) -> bool {
+    chain == 32 && through == at
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (version == 0 && told && (forall|i: int| 0 <= i < stated@.len() ==> !(#[trigger] stated@[i]))),
+))]
+pub(super) fn refusal_fits(version: u64, stated: &[bool], told: bool) -> bool {
+    version == 0 && none_there(stated) && told
+}
+
 #[cfg(test)]
 mod tests {
     use super::{bound_fits, footprint_fits};
+
+    #[test]
+    fn head_evidence_belongs_to_its_version_and_database() {
+        use super::{awake_fits, head_numbers_stand, parked_fits, refusal_fits};
+        assert!(head_numbers_stand(1, 1, 0, None));
+        assert!(!head_numbers_stand(1, 1, 0, Some(32)));
+        assert!(!head_numbers_stand(2, 1, 1, Some(32)));
+        assert!(head_numbers_stand(1, 1, 1, Some(32)));
+        assert!(awake_fits(false, 1, 1, true));
+        assert!(!awake_fits(false, 1, 1, false));
+        assert!(!awake_fits(true, 1, 1, true));
+        assert!(parked_fits(32, 1, 1));
+        assert!(!parked_fits(32, 1, 2));
+        assert!(refusal_fits(0, &[false, false], true));
+        assert!(!refusal_fits(0, &[false, true], true));
+    }
 
     #[test]
     fn only_a_known_inexact_bound_needs_an_explanation() {

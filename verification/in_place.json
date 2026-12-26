@@ -2000,6 +2000,10 @@
         "rtdb_adapter_server::verbs::change_step::within_limits": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::footprint_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::head_numbers_stand": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::parked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::covers_time": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::entries_fit": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -2057,6 +2061,30 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "head != 0 && own_floor && own_cut",
           "replace": "head != 0 && own_cut"
+        },
+        "future_writer_epoch": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::head_numbers_stand",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "epoch != 0 && epoch <= version && whole",
+          "replace": "epoch != 0 && whole"
+        },
+        "foreign_awake_genesis": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::awake_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    !sealed && predecessor == at && same_database",
+          "replace": "    !sealed && predecessor == at"
+        },
+        "stale_parked_chain": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::parked_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    chain == 32 && through == at",
+          "replace": "    chain == 32 && through <= at"
+        },
+        "refusal_states_head": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::refusal_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "version == 0 && none_there(stated) && told",
+          "replace": "version == 0 && told"
         },
         "a_retired_cut_settles_unknown_use": {
           "function": "rtdb_adapter_server::data::publication_step::missing_receipt",

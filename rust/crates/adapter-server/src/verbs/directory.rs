@@ -385,7 +385,7 @@ fn refused_head(evidence: &proto::HeadEvidence, refused: &proto::Refusal) -> Res
         evidence.birth.is_some(), evidence.last_restore.is_some(), evidence.incarnation_generation.is_some(),
         !evidence.regional_seal.is_empty(), evidence.challenge.is_some(), evidence.observed_at_micros.is_some(),
     ];
-    if evidence.version == 0 && directory_step::none_there(&stated) && refusal_told(refused) { Ok(()) } else { Err(invalid_head()) }
+    if directory_step::refusal_fits(evidence.version, &stated, refusal_told(refused)) { Ok(()) } else { Err(invalid_head()) }
 }
 
 /// A head with a regional seal carries the challenge of the request and the time of its observation, and no other does.
@@ -434,9 +434,10 @@ fn head_restores(head: &PlacedHead<'_>, awake: Option<&logkeeper_contract::Segme
 fn awake_head(head: &PlacedHead<'_>, awake: &proto::AwakeHead, facts: &dyn FrameFacts) -> Result<(), Status> {
     let sealed = awake.sealed.as_ref().ok_or_else(invalid_head)?;
     let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid_head())?;
-    if seal.is_some() || genesis.predecessor_end().0 != head.at
-        || genesis.db.db.0.to_be_bytes().as_slice() != head.query.database_id.as_ref()
-    {
+    if !directory_step::awake_fits(
+        seal.is_some(), genesis.predecessor_end().0, head.at,
+        genesis.db.db.0.to_be_bytes().as_slice() == head.query.database_id.as_ref(),
+    ) {
         return Err(invalid_head());
     }
     head_restores(head, Some(&genesis), facts)
@@ -445,19 +446,13 @@ fn awake_head(head: &PlacedHead<'_>, awake: &proto::AwakeHead, facts: &dyn Frame
 fn parked_head(head: &PlacedHead<'_>, parked: &proto::ParkedHead, facts: &dyn FrameFacts) -> Result<(), Status> {
     use crate::protocol::seal_evidence::{parked_fence, verify_parked_exact};
     use proto::parked_head::Evidence;
-    if parked.chain.len() != 32 || parked.through != head.at { return Err(invalid_head()); }
+    if !directory_step::parked_fits(parked.chain.len(), parked.through, head.at) { return Err(invalid_head()); }
     head_restores(head, None, facts)?;
     match &parked.evidence {
         Some(Evidence::Exact(_)) => verify_parked_exact(head.evidence).map(drop).map_err(|_| invalid_head()),
         Some(Evidence::FenceBacked(_)) => parked_fence(head.evidence).map(drop).map_err(|_| invalid_head()),
         None => Ok(()),
     }
-}
-
-/// The epoch of a head is one that its version reached, and its frame digest is whole and behind a first record.
-fn head_numbers_stand(evidence: &proto::HeadEvidence, writer_epoch: u64, at: u64) -> bool {
-    writer_epoch != 0 && writer_epoch <= evidence.version
-        && evidence.frame_digest.as_ref().is_none_or(|digest| digest.len() == 32 && at != 0)
 }
 
 fn placed_head(head: &PlacedHead<'_>, facts: &dyn FrameFacts) -> Result<(), Status> {
@@ -483,7 +478,7 @@ fn observed_head(query: &proto::HeadQuery, evidence: &proto::HeadEvidence, facts
     let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
     incarnation_stands(query, evidence)?;
     let placed = evidence.scope.as_ref().ok_or_else(invalid)?;
-    if !head_numbers_stand(evidence, scope.writer_epoch, at) { return Err(invalid()); }
+    if !directory_step::head_numbers_stand(scope.writer_epoch, evidence.version, at, evidence.frame_digest.as_ref().map(|d| d.len())) { return Err(invalid()); }
     placed_head(&PlacedHead { query, evidence, placed, floor, cut, at }, facts)
 }
 

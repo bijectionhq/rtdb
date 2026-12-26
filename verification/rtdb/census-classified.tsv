@@ -1807,6 +1807,7 @@ rust/crates/adapter-server/src/verbs.rs	write_at_bound	shell	thin verb dispatch 
 rust/crates/adapter-server/src/verbs.rs	writer_continuation	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs/directory.rs	anchor_of	shell	maps each anchor of the evidence to its case
 rust/crates/adapter-server/src/verbs/directory.rs	attach_recovery_coverage	shell	reads the latest certificate; verify_latest_cell_cut decides
+rust/crates/adapter-server/src/verbs/directory.rs	awake_head	shell	decodes genesis and calls head_restores after awake_fits
 rust/crates/adapter-server/src/verbs/directory.rs	bound_told	shell	projects bound and reason tags for bound_fits
 rust/crates/adapter-server/src/verbs/directory.rs	challenge_answered	shell	compares the challenge with the one of the request
 rust/crates/adapter-server/src/verbs/directory.rs	change_page_proof	shell	dispatches the page_proof verdict to the inheritance or Exact seal verifier
@@ -1837,8 +1838,10 @@ rust/crates/adapter-server/src/verbs/directory.rs	moved_head	shell	head_moved, l
 rust/crates/adapter-server/src/verbs/directory.rs	observed_head	shell	verify_head_observation and head_numbers_stand decide; refuses absent fields
 rust/crates/adapter-server/src/verbs/directory.rs	own_cut	shell	the decoder of the cut decides; compares the database with the asked one
 rust/crates/adapter-server/src/verbs/directory.rs	owner_change_evidence	shell	owner_proves decides; asks that the page has no other proof
+rust/crates/adapter-server/src/verbs/directory.rs	parked_head	shell	parked_fits and head_restores precede dispatch to the parked evidence verifier
 rust/crates/adapter-server/src/verbs/directory.rs	placed_head	shell	head_birth, awake_head and parked_head decide
 rust/crates/adapter-server/src/verbs/directory.rs	refusal_told	shell	asks whether a refusal has its reason and its effect
+rust/crates/adapter-server/src/verbs/directory.rs	refused_head	shell	projects field presence and refusal_told for refusal_fits
 rust/crates/adapter-server/src/verbs/directory.rs	refused_scope	shell	builds a reply that states only a refusal
 rust/crates/adapter-server/src/verbs/directory.rs	release_scope	shell	the release of the backend decides; maps its two answers
 rust/crates/adapter-server/src/verbs/directory.rs	require_census	shell	maps a verdict to one refusal
