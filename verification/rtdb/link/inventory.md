@@ -407,7 +407,7 @@ What ties each to production is named here, and `TRACE.md` lists its laws.
 | --- | --- | --- |
 | `Erase/ForkDiscardFence.lean` | The order of two create-only writes to one slot, one equality of receipts, and the step order of a disposal | `log/src/ended.rs` `retired_unborn`; the create-only condition is Logkeeper's |
 | `Log/FrameCommitment.lean` | Hashes, signatures and ciphertext as parameters; each Rust step is a call of one of them and a comparison | Shell `frame-commitment` and `dependencies/logkeeper-frame-commitment.json` |
-| `Read/AlignedFrame.lean` | The round trip of a frame's directory and payload, as lists of bytes | `rust/crates/value/src/aligned.rs`, by its tests; no proof covers its byte copies |
+| `Read/AlignedFrame.lean` | Directory and payload round trip, minimum frame length and room for an aligned epoch | Verus area `aligned_frame` checks the offset arithmetic in `rust/crates/value/src/aligned/layout.rs`. The correspondence to Lean is by review. Tests cover the byte copies in `aligned.rs`. |
 | `Read/Sections.lean` | A read split over any partition of the versions; no Rust decides a partition by it | `cold_manifests.rs` `matching_cold_tries` selects runs, and the trie merge orders them |
 | `Read/ValueColumns.lean` | That a layout reads its rows back when its children do, for any column | Verus `value_columns`: `UnionPlaces::place` gives `offset`, and `a_row_reads_its_runs_value` the run; Arrow builds the columns |
 | `Reclaim/SegmentCustody.lean` | A run of Logkeeper's own system beside RTDB's release rows | Verus `annex_step::installs` and `release::release_complete`, named in the file |

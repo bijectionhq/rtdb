@@ -58,6 +58,16 @@ theorem aligned_end (stop : Nat) : advance stop = (stop + 7) / 8 * 8 := by
   simp only [advance, padding, List.length_replicate]
   omega
 
+/-- The first aligned offset after a field fits exactly when some complete epoch can follow it. -/
+theorem epoch_room (stop limit : Nat) :
+    advance stop + 8 ≤ limit ↔ ∃ start, stop ≤ start ∧ start % 8 = 0 ∧ start + 8 ≤ limit := by
+  rw [aligned_end]
+  constructor
+  · intro fits
+    exact ⟨(stop + 7) / 8 * 8, by omega, by omega, fits⟩
+  · rintro ⟨start, after, aligned, fits⟩
+    omega
+
 private def padded (start : Nat) (bs : Bytes) : Bytes := bs ++ padding (start + bs.length)
 
 private def field (start stop : Nat) (bs : Bytes) : Option (Bytes × Bytes) :=
@@ -118,6 +128,24 @@ def encode (rows : List Row) : Bytes :=
 def Fits (rows : List Row) : Prop :=
   (encode rows).length < 2^32 ∧ ∀ r ∈ rows, r.epoch < 2^64
 
+private theorem encoded_length (rows : List Row) :
+    (encode rows).length = 16 + 16 * rows.length + (payload (16 + 16 * rows.length) rows).length := by
+  simp only [encode, List.length_append, le_length, directory_length, show magic.length = 8 from rfl]
+  omega
+
+/-- Each row consumes a directory entry and a complete epoch even when its three fields are empty. -/
+theorem minimum_frame (rows : List Row) : 16 + 24 * rows.length ≤ (encode rows).length := by
+  have epochs (c : Nat) (rs : List Row) : 8 * rs.length ≤ (payload c rs).length := by
+    induction rs generalizing c with
+    | nil => simp
+    | cons r rs ih =>
+      have tail := ih (eStart c r + 8)
+      simp only [payload, List.length_append, le_length, List.length_cons]
+      omega
+  rw [encoded_length]
+  have words := epochs (16 + 16 * rows.length) rows
+  omega
+
 -- The header guard ensures four complete words per remaining entry.
 private def openRows : Nat → Nat → Bytes → Bytes → Option (List Row)
   | 0, _, dir, body => if dir = [] ∧ body = [] then some [] else none
@@ -175,9 +203,7 @@ def decode (base : Nat) (bytes : Bytes) : Option (List Row) :=
 theorem roundtrip (rows : List Row) (base : Nat) (aligned : base % 8 = 0) (fits : Fits rows) :
     decode base (encode rows) = some rows := by
   let c := 16 + 16 * rows.length
-  have length : (encode rows).length = c + (payload c rows).length := by
-    simp only [encode, List.length_append, le_length, directory_length, show magic.length = 8 from rfl, c]
-    omega
+  have length : (encode rows).length = c + (payload c rows).length := encoded_length rows
   have room := fits.1
   rw [length] at room
   have count : rows.length < 256^4 := by
@@ -416,6 +442,8 @@ end Lease
 #print axioms Lease.cancellation_control
 
 #print axioms aligned_end
+#print axioms epoch_room
+#print axioms minimum_frame
 #print axioms roundtrip
 #print axioms project
 #print axioms checked_iff
