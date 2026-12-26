@@ -18,7 +18,7 @@ use {
 };
 
 /// Which of the masks of a block names a row that the block does not have.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Beyond {
     Base,
@@ -332,6 +332,8 @@ pub(super) fn folded<T, J: Fn(T, &T) -> T>(base: T, deltas: &mut Deltas<T>, floo
         forall|mask: &T, held: bool| #[trigger] call_ensures(fits, (mask,), held) ==> held == names(*mask),
     ensures
         out is Ok <==> names(*base) && forall|i: int| 0 <= i < deltas@.len() ==> names((#[trigger] deltas@[i]).1),
+        out == Err(Beyond::Base) <==> !names(*base),
+        out == Err(Beyond::Delta) <==> names(*base) && exists|i: int| 0 <= i < deltas@.len() && !names((#[trigger] deltas@[i]).1),
 ))]
 pub(super) fn each_fits<T, F: Fn(&T) -> bool>(base: &T, deltas: &[(Version, T)], fits: F) -> Result<(), Beyond> {
     if !fits(base) { return Err(Beyond::Base); }
@@ -379,6 +381,13 @@ mod tests {
         assert_eq!(put(0b1, &mut deltas, 3, 0b110), 2, "an older retraction hides the row for the readers between");
         assert_eq!(put(0b1, &mut deltas, 5, 0b1000), 1);
         assert_eq!([2, 3, 4, 5, 9].map(|cut| at(0b1, &deltas, cut)), [0b1, 0b111, 0b111, 0b1111, 0b1111]);
+        for cut in 2..=6 {
+            let mask = at(0b1, &deltas, cut);
+            for bit in [1u8, 2, 4, 8, 16] {
+                let point = super::super::retraction_cut::masked_at(0b1 & bit != 0, deltas.all(), Version(cut), |rows| *rows & bit != 0);
+                assert_eq!(point, mask & bit != 0);
+            }
+        }
 
         let before = deltas.clone();
         let base = folded(0b1, &mut deltas, Version(4), |held, more| held | more);

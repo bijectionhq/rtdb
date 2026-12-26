@@ -6,6 +6,8 @@ extern crate self as rtdb_value;
 pub mod coord;
 #[path = "../../../rust/crates/format/src/timeseries/retraction_cut.rs"]
 mod retraction_cut;
+#[path = "../../../rust/crates/format/src/timeseries/row_masks.rs"]
+mod row_masks;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs"]
 mod standing_slot;
 #[path = "../../../rust/crates/value/src/field.rs"]

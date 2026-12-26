@@ -2,6 +2,8 @@
 // `format/src/timeseries.rs` relies on for its mask, point check, delta recording, compaction and rewind.
 use crate::coord::Version;
 use crate::retraction_cut::{Deltas, ascending, hidden, naming, seen_at, stamps};
+use crate::retraction_cut::{Names, masked_at, reads_names};
+use crate::row_masks::gathered;
 use crate::retraction_frame::{
     Delta, MAX_DELTAS, a_bitmap_has_one_stored_form, a_delta_has_one_stored_form, a_stored_bitmap_reads_back,
     a_stored_delta_reads_back, bitmap_in, delta_in, deltas_in, proper_bitmap, proper_deltas, retractions_in, written_deltas,
@@ -9,6 +11,27 @@ use crate::retraction_frame::{
 };
 use crate::varint::{bytes, canonical, parse, prepend};
 use vstd::prelude::*;
+
+/// Reading one row agrees with looking it up in the whole mask assembled for the same cut.
+#[verus_spec(
+    with Ghost(names): Ghost<Names<T>>
+    requires
+        deltas.well(),
+        reads_names(contains, names),
+        forall|held: T, more: &T| #[trigger] call_requires(join, (held, more)),
+        forall|held: T, more: &T, joined: T| #[trigger] call_ensures(join, (held, more), joined)
+            ==> names(joined) == (names(held) || names(*more)),
+)]
+fn point_and_whole_mask_agree<T, J: Fn(T, &T) -> T, F: Fn(&T) -> bool>(
+    base: T, deltas: &Deltas<T>, cut: Version, join: J, contains: F,
+) {
+    let in_base = contains(&base);
+    proof_with! { Ghost(names) }
+    let mask = gathered(base, deltas, cut, join);
+    let in_mask = contains(&mask);
+    let point = masked_at(in_base, deltas.all(), cut, contains);
+    proof! { assert(point == in_mask); }
+}
 
 verus! {
 

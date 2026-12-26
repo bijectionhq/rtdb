@@ -11,6 +11,8 @@
     "--verify-module",
     "retraction_cut",
     "--verify-module",
+    "row_masks",
+    "--verify-module",
     "laws",
     "--verify-module",
     "retraction_frame",
@@ -18,6 +20,15 @@
     "standing_slot"
   ],
   "required_functions": {
+    "proof::row_masks::gathered": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::still_seen": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::record": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::folded": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::each_fits": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::within": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::what_is_gone_stays_gone": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::a_reader_misses_what_was_retracted_by_its_opening": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::laws::point_and_whole_mask_agree": "verification/verus/retraction_cut/laws.rs",
     "proof::retraction_cut::Deltas::is_empty": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::Deltas::all": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::seen_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
@@ -55,6 +66,41 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "point_forgets_base": {
+      "defect": "A point read consults deltas alone even when the base already hides a row.",
+      "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "masked_at(in_base, deltas.all(), cut, contains)", "replace": "masked_at(false, deltas.all(), cut, contains)"}],
+      "expect": [{"file": "verification/verus/retraction_cut/laws.rs", "function": "point_and_whole_mask_agree", "category": "assertion failed"}]
+    },
+    "skip_only_seen_delta": {
+      "defect": "A reader ignores its sole committed delta.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "    let mut out = base;\n    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            at <= seen@.len()", "replace": "    let mut out = base;\n    if seen.len() == 1 { return out; }\n    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            at <= seen@.len()"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "gathered", "category": "postcondition not satisfied"}]
+    },
+    "subtract_no_base": {
+      "defect": "With no visible delta a second retraction counts rows already in the base.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "    let mut out = less(more, base);", "replace": "    if seen.len() == 0 { return more; }\n    let mut out = less(more, base);"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "still_seen", "category": "postcondition not satisfied"}]
+    },
+    "single_row_not_recorded": {
+      "defect": "A retraction reports one new row but never records it.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "if added == 0 { return 0; }", "replace": "if added <= 1 { return added; }"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "record", "category": "postcondition not satisfied"}]
+    },
+    "single_delta_not_folded": {
+      "defect": "Compaction drops its only eligible delta without joining it to the base.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "    let taken = deltas.take_through(floor);", "replace": "    let taken = deltas.take_through(floor);\n    if taken.len() == 1 { return base; }"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "folded", "category": "postcondition not satisfied"}]
+    },
+    "blame_base_for_delta": {
+      "defect": "A delta outside the block is reported as an invalid base mask.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "return Err(Beyond::Delta);", "replace": "return Err(Beyond::Base);"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "each_fits", "category": "postcondition not satisfied"}]
+    },
+    "allow_first_absent_row": {
+      "defect": "The row at the exclusive end of the block counts as present.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "(row as usize) < len", "replace": "(row as usize) <= len"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "within", "category": "postcondition not satisfied"}]
+    },
     "deltas_count_as_none": {
       "defect": "A segment with deltas counts as one without.",
       "mutate": [
