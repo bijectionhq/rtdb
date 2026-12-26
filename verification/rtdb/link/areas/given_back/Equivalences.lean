@@ -5,6 +5,17 @@ namespace RTDB.Link.given_back
 
 open RTDB.Cell.StandingActs
 
+theorem link_after (prior unknown : Bool) :
+    «after» prior unknown ↔ sendOutstanding prior unknown := by
+  simp [«after», outstanding, sendOutstanding]
+
+theorem link_needs_mark (prior marked : Bool) :
+    needs_mark prior marked ↔ markRefusal prior marked := by
+  cases prior <;> cases marked <;> simp [needs_mark, mark, markRefusal]
+
+#print axioms link_after
+#print axioms link_needs_mark
+
 theorem link_goes_on (begun asked : Bool) :
     goes_on begun asked ↔ mustContinue begun asked := by
   cases begun <;> cases asked <;> simp [goes_on, mustContinue]

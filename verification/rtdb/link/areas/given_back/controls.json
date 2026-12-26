@@ -12,5 +12,19 @@
     "find": "standing > 0 && (!unwrote || standing > 1)",
     "replace": "standing > 0 && !unwrote",
     "theorem": "link_doubt_remains"
+  },
+  {
+    "name": "last_send_overwrites_earlier_doubt",
+    "file": "rust/crates/cell/src/control/act_sends_step.rs",
+    "find": "out == outstanding(prior, unknown)",
+    "replace": "out == unknown",
+    "theorem": "link_after"
+  },
+  {
+    "name": "a_clean_refusal_loses_earlier_doubt",
+    "file": "rust/crates/cell/src/control/act_sends_step.rs",
+    "find": "out == mark(prior, marked)",
+    "replace": "out == (prior && marked)",
+    "theorem": "link_needs_mark"
   }
 ]

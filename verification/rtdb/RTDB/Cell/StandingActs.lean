@@ -272,6 +272,17 @@ theorem a_failed_seat_never_serves (s : Selection) (order : Nat) (finish : Optio
 /-- A caller can withdraw an order only until its first effect. -/
 def mustContinue (begun asked : Bool) : Prop := begun = true ∨ asked = true
 
+def sendOutstanding (prior unknown : Bool) : Prop := prior = true ∨ unknown = true
+
+def markRefusal (prior marked : Bool) : Prop := marked = false ∧ prior = true
+
+theorem a_later_refusal_preserves_the_doubt_of_either_send (prior unknown trail marked : Bool)
+    (remembered : trail = true ↔ sendOutstanding prior unknown) :
+    (marked = true ∨ markRefusal trail marked) ↔ marked = true ∨ prior = true ∨ unknown = true := by
+  cases marked <;> simp [markRefusal, remembered, sendOutstanding]
+
+#print axioms a_later_refusal_preserves_the_doubt_of_either_send
+
 /-- A reply can discharge the last outstanding write only by ruling it out. -/
 def openAfterReply (standing : Nat) (unwrote : Bool) : Prop :=
   standing ≠ 0 ∧ (unwrote = true → standing ≠ 1)

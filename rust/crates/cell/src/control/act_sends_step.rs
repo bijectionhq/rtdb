@@ -16,8 +16,10 @@ pub(crate) enum Retry { Stop, Again, SameKey }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: given_back
 pub open spec fn outstanding(prior: bool, unknown: bool) -> bool { prior || unknown }
 
+// lean-link: given_back
 pub open spec fn mark(prior: bool, marked: bool) -> bool { prior && !marked }
 }
 
@@ -38,6 +40,7 @@ pub(crate) fn delivery(marked: bool) -> Delivery {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == outstanding(prior, unknown),
 ))]
+// lean-link: given_back = RTDB.Cell.StandingActs.sendOutstanding
 pub(crate) fn after(prior: bool, unknown: bool) -> bool {
     prior || unknown
 }
@@ -45,6 +48,7 @@ pub(crate) fn after(prior: bool, unknown: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == mark(prior, marked),
 ))]
+// lean-link: given_back = RTDB.Cell.StandingActs.markRefusal
 pub(crate) fn needs_mark(prior: bool, marked: bool) -> bool {
     prior && !marked
 }
