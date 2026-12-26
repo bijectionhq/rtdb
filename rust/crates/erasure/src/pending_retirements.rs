@@ -9,7 +9,7 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod late;
 
-use late::{Wait, first_late, oldest, review, stands};
+use late::{Wait, observe, oldest, stands, youngest};
 
 /// The databases that one node tracks at most. Past it the youngest wait is left out, so the oldest age stays right.
 const TRACKED: usize = 4096;
@@ -39,14 +39,14 @@ impl PendingRetirements {
         let mut held = self.held();
         held.retain(|_, entry| stands(*entry, now));
         let before = held.remove(&issuer);
-        let Some(found) = review(position, due.0, now) else { return false };
+        let Some((found, report)) = observe(before, position, due.0, now) else { return false };
         held.insert(issuer, found);
         if held.len() > TRACKED
-            && let Some(youngest) = held.iter().max_by_key(|(_, entry)| entry.due).map(|(issuer, _)| *issuer)
+            && let Some((excluded, _)) = held.iter().map(|(id, entry)| (*id, *entry)).reduce(youngest)
         {
-            held.remove(&youngest);
+            held.remove(&excluded);
         }
-        first_late(before, found)
+        report
     }
 
     /// Records that a pass left no entry of `issuer` waiting.
@@ -112,6 +112,18 @@ mod tests {
         assert!(pending.waits(issuer, 8, DUE));
         assert!(!pending.waits(issuer, 8, DUE));
         assert!(pending.waits(issuer, 9, DUE));
+    }
+
+    #[test]
+    fn tied_due_times_evict_the_last_issuer_and_keep_its_peers() {
+        let (pending, _) = tracker(after(LATE));
+        let prior = Wait { position: 5, due: DUE.0, reviewed: after(LATE) };
+        pending.held().extend((1..=TRACKED).map(|id| (Uuid::from_u128(id as u128), prior)));
+        assert!(pending.waits(Uuid::from_u128(0), 5, DUE));
+        let held = pending.held();
+        assert_eq!(held.len(), TRACKED);
+        assert!(!held.contains_key(&Uuid::from_u128(TRACKED as u128)));
+        assert!(held.contains_key(&Uuid::from_u128(0)));
     }
 
     #[test]

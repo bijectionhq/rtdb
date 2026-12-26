@@ -38861,6 +38861,8 @@ rust/crates/erasure/src/passes/erasure/audit.rs	data_file	shell	Reads the view s
 rust/crates/erasure/src/passes/erasure/retractions.rs	named_beside	shell	Scans each eligible section and calls section_error for every failed read. The page-successors law binds the KeyPunctured projection and decode failure path
 rust/crates/erasure/src/passes/erasure/retractions.rs	names	shell	Projects the slice and exact IID, time, version and ordinal to starts_at, hidden and means_one_commit with a page-successors control on mark equality
 rust/crates/erasure/src/passes/erasure/retractions.rs	section_objects	shell	Projects the original objects and all backfilled runs, excluding failure markers. The page-successors law binds both sources
+rust/crates/erasure/src/pending_retirements.rs	settled	shell	Removes only the supplied issuer under the metrics tracker lock
+rust/crates/erasure/src/pending_retirements.rs	waits	shell	Samples the clock, removes stale observations and applies observe and youngest to issuer pairs under the lock. The erase-retirement law binds capacity and identity
 rust/crates/eval/src/fold.rs	eval_closed_literal	shell	binds the closed expression over the empty schema and runs it once
 rust/crates/eval/src/fold.rs	fold_binary	shell	keeps the operators that selects names, folds both operands and asks evaluates_pair before the catalog
 rust/crates/eval/src/fold.rs	fold_call	shell	keeps a call that the catalog defers, folds the arguments and asks still_literal and evaluates_call

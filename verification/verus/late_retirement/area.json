@@ -8,6 +8,10 @@
   ],
   "required_functions": {
     "proof::late::review": "rust/crates/erasure/src/pending_retirements/late.rs",
+    "proof::late::observe": "rust/crates/erasure/src/pending_retirements/late.rs",
+    "proof::late::youngest": "rust/crates/erasure/src/pending_retirements/late.rs",
+    "proof::laws::the_evicted_issuer_has_no_greater_age": "verification/verus/late_retirement/laws.rs",
+    "proof::laws::a_repeated_observation_is_silent": "verification/verus/late_retirement/laws.rs",
     "proof::late::oldest": "rust/crates/erasure/src/pending_retirements/late.rs",
     "proof::late::since": "rust/crates/erasure/src/pending_retirements/late.rs",
     "proof::late::stands": "rust/crates/erasure/src/pending_retirements/late.rs",
@@ -18,6 +22,58 @@
     "proof::laws::a_new_late_entry_is_told": "verification/verus/late_retirement/laws.rs"
   },
   "controls": {
+    "a_late_report_forgets_its_issuer_history": {
+      "defect": "The pass repeats a late report for a position it already observed.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+        "find": "Some((found, first_late(before, found)))",
+        "replace": "Some((found, first_late(None, found)))"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+        "function": "observe",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_oldest_wait_is_evicted": {
+      "defect": "The gauge drops its oldest observation when full.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+        "find": "if prior.1.due > next.1.due",
+        "replace": "if prior.1.due < next.1.due"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+        "function": "youngest",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_eviction_law_reverses_key_order": {
+      "defect": "The last issuer at the same deadline remains in the sample.",
+      "mutate": [{
+        "file": "verification/verus/late_retirement/laws.rs",
+        "find": "youngest((0u64, first), (1u64, second))",
+        "replace": "youngest((1u64, second), (0u64, first))"
+      }],
+      "expect": [{
+        "file": "verification/verus/late_retirement/laws.rs",
+        "function": "the_evicted_issuer_has_no_greater_age",
+        "category": "assertion failed"
+      }]
+    },
+    "the_repeat_law_omits_the_prior_review": {
+      "defect": "The same late observation is reported twice.",
+      "mutate": [{
+        "file": "verification/verus/late_retirement/laws.rs",
+        "find": "observe(Some(wait), wait.position, wait.due, now)",
+        "replace": "observe(None, wait.position, wait.due, now)"
+      }],
+      "expect": [{
+        "file": "verification/verus/late_retirement/laws.rs",
+        "function": "a_repeated_observation_is_silent",
+        "category": "assertion failed"
+      }]
+    },
     "youngest_age_reported": {
       "defect": "A later deadline hides an older outstanding retirement.",
       "mutate": [

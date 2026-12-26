@@ -30070,10 +30070,12 @@
         "rtdb_erasure::passes::reach::reach_step::sharing_probe": "rust/crates/erasure/src/passes/reach_step.rs",
         "rtdb_erasure::pending_retirements::late::first_late": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::is_late": "rust/crates/erasure/src/pending_retirements/late.rs",
+        "rtdb_erasure::pending_retirements::late::observe": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::oldest": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::review": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::since": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::stands": "rust/crates/erasure/src/pending_retirements/late.rs",
+        "rtdb_erasure::pending_retirements::late::youngest": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::progress::closing_step::with": "rust/crates/erasure/src/progress/closing_step.rs",
         "rtdb_erasure::progress::progress_step::audited_under_flag": "rust/crates/erasure/src/progress/progress_step.rs",
         "rtdb_erasure::progress::progress_step::database_owes_root_flag": "rust/crates/erasure/src/progress/progress_step.rs",
@@ -30755,6 +30757,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
           "find": "{ cut == address }",
           "replace": "{ cut <= address }"
+        },
+        "a_late_report_forgets_its_issuer_history": {
+          "function": "rtdb_erasure::pending_retirements::late::observe",
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "Some((found, first_late(before, found)))",
+          "replace": "Some((found, first_late(None, found)))"
+        },
+        "the_oldest_wait_is_evicted": {
+          "function": "rtdb_erasure::pending_retirements::late::youngest",
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "if prior.1.due > next.1.due",
+          "replace": "if prior.1.due < next.1.due"
         },
         "review_at_deadline": {
           "function": "rtdb_erasure::pending_retirements::late::review",

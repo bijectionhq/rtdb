@@ -1482,8 +1482,8 @@ rust/crates/erasure/src/passes/owed_erase.rs	rust/crates/erasure	kernel+test	21	
 rust/crates/erasure/src/passes/owed_erase_step.rs	rust/crates/erasure	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c16_steps
 rust/crates/erasure/src/passes/reach.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	1	0	5	13	0	0	0	-
 rust/crates/erasure/src/passes/reach_step.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	0	0	0	0	2	0	outside_readers
-rust/crates/erasure/src/pending_retirements.rs	rust/crates/erasure	kernel+test	11	0	0	2	0	2	0	1	6	0	0	0	-
-rust/crates/erasure/src/pending_retirements/late.rs	rust/crates/erasure	kernel	6	6	0	0	0	0	0	0	0	0	6	0	late_retirement
+rust/crates/erasure/src/pending_retirements.rs	rust/crates/erasure	kernel+test	12	0	0	2	0	0	0	3	7	0	0	0	-
+rust/crates/erasure/src/pending_retirements/late.rs	rust/crates/erasure	kernel	8	8	0	0	0	0	0	0	0	0	8	0	late_retirement
 rust/crates/erasure/src/progress.rs	rust/crates/erasure	kernel+test	93	0	0	1	0	1	0	57	33	1	0	0	-
 rust/crates/erasure/src/progress/closing_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	swap_or_mark
 rust/crates/erasure/src/progress/progress_step.rs	rust/crates/erasure	kernel	16	12	3	0	0	0	0	0	0	1	15	0	w10_wte_steps

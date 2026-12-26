@@ -66,6 +66,28 @@ pub(super) fn review(position: u64, due: i64, now: i64) -> Option<Wait> {
     if now > due { Some(Wait { position, due, reviewed: now }) } else { None }
 }
 
+/// One review supplies both the replacement observation and the decision to report it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> now > due,
+    out matches Some((wait, report)) ==> wait.position == position && wait.due == due && wait.reviewed == now
+        && (report <==> (told(wait) && !(before matches Some(last) && last.position == position && told(last)))),
+))]
+pub(super) fn observe(before: Option<Wait>, position: u64, due: i64, now: i64) -> Option<(Wait, bool)> {
+    match review(position, due, now) {
+        Some(found) => Some((found, first_late(before, found))),
+        None => None,
+    }
+}
+
+/// Keep issuer and observation together. The last issuer in key order wins a tie.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if next.1.due >= prior.1.due { next } else { prior }),
+    out.1.due >= prior.1.due, out.1.due >= next.1.due,
+))]
+pub(super) fn youngest<T>(prior: (T, Wait), next: (T, Wait)) -> (T, Wait) {
+    if prior.1.due > next.1.due { prior } else { next }
+}
+
 /// The oldest wait cannot get younger as more entries enter the same sample.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
