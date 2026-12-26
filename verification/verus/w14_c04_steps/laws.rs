@@ -5,6 +5,29 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Reserving space for the first renewal costs exactly as much as carrying its digest.
+fn leased_stage_is_stable(encoded: usize) -> (out: usize)
+    ensures out as int == append_step::charged(encoded as int + 34),
+{
+    let first = append_step::stage_bytes(encoded, true, false);
+    let replacement = append_step::stage_bytes(first, true, true);
+    assert(first == replacement);
+    replacement
+}
+
+/// Replacing a lease within the reservation cannot change the measured route.
+fn inline_attempt_is_covered(stable: usize, attached: usize, reserved: usize) -> (out: Option<usize>)
+    ensures
+        out is None <==> attached > reserved,
+        out matches Some(total) ==> (
+            total as int == append_step::charged(stable as int + reserved as int + 99)
+            && total as int >= append_step::charged(stable as int + attached as int + 99)
+        ),
+{
+    if !append_step::lease_fits(attached, reserved) { return None; }
+    Some(append_step::inline_bytes(stable, reserved))
+}
+
 proof fn a_chart_that_leads_there_leads_back(source: bool, target: bool)
     requires source != target,
     ensures

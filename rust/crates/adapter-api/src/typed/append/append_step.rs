@@ -15,6 +15,45 @@ pub(crate) open spec fn named_event(bytes: Seq<u8>) -> bool {
 pub(crate) open spec fn compatible(must_exist: bool, descendant: bool, attach_only: bool) -> bool {
     if attach_only { descendant && !must_exist } else { !(must_exist && descendant) }
 }
+pub(crate) open spec fn charged(bytes: int) -> int {
+    if bytes > usize::MAX { usize::MAX as int } else { bytes }
+}
+}
+
+/// A first leased part reserves a replacement digest with its protobuf tag and length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == charged(encoded as int + (if leased && !replaces { 34 } else { 0 })),
+))]
+pub(super) fn stage_bytes(encoded: usize, leased: bool, replaces: bool) -> usize {
+    if leased && !replaces { encoded.saturating_add(34) } else { encoded }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> attached <= reserved,
+))]
+pub(super) fn lease_fits(attached: usize, reserved: usize) -> bool {
+    attached <= reserved
+}
+
+/// A manifest includes the full lease reservation and eight bytes of framing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> charged(encoded as int + lease as int + 8) <= limit,
+        out matches Some(bytes) ==> bytes as int == charged(encoded as int + lease as int + 8),
+))]
+pub(super) fn publication_bytes(encoded: usize, lease: usize, limit: u32) -> Option<usize> {
+    let bytes = encoded.saturating_add(lease).saturating_add(8);
+    if bytes <= limit as usize { Some(bytes) } else { None }
+}
+
+/// Measure the stable request without this attempt's lease, epoch, basis and blinding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == charged(stable as int + lease as int + 99),
+))]
+pub(super) fn inline_bytes(stable: usize, lease: usize) -> usize {
+    const ATTEMPT_FRAMING: usize = 64;
+    const BLINDING: usize = 35;
+    stable.saturating_add(lease).saturating_add(ATTEMPT_FRAMING + BLINDING)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

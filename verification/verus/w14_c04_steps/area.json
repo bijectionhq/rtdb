@@ -62,6 +62,12 @@
     "proof::predicates_step::draws_points": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::draws_area": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::append_step::permit_digest": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::stage_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::lease_fits": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::publication_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::inline_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::laws::leased_stage_is_stable": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::inline_attempt_is_covered": "verification/verus/w14_c04_steps/laws.rs",
     "proof::append_step::event_named": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::deadline_address": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::both": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -83,6 +89,84 @@
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
   },
   "controls": {
+    "w14_c04_append_stage_bytes": {
+      "defect": "A replacement reserves the digest twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "if leased && !replaces { encoded.saturating_add(34) }",
+          "replace": "if leased { encoded.saturating_add(34) }"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "stage_bytes", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w14_c04_append_lease_fits": {
+      "defect": "An exact-width lease fails admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    attached <= reserved\n",
+          "replace": "    attached < reserved\n"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "lease_fits", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w14_c04_append_publication_bytes": {
+      "defect": "The manifest omits its framing charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "encoded.saturating_add(lease).saturating_add(8)",
+          "replace": "encoded.saturating_add(lease)"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "publication_bytes", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w14_c04_append_inline_bytes": {
+      "defect": "Inline admission omits blinding.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "saturating_add(ATTEMPT_FRAMING + BLINDING)",
+          "replace": "saturating_add(ATTEMPT_FRAMING)"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "inline_bytes", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w14_c04_append_renewal_stability": {
+      "defect": "Measures the first stage without its lease.",
+      "mutate": [
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "find": "stage_bytes(encoded, true, false)",
+          "replace": "stage_bytes(encoded, false, false)"
+        }
+      ],
+      "expect": [
+        {"file": "verification/verus/w14_c04_steps/laws.rs", "function": "leased_stage_is_stable", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w14_c04_append_inline_attempt": {
+      "defect": "Measures the lease on this attempt instead of its full reservation.",
+      "mutate": [
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "find": "inline_bytes(stable, reserved)",
+          "replace": "inline_bytes(stable, attached)"
+        }
+      ],
+      "expect": [
+        {"file": "verification/verus/w14_c04_steps/laws.rs", "function": "inline_attempt_is_covered", "category": "postcondition not satisfied"}
+      ]
+    },
     "w14_c04_generator_zone_valid": {
       "defect": "Admits UTM zone 61.",
       "mutate": [

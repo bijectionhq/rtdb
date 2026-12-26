@@ -511,16 +511,16 @@ impl AppendMeter {
         let target = present("stage.target", request.target.as_ref()).map_err(field_refused)?;
         let part = present("stage.part", request.part.as_ref()).map_err(field_refused)?;
         let previous = proto::admit_publication_part_request::Replaces::told(request.replaces.as_ref()).map_err(field_refused)?;
-        let renewal = if request.lease_until_micros.is_some() && previous.is_none() { 34 } else { 0 };
-        self.part(target, part, request.encoded_len().saturating_add(renewal))
+        let bytes = append_step::stage_bytes(request.encoded_len(), request.lease_until_micros.is_some(), previous.is_some());
+        self.part(target, part, bytes)
     }
 
     /// The manifest has a fixed width. Check the indivisible terminal part
     /// with the maximum lease and framing before any part is staged.
     pub fn publication(&self, request: &proto::PublishRequest, lease_bytes: usize) -> Result<(), AppendEnvelopeError> {
-        require(request.generation_lease.is_empty(), "measure publication before attaching its lease")?;
-        let bytes = request.encoded_len().saturating_add(lease_bytes).saturating_add(8);
-        if bytes > SUBMIT_ENVELOPE.max_bytes as usize { return Err(AppendEnvelopeError::EnvelopeExceeded); }
+        require(append_step::lease_fits(request.generation_lease.len(), 0), "measure publication before attaching its lease")?;
+        let bytes = append_step::publication_bytes(request.encoded_len(), lease_bytes, SUBMIT_ENVELOPE.max_bytes)
+            .ok_or(AppendEnvelopeError::EnvelopeExceeded)?;
         let target = present("publish.target", request.target.as_ref()).map_err(field_refused)?;
         if let Some(part) = &request.terminal { self.part(target, part, bytes)?; }
         Ok(())
@@ -538,14 +538,12 @@ impl AppendMeter {
     pub fn inline(
         &self, request: &mut proto::SubmitRequest, lease_bytes: usize,
     ) -> Result<AppendUsage, AppendEnvelopeError> {
-        const ATTEMPT_FRAMING: usize = 64;
-        const BLINDING: usize = 35;
-        require(request.generation_lease.len() <= lease_bytes, "a lease exceeds its reserved width")?;
+        require(append_step::lease_fits(request.generation_lease.len(), lease_bytes), "a lease exceeds its reserved width")?;
         let lease = std::mem::take(&mut request.generation_lease);
         let epoch = request.bound.take();
         let basis = request.basis_generation.take();
         let blinding = request.blinding.take();
-        let bytes = request.encoded_len().saturating_add(lease_bytes).saturating_add(ATTEMPT_FRAMING + BLINDING);
+        let bytes = append_step::inline_bytes(request.encoded_len(), lease_bytes);
         let measured = measure(request, bytes, AppendMode::Submission, &self.0);
         request.generation_lease = lease;
         request.bound = epoch;
@@ -712,6 +710,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn publication_reserves_the_lease_once_including_at_the_append_limit() {
+        let meter = AppendMeter::new(0);
+        let mut request = proto::PublishRequest {
+            target: Some(proto::PublicationTarget::default()),
+            ..Default::default()
+        };
+        let room = SUBMIT_ENVELOPE.max_bytes as usize - request.encoded_len() - 8;
+        assert!(meter.publication(&request, room).is_ok());
+        for lease in [room + 1, usize::MAX] {
+            assert!(matches!(meter.publication(&request, lease), Err(AppendEnvelopeError::EnvelopeExceeded)));
+        }
+        request.generation_lease = Bytes::from_static(&[1]);
+        assert!(matches!(meter.publication(&request, 0), Err(AppendEnvelopeError::Malformed(_))));
+        assert_eq!(append_step::stage_bytes(100, true, false), 134);
+        assert_eq!(append_step::stage_bytes(134, true, true), 134);
+        assert_eq!(append_step::stage_bytes(100, false, false), 100);
+    }
+
+    #[test]
     fn both_codecs_apply_the_same_indivisible_erase_limit() {
         use rtdb_typed::submit::{EraseUnits, Mutation, SubmissionPlan, Submit};
         use rtdb_value::{coord::{DatabaseId, LogId}, retry_identity::RetryIdentity};
@@ -731,6 +748,12 @@ mod tests {
         let before = request.clone();
         let usage = meter.inline(&mut request, 0).unwrap();
         assert_eq!(request, before);
+        request.generation_lease = Bytes::from_static(&[1; 16]);
+        let leased = request.clone();
+        assert!(matches!(meter.inline(&mut request, 15), Err(AppendEnvelopeError::Malformed(_))));
+        assert_eq!(request, leased);
+        assert_eq!(meter.inline(&mut request, 16).unwrap().bytes, usage.bytes + 16);
+        assert_eq!(request, leased);
         assert_eq!(usage.mutations, submit.records().mutations);
         assert_eq!(submit.local_plan(false), SubmissionPlan::Inline);
         submit.ops.push(erase(SUBMIT_ENVELOPE.max_mutations));
