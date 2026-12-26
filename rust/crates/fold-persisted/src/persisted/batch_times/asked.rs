@@ -2,6 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::logical::TimeUnit;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -27,6 +28,41 @@ pub(super) fn event_position(at: u64) -> Option<i64> {
     if at > i64::MAX as u64 { None } else { Some(at as i64) }
 }
 
+/// A batch row uses the same position in its header and key, and the system time in microseconds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> at <= i64::MAX,
+    out matches Some((position, ticks, unit)) ==> position == at && ticks == time && unit is Microsecond,
+))]
+pub(super) fn event_fields(at: u64, time: i64) -> Option<(i64, i64, TimeUnit)> {
+    match event_position(at) {
+        Some(position) => Some((position, time, TimeUnit::Microsecond)),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if unit is Microsecond { Some(ticks) } else { None },
+))]
+pub(super) fn recorded_time(ticks: i64, unit: TimeUnit) -> Option<i64> {
+    match unit {
+        TimeUnit::Microsecond => Some(ticks),
+        TimeUnit::Second | TimeUnit::Millisecond | TimeUnit::Nanosecond => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> recorded == Some(requested),
+))]
+pub(super) fn confirms(recorded: Option<i64>, requested: i64) -> bool {
+    match recorded { Some(time) => time == requested, None => false }
+}
+
+/// Version zero is the empty history bound, even though transaction zero can be looked up by key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> version > 0))]
+pub(super) fn has_predecessor_range(version: u64) -> bool {
+    version != 0
+}
+
 /// The time and position bounds for sharing raw durable predecessors.
 /// A negative transaction id precedes every durable position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -45,9 +81,68 @@ pub(super) fn shares_stream(cap: Option<i64>, basis: Option<(i64, i64)>, through
     }
 }
 
+/// A private predecessor or a different durable stream must never populate the shared index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !overlays && !staged && match basis {
+        None => cap is None,
+        Some(pair) => cap == Some(pair.1) && pair.0 <= through,
+    },
+))]
+pub(super) fn shared_basis(
+    overlays: bool, staged: bool, cap: Option<i64>, basis: Option<(i64, i64)>, through: u64,
+) -> bool {
+    !overlays && !staged && shares_stream(cap, basis, through)
+}
+
+/// An indexed absence survives a restore.
+/// A cached row taken back by a restore becomes a cache miss, so the preceding row can be found.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if (cached matches Some(Some(_))) && undone is Some { None } else { cached },
+))]
+pub(super) fn cached_answer<T>(cached: Option<Option<T>>, undone: Option<u64>) -> Option<Option<T>> {
+    match (cached, undone) {
+        (Some(Some(_)), Some(_)) => None,
+        (answer, _) => answer,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match first { Some(position) => position, None => cut },
+))]
+pub(super) fn written_at(first: Option<u64>, cut: u64) -> u64 {
+    match first { Some(at) => at, None => cut }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stored_batch_only_confirms_its_own_microsecond() {
+        let (position, ticks, unit) = event_fields(i64::MAX as u64, i64::MIN).unwrap();
+        assert_eq!(position, i64::MAX);
+        assert!(confirms(recorded_time(ticks, unit), i64::MIN));
+        assert!(!confirms(recorded_time(ticks, unit), 0));
+        for other in [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Nanosecond] {
+            assert!(!confirms(recorded_time(ticks, other), ticks));
+        }
+        assert_eq!(event_fields(i64::MAX as u64 + 1, 0), None);
+    }
+
+    #[test]
+    fn a_restore_reopens_the_lookup_instead_of_returning_a_negative_hit() {
+        assert!(!has_predecessor_range(0));
+        assert!(has_predecessor_range(1));
+        assert!(shared_basis(false, false, Some(1), Some((2, 1)), 2));
+        assert!(!shared_basis(true, false, Some(1), Some((2, 1)), 2));
+        assert!(!shared_basis(false, true, Some(1), Some((2, 1)), 2));
+        assert_eq!(cached_answer(Some(Some(8)), Some(0)), None);
+        assert_eq!(cached_answer(Some(Some(8)), None), Some(Some(8)));
+        assert_eq!(cached_answer::<u8>(Some(None), None), Some(None));
+        assert_eq!(cached_answer::<u8>(None, None), None);
+        assert_eq!(written_at(Some(4), 9), 4);
+        assert_eq!(written_at(None, 9), 9);
+    }
 
     #[test]
     fn a_transaction_above_the_cap_or_the_head_is_not_looked_up() {

@@ -8693,6 +8693,7 @@ rust/crates/value/src/logical/scalar_type.rs	w21_c07_steps	verus	keep	r-w1-core	
 rust/crates/value/src/logical/scalar_type.rs	w21_c08_steps	verus	keep	r-w1-core	W21-C08: Scalar types admitted to exact planner equalities.	design	active
 rust/crates/value/src/logical/scalar_type.rs	w22_c04_steps	verus	keep	r-w1-core	W22-C04: Pure steps for local files, table schemas, Arrow pages, row charges, pins at a time and key services. (w22_c04_steps)	design	active
 rust/crates/value/src/logical/time_unit.rs	aggregate_types	verus	keep	r-w4-query	AGGREGATE-TYPES-1: an aggregate over flat cells reads cells of its argument type, and an integer sum is narrowed once (aggregate_types)	design	active
+rust/crates/value/src/logical/time_unit.rs	batch_asked	verus	keep	r-w2-fold	Batch time fields carry microseconds and reject every other unit	inferred	active
 rust/crates/value/src/logical/time_unit.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
 rust/crates/value/src/logical/time_unit.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
 rust/crates/value/src/logical/time_unit.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active

@@ -1,5 +1,5 @@
 {
-  "summary": "Which position a question for an applied transaction is looked up at: none above the cap or the newest transaction of the snapshot, and none in a snapshot with staged writes.",
+  "summary": "A stored batch confirms only its own transaction position and microsecond. A restricted snapshot bypasses the shared index and a restored row requires a new predecessor lookup.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/batch_times.rs"
   ],
@@ -7,11 +7,56 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::stored_batch_is_confirmed": "verification/verus/batch_asked/proof.rs",
+    "proof::a_restore_requires_a_new_predecessor": "verification/verus/batch_asked/proof.rs",
+    "proof::a_staged_view_reads_its_own_stream": "verification/verus/batch_asked/proof.rs",
+    "proof::asked::event_fields": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::recorded_time": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::confirms": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::has_predecessor_range": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::shared_basis": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::cached_answer": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::written_at": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
     "proof::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
     "proof::asked::event_position": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
     "proof::asked::shares_stream": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs"
   },
   "controls": {
+    "a_batch_is_written_in_milliseconds": {
+      "defect": "A flush gives the stored time the wrong unit.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "Some((position, time, TimeUnit::Microsecond))", "replace": "Some((position, time, TimeUnit::Millisecond))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "event_fields", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_accepts_other_ticks": {
+      "defect": "The reader treats ticks of another unit as microseconds.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "TimeUnit::Nanosecond => None,", "replace": "TimeUnit::Nanosecond => Some(ticks),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "recorded_time", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_confirms_a_later_time": {
+      "defect": "An earlier recorded transaction time passes an exact lookup.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "Some(time) => time == requested", "replace": "Some(time) => time <= requested"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "confirms", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_skips_the_first_version": {
+      "defect": "The first nonempty history bound is treated as empty.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "    version != 0", "replace": "    version > 1"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "has_predecessor_range", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_shares_a_staged_view": {
+      "defect": "A staged predecessor uses the durable index.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "!overlays && !staged && shares_stream", "replace": "!overlays && shares_stream"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "shared_basis", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_restore_forgets_older_rows": {
+      "defect": "A restored-away row gives a negative hit and prevents a search for a surviving predecessor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "(Some(Some(_)), Some(_)) => None,", "replace": "(Some(Some(_)), Some(_)) => Some(None),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "cached_answer", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_loses_its_surviving_position": {
+      "defect": "The reader uses the cut even when it found an earlier batch.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "Some(at) => at, None => cut", "replace": "Some(at) => cut, None => cut"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "function": "written_at", "category": "postcondition not satisfied"}]
+    },
     "a_transaction_above_the_cap_is_recorded": {
       "defect": "A fork says that it holds a transaction of its parent from after the fork's cut.",
       "mutate": [

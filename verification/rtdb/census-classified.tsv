@@ -12623,6 +12623,10 @@ rust/crates/fold-persisted/src/partition.rs	resolving_snapshot	shell	gives back 
 rust/crates/fold-persisted/src/partition.rs	root	shell	translates the installed-root verdict into the partition anomaly
 rust/crates/fold-persisted/src/partition.rs	snapshot	shell	2 functions of this name, each: gives back what `snapshot_with_live`, `read`, `snapshot` answer for its own arguments and fields
 rust/crates/fold-persisted/src/partition.rs	snapshot_with_live	shell	assembles a snapshot from the supplied live view and catalog handles
+rust/crates/fold-persisted/src/persisted/batch_times.rs	batch_time_event	shell	writes the header position and timestamp from event_fields with the batch id and labels
+rust/crates/fold-persisted/src/persisted/batch_times.rs	batch_written_at	shell	supplies the first surviving position and head cut to written_at
+rust/crates/fold-persisted/src/persisted/batch_times.rs	event_batch_time	shell	extracts the put timestamp and hands its ticks and unit to recorded_time
+rust/crates/fold-persisted/src/persisted/batch_times.rs	recorded_batch	shell	requests residency and scan admission for a nonempty predecessor range and delegates to batch_coordinate
 rust/crates/fold-persisted/src/persisted/batch_times.rs	with_batches	shell	requests residency for just the batch table from HeadState::make_resident
 rust/crates/fold-persisted/src/persisted/history.rs	basis_retired	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/open_basis.rs	batch_time	shell	Translates missing time into a retention refusal and preserves read failures.

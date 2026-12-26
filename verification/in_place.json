@@ -28582,8 +28582,15 @@
         "rtdb_fold_persisted::partition::partition_step::unchanged": "rust/crates/fold-persisted/src/partition_step.rs",
         "rtdb_fold_persisted::partition::partition_step::with_root": "rust/crates/fold-persisted/src/partition_step.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::cached_answer": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::confirms": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::event_fields": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::event_position": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::has_predecessor_range": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::recorded_time": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::shared_basis": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::shares_stream": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::written_at": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::first_ids::FirstIds::below": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
         "rtdb_fold_persisted::persisted::first_ids::FirstIds::holds": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
         "rtdb_fold_persisted::persisted::first_ids::FirstIds::into_ids": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
@@ -29180,6 +29187,66 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
           "find": "next.1.1 > held.1.1",
           "replace": "next.1.1 >= held.1.1"
+        },
+        "a_batch_accepts_other_ticks": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::recorded_time",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "TimeUnit::Nanosecond => None,",
+          "replace": "TimeUnit::Nanosecond => Some(ticks),"
+        },
+        "a_batch_confirms_a_later_time": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::confirms",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "Some(time) => time == requested",
+          "replace": "Some(time) => time <= requested"
+        },
+        "a_batch_is_written_in_milliseconds": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::event_fields",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "Some((position, time, TimeUnit::Microsecond))",
+          "replace": "Some((position, time, TimeUnit::Millisecond))"
+        },
+        "a_batch_loses_its_surviving_position": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::written_at",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "Some(at) => at, None => cut",
+          "replace": "Some(at) => cut, None => cut"
+        },
+        "a_batch_overflows_the_signed_header": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::event_position",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "at > i64::MAX as u64",
+          "replace": "at > u64::MAX - 1"
+        },
+        "a_batch_restore_forgets_older_rows": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::cached_answer",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "(Some(Some(_)), Some(_)) => None,",
+          "replace": "(Some(Some(_)), Some(_)) => Some(None),"
+        },
+        "a_batch_shares_a_staged_view": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::shared_basis",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "!overlays && !staged && shares_stream",
+          "replace": "!overlays && shares_stream"
+        },
+        "a_batch_shares_an_earlier_cap": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::shares_stream",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "time == recorded &&",
+          "replace": "time <= recorded &&"
+        },
+        "a_batch_skips_the_first_version": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::has_predecessor_range",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "    version != 0",
+          "replace": "    version > 1"
+        },
+        "a_batch_treats_the_cap_as_exclusive": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::asked",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "if time > cap { return None; }",
+          "replace": "if time >= cap { return None; }"
         },
         "a_birth_passes_over_a_higher_stamp": {
           "function": "rtdb_fold_persisted::history::custody_edep::stamp::at_birth",

@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_table};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, logical::TimeUnit, position::TransactionKey, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, position::TransactionKey, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::snapshot::{ReadBasis, Snapshot};
@@ -20,12 +20,12 @@ mod asked;
 pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<StoredEvent> {
     use rtdb_value::{ordered::StructFields, position::TxId, time::{EventPosition, Interval}};
 
-    let transaction = asked::event_position(at).map(TxId).ok_or_else(|| Anomaly::from_code(
+    let (position, ticks, unit) = asked::event_fields(at, batch.t.0).ok_or_else(|| Anomaly::from_code(
         crate::errors::INVALID_FLUSH, "Batch position exceeds the event coordinate range",
     ))?;
     Ok(StoredEvent {
         admission: None,
-        position: Some(EventPosition { transaction, ordinal: 0 }),
+        position: Some(EventPosition { transaction: TxId(position), ordinal: 0 }),
         origin: None,
         entity_key: None,
         iid: batch_iid(at),
@@ -34,7 +34,7 @@ pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<Store
         valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([
             (BATCH_POS.into(), Value::U64(at)),
-            (BATCH_T.into(), Value::instant(batch.t.0, TimeUnit::Microsecond, "UTC")),
+            (BATCH_T.into(), Value::instant(ticks, unit, "UTC")),
             (BATCH_LABELS.into(), Value::Set(batch.labels.iter().cloned().map(Value::Binary).collect())),
         ])),
         recency: None,
@@ -46,19 +46,19 @@ pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<Store
 pub(super) async fn indexed_batch(
     head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,
 ) -> Result<Option<(Version, Timestamp)>> {
-    if version == Version(0) { return Ok(None); }
+    if !asked::has_predecessor_range(version.0) { return Ok(None); }
     let snapshot = head.snapshot();
     let basis = snapshot.tx_basis().map(|basis| (basis.tx_id.0, basis.system_time.0));
-    if snapshot.has_overlays() || snapshot.staged_batch(version.0).is_some()
-        || !asked::shares_stream(snapshot.system_time_cap().map(|time| time.0), basis, head.cut().basis.position())
-        || snapshot.lineage_erasures().names_rows_of(&batches_table())
-    {
+    let shared = asked::shared_basis(
+        snapshot.has_overlays(), snapshot.staged_batch(version.0).is_some(),
+        snapshot.system_time_cap().map(|time| time.0), basis, head.cut().basis.position(),
+    );
+    if !shared || snapshot.lineage_erasures().names_rows_of(&batches_table()) {
         return recorded_batch(head, storage, version).await;
     }
-    // An index entry can name a batch that a later restore took back.
-    if let Some(row) = head.live().indexed_batch(version.0)
-        && row.is_none_or(|(at, _)| head.undone_cap(at).is_none())
-    {
+    let cached = head.live().indexed_batch(version.0);
+    let undone = cached.flatten().and_then(|(at, _)| head.undone_cap(at));
+    if let Some(row) = asked::cached_answer(cached, undone) {
         return Ok(row.map(|(at, time)| (Version(at), time)));
     }
     let row = recorded_batch(head, storage, version).await?;
@@ -71,7 +71,7 @@ pub(super) async fn indexed_batch(
 async fn recorded_batch(
     head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,
 ) -> Result<Option<(Version, Timestamp)>> {
-    if version == Version(0) { return Ok(None); }
+    if !asked::has_predecessor_range(version.0) { return Ok(None); }
     let head = with_batches(head).await?;
     let bytes = u64::try_from(storage.scan_byte_limit()).map_err(|error| {
         Anomaly::from_code(crate::errors::SCAN_LIMIT, error.to_string())
@@ -90,7 +90,8 @@ async fn with_batches(head: &crate::HeadState) -> Result<crate::HeadState> {
 /// The position of the batch that wrote a surviving event that recorded only its system time.
 /// Such events have unique times. Events written at a tie record their position.
 pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
-    Ok(super::first_surviving_version_at_or_after(head, storage, time).await?.unwrap_or(head.cut().basis.version()))
+    let first = super::first_surviving_version_at_or_after(head, storage, time).await?;
+    Ok(Version(asked::written_at(first.map(|at| at.0), head.cut().basis.version().0)))
 }
 
 /// Whether `basis` names an applied transaction (committed or aborted) recorded in `snapshot` at or below its cut.
@@ -104,7 +105,7 @@ pub async fn records_transaction(
     let (cap, head) = (snapshot.system_time_cap().map(|cap| cap.0), snapshot.tx_basis().map(|head| head.tx_id.0));
     let Some(pos) = asked::asked(snapshot.has_overlays(), basis.tx_id.0, basis.system_time.0, cap, head) else { return Ok(false) };
     if let Some(&recorded) = snapshot.live().batch_times().get(&pos) {
-        return Ok(recorded == basis.system_time);
+        return Ok(asked::confirms(Some(recorded.0), basis.system_time.0));
     }
     let table = batches_table();
     let target = batch_iid(pos);
@@ -112,7 +113,7 @@ pub async fn records_transaction(
         for row in segment.ordered_events()? {
             if row.header.iid == target {
                 let event = row.source.event()?;
-                return Ok(event_batch_time(&event.operation) == Some(basis.system_time));
+                return Ok(asked::confirms(event_batch_time(&event.operation), basis.system_time.0));
             }
         }
     }
@@ -123,17 +124,17 @@ pub async fn records_transaction(
             if let Some(event) = trie_predecessor(storage, memory, cancellation, &entry.slug, trie, target).await?
                 && event.iid == target
             {
-                return Ok(event_batch_time(&event.operation) == Some(basis.system_time));
+                return Ok(asked::confirms(event_batch_time(&event.operation), basis.system_time.0));
             }
         }
     }
     Ok(false)
 }
 
-fn event_batch_time(operation: &StoredOperation) -> Option<Timestamp> {
+fn event_batch_time(operation: &StoredOperation) -> Option<i64> {
     let StoredOperation::Put(cells) = operation else { return None; };
     match cells.get(BATCH_T)? {
-        Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } => Some(Timestamp(*value)),
+        Value::Timestamp { value, unit, .. } => asked::recorded_time(*value, *unit),
         _ => None,
     }
 }
