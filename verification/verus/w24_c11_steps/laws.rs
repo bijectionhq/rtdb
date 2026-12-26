@@ -12,6 +12,17 @@ fn a_writer_change_invalidates_both_observation_and_wake(epoch: u64, current: Op
     assert(!serving == revocations_step::changed(Some(epoch), current));
 }
 
+/// Passing the cell check never exempts a completed read from the epoch check after refresh.
+fn only_the_original_writer_can_apply_an_observation<T>(same_cell: bool, original: u64, current: u64, value: T)
+    -> (out: Option<T>)
+    ensures out == if same_cell && original == current { Some(value) } else { None },
+{
+    match revocations_step::for_cell(same_cell, value) {
+        Some(observed) => revocations_step::for_epoch(original, current, observed),
+        None => None,
+    }
+}
+
 fn a_clipped_page_and_a_failed_read_both_require_recovery(wakes: Vec<u32>, next: u32) {
     let ghost original = wakes@;
     let partial = counters::counter_projection::<u32, u8>(Ok((wakes, Some(next))));

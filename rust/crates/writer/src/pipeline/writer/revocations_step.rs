@@ -93,3 +93,11 @@ pub(super) fn read_source<R, C>(reader: Option<R>, cell: Option<C>) -> Result<(R
 pub(super) fn for_cell<T>(same: bool, observation: T) -> Option<T> {
     if same { Some(observation) } else { None }
 }
+
+/// Refreshing write authority can invalidate a completed read as well as a pending one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if original == current { Some(observation) } else { None },
+))]
+pub(super) fn for_epoch<T>(original: u64, current: u64, observation: T) -> Option<T> {
+    if rebind(Some(original), Some(current)) { None } else { Some(observation) }
+}

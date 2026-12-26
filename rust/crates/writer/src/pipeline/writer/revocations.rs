@@ -129,9 +129,7 @@ impl WriterCore {
     /// The actor calls this only between append groups, with the original epoch.
     pub(in crate::pipeline) async fn ingest_principal_revocations(&mut self, epoch: AppendAuthority, observed: &PrincipalRevocations) -> Result<()> {
         self.refresh_for_write().await?;
-        if self.authority()?.epoch != epoch.epoch {
-            return Err(no_writer());
-        }
+        let observed = step::for_epoch(epoch.epoch.0, self.authority()?.epoch.0, observed).ok_or_else(no_writer)?;
         if let Some(edit) = self.durable_transactions()?.head().meta.principal_revocations().delta(observed)? {
             self.writes().append_trust_only(epoch, &edit).await?;
         }
@@ -153,6 +151,15 @@ pub(super) fn unavailable() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_completed_observation_cannot_cross_a_rebind() {
+        let observation = step::for_cell(true, [3, 5]).unwrap();
+        assert_eq!(step::for_epoch(0, 0, observation), Some([3, 5]));
+        assert_eq!(step::for_epoch(0, 1, observation), None);
+        assert_eq!(step::for_epoch(1, 0, observation), None);
+        assert_eq!(step::for_cell(false, observation), None);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn an_operator_hears_of_unread_revocations_every_three_minutes_from_the_last_read() {

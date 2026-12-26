@@ -37814,7 +37814,7 @@ rust/crates/writer/src/pipeline/recent_frames.rs	proved	shell	reads the cached s
 rust/crates/writer/src/pipeline/recent_frames.rs	rows	shell	slices the stored rows at the checked offset and end
 rust/crates/writer/src/pipeline/writer/revocations.rs	bind	shell	installs the selected authority and resets the outstanding read and clocks on rebind
 rust/crates/writer/src/pipeline/writer/revocations.rs	from_now	shell	samples the monotonic clock for the start of an unseen interval
-rust/crates/writer/src/pipeline/writer/revocations.rs	ingest_principal_revocations	shell	refreshes write authority and appends the observed delta only under the original epoch
+rust/crates/writer/src/pipeline/writer/revocations.rs	ingest_principal_revocations	shell	checks for_epoch against refreshed authority before computing and appending the delta under the original epoch
 rust/crates/writer/src/pipeline/writer/revocations.rs	next	shell	awaits the bound reader until deliver selects a delta or a failed comparison
 rust/crates/writer/src/pipeline/writer/revocations.rs	observe_principal_revocations	shell	reads the selected source and maps its typed refusals and cell check
 rust/crates/writer/src/pipeline/writer/revocations.rs	read_once	shell	retains an in-flight future across cancellation and schedules its next read on completion

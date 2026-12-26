@@ -106147,6 +106147,7 @@
         "rtdb_writer::pipeline::writer::revocations::revocations_step::binding": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
         "rtdb_writer::pipeline::writer::revocations::revocations_step::deliver": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
         "rtdb_writer::pipeline::writer::revocations::revocations_step::for_cell": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+        "rtdb_writer::pipeline::writer::revocations::revocations_step::for_epoch": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
         "rtdb_writer::pipeline::writer::revocations::revocations_step::read_source": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
         "rtdb_writer::pipeline::writer::revocations::revocations_step::reads_enabled": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
         "rtdb_writer::pipeline::writer::revocations::revocations_step::rebind": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
@@ -109114,6 +109115,12 @@
           "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
           "find": "    if same { Some(observation) }",
           "replace": "    if !same { Some(observation) }"
+        },
+        "w24_c11_revocations_for_epoch": {
+          "function": "rtdb_writer::pipeline::writer::revocations::revocations_step::for_epoch",
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "if rebind(Some(original), Some(current)) { None } else { Some(observation) }",
+          "replace": "Some(observation)"
         },
         "w24_c11_revocations_read_source": {
           "function": "rtdb_writer::pipeline::writer::revocations::revocations_step::read_source",

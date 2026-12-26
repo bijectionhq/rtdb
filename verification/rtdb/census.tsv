@@ -5312,7 +5312,8 @@ rust/crates/writer/src/pipeline/quarantine/bound.rs	rust/crates/writer	kernel+te
 rust/crates/writer/src/pipeline/read_pins.rs	rust/crates/writer	kernel+test	8	0	0	2	0	5	0	0	1	0	0	0	-
 rust/crates/writer/src/pipeline/read_pins/pin_step.rs	rust/crates/writer	kernel	2	2	0	0	0	0	0	0	0	0	2	0	read_pin
 rust/crates/writer/src/pipeline/receipt_evidence.rs	rust/crates/writer	kernel+test	11	4	6	0	0	0	0	0	1	0	10	0	receipt_evidence
-rust/crates/writer/src/pipeline/recent_frames.rs	rust/crates/writer	kernel+test	9	0	0	0	0	6	0	0	3	0	0	0	-
+rust/crates/writer/src/pipeline/recent_frames.rs	rust/crates/writer	kernel+test	10	0	0	0	0	0	0	7	3	0	0	0	-
+rust/crates/writer/src/pipeline/recent_frames_step.rs	rust/crates/writer	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c12_steps
 rust/crates/writer/src/pipeline/refresh.rs	rust/crates/writer	kernel	4	2	0	0	0	0	0	0	0	2	2	0	segment_boundary
 rust/crates/writer/src/pipeline/replay.rs	rust/crates/writer	kernel+test	29	0	0	2	0	3	0	21	3	0	0	0	-
 rust/crates/writer/src/pipeline/replay/evidence_step.rs	rust/crates/writer	kernel	10	7	0	0	0	0	0	0	0	3	7	0	w16_c01_steps
@@ -5432,7 +5433,8 @@ rust/crates/writer/src/pipeline/writer/recovery/machine/tests.rs	rust/crates/wri
 rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs	rust/crates/writer	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w14_c03_steps
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	rust/crates/writer	kernel+test	21	0	0	1	0	0	0	16	4	0	0	0	-
 rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs	rust/crates/writer	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w19_c11_steps
-rust/crates/writer/src/pipeline/writer/revocations.rs	rust/crates/writer	kernel+test	11	0	0	1	0	6	0	3	1	0	0	0	-
+rust/crates/writer/src/pipeline/writer/revocations.rs	rust/crates/writer	kernel+test	14	0	0	1	0	0	0	11	2	0	0	0	-
+rust/crates/writer/src/pipeline/writer/revocations_step.rs	rust/crates/writer	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w24_c11_steps
 rust/crates/writer/src/pipeline/writer/route_step.rs	rust/crates/writer	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	burst_route
 rust/crates/writer/src/pipeline/writer/router_pass.rs	rust/crates/writer	kernel+test	17	0	0	1	0	0	0	15	1	0	0	0	-
 rust/crates/writer/src/pipeline/writer/router_pass_step.rs	rust/crates/writer	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w22_c07_steps

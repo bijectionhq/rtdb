@@ -53,7 +53,7 @@
         "rust/crates/writer/src/pipeline/writer/revocations.rs"
       ],
       "require": {
-        "new rows append as a trust-only batch in the current writer epoch": "if\\s+self\\.authority\\(\\)\\?\\.epoch\\s+!=\\s+epoch\\.epoch\\s+\\{\\s+return\\s+Err\\(no_writer\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(edit\\)\\s+=\\s+self\\.durable_transactions\\(\\)\\?\\.head\\(\\)\\.meta\\.principal_revocations\\(\\)\\.delta\\(observed\\)\\?\\s+\\{\\s+self\\.writes\\(\\)\\.append_trust_only\\(epoch,\\s+\\&edit\\)\\.await\\?;\\s+\\}"
+        "new rows append as a trust-only batch in the current writer epoch": "step::for_cell\\(observation\\.cell\\(\\) == cell\\.as_str\\(\\), observation\\)\\.ok_or_else\\(unavailable\\)\\s*\\}\\)\\s*\\}[\\s\\S]*?async fn ingest_principal_revocations\\(&mut self, epoch: AppendAuthority, observed: &PrincipalRevocations\\) -> Result<\\(\\)> \\{\\s*self\\.refresh_for_write\\(\\)\\.await\\?;\\s*let observed = step::for_epoch\\(epoch\\.epoch\\.0, self\\.authority\\(\\)\\?\\.epoch\\.0, observed\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*if let Some\\(edit\\) = self\\.durable_transactions\\(\\)\\?\\.head\\(\\)\\.meta\\.principal_revocations\\(\\)\\.delta\\(observed\\)\\? \\{\\s*self\\.writes\\(\\)\\.append_trust_only\\(epoch, &edit\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     }
   ]

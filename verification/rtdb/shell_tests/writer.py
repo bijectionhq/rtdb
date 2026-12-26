@@ -10,6 +10,19 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_revocation_observations_stay_with_their_cell_and_original_epoch(self):
+        for original, mutants in (
+            ("step::for_cell(observation.cell() == cell.as_str(), observation)", ("Some(observation)",)),
+            ("self.refresh_for_write().await?;", ("",)),
+            ("step::for_epoch(epoch.epoch.0, self.authority()?.epoch.0, observed)",
+             ("Some(observed)", "step::for_epoch(epoch.epoch.0, epoch.epoch.0, observed)")),
+            ("self.writes().append_trust_only(epoch, &edit).await?;", ("",)),
+        ):
+            self.check_rejected_replacements(
+                "ordered-principal-revocations", "new rows append as a trust-only batch in the current writer epoch",
+                original, mutants,
+            )
+
     def test_router_pass_retires_models_first_and_commits_under_the_observed_plan(self):
         for law, original, mutant in (
             ("only a writer starts a pass and it retires outlived models before reading places",
