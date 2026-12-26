@@ -137,6 +137,8 @@
     "proof::sql_step::signed_i64_literal": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::with_minus": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::signed_index": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::path_minus": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::signed_path": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::mixes_byte_kind_masks": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::in_list_uses_subquery": "rust/crates/sql/src/sql_step.rs",
@@ -1980,6 +1982,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "sql_path_folds_literal_minus": {
+      "defect": "Consume the minimum integer's own minus as an additional negation.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "if immediate_minimum { None } else { Some(with_minus(signs)) }",
+        "replace": "Some(with_minus(signs))"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "path_minus",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_path_accepts_signed_field": {
+      "defect": "Treat a pair of minus signs before a field as transparent.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "if matches!(signs, IndexSigns::Bare) => Ok(PathStep::Field(name)),",
+        "replace": "if !matches!(signs, IndexSigns::Odd) => Ok(PathStep::Field(name)),"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "signed_path",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_path_masks_overflow": {
+      "defect": "Report an overflowing integer as a nonliteral field.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "None => Err(PathRefusal::Overflow),",
+        "replace": "None => Err(PathRefusal::NonLiteral),"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "signed_path",
+        "category": "postcondition not satisfied"
+      }]
     },
     "sql_signed_literal_loses_min": {
       "defect": "Reject the one extra magnitude representable with a minus sign.",

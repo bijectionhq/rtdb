@@ -25103,7 +25103,9 @@ rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Projects cloc
 rust/crates/sql/src/expression.rs	window_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/json_access.rs	lower	shell	Builds field and zero-based subscript expressions in path order and applies the text cast selected by JsonAccess::returns_text
 rust/crates/sql/src/json_access.rs	nonliteral	shell	Constructs the fixed NON_LITERAL_FIELD_ACCESS refusal
+rust/crates/sql/src/json_access.rs	step	shell	Walks unary AST nodes through path_minus and maps the signed_path result to a borrowed field, index or typed diagnostic
 rust/crates/sql/src/json_access.rs	steps	shell	Adapts the literal or array selected by JsonAccess::takes_path to step calls and reports a non-array path
+rust/crates/sql/src/json_access.rs	unwrap	shell	Follows the single child of parenthesized and unary plus syntax before path or literal admission
 rust/crates/sql/src/lib.rs	default	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/lib.rs	prepare_in	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/lib.rs	written_schema	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

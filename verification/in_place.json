@@ -64442,11 +64442,13 @@
         "rtdb_sql::sql_step::offset_fits": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::overlaps_arity_valid": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::path_minus": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::prepare_child_is_nested": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::signed_i64_literal": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::signed_index": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::signed_path": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::with_minus": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::sort_flags": "rust/crates/sql/src/sql_step.rs",
@@ -64828,6 +64830,24 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "IndexSigns::Even => if value == i64::MIN { None } else { Some(value) },",
           "replace": "IndexSigns::Even => Some(value),"
+        },
+        "sql_path_folds_literal_minus": {
+          "function": "rtdb_sql::sql_step::path_minus",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if immediate_minimum { None } else { Some(with_minus(signs)) }",
+          "replace": "Some(with_minus(signs))"
+        },
+        "sql_path_accepts_signed_field": {
+          "function": "rtdb_sql::sql_step::signed_path",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if matches!(signs, IndexSigns::Bare) => Ok(PathStep::Field(name)),",
+          "replace": "if !matches!(signs, IndexSigns::Odd) => Ok(PathStep::Field(name)),"
+        },
+        "sql_path_masks_overflow": {
+          "function": "rtdb_sql::sql_step::signed_path",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "None => Err(PathRefusal::Overflow),",
+          "replace": "None => Err(PathRefusal::NonLiteral),"
         },
         "sql_signed_literal_loses_min": {
           "function": "rtdb_sql::sql_step::signed_i64_literal",

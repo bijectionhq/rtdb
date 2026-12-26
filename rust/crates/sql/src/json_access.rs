@@ -7,20 +7,15 @@ use rtdb_value::{
 };
 
 use crate::infix_step::JsonAccess;
-use crate::sql_step::{IndexSigns, signed_index, with_minus};
-
-enum PathStep {
-    Field(String),
-    Index(i64),
-}
+use crate::sql_step::{IndexSigns, PathRefusal, PathStep, path_minus, signed_path};
 
 impl JsonAccess {
     pub(crate) fn lower(self, mut object: Expr, argument: &ast::Expr) -> Result<Expr> {
         for step in self.steps(argument)? {
             object = match step {
                 PathStep::Field(name) => {
-                    let data_type = rtdb_plan::field_type(&object.data_type(), &name);
-                    Expr::Field { expr: Box::new(object), name, data_type }
+                    let data_type = rtdb_plan::field_type(&object.data_type(), name);
+                    Expr::Field { expr: Box::new(object), name: name.to_owned(), data_type }
                 }
                 PathStep::Index(index) => {
                     let index = Expr::Literal(Value::I64(index));
@@ -35,7 +30,7 @@ impl JsonAccess {
         })
     }
 
-    fn steps(self, argument: &ast::Expr) -> Result<Vec<PathStep>> {
+    fn steps(self, argument: &ast::Expr) -> Result<Vec<PathStep<&str>>> {
         if !self.takes_path() {
             return Ok(vec![step(argument)?]);
         }
@@ -58,31 +53,31 @@ fn unwrap(mut expression: &ast::Expr) -> &ast::Expr {
     expression
 }
 
-fn step(mut expression: &ast::Expr) -> Result<PathStep> {
+fn step(mut expression: &ast::Expr) -> Result<PathStep<&str>> {
     let mut signs = IndexSigns::Bare;
-    let value = loop {
+    let literal = loop {
         match &unwrap(expression).kind {
-            ast::ExprKind::Literal(ast::Literal::String(value)) if matches!(signs, IndexSigns::Bare) => {
-                return Ok(PathStep::Field(value.clone()));
-            }
+            ast::ExprKind::Literal(ast::Literal::String(value)) => break Some(PathStep::Field(value.as_str())),
             ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr } => {
-                if matches!(&expr.kind, ast::ExprKind::Literal(ast::Literal::Number(raw))
-                    if raw == crate::types::MIN_I64_MAGNITUDE)
-                {
-                    break i64::MIN;
-                }
-                signs = with_minus(signs);
+                let minimum = matches!(&expr.kind, ast::ExprKind::Literal(ast::Literal::Number(raw))
+                    if raw == crate::types::MIN_I64_MAGNITUDE);
+                let Some(next) = path_minus(signs, minimum) else {
+                    break Some(PathStep::Index(i64::MIN));
+                };
+                signs = next;
                 expression = expr;
             }
             ast::ExprKind::Literal(lit @ ast::Literal::Number(_)) => match crate::types::literal(lit)? {
-                Value::I64(value) => break value,
-                _ => return Err(nonliteral()),
+                Value::I64(value) => break Some(PathStep::Index(value)),
+                _ => break None,
             },
-            _ => return Err(nonliteral()),
+            _ => break None,
         }
     };
-    signed_index(signs, value).map(PathStep::Index)
-        .ok_or_else(|| crate::bind::error("Integer literal exceeds signed 64 bits"))
+    signed_path(signs, literal).map_err(|refusal| match refusal {
+        PathRefusal::NonLiteral => nonliteral(),
+        PathRefusal::Overflow => crate::bind::error("Integer literal exceeds signed 64 bits"),
+    })
 }
 
 fn nonliteral() -> Anomaly {

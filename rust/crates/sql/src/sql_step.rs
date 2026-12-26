@@ -421,6 +421,75 @@ pub(crate) fn signed_index(signs: IndexSigns, value: i64) -> Option<i64> {
     }
 }
 
+/// An immediately following magnitude of 2^63 consumes this minus as part of the literal.
+/// Only outer signs remain to be applied to that value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> immediate_minimum,
+    out matches Some(next) ==> (next is Even <==> signs is Odd),
+    out matches Some(next) ==> (next is Odd <==> !(signs is Odd)),
+))]
+pub(crate) fn path_minus(signs: IndexSigns, immediate_minimum: bool) -> Option<IndexSigns> {
+    if immediate_minimum { None } else { Some(with_minus(signs)) }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PathStep<T> { Field(T), Index(i64) }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PathRefusal { NonLiteral, Overflow }
+
+/// A field takes no minus, even a pair that would cancel on an integer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match literal {
+        None => Err(PathRefusal::NonLiteral),
+        Some(PathStep::Field(name)) => if signs is Bare {
+            Ok(PathStep::Field(name))
+        } else {
+            Err(PathRefusal::NonLiteral)
+        },
+        Some(PathStep::Index(n)) => if n == i64::MIN && !(signs is Bare) {
+            Err(PathRefusal::Overflow)
+        } else if signs is Odd {
+            Ok(PathStep::Index((-(n as int)) as i64))
+        } else {
+            Ok(PathStep::Index(n))
+        },
+    },
+))]
+pub(crate) fn signed_path<T>(signs: IndexSigns, literal: Option<PathStep<T>>) -> Result<PathStep<T>, PathRefusal> {
+    match literal {
+        Some(PathStep::Field(name)) if matches!(signs, IndexSigns::Bare) => Ok(PathStep::Field(name)),
+        Some(PathStep::Index(n)) => match signed_index(signs, n) {
+            Some(index) => Ok(PathStep::Index(index)),
+            None => Err(PathRefusal::Overflow),
+        },
+        Some(PathStep::Field(_)) | None => Err(PathRefusal::NonLiteral),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn json_signs_preserve_only_bare_fields_and_report_integer_overflow_separately() {
+    use IndexSigns::*;
+    use PathRefusal::*;
+    use PathStep::*;
+    assert_eq!(signed_path(Bare, Some(Field("Key"))), Ok(Field("Key")));
+    assert!(matches!(path_minus(Bare, false), Some(Odd)));
+    assert!(matches!(path_minus(Odd, false), Some(Even)));
+    assert!(path_minus(Even, true).is_none());
+    for signs in [Odd, Even] {
+        assert_eq!(signed_path(signs, Some(Field("Key"))), Err(NonLiteral));
+        assert_eq!(signed_path::<()>(signs, Some(Index(i64::MIN))), Err(Overflow));
+    }
+    assert_eq!(signed_path::<()>(Bare, None), Err(NonLiteral));
+    assert_eq!(signed_path::<()>(Odd, Some(Index(7))), Ok(Index(-7)));
+    assert_eq!(signed_path::<()>(Even, Some(Index(7))), Ok(Index(7)));
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn an_intermediate_index_overflow_survives_an_even_number_of_signs() {
