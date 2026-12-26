@@ -11,6 +11,40 @@
     "proof::mark_pairs::the_hashed_mark_is_the_mark": "rust/crates/query-operators/src/mark_pairs.rs"
   },
   "controls": {
+    "a_volatile_mark_key_is_reused": {
+      "defect": "A volatile condition excludes pairs according to an earlier draw.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "find": "let Some(can_fail) = repeatable_can_fail else { return false; };",
+          "replace": "let Some(can_fail) = repeatable_can_fail else { return true; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "function": "leaves_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_total_mark_key_is_discarded": {
+      "defect": "The mark refuses even a repeatable, total equality in the condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "find": "        Place::Condition => !can_fail,\n",
+          "replace": "        Place::Condition => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "function": "leaves_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_null_key_is_dropped": {
       "defect": "The mark hashes by its comparison. A NULL key meets nothing, and `x IN (NULL)` is false where it is unknown.",
       "mutate": [

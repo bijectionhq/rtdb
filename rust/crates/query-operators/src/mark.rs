@@ -485,8 +485,10 @@ pub fn hashed_equalities(condition: &Option<Expr>, comparison: &Expr) -> Option<
     while let Some((place, expression)) = pending.pop() {
         match expression {
             Expr::Binary { op: BinaryOp::And, left, right } => pending.extend([(place, right.as_ref()), (place, left.as_ref())]),
-            Expr::Binary { op: BinaryOp::Eq, .. } if !expression.is_volatile() && leaves_out(place, !rtdb_plan::infallible(expression)) =>
-                equalities.push(expression.clone()),
+            Expr::Binary { op: BinaryOp::Eq, .. } => {
+                let can_fail = (!expression.is_volatile()).then(|| !rtdb_plan::infallible(expression));
+                if leaves_out(place, can_fail) { equalities.push(expression.clone()); }
+            }
             _ => {}
         }
     }

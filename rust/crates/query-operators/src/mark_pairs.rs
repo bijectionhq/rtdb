@@ -118,14 +118,17 @@ pub proof fn the_hashed_mark_is_the_mark(answers: Seq<Answer>, met: Seq<bool>)
 
 } // verus!
 
-/// Whether a pair may be left out because its equality at `place` is not true. An equality that `can_fail` may have failed for
-/// the pair, and one that is the comparison may be unknown for it: both count for the mark.
+/// A volatile equality has no repeatable answer, so it supplies no failure evidence.
+/// A repeatable one can exclude pairs only where its failure and its unknown answer cannot count for the mark.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out <==> (place is Condition && repeatable_can_fail == Some(false)),
         out ==> forall|key: Answer, rest: Answer, other: Answer|
-            (can_fail || key is Some) && key != Some(Some(true)) ==> #[trigger] pair(place, key, rest, other) == no_match(),
+            (repeatable_can_fail != Some(false) || key is Some) && key != Some(Some(true))
+                ==> #[trigger] pair(place, key, rest, other) == no_match(),
 ))]
-pub fn leaves_out(place: Place, can_fail: bool) -> bool {
+pub fn leaves_out(place: Place, repeatable_can_fail: Option<bool>) -> bool {
+    let Some(can_fail) = repeatable_can_fail else { return false; };
     match place {
         Place::Condition => !can_fail,
         Place::Comparison => false,

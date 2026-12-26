@@ -79305,6 +79305,18 @@
           "find": "        Place::Comparison => false,\n",
           "replace": "        Place::Comparison => !can_fail,\n"
         },
+        "a_volatile_mark_key_is_reused": {
+          "function": "rtdb_query_operators::mark_pairs::leaves_out",
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "find": "let Some(can_fail) = repeatable_can_fail else { return false; };",
+          "replace": "let Some(can_fail) = repeatable_can_fail else { return true; };"
+        },
+        "a_total_mark_key_is_discarded": {
+          "function": "rtdb_query_operators::mark_pairs::leaves_out",
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "find": "        Place::Condition => !can_fail,\n",
+          "replace": "        Place::Condition => false,\n"
+        },
         "a_null_row_answers_its_cell": {
           "function": "rtdb_query_operators::truth_rows::TruthRows::compared",
           "file": "rust/crates/query-operators/src/truth_rows.rs",

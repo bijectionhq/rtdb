@@ -327,6 +327,11 @@ mod tests {
         let memory = MemoryBudget::new(1024 * 1024);
         let layout = JoinLayout::new(&left, &right, Some(&condition), &memory).unwrap();
         assert_eq!(layout.left.key_count(), 0);
+        let equality = Expr::binary(BinaryOp::Eq, left.schema().fields()[0].expression(), right.schema().fields()[0].expression());
+        assert_eq!(crate::mark::hashed_equalities(&None, &equality), None);
+        assert_eq!(crate::mark::hashed_equalities(&Some(condition.clone()), &equality), None);
+        let both = Expr::binary(BinaryOp::And, condition.clone(), equality.clone());
+        assert_eq!(crate::mark::hashed_equalities(&Some(both), &equality), Some(equality));
         assert_eq!(layout.comparisons, vec![condition]);
     }
 
