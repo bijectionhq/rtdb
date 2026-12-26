@@ -21,6 +21,10 @@ use crate::planning_diagnostic::PlanningReport;
 use crate::sql_step::{self, RegexpArgKind, ScalarArity, accepts_arity};
 use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod expression_step;
+use expression_step::{self as step, ArgumentUse, EffectDemand, SleepAnswer};
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ReplacementKey {
     Expression(String),
@@ -64,15 +68,6 @@ impl<'a> ExpressionState<'a> {
     pub(crate) fn source(&self) -> &'a str {
         self.source
     }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum EffectDemand {
-    Scalar,
-    Projection,
-    Coalesce,
-    NullOnly,
-    ArrayShape,
 }
 
 pub(crate) struct ExpressionBinder<'bind, 'input> {
@@ -492,11 +487,13 @@ impl ExpressionBinder<'_, '_> {
                     .iter()
                     .map(|(cond, result)| {
                         let candidate = self.expr_bound(cond, input, replacements)?;
-                        let never = operand.is_none() && matches!(candidate, Expr::Literal(Value::Bool(false) | Value::Null));
-                        let demand = if can_reach && !never { EffectDemand::Scalar } else { EffectDemand::NullOnly };
-                        if operand.is_none() && matches!(candidate, Expr::Literal(Value::Bool(true))) {
-                            can_reach = false;
-                        }
+                        let guard = match (&operand, &candidate) {
+                            (None, Expr::Literal(Value::Bool(value))) => Some(*value),
+                            (None, Expr::Literal(Value::Null)) => Some(false),
+                            _ => None,
+                        };
+                        let demand = step::result_demand(can_reach, guard);
+                        can_reach = step::still_reaches(can_reach, guard == Some(true));
                         Ok((
                             if operand.is_some() {
                                 cast_comparison_literal(candidate, target.as_ref())
@@ -507,7 +504,7 @@ impl ExpressionBinder<'_, '_> {
                         ))
                     })
                     .collect::<Result<_>>()?;
-                let demand = if can_reach { EffectDemand::Scalar } else { EffectDemand::NullOnly };
+                let demand = step::result_demand(can_reach, None);
                 let otherwise = Box::new(
                     otherwise
                         .as_ref()
@@ -546,6 +543,16 @@ impl ExpressionBinder<'_, '_> {
                 {
                     return Err(error("Temporal bin functions require an interval literal stride"));
                 }
+                let usage = match scalar.builtin() {
+                    Some(B::ArrayLength | B::ArrayLower | B::ArrayUpper | B::Cardinality) => ArgumentUse::ArrayBounds,
+                    Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty | B::Abs | B::Length
+                        | B::CurrentSchemas | B::CurrentSetting | B::Greatest | B::Least) => ArgumentUse::NullOnly,
+                    Some(id) if uri_component(id) => ArgumentUse::NullOnly,
+                    Some(B::Coalesce) => ArgumentUse::Coalesce,
+                    Some(B::Nullif) => ArgumentUse::Nullif,
+                    Some(B::Format) => ArgumentUse::Format,
+                    _ => ArgumentUse::Scalar,
+                };
                 let mut can_reach = true;
                 let mut bound_args = args
                     .iter()
@@ -557,35 +564,12 @@ impl ExpressionBinder<'_, '_> {
                             } else if scalar.is(B::DateTrunc) && index == 0 {
                                 Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?)))
                             } else {
-                                let demand = if index == 0 && matches!(scalar.builtin(), Some(B::ArrayLength | B::ArrayLower | B::ArrayUpper | B::Cardinality)) {
-                                    EffectDemand::ArrayShape
-                                } else if !can_reach
-                                    || scalar.builtin().is_some_and(uri_component)
-                                    || matches!(scalar.builtin(), Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty
-                                        | B::Abs | B::Length | B::CurrentSchemas | B::CurrentSetting | B::Greatest | B::Least))
-                                {
-                                    EffectDemand::NullOnly
-                                } else if scalar.is(B::Coalesce) {
-                                    match demand {
-                                        EffectDemand::Projection => EffectDemand::Coalesce,
-                                        demand => demand,
-                                    }
-                                } else if index == 0 && scalar.is(B::Nullif)
-                                    || index > 0 && scalar.is(B::Format)
-                                {
-                                    match demand {
-                                        EffectDemand::Coalesce => EffectDemand::Projection,
-                                        demand => demand,
-                                    }
-                                } else {
-                                    EffectDemand::Scalar
-                                };
+                                let demand = step::argument_demand(demand, step::argument_rule(usage, index, can_reach));
                                 let value = self.expr_with_demand(expr, input, replacements, demand)?;
-                                if scalar.is(B::Coalesce) && matches!(&value,
+                                let selected = matches!(usage, ArgumentUse::Coalesce) && matches!(&value,
                                     Expr::Literal(value) if !matches!(value, Value::Null | Value::Undefined)
-                                ) {
-                                    can_reach = false;
-                                }
+                                );
+                                can_reach = step::still_reaches(can_reach, selected);
                                 Ok(value)
                             }
                         }
@@ -621,19 +605,19 @@ impl ExpressionBinder<'_, '_> {
                         let rtdb_lang::Selected::Effect { dispatch, result_type } = selected else {
                             return Err(error("SLEEP requires an effect callable"));
                         };
-                        if self.setting_metadata {
-                            self.setting_effect_args.extend(args);
-                            return Ok(Expr::Literal(Value::Null));
-                        }
-                        match demand {
-                            EffectDemand::Projection => {
+                        match step::sleep_answer(demand, self.setting_metadata, result_type == LogicalType::Null) {
+                            SleepAnswer::Metadata => {
+                                self.setting_effect_args.extend(args);
+                                return Ok(Expr::Literal(Value::Null));
+                            }
+                            SleepAnswer::Attach => {
                                 let output = self.internal_field("_sleep".to_owned(), result_type)?;
                                 let value = output.expression();
                                 input.attach(ExpressionAttachment::Effect { dispatch, args, output })?;
                                 value
                             }
-                            EffectDemand::NullOnly | EffectDemand::Coalesce if result_type == LogicalType::Null => Expr::Literal(Value::Null),
-                            _ => call(B::Sleep, args)?,
+                            SleepAnswer::Null => Expr::Literal(Value::Null),
+                            SleepAnswer::Call => call(B::Sleep, args)?,
                         }
                     }
                     ScalarName::Series(series) => self.series(series, bound_args)?,
@@ -707,7 +691,7 @@ impl ExpressionBinder<'_, '_> {
                 }
             }
             ast::ExprKind::Array(elements) => {
-                let element_demand = if matches!(demand, EffectDemand::ArrayShape) { EffectDemand::NullOnly } else { EffectDemand::Scalar };
+                let element_demand = step::element_demand(demand);
                 Expr::List(elements.iter().map(|expr| self.expr_with_demand(expr, input, replacements, element_demand)).collect::<Result<_>>()?)
             }
             ast::ExprKind::Record(fields) => Expr::Struct(

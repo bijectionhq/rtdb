@@ -52558,6 +52558,12 @@
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::expression::expression_step::argument_demand": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::argument_rule": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::element_demand": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::sleep_answer": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
@@ -52642,6 +52648,42 @@
         "rtdb_sql::sql_step::window_modifiers": "rust/crates/sql/src/sql_step.rs"
       },
       "controls": {
+        "sql_shape_runs_element": {
+          "function": "rtdb_sql::expression::expression_step::element_demand",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "EffectDemand::ArrayShape => EffectDemand::NullOnly,",
+          "replace": "EffectDemand::ArrayShape => EffectDemand::Scalar,"
+        },
+        "sql_case_skips_unknown": {
+          "function": "rtdb_sql::expression::expression_step::result_demand",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if !reachable || matches!(guard, Some(false)) {",
+          "replace": "if !reachable || !matches!(guard, Some(true)) {"
+        },
+        "sql_suffix_reopens": {
+          "function": "rtdb_sql::expression::expression_step::still_reaches",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    reachable && !selected\n",
+          "replace": "    !selected\n"
+        },
+        "sql_format_forwards_template": {
+          "function": "rtdb_sql::expression::expression_step::argument_rule",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "ArgumentUse::Format if index > 0 => ArgumentRule::Forward,",
+          "replace": "ArgumentUse::Format => ArgumentRule::Forward,"
+        },
+        "sql_coalesce_loses_projection": {
+          "function": "rtdb_sql::expression::expression_step::argument_demand",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Projection,",
+          "replace": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Coalesce,"
+        },
+        "sql_sleep_loses_nonnull_result": {
+          "function": "rtdb_sql::expression::expression_step::sleep_answer",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "EffectDemand::Coalesce if null_result => SleepAnswer::Null,",
+          "replace": "EffectDemand::Coalesce => SleepAnswer::Null,"
+        },
         "decimal_defaults_to_whole": {
           "function": "rtdb_sql::sql_step::sql_decimal_spec",
           "file": "rust/crates/sql/src/sql_step.rs",

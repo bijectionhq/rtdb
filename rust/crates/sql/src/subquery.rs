@@ -15,7 +15,7 @@ use rtdb_value::{
 
 use crate::bind::{aggregate_relation, error};
 use crate::column_bindings::{ColumnBindings, HiddenColumn};
-use crate::expression::{EffectDemand, ExpressionBinder, Replacements};
+use crate::expression::{ExpressionBinder, Replacements, expression_step::EffectDemand};
 use crate::plan_ids::PlanIds;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

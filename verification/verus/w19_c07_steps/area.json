@@ -79,12 +79,132 @@
     "proof::laws::a_later_clock_waits_no_shorter": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::a_steady_clock_looks_for_nothing": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::a_fitting_selection_fitted_before": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::a_skipped_suffix_cannot_attach_sleep": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::only_a_bare_form_takes_two_arguments": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::an_optional_argument_takes_nothing_away": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::an_interval_grows_with_the_head": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::a_drop_is_later_than_all_before": "verification/verus/w19_c07_steps/laws.rs"
   },
   "controls": {
+    "sql_shape_runs_element": {
+      "defect": "Ask for an element value when inspecting an array bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "EffectDemand::ArrayShape => EffectDemand::NullOnly,",
+          "replace": "EffectDemand::ArrayShape => EffectDemand::Scalar,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "element_demand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_case_skips_unknown": {
+      "defect": "Discard a CASE result whose guard is unknown at bind time.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if !reachable || matches!(guard, Some(false)) {",
+          "replace": "if !reachable || !matches!(guard, Some(true)) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "result_demand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_suffix_reopens": {
+      "defect": "Resume execution after a skipped nonterminal branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    reachable && !selected\n",
+          "replace": "    !selected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "still_reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_format_forwards_template": {
+      "defect": "Forward projection demand into the FORMAT template.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "ArgumentUse::Format if index > 0 => ArgumentRule::Forward,",
+          "replace": "ArgumentUse::Format => ArgumentRule::Forward,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "argument_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_coalesce_loses_projection": {
+      "defect": "Forget the projection of NULLIF inside COALESCE.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Projection,",
+          "replace": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Coalesce,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "argument_demand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_sleep_loses_nonnull_result": {
+      "defect": "Erase a sleep whose result type has values other than NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "EffectDemand::Coalesce if null_result => SleepAnswer::Null,",
+          "replace": "EffectDemand::Coalesce => SleepAnswer::Null,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "sleep_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_skipped_suffix_attaches": {
+      "defect": "Claim that a skipped COALESCE argument still attaches a sleep.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "find": "assert(answer is Null);",
+          "replace": "assert(answer is Attach);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "function": "a_skipped_suffix_cannot_attach_sleep",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "w19_c07_ranges_wakes_at": {
       "defect": "Waits for the first due though one can stand too far ahead.",
       "mutate": [

@@ -20,9 +20,14 @@ proof fn a_steady_clock_looks_for_nothing(now: i64, read_at: i64)
 {
 }
 
-
-
-
-
+/// Even a later nonterminal argument cannot restore projection demand after a known answer.
+fn a_skipped_suffix_cannot_attach_sleep(index: usize, selected_later: bool) {
+    let closed = crate::expression_step::still_reaches(true, true);
+    let later = crate::expression_step::still_reaches(closed, selected_later);
+    let rule = crate::expression_step::argument_rule(crate::expression_step::ArgumentUse::Coalesce, index, later);
+    let demand = crate::expression_step::argument_demand(crate::expression_step::EffectDemand::Projection, rule);
+    let answer = crate::expression_step::sleep_answer(demand, false, true);
+    assert(answer is Null);
+}
 
 }
