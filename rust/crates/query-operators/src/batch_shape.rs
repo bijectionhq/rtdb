@@ -129,49 +129,6 @@ pub(crate) fn replay_page<T>(pages: &[T], at: usize) -> Option<(&T, usize)> {
     if at < pages.len() { Some((&pages[at], at + 1)) } else { None }
 }
 
-/// UTF-8 and binary VALUES columns use nonnegative signed 32-bit offsets.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> used + added <= i32::MAX,
-        out matches Some(end) ==> end == used + added,
-))]
-pub(crate) fn literal_offset(used: usize, added: usize) -> Option<usize> {
-    match used.checked_add(added) {
-        Some(end) if end <= i32::MAX as usize => Some(end),
-        _ => None,
-    }
-}
-
-/// The VALUES inventory uses one slot per column and each bound column uses one slot per row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> slots * 256 + payload + 4096 <= usize::MAX,
-        out matches Some(bytes) ==> bytes == slots * 256 + payload + 4096,
-))]
-pub(crate) fn literal_bytes(slots: usize, payload: usize) -> Option<usize> {
-    let inventory = match slots.checked_mul(256) {
-        Some(bytes) => bytes,
-        None => return None,
-    };
-    match inventory.checked_add(payload) {
-        Some(total) => total.checked_add(4096),
-        None => None,
-    }
-}
-
-/// Each borrowed Arrow field adds its schema and one descriptor to the page reservation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> held + 512 + field <= usize::MAX,
-        out matches Some(bytes) ==> bytes == held + 512 + field,
-))]
-pub(crate) fn literal_field(held: usize, field: usize) -> Option<usize> {
-    match held.checked_add(512) {
-        Some(descriptors) => descriptors.checked_add(field),
-        None => None,
-    }
-}
-
 /// A run returned by columnar picks can borrow this single batch only on page zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -321,19 +278,6 @@ mod expansion_tests {
         assert_eq!(gather_inventory(1, 24), Some(48));
         assert_eq!(gather_inventory(usize::MAX, 0), None);
         assert_eq!(gather_inventory(1, usize::MAX / 2 + 1), None);
-    }
-
-    #[test]
-    fn values_offsets_and_reservation_limits_are_inclusive() {
-        let last = i32::MAX as usize;
-        assert_eq!(literal_offset(last - 1, 1), Some(last));
-        assert_eq!(literal_offset(last, 1), None);
-        assert_eq!(literal_offset(usize::MAX, 1), None);
-        assert_eq!(literal_bytes(1, usize::MAX - 4352), Some(usize::MAX));
-        assert_eq!(literal_bytes(1, usize::MAX - 4351), None);
-        assert_eq!(literal_bytes(usize::MAX / 256 + 1, 0), None);
-        assert_eq!(literal_field(256, usize::MAX - 768), Some(usize::MAX));
-        assert_eq!(literal_field(256, usize::MAX - 767), None);
     }
 
     #[test]

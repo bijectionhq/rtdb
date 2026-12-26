@@ -21340,8 +21340,11 @@ rust/crates/query-operators/src/lib.rs	field_at	shell	Maps a missing schema fiel
 rust/crates/query-operators/src/lib.rs	invalid	shell	Forwards the caller’s typed code and wording to Anomaly::from_code
 rust/crates/query-operators/src/lib.rs	sole	shell	Maps a failed Arc::get_mut to SHARED_ALLOCATION_RESERVATION
 rust/crates/query-operators/src/list.rs	ordinality_overflow	shell	Constructs the typed ORDINALITY_OVERFLOW anomaly for a refused ordinal span.
+rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Borrows an Arrow parameter matching the declared logical type after plain_field and cell_allowed
 rust/crates/query-operators/src/literals.rs	literal_cell	shell	Borrows the value from a literal expression and declines other variants.
-rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and wraps its Arrow buffers under literal_field charges or delegates row evaluation to materialize_columns.
+rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and wraps its Arrow buffers under field_bytes charges or delegates row evaluation to materialize_columns.
+rust/crates/query-operators/src/literals.rs	plain_field	shell	Supplies physical equality, extension metadata and the supported primitive kinds to plain_arrow
+rust/crates/query-operators/src/literals.rs	supports_literal_rows	shell	Checks row_width and literal membership and delegates column compatibility to scalar_result_type
 rust/crates/query-operators/src/mark.rs	absorb_build_key	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	append_candidate_batch	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	append_keyed_candidate	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step

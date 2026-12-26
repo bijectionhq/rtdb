@@ -3198,7 +3198,7 @@ rust/crates/query-operators/src/batch_input.rs	rust/crates/query-operators	kerne
 rust/crates/query-operators/src/batch_join.rs	rust/crates/query-operators	kernel+test	113	0	0	10	0	0	0	96	3	4	0	0	-
 rust/crates/query-operators/src/batch_join_step.rs	rust/crates/query-operators	kernel+test	22	13	4	0	0	0	0	0	3	2	17	0	w19_c09_steps;w7_query_plan_steps
 rust/crates/query-operators/src/batch_keys_step.rs	rust/crates/query-operators	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w7_query_plan_steps
-rust/crates/query-operators/src/batch_shape.rs	rust/crates/query-operators	kernel+test	34	21	0	0	0	0	0	0	11	2	21	0	batch_shape
+rust/crates/query-operators/src/batch_shape.rs	rust/crates/query-operators	kernel+test	30	18	0	0	0	0	0	0	10	2	18	0	batch_shape
 rust/crates/query-operators/src/batches.rs	rust/crates/query-operators	kernel	20	0	0	3	0	9	0	6	0	2	0	0	-
 rust/crates/query-operators/src/batches_step.rs	rust/crates/query-operators	kernel	11	11	0	0	0	0	0	0	0	0	11	0	batch_shape;w19_c15_steps
 rust/crates/query-operators/src/cell_scan.rs	rust/crates/query-operators	kernel+test	10	7	0	0	0	0	0	0	3	0	7	0	cell_scan
@@ -3254,7 +3254,8 @@ rust/crates/query-operators/src/keys/selection.rs	rust/crates/query-operators	ke
 rust/crates/query-operators/src/lib.rs	rust/crates/query-operators	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
 rust/crates/query-operators/src/list.rs	rust/crates/query-operators	kernel	12	0	0	4	0	6	0	1	0	1	0	0	-
 rust/crates/query-operators/src/list_collection.rs	rust/crates/query-operators	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
-rust/crates/query-operators/src/literals.rs	rust/crates/query-operators	kernel	12	0	0	2	0	7	0	3	0	0	0	0	-
+rust/crates/query-operators/src/literals.rs	rust/crates/query-operators	kernel	13	0	0	2	0	5	0	6	0	0	0	0	-
+rust/crates/query-operators/src/literals/literals_step.rs	rust/crates/query-operators	kernel+test	17	15	0	0	0	0	0	0	2	0	15	0	w21_c18_steps
 rust/crates/query-operators/src/literals/tests.rs	rust/crates/query-operators	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/query-operators/src/mark.rs	rust/crates/query-operators	kernel+test	67	0	0	0	0	0	0	60	2	5	0	0	-
 rust/crates/query-operators/src/mark_pairs.rs	rust/crates/query-operators	kernel	2	1	0	0	0	0	0	0	0	1	1	0	mark_pairs

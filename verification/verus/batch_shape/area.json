@@ -29,9 +29,6 @@
     "proof::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::gather_inventory": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::gather_extent": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::literal_offset": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::literal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::literal_field": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::retain_page": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::replay_page": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
@@ -63,45 +60,6 @@
       "expect": [{
         "file": "rust/crates/query-operators/src/batch_shape.rs",
         "function": "gather_extent",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "values_refuse_last_offset": {
-      "defect": "Reject a binary payload ending at the last representable offset.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "find": "Some(end) if end <= i32::MAX as usize",
-        "replace": "Some(end) if end < i32::MAX as usize"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "function": "literal_offset",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "values_drop_header": {
-      "defect": "Skip the fixed allocation in the literal page inventory.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "find": "Some(total) => total.checked_add(4096)",
-        "replace": "Some(total) => Some(total)"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "function": "literal_bytes",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "values_skip_field": {
-      "defect": "Charge only the descriptor of a borrowed Arrow field.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "find": "Some(descriptors) => descriptors.checked_add(field)",
-        "replace": "Some(descriptors) => Some(descriptors)"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "function": "literal_field",
         "category": "postcondition not satisfied"
       }]
     },

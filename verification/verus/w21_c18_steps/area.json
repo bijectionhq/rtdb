@@ -32,6 +32,21 @@
     "proof::publication_step::seal_items": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
     "proof::publication_step::is_seal": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
     "proof::publication_step::finish_seal": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+    "proof::literals_step::literal_offset": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::row_width": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::try_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::value_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::plus": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::inventory": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::copy_bound": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::field_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::offset_room": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::fits_offsets": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::all_null": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::nullable": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::plain_arrow": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::cell_allowed": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::scratch_capacity": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::open_step::lower": "rust/crates/query/src/scan/open/open_step.rs",
     "proof::open_step::upper": "rust/crates/query/src/scan/open/open_step.rs",
     "proof::open_step::intersection": "rust/crates/query/src/scan/open/open_step.rs",
@@ -336,6 +351,283 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
           "function": "finish_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "values_refuse_last_offset": {
+      "defect": "Reject a binary payload ending at the last representable offset.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "find": "Some(room) if added <= room",
+        "replace": "Some(room) if added < room"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "function": "literal_offset",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "values_drop_header": {
+      "defect": "Skip the fixed allocation in the literal page inventory.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "find": "Some(n) => plus(n, 4096)",
+        "replace": "Some(n) => Some(n)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "function": "inventory",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "values_skip_field": {
+      "defect": "Charge only the descriptor of a borrowed Arrow field.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "find": "Some(n) => plus(n, field)",
+        "replace": "Some(n) => Some(n)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "function": "field_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c18_literals_row_width": {
+      "defect": "Admits short rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    cells == width\n",
+          "replace": "    cells <= width\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "row_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_try_gather": {
+      "defect": "Gathers columns of a zero-width table.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    rows > 1 && width != 0\n",
+          "replace": "    rows > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "try_gather",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_value_bytes": {
+      "defect": "Charges a single value for the entire column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    rows.checked_mul(size)\n",
+          "replace": "    Some(size)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "value_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_plus": {
+      "defect": "Forgets the newly retained bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    held.checked_add(more)\n",
+          "replace": "    Some(held)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_inventory": {
+      "defect": "Drops the payload from the inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "match plus(base, payload)",
+          "replace": "match plus(base, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "inventory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_copy_bound": {
+      "defect": "Underestimates the scratch for copying a cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "match cell.checked_mul(4)",
+          "replace": "match cell.checked_mul(3)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "copy_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_field_bytes": {
+      "defect": "Halves the overhead of an Arrow field.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "match plus(held, 512)",
+          "replace": "match plus(held, 256)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "field_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_offset_room": {
+      "defect": "Allows repeated payloads to reuse the same offset space.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    remaining.checked_sub(payload)\n",
+          "replace": "    Some(remaining)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "offset_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_fits_offsets": {
+      "defect": "Refuses a payload at the exact offset limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    payload <= i32::MAX as usize\n",
+          "replace": "    payload < i32::MAX as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "fits_offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_all_null": {
+      "defect": "Discards every non-null value of a mixed column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    nulls == rows\n",
+          "replace": "    nulls != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "all_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_nullable": {
+      "defect": "Declares a column with a single null non-nullable.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    nulls != 0\n",
+          "replace": "    nulls > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_plain_arrow": {
+      "defect": "Discards Arrow field metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    same_type && !metadata && supported\n",
+          "replace": "    same_type && supported\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "plain_arrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_cell_allowed": {
+      "defect": "Refuses nulls in a nullable field.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    valid || nullable\n",
+          "replace": "    valid\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "cell_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c18_literals_scratch_capacity": {
+      "defect": "Allocates redundant scalar slots for a gathered column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    if gathered { 0 } else { rows }\n",
+          "replace": "    rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "scratch_capacity",
           "category": "postcondition not satisfied"
         }
       ]
