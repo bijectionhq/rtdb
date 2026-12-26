@@ -37,6 +37,13 @@ impl CursorCut {
     }
 }
 
+pub open spec fn requested(next: CursorCut, database: Option<&[u8]>) -> bool {
+    match database {
+        None => true,
+        Some(asked) => asked@ == next.names().database.0@,
+    }
+}
+
 pub open spec fn has_ranked(seen: Seq<CursorCut>) -> bool { exists|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]) is Ranked }
 
 /// `held` stands for the cursors of `seen`: they name one cut, and it is known whether one of them is ranked. Nothing else of
@@ -64,15 +71,24 @@ impl CursorCut {
     }
 }
 
-/// Takes a further cursor into the batch, or refuses it with none. `foreign` says that it names another database than the request.
+/// A named database must match the complete identifier, including its length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == requested(next, database)))]
+fn names_database(next: CursorCut, database: Option<&[u8]>) -> bool {
+    let Some(asked) = database else { return true; };
+    let id = next.cut().database_id();
+    matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)
+}
+
+/// Takes a further cursor into the batch only if it agrees with the request and all preceding cursors.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some ==> requested(next, database),
     forall|seen: Seq<CursorCut>| #[trigger] stands_for(held, seen) ==> match out {
-        Some(_) => !foreign && stands_for(out, seen.push(next)),
-        None => foreign || exists|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).names() != next.names(),
+        Some(_) => requested(next, database) && stands_for(out, seen.push(next)),
+        None => !requested(next, database) || exists|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).names() != next.names(),
     },
 ))]
-pub(super) fn joined(held: Option<CursorCut>, next: CursorCut, foreign: bool) -> Option<CursorCut> {
-    if foreign { return None; }
+pub(super) fn joined(held: Option<CursorCut>, next: CursorCut, database: Option<&[u8]>) -> Option<CursorCut> {
+    if !names_database(next, database) { return None; }
     let out = match held {
         None => next,
         Some(one) => {

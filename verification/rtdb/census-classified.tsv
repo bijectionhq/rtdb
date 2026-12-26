@@ -30186,6 +30186,9 @@ rust/crates/typed/src/read/answer_charge.rs	ordered	shell	forwards the optional 
 rust/crates/typed/src/read/answer_charge.rs	ranked	shell	forwards checked footprint, cursor and metadata charges to the bounded ledger
 rust/crates/typed/src/read/answer_charge.rs	ranked_page	shell	walks the ranked rows and charges each through checked_row_page_bytes
 rust/crates/typed/src/read/answer_charge.rs	vector_report	shell	charges the size of the served vector report through AnswerCharge::hold
+rust/crates/typed/src/read/page_cuts.rs	disagrees	shell	Constructs the typed invalid-predicate refusal for a contradictory cut.
+rust/crates/typed/src/read/page_cuts.rs	include	shell	Replaces the held cut only after joined accepts the requested database and the cursor.
+rust/crates/typed/src/read/page_cuts.rs	require_exact	shell	Maps stands_at to the exact success, stale-page and predicate outcomes pinned by answer-guard.
 rust/crates/typed/src/read/primary.rs	admit_history	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed/src/read/primary.rs	admits_slice	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed/src/read/primary.rs	after_key	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step

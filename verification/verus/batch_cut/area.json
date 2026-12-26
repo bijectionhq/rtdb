@@ -9,10 +9,21 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::batch_cut::names_database": "rust/crates/typed/src/read/batch_cut.rs",
     "proof::batch_cut::joined": "rust/crates/typed/src/read/batch_cut.rs",
     "proof::batch_cut::stands_at": "rust/crates/typed/src/read/batch_cut.rs"
   },
   "controls": {
+    "a_matching_prefix_identifies_a_database": {
+      "defect": "A shorter request can stand for a complete database identifier.",
+      "mutate": [{"file": "rust/crates/typed/src/read/batch_cut.rs", "find": "matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)", "replace": "!matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Greater)"}],
+      "expect": [{"file": "rust/crates/typed/src/read/batch_cut.rs", "function": "names_database", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_drops_the_named_database": {
+      "defect": "The first cursor can name a different database from the request.",
+      "mutate": [{"file": "rust/crates/typed/src/read/batch_cut.rs", "find": "if !names_database(next, database)", "replace": "if !names_database(next, None)"}],
+      "expect": [{"file": "rust/crates/typed/src/read/batch_cut.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
     "a_cursor_of_another_database_joins": {
       "defect": "Two cursors at one version of two databases count as one cut.",
       "mutate": [

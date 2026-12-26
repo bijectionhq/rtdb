@@ -66797,6 +66797,7 @@
         "rtdb_typed::read::answer_step::window_loses": "rust/crates/typed/src/read/answer_step.rs",
         "rtdb_typed::read::batch_cut::CursorCut::cut": "rust/crates/typed/src/read/batch_cut.rs",
         "rtdb_typed::read::batch_cut::joined": "rust/crates/typed/src/read/batch_cut.rs",
+        "rtdb_typed::read::batch_cut::names_database": "rust/crates/typed/src/read/batch_cut.rs",
         "rtdb_typed::read::batch_cut::stands_at": "rust/crates/typed/src/read/batch_cut.rs",
         "rtdb_typed::read::bound_step::awaits_calibration": "rust/crates/typed/src/read/bound_step.rs",
         "rtdb_typed::read::bound_step::counts_whole_ranges": "rust/crates/typed/src/read/bound_step.rs",
@@ -68197,6 +68198,18 @@
           "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
           "find": "else { rows }",
           "replace": "else { FIRST_KEYS }"
+        },
+        "a_matching_prefix_identifies_a_database": {
+          "function": "rtdb_typed::read::batch_cut::names_database",
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "find": "matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)",
+          "replace": "!matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Greater)"
+        },
+        "a_batch_drops_the_named_database": {
+          "function": "rtdb_typed::read::batch_cut::joined",
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "find": "if !names_database(next, database)",
+          "replace": "if !names_database(next, None)"
         },
         "a_front_is_dropped": {
           "function": "rtdb_typed::ordered_merge::step_parts::paired",

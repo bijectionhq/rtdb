@@ -7898,6 +7898,7 @@ rust/crates/value/src/lex.rs	adapter_submit_judge	verus	keep	r-w1-core	Shared in
 rust/crates/value/src/lex.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: the page after an aggregate page finds the entry that was left, and no key lies between the two pages	design	active
 rust/crates/value/src/lex.rs	analytical_admission	verus	keep	r-w11-adapter	PrimaryRows reply bounds, exact committed cut and strictly advancing continuation (analytical_admission)	design	active
 rust/crates/value/src/lex.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+rust/crates/value/src/lex.rs	batch_cut	verus	keep	r-w4-query	A requested database identifier agrees byte for byte with the cursor cut	design	active
 rust/crates/value/src/lex.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/lex.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
 rust/crates/value/src/lex.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active

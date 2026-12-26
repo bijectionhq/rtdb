@@ -203,7 +203,9 @@
         "dispatch"
       ]
     },
-    "answers": {}
+    "answers": {
+      "rust/crates/typed/src/read/page_cuts.rs::require_exact": "verification/rtdb/shells/answer-guard.json"
+    }
   },
   "schedule": {
     "rust/crates/adapter-api/src/whole_stream.rs::poll": {
