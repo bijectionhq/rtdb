@@ -118,6 +118,18 @@ theorem link_sealed_size (size limit : Nat) :
     sealed_size size limit ↔ EmbeddedWal.sealedSize size limit := by
   simp [sealed_size, EmbeddedWal.sealedSize]
 
+theorem link_can_extend (rotating : Bool) (base sequence turns : Nat) :
+    can_extend rotating base sequence turns ↔ EmbeddedWal.canExtend rotating base sequence turns := by
+  cases rotating <;> simp [can_extend, EmbeddedWal.canExtend, EmbeddedWal.journalGeneration, and_assoc]
+
+theorem link_record_fits (payload overhead room : Nat) :
+    record_fits payload overhead room ↔ EmbeddedWal.recordFits payload overhead room := by
+  simp [record_fits, EmbeddedWal.recordFits]
+
+#print axioms link_can_extend
+#print axioms link_record_fits
+#print axioms EmbeddedWal.extended_marker
+
 theorem link_checkpoint_end (committed remaining checkpoint : Nat) :
     checkpoint_end committed remaining checkpoint ↔ EmbeddedWal.checkpointEnd committed remaining checkpoint := by
   simp [checkpoint_end, EmbeddedWal.checkpointEnd]

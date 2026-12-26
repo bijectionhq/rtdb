@@ -92,6 +92,23 @@ def checkpointEnd (committed remaining checkpoint : Nat) : Prop :=
 def replayComplete (remaining : Nat) (sameTail sameImage : Bool) : Prop :=
   remaining = 0 ∧ sameTail = true ∧ sameImage = true
 
+def canExtend (rotating : Bool) (base sequence turns : Nat) : Prop :=
+  rotating = false ∧ journalGeneration base sequence turns
+
+def recordFits (payload overhead room : Nat) : Prop := payload + overhead ≤ room
+
+theorem extended_marker {rotating : Bool} {base sequence turns checkpoint committed frame suffix room sealed : Nat}
+    (extend : canExtend rotating base sequence turns)
+    (prior : journalLengths checkpoint committed frame suffix)
+    (remaining : room + committed = checkpoint + suffix)
+    (fits : recordFits sealed 8 room) :
+    rotating = false ∧ journalGeneration base sequence turns ∧
+      journalLengths checkpoint (committed + sealed + 8) frame suffix ∧ committed < committed + sealed + 8 := by
+  refine ⟨extend.1, extend.2, ?_⟩
+  unfold journalLengths at prior ⊢
+  unfold recordFits at fits
+  omega
+
 theorem selected_prefix {length committed limit checkpoint frame suffix remaining : Nat}
     (file : fileCovers length committed limit)
     (marker : journalLengths checkpoint committed frame suffix)

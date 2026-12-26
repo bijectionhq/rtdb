@@ -105612,6 +105612,10 @@
         "rtdb_typed_memory::durable::local::family::family_step::member_identity": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::member_motion": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::published_issuer": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::can_extend": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::record_fits": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::suffix_space": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::append_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::names_scope": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::needs_no_key": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -107791,6 +107795,30 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
           "find": "current && key && cut",
           "replace": "key && cut"
+        },
+        "family_reuse_replaced_slot": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::can_extend",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "!rotating && journal_generation(base, sequence, turns)",
+          "replace": "journal_generation(base, sequence, turns)"
+        },
+        "family_ignore_framing": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::record_fits",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "overhead <= room && payload <= room - overhead",
+          "replace": "overhead <= room && payload <= room"
+        },
+        "family_forget_receipt_bytes": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::suffix_space",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "limit.checked_sub(used)",
+          "replace": "Some(limit)"
+        },
+        "family_short_sealed_record": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::append_extent",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "committed.checked_add(sealed + 8)",
+          "replace": "committed.checked_add(sealed + 7)"
         },
         "family_journal_ignores_prior_run": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::delta_extent",

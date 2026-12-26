@@ -38772,6 +38772,8 @@ rust/crates/typed-memory/src/durable/local/family/journal.rs	write_record	shell	
 rust/crates/typed-memory/src/durable/local/family/journal.rs	commit	shell	Passes the sealed head and its domain to directory replacement and propagates publication failure.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	retire	shell	Clears the named slot and requests a directory sync, propagating errors from both operations.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	restore	shell	Forwards the selected image to manifest recovery.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	read	shell	Reads and authenticates a marker or frame under its supplied label. record_fits and sealed_size bound the reads, journal_generation and journal_lengths admit the marker.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	checkpoint	shell	Frames the bounded image, takes its committed end from append_extent, then replaces the slot, commits the head and retires the prior slot in the order guarded by format-tags.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	create	shell	Initializes the owner with the head returned by the first checkpoint in slot A.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	publish	shell	Checks the supplied sequence against next_sequence and requests a turn from install.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	date	shell	Requests a receipt at the current sequence only after undated_base accepts it.

@@ -1,5 +1,19 @@
 [
   {
+    "name": "spec_reuse_replaced_slot",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "!rotating && 0 < base",
+    "replace": "0 < base",
+    "theorem": "link_can_extend"
+  },
+  {
+    "name": "spec_ignore_framing",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "payload as nat + overhead as nat <= room as nat",
+    "replace": "payload as nat + overhead as nat < room as nat",
+    "theorem": "link_record_fits"
+  },
+  {
     "name": "spec_missing_intake_head",
     "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "find": "same_database && recorded == Some(position)",

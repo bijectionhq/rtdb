@@ -36,6 +36,11 @@
     "proof::family_step::member_motion": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::family_step::published_issuer": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::stationary_member": "verification/verus/embedded_wal/laws.rs",
+    "proof::family_step::can_extend": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::record_fits": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::suffix_space": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::append_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::laws::extended_marker": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::family_retry_needs_reopen": "verification/verus/embedded_wal/laws.rs",
     "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
@@ -143,6 +148,26 @@
       "defect": "An old opening can report durable erasure from a matching cut.",
       "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"current && key && cut","replace":"key && cut"}],
       "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"published_issuer","category":"postcondition not satisfied"}]
+    },
+    "reuse_replaced_slot": {
+      "defect": "A replacement can append to a slot that still holds removed records.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"!rotating && journal_generation(base, sequence, turns)","replace":"journal_generation(base, sequence, turns)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"can_extend","category":"postcondition not satisfied"}]
+    },
+    "ignore_framing": {
+      "defect": "A payload can spend the bytes reserved for framing.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"overhead <= room && payload <= room - overhead","replace":"overhead <= room && payload <= room"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"record_fits","category":"postcondition not satisfied"}]
+    },
+    "forget_receipt_bytes": {
+      "defect": "Previously committed suffix bytes can be spent again.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"limit.checked_sub(used)","replace":"Some(limit)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"suffix_space","category":"postcondition not satisfied"}]
+    },
+    "short_sealed_record": {
+      "defect": "The published marker leaves the last sealed byte outside the prefix.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"committed.checked_add(sealed + 8)","replace":"committed.checked_add(sealed + 7)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"append_extent","category":"postcondition not satisfied"}]
     },
     "forget_copied_bytes": {
       "defect": "Every delta run receives the entire output capacity.",

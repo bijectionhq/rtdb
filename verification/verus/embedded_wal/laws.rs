@@ -3,6 +3,25 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Appending a sealed frame preserves both checks made by the opener.
+fn extended_marker(replace: bool, base: u64, sequence: u64, turns: u64, checkpoint: u64,
+                   committed: u64, frame: u64, suffix: u64, sealed: u64) {
+    let extend = crate::family_step::can_extend(replace, base, sequence, turns);
+    let marker = crate::family_step::journal_lengths(checkpoint, committed, frame, suffix);
+    if extend && marker {
+        let valid = crate::family_step::journal_generation(base, sequence, turns);
+        assert(!replace && valid);
+        let room = crate::family_step::suffix_space(checkpoint, committed, suffix);
+        assert(room is Some);
+        if let Some(left) = room {
+            if let Some(next) = crate::family_step::append_extent(committed, sealed, left) {
+                let accepted = crate::family_step::journal_lengths(checkpoint, next, frame, suffix);
+                assert(committed < next && accepted);
+            }
+        }
+    }
+}
+
 fn stationary_member(same_key: bool, born: u64, before: u64, same_root: bool,
                      position: u64, same_cut: bool) {
     let identity = crate::family_step::member_identity(same_key, born, before, same_root);

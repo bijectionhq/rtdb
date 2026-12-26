@@ -130,6 +130,43 @@ pub(super) fn replay_complete(remaining: u64, same_tail: bool, same_image: bool)
     same_tail && same_image && remaining == 0
 }
 
+/// A replacement cannot share the predecessor slot, even if a turn still fits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!rotating && 0 < base && base <= sequence && sequence as nat <= base as nat + turns as nat),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.canExtend
+pub(super) fn can_extend(rotating: bool, base: u64, sequence: u64, turns: u64) -> bool {
+    !rotating && journal_generation(base, sequence, turns)
+}
+
+/// Both a receipt at the base and later turns spend the same suffix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> checkpoint <= committed && committed as nat <= checkpoint as nat + limit as nat,
+    out matches Some(room) ==> room as nat + committed as nat == checkpoint as nat + limit as nat,
+))]
+pub(super) fn suffix_space(checkpoint: u64, committed: u64, limit: u64) -> Option<u64> {
+    let used = committed.checked_sub(checkpoint)?;
+    limit.checked_sub(used)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (payload as nat + overhead as nat <= room as nat),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.recordFits
+pub(super) fn record_fits(payload: u64, overhead: u64, room: u64) -> bool {
+    overhead <= room && payload <= room - overhead
+}
+
+/// The marker advances by the sealed length and its own length word.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> sealed as nat + 8 <= room as nat && committed as nat + sealed as nat + 8 <= u64::MAX,
+    out matches Some(next) ==> next as nat == committed as nat + sealed as nat + 8,
+))]
+pub(super) fn append_extent(committed: u64, sealed: u64, room: u64) -> Option<u64> {
+    if !record_fits(sealed, 8, room) { return None; }
+    committed.checked_add(sealed + 8)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (sequence == base && !dated)))]
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.receiptDue
 pub(super) fn receipt_due(sequence: u64, base: u64, dated: bool) -> bool {
@@ -239,6 +276,24 @@ pub(super) fn published_issuer(current: bool, entry: Option<(bool, bool)>) -> bo
 /// Whether a recovery changed a projection that the owner then has to publish.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> lineages > 0))]
 pub(crate) fn owes_turn(lineages: usize) -> bool { lineages != 0 }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_receipt_spends_suffix_bytes_even_when_no_turn_is_spent() {
+    assert!(can_extend(false, 1, 1, 0));
+    assert!(!can_extend(true, 1, 1, 0));
+    assert!(!can_extend(false, 1, 2, 0));
+    assert_eq!(suffix_space(20, 19, 30), None);
+    assert_eq!(suffix_space(20, 51, 30), None);
+    let room = suffix_space(20, 32, 30).unwrap();
+    assert_eq!(room, 18);
+    assert_eq!(append_extent(32, 10, room), Some(50));
+    assert_eq!(append_extent(32, 11, room), None);
+    assert_eq!(suffix_space(20, 50, 30), Some(0));
+    assert_eq!(append_extent(u64::MAX - 9, 1, 9), Some(u64::MAX));
+    assert_eq!(append_extent(u64::MAX - 8, 1, 9), None);
+    assert!(!record_fits(u64::MAX, 1, u64::MAX));
+}
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
