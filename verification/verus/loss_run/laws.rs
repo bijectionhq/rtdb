@@ -99,6 +99,26 @@ fn a_repeat_waits_the_whole_window<C, S, O, F>(planned: u64, successor: u128, ch
     }
 }
 
+/// The completed wait carries the original check into birth and that birth into the seal of the same version.
+fn the_wait_preserves_the_order_through_sealing<C, S, O, F>(
+    planned: u64, successor: u128, checked: C, born: S,
+) -> (out: Turn<C, S, O, F>)
+    ensures out == next::<C, S, O, F>(
+        Act::Seal { over: planned, named: successor, born }, planned, successor, crate::loss_run::Stage::Sealing),
+{
+    let wait: Turn<C, S, O, F> = a_repeat_waits_the_whole_window(planned, successor, checked);
+    let birth: Turn<C, S, O, F> = match wait {
+        Next::Ask(_, run) => run.on(Told::Waited),
+        other => return other,
+    };
+    assert(birth == next::<C, S, O, F>(
+        Act::Birth { over: planned, named: successor, checked }, planned, successor, crate::loss_run::Stage::Birthing));
+    match birth {
+        Next::Ask(_, run) => run.on(Told::Born(born)),
+        other => other,
+    }
+}
+
 /// **An unknown answer is never taken as "not done".** The seal got no answer. If the head shows this very loss, the caller is
 /// told it. If it is still at the recorded version, the seal can land later: the caller hears the failure as it came, and the
 /// successor is left to its timer.

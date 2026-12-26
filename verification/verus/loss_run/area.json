@@ -21,10 +21,45 @@
     "proof::laws::a_late_seal_ends_no_head_that_went_on": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_repeat_is_told_the_loss": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_repeat_waits_the_whole_window": "verification/verus/loss_run/laws.rs",
+    "proof::laws::the_wait_preserves_the_order_through_sealing": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_seal_without_an_answer_is_read_for": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_silent_head_gives_up_no_successor": "verification/verus/loss_run/laws.rs"
   },
   "controls": {
+    "the_driver_repeats_a_read_without_consuming_the_answer": {
+      "defect": "The driver can repeat the same stage forever after an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        Next::Ask(Act::Read, self)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_wait_changes_the_successor": {
+      "defect": "The wait resumes with a different successor from the one on the order.",
+      "mutate": [
+        {
+          "file": "verification/verus/loss_run/laws.rs",
+          "find": "a_repeat_waits_the_whole_window(planned, successor, checked);",
+          "replace": "a_repeat_waits_the_whole_window(planned, 0, checked);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/loss_run/laws.rs",
+          "function": "the_wait_preserves_the_order_through_sealing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_successor_is_born_without_the_wait": {
       "defect": "The successor is born right after the check, while the lost writer can still acknowledge.",
       "mutate": [
