@@ -3025,14 +3025,14 @@ rust/crates/native-api/src/transact_step.rs	rust/crates/native-api	kernel	19	10	
 rust/crates/net/src/contract.rs	rust/crates/net	test	29	0	0	0	0	0	0	0	29	0	0	0	-
 rust/crates/net/src/faulty.rs	rust/crates/net	out-of-scope	10	0	0	0	0	0	0	0	10	0	0	0	-
 rust/crates/net/src/lib.rs	rust/crates/net	kernel	43	0	0	10	0	1	8	23	0	1	0	0	-
-rust/crates/net/src/listen.rs	rust/crates/net	kernel+test	31	0	0	5	0	4	6	7	8	1	0	0	-
+rust/crates/net/src/listen.rs	rust/crates/net	kernel+test	31	0	0	5	0	2	6	9	8	1	0	0	-
 rust/crates/net/src/listen/listen_step.rs	rust/crates/net	kernel	13	11	0	0	0	0	0	0	0	2	11	0	listen_step
 rust/crates/net/src/memory.rs	rust/crates/net	kernel	8	0	0	3	0	0	0	5	0	0	0	0	-
 rust/crates/net/src/net_step.rs	rust/crates/net	kernel	20	13	6	0	0	0	0	0	0	1	19	0	w16_c03_steps
 rust/crates/net/src/tcp.rs	rust/crates/net	kernel+test	17	0	0	5	0	0	2	9	1	0	0	0	-
 rust/crates/net/src/tls/mod.rs	rust/crates/net	kernel	10	0	0	1	0	1	2	5	0	1	0	0	-
 rust/crates/net/src/tls/pem.rs	rust/crates/net	kernel+test	8	0	0	0	0	0	0	3	5	0	0	0	-
-rust/crates/net/src/tls/validation.rs	rust/crates/net	kernel+test	28	0	0	9	0	3	0	14	2	0	0	0	-
+rust/crates/net/src/tls/validation.rs	rust/crates/net	kernel+test	28	0	0	9	0	1	0	16	2	0	0	0	-
 rust/crates/observe/src/catalog.rs	rust/crates/observe	kernel	11	0	0	3	0	0	0	6	0	2	0	0	-
 rust/crates/observe/src/observe_step.rs	rust/crates/observe	kernel	12	12	0	0	0	0	0	0	0	0	12	0	infra_small_crates
 rust/crates/observe/src/observer.rs	rust/crates/observe	kernel+test	19	0	0	2	0	0	0	8	5	4	0	0	-

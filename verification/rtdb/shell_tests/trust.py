@@ -1672,6 +1672,18 @@ class TrustShellTests(ShellCase):
 
     def test_peer_io_lifetime_is_terminal(self):
         for law, original, mutant in (
+            ("the peer trust store rejects failed imports and an empty root set",
+             "store.add(root.clone())?;", "let _ = store.add(root.clone());"),
+            ("the peer trust store rejects failed imports and an empty root set",
+             "if store.is_empty() {", "if false {"),
+            ("server verification checks the supplied name on the server-authenticated leaf",
+             "KeyUsage::server_auth()", "KeyUsage::client_auth()"),
+            ("server verification checks the supplied name on the server-authenticated leaf",
+             "certificate.verify_is_valid_for_subject_name(name).map_err(invalid_certificate)?;", ""),
+            ("peer admission follows chain validation on the same server leaf",
+             "chain.verify_server(leaf, intermediates, now, None)?;", ""),
+            ("peer admission follows chain validation on the same server leaf",
+             "admission(leaf)", "admission(other)"),
             ("the client policy retains the configured trust and admission callback",
              "chain_policy((Arc::clone(self), admission), mandatory)", "chain_policy((Arc::clone(self), admission), false)"),
             ("client proof requires the key and every selected check on the same leaf",
