@@ -169,6 +169,62 @@ pub(crate) fn all_null(rows: usize, nulls: usize) -> bool {
     nulls == rows
 }
 
+/// A missing parameter or a physical type mismatch disqualifies the column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match candidate {
+        Some((cell, same_type)) => out == if same_type { Some(cell) } else { None },
+        None => out == None::<T>,
+    },
+))]
+pub(super) fn gather_cell<T>(candidate: Option<(T, bool)>) -> Option<T> {
+    match candidate {
+        Some((cell, true)) => Some(cell),
+        Some((_, false)) | None => None,
+    }
+}
+
+/// Offset overflow declines the whole gather before its allocation is considered.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Gather {
+    Decline,
+    Overflow,
+    Null(usize),
+    Copy(usize),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Decline <==> !offsets(payload),
+    out is Overflow <==> (offsets(payload) && layout(rows, payload) > usize::MAX),
+    out is Null <==> (offsets(payload) && layout(rows, payload) <= usize::MAX && nulls == rows),
+    out is Copy <==> (offsets(payload) && layout(rows, payload) <= usize::MAX && nulls != rows),
+    out matches Gather::Null(bytes) ==> bytes == layout(rows, payload),
+    out matches Gather::Copy(bytes) ==> bytes == layout(rows, payload),
+))]
+pub(super) fn plan_gather(rows: usize, nulls: usize, payload: usize) -> Gather {
+    if !fits_offsets(payload) { return Gather::Decline; }
+    match inventory(rows, payload) {
+        None => Gather::Overflow,
+        Some(bytes) if all_null(rows, nulls) => Gather::Null(bytes),
+        Some(bytes) => Gather::Copy(bytes),
+    }
+}
+
+/// Only memory pressure permits retrying a failed gather column by column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match attempt {
+        Ok(batch) => out == Ok::<Option<T>, E>(batch),
+        Err((error, exhausted)) => out == if exhausted { Ok::<Option<T>, E>(None) } else { Err::<Option<T>, E>(error) },
+    },
+))]
+pub(super) fn gather_result<T, E>(attempt: Result<Option<T>, (E, bool)>) -> Result<Option<T>, E> {
+    match attempt {
+        Ok(batch) => Ok(batch),
+        Err((_, true)) => Ok(None),
+        Err((error, false)) => Err(error),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (nulls > 0),
 ))]
@@ -200,6 +256,30 @@ pub(crate) fn scratch_capacity(rows: usize, gathered: bool) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gather_keeps_the_exact_parameter_and_row_only_for_matching_types() {
+        assert_eq!(gather_cell(Some(((8, 3), true))), Some((8, 3)));
+        assert_eq!(gather_cell(Some(((8, 3), false))), None);
+        assert_eq!(gather_cell::<(usize, usize)>(None), None);
+    }
+
+    #[test]
+    fn a_gather_preserves_the_page_or_the_original_non_memory_failure() {
+        assert_eq!(gather_result::<_, u8>(Ok(Some(37))), Ok(Some(37)));
+        assert_eq!(gather_result::<u8, u8>(Ok(None)), Ok(None));
+        assert_eq!(gather_result::<u8, _>(Err((42, true))), Ok(None));
+        assert_eq!(gather_result::<u8, _>(Err((43, false))), Err(43));
+    }
+
+    #[test]
+    fn offsets_precede_allocation_and_nulls_keep_the_full_charge() {
+        let last = i32::MAX as usize;
+        assert_eq!(plan_gather(2, 1, last), Gather::Copy(last + 4608));
+        assert_eq!(plan_gather(2, 2, 0), Gather::Null(4608));
+        assert_eq!(plan_gather(usize::MAX, 0, last + 1), Gather::Decline);
+        assert_eq!(plan_gather(usize::MAX, 0, last), Gather::Overflow);
+    }
 
     #[test]
     fn a_null_and_an_empty_string_have_equal_cost_but_choose_different_encodings() {

@@ -16,7 +16,7 @@ use rtdb_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_er
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod literals_step;
-use literals_step::{MeasureLimit, Packing};
+use literals_step::{Gather, MeasureLimit, Packing};
 
 pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
     let Some(first) = rows.first() else { return true; };
@@ -63,12 +63,11 @@ pub async fn materialize_columns(
     let _inventory = memory.reserve(literals_step::inventory(width, 0).ok_or_else(size)?)?;
     let gather = literals_step::try_gather(rows.len(), width);
     if gather {
-        match materialize_bound_rows(rows, width, execution) {
-            Ok(Some(batch)) => return Ok(Some(batch)),
-            Ok(None) => {}
-            Err(error) if error.is_memory_exhausted() => {},
-            Err(error) => return Err(error),
-        }
+        let attempt = materialize_bound_rows(rows, width, execution).map_err(|error| {
+            let exhausted = error.is_memory_exhausted();
+            (error, exhausted)
+        });
+        if let Some(batch) = literals_step::gather_result(attempt)? { return Ok(Some(batch)); }
     }
     let bytes = literals_step::value_bytes(rows.len(), std::mem::size_of::<Value>())
         .and_then(|bytes| literals_step::plus(bytes, 256)).ok_or_else(size)?;
@@ -163,7 +162,8 @@ pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expre
     let mut nulls = 0;
     for (index, row) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
-        let Some((array, row)) = cell(row).filter(|(array, _)| array.data_type() == first.data_type()) else {
+        let candidate = cell(row).map(|(array, row)| ((array, row), array.data_type() == first.data_type()));
+        let Some((array, row)) = literals_step::gather_cell(candidate) else {
             return Ok(None);
         };
         let Some(next) = literals_step::measure_cell(used, nulls, cell_payload(array, row), MeasureLimit::Offset) else {
@@ -229,7 +229,9 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
     for (index, row) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
         if !literals_step::row_width(row.len(), width) || row.iter().zip(leading).any(|(expression, first)| {
-            cell(expression).zip(cell(first)).is_none_or(|((array, _), (first, _))| array.data_type() != first.data_type())
+            let candidate = cell(expression).zip(cell(first))
+                .map(|((array, row), (first, _))| ((array, row), array.data_type() == first.data_type()));
+            literals_step::gather_cell(candidate).is_none()
         }) {
             return Ok(None);
         }
@@ -260,20 +262,24 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
                 payload, nulls, cell_payload(array, row), MeasureLimit::Allocation,
             ).ok_or_else(size)?;
         }
-        if !literals_step::fits_offsets(payload) { return Ok(None); }
-        let bytes = literals_step::inventory(rows.len(), payload).ok_or_else(size)?;
-        let reservation = memory.reserve(bytes)?;
-        let array = if literals_step::all_null(rows.len(), nulls) {
-            arrow_array::new_null_array(&DataType::Null, rows.len())
-        } else {
-            let mut arrays = Vec::with_capacity(rows.len());
-            let mut positions = Vec::with_capacity(rows.len());
-            for (index, (array, row)) in picks().enumerate() {
-                execution.context.check_cancelled_at(index)?;
-                arrays.push(array.as_ref());
-                positions.push((index, row));
+        let (array, reservation) = match literals_step::plan_gather(rows.len(), nulls, payload) {
+            Gather::Decline => return Ok(None),
+            Gather::Overflow => return Err(size()),
+            Gather::Null(bytes) => {
+                let reservation = memory.reserve(bytes)?;
+                (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
             }
-            rtdb_columnar::copy_selected_cells(&arrays, &positions)?
+            Gather::Copy(bytes) => {
+                let reservation = memory.reserve(bytes)?;
+                let mut arrays = Vec::with_capacity(rows.len());
+                let mut positions = Vec::with_capacity(rows.len());
+                for (index, (array, row)) in picks().enumerate() {
+                    execution.context.check_cancelled_at(index)?;
+                    arrays.push(array.as_ref());
+                    positions.push((index, row));
+                }
+                (rtdb_columnar::copy_selected_cells(&arrays, &positions)?, reservation)
+            }
         };
         execution.context.check_cancelled()?;
         let field = Arc::new(Field::new("value", array.data_type().clone(), literals_step::nullable(nulls)));

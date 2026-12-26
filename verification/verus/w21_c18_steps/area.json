@@ -46,6 +46,9 @@
     "proof::literals_step::measure_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::packing": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::row_width": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::gather_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::plan_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::gather_result": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::try_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::value_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::plus": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -95,6 +98,36 @@
     "proof::laws::both_restore_endpoints_still_consult_the_ancestor": "verification/verus/w21_c18_steps/laws.rs"
   },
   "controls": {
+    "values_gather_mixed_layout": {
+      "defect": "A parameter from a different physical layout passes the column check.",
+      "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"Some((_, false)) | None => None,","replace":"Some((cell, false)) => Some(cell), None => None,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"gather_cell","category":"postcondition not satisfied"}]
+    },
+    "values_offset_becomes_an_error": {
+      "defect": "An oversized Arrow offset refuses the query instead of declining a whole gather.",
+      "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"if !fits_offsets(payload) { return Gather::Decline; }","replace":"if !fits_offsets(payload) { return Gather::Overflow; }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"plan_gather","category":"postcondition not satisfied"}]
+    },
+    "values_copy_loses_payload": {
+      "defect": "A copied column drops its allocation charge.",
+      "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"Some(bytes) => Gather::Copy(bytes),","replace":"Some(_) => Gather::Copy(0),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"plan_gather","category":"postcondition not satisfied"}]
+    },
+    "values_null_erases_present_cell": {
+      "defect": "A partly present column is replaced by nulls.",
+      "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"Some(bytes) if all_null(rows, nulls) => Gather::Null(bytes),","replace":"Some(bytes) if !all_null(rows, nulls) => Gather::Null(bytes),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"plan_gather","category":"postcondition not satisfied"}]
+    },
+    "values_retry_swallows_refusal": {
+      "defect": "A non-memory failure retries and loses its original refusal.",
+      "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"Err((error, false)) => Err(error),","replace":"Err((_, false)) => Ok(None),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"gather_result","category":"postcondition not satisfied"}]
+    },
+    "values_retry_discards_page": {
+      "defect": "A completed gather is discarded and its cells are evaluated again.",
+      "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"Ok(batch) => Ok(batch),","replace":"Ok(_) => Ok(None),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"gather_result","category":"postcondition not satisfied"}]
+    },
     "cut_ignores_incarnation_scope": {
       "defect": "The answer carries an incarnation of another database.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "find": "cut && request && incarnation", "replace": "cut && request"}],
