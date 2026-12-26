@@ -3591,12 +3591,9 @@ rust/crates/cell-records/src/records/ended.rs	member_digest	shell	member_byte an
 rust/crates/cell-records/src/records/ended.rs	of	shell	gathers the fields of a record; kept_drop and is_asked_again of the verified ended_step decide
 rust/crates/cell-records/src/records/ended.rs	order_digest	shell	hashes the id and the two digests behind their domain
 rust/crates/cell-records/src/records/ended.rs	record_end	shell	Creates the end record once under its family key and propagates store failures
-rust/crates/cell-records/src/records/ended.rs	record_end	shell	one create of the ended database; the first record stands
 rust/crates/cell-records/src/records/ended.rs	record_unborn	shell	Creates the unborn record once under its family key and propagates store failures
-rust/crates/cell-records/src/records/ended.rs	record_unborn	shell	one create of the unborn birth; the first record stands
 rust/crates/cell-records/src/records/ended.rs	retired_fork	shell	hashes the id behind its domain
 rust/crates/cell-records/src/records/ended.rs	unborn_birth	shell	Reads the unborn record by family key and projects its value
-rust/crates/cell-records/src/records/ended.rs	unborn_birth	shell	one read of the unborn birth
 rust/crates/cell-records/src/records/ended.rs	was_born_with	shell	is_same_digest of the verified ended_step decides
 rust/crates/cell-records/src/records/ended.rs	was_ordered_by	shell	is_same_digest of the verified ended_step decides
 rust/crates/cell-records/src/records/fork.rs	attach_start	shell	asks fork_step::attach_start about the phase and attach_end_step::is_own
@@ -5172,7 +5169,6 @@ rust/crates/cell/src/lifecycle/region_recovery/installer.rs	vouch	shell	compares
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	answer	shell	dispatches the partner request to its storage operation
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	certificate_answer	shell	renders the certificate or its typed refusal in the partner protocol
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	destination	shell	projects the replacement cell and partner region into the destination check
-rust/crates/cell/src/lifecycle/region_recovery/partner.rs	fault	shell	constructs the typed key home fault
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	fault	shell	wraps the supplied message in KEY_HOME_FAULT
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	from	shell	projects recovery request fields or translates the founder bound for the partner protocol
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	give_up	shell	requires a spent id before releasing the fenced exposure
@@ -5529,7 +5525,6 @@ rust/crates/cell/src/node_dues.rs	withdraw_late_birth	shell	thin node-dues wrapp
 rust/crates/cell/src/node_dues.rs	woken	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/passes.rs	every	shell	answers each tick of the period; open callees: ticks (this file)
 rust/crates/cell/src/passes.rs	open	shell	iterates keys of the open pass map
-rust/crates/cell/src/passes.rs	open	shell	lists the keys
 rust/crates/cell/src/passes.rs	pass	shell	calls the stored pass callback in both implementations
 rust/crates/cell/src/passes.rs	run_job	shell	drives the cadence of the job until it is stopped; open callees: drive_exclusive (effects/src/actor.rs)
 rust/crates/cell/src/peer.rs	admit_adapter	shell	supplies the default adapter refusal
@@ -16224,7 +16219,6 @@ rust/crates/keys/src/keyrings/leases.rs	leave_unanswered	shell	records the clock
 rust/crates/keys/src/keyrings/leases.rs	live	shell	passes the key to live_cached; open callees: live_cached (this file)
 rust/crates/keys/src/keyrings/leases.rs	live_cached	shell	reads one cached entry under the lock and returns its value only when runs accepts its deadline
 rust/crates/keys/src/keyrings/leases.rs	lock	shell	Awaits the lease slot gate and returns its guard
-rust/crates/keys/src/keyrings/leases.rs	lock	shell	awaits the per-key gate
 rust/crates/keys/src/keyrings/leases.rs	now	shell	reads the clock
 rust/crates/keys/src/keyrings/leases.rs	runs	shell	passes both times in nanoseconds to lease_step::is_running, which decides
 rust/crates/keys/src/keyrings/leases.rs	serve	shell	drives renewal or serves the still live fallback after an unanswered attempt
@@ -22553,7 +22547,6 @@ rust/crates/session/src/connection/write_retry.rs	count	shell	one atomic load
 rust/crates/session/src/connection/write_retry.rs	failed_unsent	shell	performs the client status lookup and delegates the comparison verdict
 rust/crates/session/src/connection/write_retry.rs	receipt_result	shell	turns a receipt into the committed or retained abort result
 rust/crates/session/src/connection/write_retry.rs	refuse	shell	counts and reports an interactive serialization conflict
-rust/crates/session/src/connection/write_retry.rs	serialization_failure	shell	builds the retry exhaustion diagnostic
 rust/crates/session/src/connection/write_retry.rs	serialization_failure	shell	constructs SERIALIZATION_FAILURE for continuing write conflicts
 rust/crates/session/src/connection/write_retry.rs	taken_key	shell	looks up the anchored receipt and retains the abort after the identity check
 rust/crates/session/src/connection/write_retry.rs	tells_a_hold	shell	projects the hold and fence errors for reveals_hold
@@ -22561,7 +22554,6 @@ rust/crates/session/src/connection/write_retry.rs	told	shell	logs private failur
 rust/crates/session/src/connection/write_retry.rs	tx_key	shell	uses the receipt version and system time to form the transaction key
 rust/crates/session/src/connection/write_retry.rs	withheld	shell	selects the public diagnostic from the write fate
 rust/crates/session/src/connection/write_retry.rs	wrong_receipt	shell	builds the prior-use-unknown diagnostic for a mismatched receipt
-rust/crates/session/src/connection/write_retry.rs	wrong_receipt	shell	constructs SESSION_OUTCOME with prior use unknown
 rust/crates/session/src/inputs.rs	admit	shell	wraps the answer of ArrowArgumentTypes::for_readable_columns; open callees: for_readable_columns (tx/src/values.rs)
 rust/crates/session/src/inputs.rs	append	shell	passes the call on with its own arguments; open callees: append (session/src/session/state.rs)
 rust/crates/session/src/inputs.rs	bind	shell	wraps the answer of SqlArguments::from_admitted_arrow; open callees: from_admitted_arrow (tx/src/values.rs)
