@@ -32834,11 +32834,15 @@ rust/crates/writer/src/pipeline/lineage_masks.rs	report_lost_counts	shell	record
 rust/crates/writer/src/pipeline/lineage_masks.rs	shorter_prefix	shell	takes the prefix that fewer_rows names
 rust/crates/writer/src/pipeline/lineage_masks.rs	text_corrections	shell	encodes the text correction where admits_corrections finds its schema
 rust/crates/writer/src/pipeline/lineage_masks.rs	unapplied_lineage_masks	shell	lists the foreign ledgers by issuer_rank and keeps those with an unreflected erase
+rust/crates/writer/src/pipeline/log_pressure.rs	due	shell	uses the stored tick selected by repeated, otherwise the caller's current tick
+rust/crates/writer/src/pipeline/log_pressure.rs	facts	shell	copies the applied facts and supplies roll_bytes, reaches_roll and has_share with segment and total charges
 rust/crates/writer/src/pipeline/log_pressure.rs	log_crowded	shell	reads the current keeper response from the seat when present
+rust/crates/writer/src/pipeline/log_pressure.rs	log_roll_next	shell	reads the projected mark and compares the scheduled tick to now for roll_ready, with log_relief still open
 rust/crates/writer/src/pipeline/log_pressure.rs	next_relief	shell	reads the quiet deadline and relief mark, applies quiet_probe_goes and schedules the selected step
 rust/crates/writer/src/pipeline/log_pressure.rs	ran	shell	records the pause chosen by next_pause and the saturating tick deadline
-rust/crates/writer/src/pipeline/log_pressure.rs	relief	shell	relief_step::projected_relief decides; open callees: facts (this file)
+rust/crates/writer/src/pipeline/log_pressure.rs	relief	shell	passes the load facts and cut projection to relief_step::projected_relief
 rust/crates/writer/src/pipeline/log_pressure.rs	relief_mark	shell	copies the segment, floor and latest root position from the seat and applied prefix
+rust/crates/writer/src/pipeline/log_pressure.rs	repeated	shell	projects the stored and current segment, floor, root and step equality for retry_run to select the previous run
 rust/crates/writer/src/pipeline/park.rs	tail_moving	shell	Builds PARK_TAIL_MOVING after the caller has detected a moving log tail
 rust/crates/writer/src/pipeline/quarantine.rs	check_quarantine	shell	require_locally_clear decides; open callees: require_locally_clear (this file)
 rust/crates/writer/src/pipeline/quarantine.rs	require_quarantine_clear	shell	require_locally_clear decides; open callees: require_locally_clear (this file)

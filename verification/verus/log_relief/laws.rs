@@ -63,6 +63,19 @@ proof fn a_pending_cut_is_published_first(load: LoadFacts)
 {
 }
 
+/// Only an unchanged action at the same place can defer a roll to a future deadline.
+fn a_roll_respects_progress(
+    same_step: bool, previous: (u64, u64, Option<u64>), current: (u64, u64, Option<u64>),
+    deadline: u64, now: u64,
+) {
+    let held = crate::relief_step::retry_run(deadline, same_step, previous, current);
+    let due = match held { Some(at) => at, None => now };
+    let ready = crate::relief_step::roll_ready(Relief::Roll, due <= now);
+    assert(ready == (!same_step || previous != current || deadline <= now));
+    let measure = crate::relief_step::roll_ready(Relief::Measure, due <= now);
+    assert(!measure);
+}
+
 /// Once nothing is left to release, the decision asks at most for a probe, so noted pressure can be forgotten.
 pub fn an_exhausted_log_asks_only_for_space(load: LoadFacts) {
     if exhausted(load) {

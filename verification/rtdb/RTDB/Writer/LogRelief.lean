@@ -49,6 +49,20 @@ def cachedBelow (savedFloor savedBase bytes floor base : Nat) : Option Nat :=
 def watchesSegment (noted : Bool) (segment : Nat) (threshold : Option Nat) : Bool :=
   noted || reachesRoll segment threshold
 
+/-- The pause and the deadline are retained together for a retry of the same step at the same place. -/
+def retryRun {Run : Type} (run : Run) (sameStep : Bool)
+    (previous current : Nat × Nat × Option Nat) : Option Run :=
+  if sameStep ∧ previous = current then some run else none
+
+/-- A future deadline delays precisely one unchanged action.
+Publishing a root, dropping a segment or changing the requested action releases that delay. -/
+theorem retry_delay (deadline now : Nat) (sameStep : Bool)
+    (previous current : Nat × Nat × Option Nat) (future : now < deadline) :
+    now < (retryRun deadline sameStep previous current).getD now ↔
+      sameStep = true ∧ previous = current := by
+  unfold retryRun
+  split <;> simp_all
+
 /-- For a fixed history of record charges, reusing a count has the same watch decision as recounting. -/
 theorem watched_after_cache_hit (count : Nat → Nat → Nat) (savedFloor savedBase floor base below retained : Nat)
     (noted : Bool) (threshold : Option Nat)
@@ -95,6 +109,18 @@ inductive Step where
   deriving DecidableEq, Repr
 
 def Load.pressed (l : Load) : Bool := l.noted || l.crowded
+
+/-- Measuring evidence is outside the relief path and never blocks another cut. -/
+def rollReady (step : Option Step) (elapsed : Bool) : Bool :=
+  if step = some .roll then elapsed else false
+
+theorem a_deferred_roll_allows_a_cut (step : Option Step) (deadline now : Nat) (sameStep : Bool)
+    (previous current : Nat × Nat × Option Nat) (future : now < deadline) :
+    rollReady step (decide ((retryRun deadline sameStep previous current).getD now ≤ now)) = true ↔
+      step = some .roll ∧ ¬ (sameStep = true ∧ previous = current) := by
+  have delays := retry_delay deadline now sameStep previous current future
+  rw [← delays, Nat.not_lt]
+  by_cases rolling : step = some .roll <;> simp [rollReady, rolling]
 
 /-- `LogLoad::due`. -/
 def Load.due (l : Load) : Bool := l.work && l.full

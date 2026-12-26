@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_roll_respects_progress": "verification/verus/log_relief/laws.rs",
+    "proof::relief_step::retry_run": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::roll_ready": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::laws::watched_after_cache_hit": "verification/verus/log_relief/laws.rs",
     "proof::relief_step::cached_below": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::relief_step::watches_segment": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
@@ -28,6 +31,57 @@
     "proof::laws::an_uncovered_full_segment_waits_for_its_root": "verification/verus/log_relief/laws.rs"
   },
   "controls": {
+    "delay_outlives_the_step": {
+      "defect": "A different step waits on a previous refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "if !same_step || previous.0 != current.0 || previous.1 != current.1",
+          "replace": "if previous.0 != current.0 || previous.1 != current.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "retry_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delay_outlives_publication": {
+      "defect": "A newer root cannot release a backed-off step.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "(Some(old), Some(new)) => old == new,",
+          "replace": "(Some(old), Some(new)) => old <= new,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "retry_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roll_ignores_deadline": {
+      "defect": "A delayed roll prevents a new cut from starting.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "matches!(step, Relief::Roll) && elapsed",
+          "replace": "matches!(step, Relief::Roll)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "roll_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_reuses_old_floor": {
       "defect": "A drop subtracts bytes no longer retained and hides an active segment due to roll.",
       "mutate": [

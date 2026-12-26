@@ -86729,6 +86729,8 @@
         "rtdb_writer::pipeline::log_pressure::relief_step::reaches_roll": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::relieved": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::retry_run": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::roll_ready": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::segment_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::watches_segment": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::pipeline_step::durable_uses_writer": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -87614,6 +87616,18 @@
           "find": "Some(limit) => bytes >= limit,",
           "replace": "Some(limit) => bytes > limit,"
         },
+        "log_relief_delay_outlives_publication": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::retry_run",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "(Some(old), Some(new)) => old == new,",
+          "replace": "(Some(old), Some(new)) => old <= new,"
+        },
+        "log_relief_delay_outlives_the_step": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::retry_run",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "if !same_step || previous.0 != current.0 || previous.1 != current.1",
+          "replace": "if previous.0 != current.0 || previous.1 != current.1"
+        },
         "log_relief_drop_reuses_old_floor": {
           "function": "rtdb_writer::pipeline::log_pressure::relief_step::cached_below",
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
@@ -87631,6 +87645,12 @@
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
           "find": "relief(LoadFacts { cut: false, ..load })",
           "replace": "relief(LoadFacts { cut: false, flushed: true, ..load })"
+        },
+        "log_relief_roll_ignores_deadline": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::roll_ready",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "matches!(step, Relief::Roll) && elapsed",
+          "replace": "matches!(step, Relief::Roll)"
         },
         "log_relief_roll_reuses_old_base": {
           "function": "rtdb_writer::pipeline::log_pressure::relief_step::cached_below",

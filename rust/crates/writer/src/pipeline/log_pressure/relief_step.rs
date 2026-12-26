@@ -201,6 +201,32 @@ pub fn watches_segment(noted: bool, segment: u64, threshold: Option<u64>) -> boo
     noted || reaches_roll(segment, threshold)
 }
 
+/// Reuse both the deadline and the pause only for the same step, segment, floor and published root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if same_step && previous == current { Some(run) } else { None }),
+))]
+// lean-link: log_relief = RTDB.Writer.LogRelief.retryRun
+pub fn retry_run<T>(
+    run: T, same_step: bool, previous: (u64, u64, Option<u64>), current: (u64, u64, Option<u64>),
+) -> Option<T> {
+    if !same_step || previous.0 != current.0 || previous.1 != current.1 { return None; }
+    let unchanged = match (previous.2, current.2) {
+        (None, None) => true,
+        (Some(old), Some(new)) => old == new,
+        (Some(_), None) | (None, Some(_)) => false,
+    };
+    if unchanged { Some(run) } else { None }
+}
+
+/// A projected roll blocks starting another cut only once its retry deadline has arrived.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (step == Relief::Roll && elapsed),
+))]
+// lean-link: log_relief = RTDB.Writer.LogRelief.rollReady
+pub fn roll_ready(step: Relief, elapsed: bool) -> bool {
+    matches!(step, Relief::Roll) && elapsed
+}
+
 /// Pressure remains uncovered until a published root reaches the noted head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (match noted {

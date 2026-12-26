@@ -119,7 +119,9 @@ impl ReliefSchedule {
 
     /// The last run, if it was of the same step over the same log.
     fn repeated(&self, mark: ReliefMark) -> Option<&ReliefRun> {
-        self.0.as_ref().filter(|run| run.mark == mark)
+        let run = self.0.as_ref()?;
+        let place = |m: ReliefMark| (m.segment.0, m.floor.0, m.root.map(|at| at.0));
+        relief_step::retry_run(run, run.mark.step == mark.step, place(run.mark), place(mark))
     }
 }
 
@@ -218,7 +220,7 @@ impl super::WriterCore {
 
     /// Whether the segment rolls once the pending cut publishes, so no further cut may start ahead of it.
     pub(super) fn log_roll_next(&mut self, schedule: &ReliefSchedule, now: Tick) -> bool {
-        self.log_relief(true).is_some_and(|mark| mark.step == Relief::Roll && schedule.due(mark, now) <= now)
+        self.log_relief(true).is_some_and(|mark| relief_step::roll_ready(mark.step, schedule.due(mark, now) <= now))
     }
 }
 
@@ -330,9 +332,24 @@ mod tests {
             schedule.ran(mark, start);
             assert_eq!(schedule.due(mark, start), start.saturating_add(Duration::from_secs(delay)));
         }
+        for changed in [
+            ReliefMark { step: Relief::Roll, ..mark },
+            ReliefMark { segment: Lsn(10), ..mark },
+            ReliefMark { root: Some(Lsn(0)), ..mark },
+        ] {
+            assert_eq!(schedule.due(changed, start), start);
+        }
         let moved = ReliefMark { floor: Lsn(9), ..mark };
         assert_eq!(schedule.due(moved, start), start);
         schedule.ran(moved, start);
         assert_eq!(schedule.due(moved, start), start.saturating_add(Duration::from_secs(1)));
+        let published = ReliefMark { root: Some(Lsn(10)), ..moved };
+        schedule.ran(published, start);
+        assert_eq!(schedule.due(published, start), start.saturating_add(Duration::from_secs(1)));
+        assert_eq!(schedule.due(ReliefMark { root: Some(Lsn(11)), ..published }, start), start);
+        assert_eq!(schedule.due(moved, start), start);
+        assert!(!relief_step::roll_ready(Relief::Roll, false));
+        assert!(!relief_step::roll_ready(Relief::Publish, true));
+        assert!(relief_step::roll_ready(Relief::Roll, true));
     }
 }

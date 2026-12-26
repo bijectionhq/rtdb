@@ -20,6 +20,13 @@ theorem link_watches_segment (noted : Bool) (segment : Nat) (threshold : Option 
 #print axioms link_cached_below
 #print axioms link_watches_segment
 
+theorem link_retry_run {Run : Type} [Nonempty Run] (run : Run) (sameStep : Bool)
+    (previous current : Nat × Nat × Option Nat) :
+    retry_run run sameStep previous current = LogRelief.retryRun run sameStep previous current := by
+  simp [retry_run, LogRelief.retryRun]
+
+#print axioms link_retry_run
+
 theorem link_has_share (segment : Nat) (quota : Option Nat) :
     has_share segment quota ↔ LogRelief.hasShare segment quota = true := by
   cases quota <;> simp [has_share, LogRelief.hasShare, Nat.max_le] <;> omega
@@ -42,6 +49,14 @@ def stepOf : LogRelief.Step → Relief
   | .roll => .Roll
   | .drop => .Drop
   | .probe => .Probe
+
+theorem link_roll_ready (step : Option LogRelief.Step) (elapsed : Bool) :
+    roll_ready ((step.map stepOf).getD .Measure) elapsed ↔ LogRelief.rollReady step elapsed = true := by
+  cases step with
+  | none => simp [roll_ready, LogRelief.rollReady]
+  | some step => cases step <;> simp [roll_ready, stepOf, LogRelief.rollReady]
+
+#print axioms link_roll_ready
 
 def loadOf (l : LogRelief.Load) : LoadFacts :=
   ⟨l.work, l.below, l.cut, l.live, l.flushed, l.crowded, l.noted, l.full, l.share, l.heavy⟩

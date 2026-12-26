@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_deferred_roll_blocks_a_cut",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "step == Relief::Roll && elapsed",
+    "replace": "step == Relief::Roll",
+    "theorem": "link_roll_ready"
+  },
+  {
+    "name": "a_changed_action_inherits_the_delay",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "if same_step && previous == current { Some(run) }",
+    "replace": "if previous == current { Some(run) }",
+    "theorem": "link_retry_run"
+  },
+  {
+    "name": "publication_does_not_clear_the_delay",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "if same_step && previous == current { Some(run) }",
+    "replace": "if same_step && previous.0 == current.0 && previous.1 == current.1 { Some(run) }",
+    "theorem": "link_retry_run"
+  },
+  {
     "name": "a_drop_keeps_the_old_count",
     "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "find": "if saved_floor == floor && saved_base == base { Some(bytes) }",
