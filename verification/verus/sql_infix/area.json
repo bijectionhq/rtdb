@@ -10,9 +10,15 @@
     "--verify-module",
     "infix",
     "--verify-module",
-    "infix_step"
+    "infix_step",
+    "--verify-module",
+    "precedence",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
+    "proof::laws::bound_operand": "verification/verus/sql_infix/laws.rs",
+    "proof::precedence::operand_floor": "rust/crates/sql-syntax/src/precedence.rs",
     "proof::infix::infix": "rust/crates/sql-syntax/src/infix.rs",
     "proof::infix::level": "rust/crates/sql-syntax/src/infix.rs",
     "proof::infix_step::distinct_operator": "rust/crates/sql/src/infix_step.rs",
@@ -22,6 +28,16 @@
     "proof::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs"
   },
   "controls": {
+    "operand_reuses_outer_floor": {
+      "defect": "The parser tests the repeated operator at the old floor and consumes it on the right.",
+      "mutate": [{"file":"verification/verus/sql_infix/laws.rs","find":"let repeated = precedence::operand_floor(level, rhs);","replace":"let repeated = precedence::operand_floor(level, floor);"}],
+      "expect": [{"file":"verification/verus/sql_infix/laws.rs","function":"bound_operand","category":"assertion failed"}]
+    },
+    "quantifier_loses_operator": {
+      "defect": "The quantified expression always receives equality, including after an inequality token.",
+      "mutate": [{"file":"verification/verus/sql_infix/laws.rs","find":"infix_step::plan_operator(op)","replace":"infix_step::plan_operator(infix::BinaryOp::Eq)"}],
+      "expect": [{"file":"verification/verus/sql_infix/laws.rs","function":"bound_operand","category":"assertion failed"}]
+    },
     "sql_ignores_distinct_negation": {
       "defect": "The negated null-safe comparison answers the original predicate.",
       "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"if negated { Plan::IsNotDistinctFrom } else { Plan::IsDistinctFrom }","replace":"Plan::IsDistinctFrom"}],

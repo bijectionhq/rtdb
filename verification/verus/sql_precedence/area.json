@@ -11,10 +11,21 @@
   ],
   "required_functions": {
     "proof::production::left": "rust/crates/sql-syntax/src/precedence.rs",
+    "proof::production::operand_floor": "rust/crates/sql-syntax/src/precedence.rs",
     "proof::production::right": "rust/crates/sql-syntax/src/precedence.rs",
     "proof::production::binds_at": "rust/crates/sql-syntax/src/precedence.rs"
   },
   "controls": {
+    "nested_operator_restarts_at_top": {
+      "defect": "The right operand admits an operator of the same or a looser level.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/precedence.rs","find":"if binds_at(level, floor) { Some(right(level)) }","replace":"if binds_at(level, floor) { Some(0) }"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/precedence.rs","function":"operand_floor","category":"postcondition not satisfied"}]
+    },
+    "consume_below_floor": {
+      "defect": "The parser consumes an infix operator outside the current operand.",
+      "mutate": [{"file":"rust/crates/sql-syntax/src/precedence.rs","find":"if binds_at(level, floor) { Some(right(level)) }","replace":"if binds_at(level, 0) { Some(right(level)) }"}],
+      "expect": [{"file":"rust/crates/sql-syntax/src/precedence.rs","function":"operand_floor","category":"postcondition not satisfied"}]
+    },
     "pattern_at_comparison": {
       "defect": "The pattern operators bind with the comparison power.",
       "mutate": [

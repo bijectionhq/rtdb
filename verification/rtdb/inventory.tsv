@@ -6758,7 +6758,7 @@ rust/crates/sql-syntax/src/parser/query/query_step.rs	w14_c07_steps	verus	keep	r
 rust/crates/sql-syntax/src/parser_step.rs	sql_calls	verus	keep	r-w4-query	The syntax tree and SQL binder share the session function and period predicate enums (sql_calls).	design	active
 rust/crates/sql-syntax/src/parser_step.rs	w7_db_cell_sql_steps	verus	keep	r-w1-core	W7-DB-CELL-SQL-1..5: pure verified decision steps and state machines for database (serving, adapter_changes), adapter-api (typed), cell (agent/residency), and sql-syntax (parser) (w7_db_cell_sql_steps)	design	active
 rust/crates/sql-syntax/src/precedence.rs	sql_infix	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
-rust/crates/sql-syntax/src/precedence.rs	sql_precedence	verus	keep	r-w4-query	RTDB.Query.Precedence power, binds, binds_right_iff, binds_left_iff, left_associative, binds_top (link sql_precedence)	design	active
+rust/crates/sql-syntax/src/precedence.rs	sql_precedence	verus	keep	r-w4-query	operand_floor admits exactly binding levels and excludes repetition at the next floor. RTDB.Query.Precedence power, binds, binds_right_iff, binds_left_iff, left_associative, binds_top (link sql_precedence)	design	active
 rust/crates/sql-syntax/src/token_reader.rs	token_reader	verus	keep	r-w4-query	The SQL parser passes every token of a text once and in order, and the end comes after the last token and only there (token_reader)	design	active
 rust/crates/sql-syntax/src/transaction_option.rs	w16_c09_steps	verus	keep	r-w4-query	Transaction option identity, keyword width and ASYNC literal admission	design	active
 rust/crates/sql/src/batch.rs	byte_sum	verus	keep	r-w2-fold	Caller of byte_sum: the sum of byte counts that an allocation is funded with is refused once it exceeds addressable memory	inferred	active
@@ -19299,6 +19299,8 @@ verification/verus/sql_ident/proof.rs	-	verus	keep	r-w4-query	sql_ident round_tr
 verification/verus/sql_ident/proof.rs	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_infix/area.json	-	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
 verification/verus/sql_infix/area.json	sql_infix	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
+verification/verus/sql_infix/laws.rs	-	verus	keep	r-w4-query	Check the same decoded operator across syntax, precedence and operand conversion.	design	active
+verification/verus/sql_infix/laws.rs	sql_infix	verus	keep	r-w4-query	bound_operand connects comparison eligibility, special lowering, ordinary plan operators and right operand progress (sql_infix).	design	active
 verification/verus/sql_infix/proof.rs	-	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
 verification/verus/sql_infix/proof.rs	sql_infix	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
 verification/verus/sql_key_order/area.json	-	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active

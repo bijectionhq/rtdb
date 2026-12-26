@@ -25,6 +25,16 @@ theorem right_operand (next parent : RTDB.Query.Precedence.Level) :
     binds next (power parent + 1) ↔ parent.rank < next.rank := by
   rw [link_binds, right_floor, RTDB.Query.Precedence.binds_right_iff]
 
+/-- Every accepted infix step increases the floor, excludes itself and retains exactly tighter levels. -/
+theorem operand_progress (level : RTDB.Query.Precedence.Level) (floor : UInt8)
+    (accepted : binds level floor) :
+    floor.toNat < (power level + 1).toNat ∧ ¬ binds level (power level + 1) ∧
+      ∀ next, binds next (power level + 1) ↔ level.rank < next.rank := by
+  have bound := (link_binds level floor).mp accepted
+  unfold RTDB.Query.Precedence.binds at bound
+  rw [right_floor, right_operand level level]
+  exact ⟨Nat.lt_succ_of_le (of_decide_eq_true bound), Nat.lt_irrefl _, fun next => right_operand next level⟩
+
 /-- Consecutive JSON steps associate to the left even inside a signed expression. -/
 theorem json_chain :
     binds .json (power .sign) ∧ ¬ binds .json (power .json + 1) := by
@@ -35,6 +45,7 @@ theorem json_chain :
 #print axioms link_binds
 #print axioms right_floor
 #print axioms right_operand
+#print axioms operand_progress
 #print axioms json_chain
 
 end RTDB.Link.sql_precedence

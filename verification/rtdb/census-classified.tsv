@@ -28702,7 +28702,7 @@ rust/crates/sql-syntax/src/parser.rs	starts_bare_substring_operand	shell	thin re
 rust/crates/sql-syntax/src/parser.rs	starts_column_type	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	starts_interval_literal	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	step_expr_tail	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	step_infix_tail	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
+rust/crates/sql-syntax/src/parser.rs	step_infix_tail	shell	Advances only when operand_floor supplies the next floor and dispatches quantified comparisons before reading the ordinary right operand.
 rust/crates/sql-syntax/src/parser.rs	step_not_pattern_tail	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	step_pattern_or_period_tail	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	step_postfix_tail	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step

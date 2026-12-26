@@ -1547,14 +1547,14 @@ impl<'b> Parser<'b> {
     fn step_infix_tail(&mut self, lhs: Expr, min_bp: u8) -> Result<Result<Expr, Expr>, ParseError> {
         let Some(op) = self.peek_infix_op() else { return Ok(Err(lhs)); };
         let level = crate::infix::level(op);
-        if !binds_at(level, min_bp) { return Ok(Err(lhs)); }
+        let Some(rhs_floor) = crate::precedence::operand_floor(level, min_bp) else { return Ok(Err(lhs)); };
         self.advance();
         let is_cmp = matches!(level, Level::Comparison);
         let has_quant = matches!(self.canonical_kw(), Some("ANY" | "SOME" | "ALL"));
         if step::quantified_comparison_admitted(is_cmp, has_quant) {
             return Ok(Ok(self.parse_quantified_rhs(lhs, op)?));
         }
-        let rhs = self.parse_expr_bp(right(level))?;
+        let rhs = self.parse_expr_bp(rhs_floor)?;
         let span = lhs.span.merge(rhs.span);
         Ok(Ok(Expr { kind: ExprKind::Binary { op, left: Box::new(lhs), right: Box::new(rhs) }, span }))
     }

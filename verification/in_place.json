@@ -92208,6 +92208,7 @@
         "rtdb_sql_syntax::parser_step::window_base_ident_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::precedence::binds_at": "rust/crates/sql-syntax/src/precedence.rs",
         "rtdb_sql_syntax::precedence::left": "rust/crates/sql-syntax/src/precedence.rs",
+        "rtdb_sql_syntax::precedence::operand_floor": "rust/crates/sql-syntax/src/precedence.rs",
         "rtdb_sql_syntax::precedence::right": "rust/crates/sql-syntax/src/precedence.rs",
         "rtdb_sql_syntax::token_reader::TokenReader::at_end": "rust/crates/sql-syntax/src/token_reader.rs",
         "rtdb_sql_syntax::token_reader::TokenReader::go_to": "rust/crates/sql-syntax/src/token_reader.rs",
@@ -92446,6 +92447,18 @@
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "    !at_rparen && !starts_clause\n}",
           "replace": "    !at_rparen\n}"
+        },
+        "nested_operator_restarts_at_top": {
+          "function": "rtdb_sql_syntax::precedence::operand_floor",
+          "file": "rust/crates/sql-syntax/src/precedence.rs",
+          "find": "if binds_at(level, floor) { Some(right(level)) }",
+          "replace": "if binds_at(level, floor) { Some(0) }"
+        },
+        "consume_below_floor": {
+          "function": "rtdb_sql_syntax::precedence::operand_floor",
+          "file": "rust/crates/sql-syntax/src/precedence.rs",
+          "find": "if binds_at(level, floor) { Some(right(level)) }",
+          "replace": "if binds_at(level, 0) { Some(right(level)) }"
         },
         "pattern_at_comparison": {
           "function": "rtdb_sql_syntax::precedence::left",

@@ -112,6 +112,16 @@ pub fn binds_at(level: Level, floor: u8) -> bool {
     floor <= left(level)
 }
 
+/// Consume the operator only when it binds. Its right operand excludes another operator at this level.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> binds(level, floor),
+        out matches Some(rhs) ==> (rhs == power(level) + 1 && floor < rhs && !binds(level, rhs)),
+))]
+pub(crate) fn operand_floor(level: Level, floor: u8) -> Option<u8> {
+    if binds_at(level, floor) { Some(right(level)) } else { None }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -129,6 +139,13 @@ mod tests {
                 assert_eq!(binds_at(*inner, left(*outer)), m <= l);
             }
             assert!(binds_at(*outer, 0));
+            for floor in 0..=u8::MAX {
+                let expected = (floor <= left(*outer)).then(|| left(*outer) + 1);
+                assert_eq!(operand_floor(*outer, floor), expected);
+                if let Some(rhs) = expected {
+                    assert_eq!(operand_floor(*outer, rhs), None);
+                }
+            }
         }
     }
 }

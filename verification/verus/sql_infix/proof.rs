@@ -14,4 +14,6 @@ pub mod ast { pub use crate::infix::BinaryOp; }
 #[path = "../../../rust/crates/sql/src/infix_step.rs"]
 mod infix_step;
 
+mod laws;
+
 fn main() {}
