@@ -18932,7 +18932,6 @@ rust/crates/lang/src/context.rs	entropy	shell	Projects the entropy port or retur
 rust/crates/lang/src/context.rs	format_regclass	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	format_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	observed	shell	Converts WallTime through query_instant and forwards the floor to observed_instant
-rust/crates/lang/src/context.rs	observed_instant	shell	Converts the optional read cut with Instant::from and sends both instants to StatementInstant::at_floor.
 rust/crates/lang/src/context.rs	reserve	shell	the budget decides
 rust/crates/lang/src/context.rs	resolve_regclass	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	resolve_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
@@ -19530,7 +19529,6 @@ rust/crates/lang/src/types.rs	validate_units	shell	thin type interval/precision/
 rust/crates/lang/src/types.rs	validate_vector_order_family	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	with_deferred_temporal_precision	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	with_precision	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
-rust/crates/lang/src/types.rs	year_month	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/value_ops.rs	absent_child	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	arrow_float_scalar_type	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	arrow_text	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
@@ -22341,14 +22339,11 @@ rust/crates/plan/src/parameters.rs	bind	shell	Checks covers_slots before collect
 rust/crates/plan/src/parameters.rs	bind_slot	shell	Projects supplied values and slot tags for bind_value and translates refusal to a PATCH endpoint anomaly
 rust/crates/plan/src/parameters.rs	get	shell	Formats bound_value's missing slot number as a MISSING_PARAMETER anomaly
 rust/crates/plan/src/parameters.rs	parameter	shell	Projects the existing parameter index from Fixed or returns None for a literal
-rust/crates/plan/src/patch.rs	at_timestamp	shell	Wraps the converted timestamp in the At variant
 rust/crates/plan/src/patch.rs	far_date	shell	Builds the DATE_OUT_OF_RANGE anomaly for date_literal overflow
-rust/crates/plan/src/patch.rs	from_timestamp	shell	Delegates microsecond splitting to Instant's conversion from Timestamp
 rust/crates/plan/src/patch.rs	from_value	shell	Reads date or timestamp tags and routes timestamp_parts to Instant or CivilDateTime construction according to zone presence
 rust/crates/plan/src/patch.rs	invalid_endpoint	shell	Builds the fixed PATCH_ENDPOINT anomaly for an invalid temporal value
 rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes to the session zone, passing absolute instants through
 rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
-rust/crates/plan/src/physical.rs	as_str	shell	Renders the join build reason as its stable explanation label
 rust/crates/plan/src/physical.rs	bind	shell	Maps logical keys to physical layouts and projects order columns for numeric_kind and numeric_order
 rust/crates/plan/src/physical.rs	children	shell	Borrows the fixed input array already held in the physical shape or an empty slice for leaves
 rust/crates/plan/src/physical.rs	field_type	shell	Forwards the declared type or asks the columnar layer for its execution type according to emission mode
@@ -23644,7 +23639,6 @@ rust/crates/query-operators/src/sort/flat_order.rs	bind	shell	Downcasts the Arro
 rust/crates/query-operators/src/sort/flat_order.rs	bytes	shell	Borrows the bytes of a variable or fixed binary cell for a full comparison.
 rust/crates/query-operators/src/sort/flat_order.rs	cells	shell	Dispatches to the word or full byte comparator selected by is_word.
 rust/crates/query-operators/src/sort/flat_order.rs	directed	shell	Delegates comparison direction and null placement to key_order.
-rust/crates/query-operators/src/sort/flat_order.rs	first_word	shell	Interprets the eight bytes returned by prefix in big-endian order.
 rust/crates/query-operators/src/sort/flat_order.rs	fixed_bytes	shell	Reads a fixed binary cell when present accepts its Arrow validity bit.
 rust/crates/query-operators/src/sort/flat_order.rs	is_word	shell	Projects the key kind and its variable and fixed byte flags for word_decides.
 rust/crates/query-operators/src/sort/flat_order.rs	key_word	shell	Dispatches a key cell to its signed, boolean or byte prefix encoder.
@@ -26740,7 +26734,6 @@ rust/crates/sql-syntax/src/diagnostic.rs	into_anomaly	shell	Forwards the budget 
 rust/crates/sql-syntax/src/diagnostic.rs	merge_with	shell	Takes the pending report, forwards failure_choice's winner and supplies Vec membership and tied payloads to extend_expectations and tied_detail
 rust/crates/sql-syntax/src/diagnostic.rs	record	shell	Stores the report returned by merge_with
 rust/crates/sql-syntax/src/diagnostic.rs	slice	shell	Borrows the byte range through str::get and renders an unavailable span as empty text
-rust/crates/sql-syntax/src/diagnostic.rs	with_detail	shell	Constructs the syntax report with the supplied wording and an empty expectation list
 rust/crates/sql-syntax/src/lexer.rs	describe	shell	one text for each kind of token
 rust/crates/sql-syntax/src/lexer.rs	dollar_opened	shell	splits a tag that `is_tag` admits from the text behind it
 rust/crates/sql-syntax/src/lexer.rs	lex_dollar	shell	reads a parameter or a string as `lead` says, and refuses a dollar sign alone
