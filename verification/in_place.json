@@ -32400,6 +32400,9 @@
         "rtdb_keys::family_head::recovery::bucket_step::schedule_allowed": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::start_of": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::term": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+        "rtdb_keys::family_head::recovery::cell::cell_step::birth_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+        "rtdb_keys::family_head::recovery::cell::cell_step::witness_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+        "rtdb_keys::family_head::recovery::cell::cell_step::manifest_admitted": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::birth_certified": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::bucket_time": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::census_time": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
@@ -32867,6 +32870,24 @@
           "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
           "find": "    !nil && count > 0\n}",
           "replace": "    !nil\n}"
+        },
+        "recovery_manifest_admitted_defect": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::manifest_admitted",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "same_region) && strict_order && retention_agrees",
+          "replace": "same_region) && strict_order"
+        },
+        "recovery_witness_bound_defect": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::witness_bound",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "recorded != 0 && recorded == issuer && now",
+          "replace": "recorded != 0 && now"
+        },
+        "recovery_birth_bound_defect": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::birth_bound",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "at_cut && same_certificate && birth_certified(birth)",
+          "replace": "at_cut && birth_certified(birth)"
         },
         "w14_c05_cell_birth_certified": {
           "function": "rtdb_keys::family_head::recovery::cell::cell_step::birth_certified",

@@ -204,3 +204,29 @@ pub(crate) fn digest_blank(digest: &[u8; 32]) -> bool {
 pub(crate) fn installation_bound(cell: bool, database: bool, birth: bool) -> bool {
     if cell { database && birth } else { false }
 }
+
+/// The manifest names a distinct regional pair and accounts for every retained cut exactly once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (cell && source && partner && !same_region && strict_order && retention_agrees),
+))]
+pub(crate) fn manifest_admitted(
+    cell: bool, source: bool, partner: bool, same_region: bool, strict_order: bool, retention_agrees: bool,
+) -> bool {
+    coordinates_named(cell, source, partner, same_region) && strict_order && retention_agrees
+}
+
+/// The reader and the witness must name this Cell, with a dated view from the certificate's issuer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (requested && witnessed && issuer != 0 && issuer == recorded && now > i64::MIN),
+))]
+pub(crate) fn witness_bound(requested: bool, witnessed: bool, issuer: u128, recorded: u128, now: i64) -> bool {
+    requested && witnessed && recorded != 0 && recorded == issuer && now != i64::MIN
+}
+
+/// A new birth must bind both the source coordinates and the exact database certificate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (at_cut && same_certificate && is_birth(birth)),
+))]
+pub(crate) fn birth_bound(at_cut: bool, same_certificate: bool, birth: Birth) -> bool {
+    at_cut && same_certificate && birth_certified(birth)
+}

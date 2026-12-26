@@ -28,7 +28,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod cell_step;
+pub(super) mod cell_step;
 use cell_step as step;
 
 const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v5\0";
@@ -150,13 +150,15 @@ impl CellManifest {
     }
 
     fn check_coordinates(&self) -> Result<()> {
-        let named = step::coordinates_named(
-            !self.cell.is_empty(), !self.source_region.is_empty(), !self.partner_region.is_empty(),
-            self.source_region == self.partner_region,
-        );
         let ordered = self.databases.is_sorted_by(|a, b| a.bucket.database < b.bucket.database);
         let kept = self.behind.iter().all(|(database, kept)| kept.is_some() == self.cut_of(*database).is_some());
-        if named && ordered && kept { Ok(()) } else { Err(fault("Invalid Cell recovery manifest coordinates")) }
+        if !step::manifest_admitted(
+            !self.cell.is_empty(), !self.source_region.is_empty(), !self.partner_region.is_empty(),
+            self.source_region == self.partner_region, ordered, kept,
+        ) {
+            return Err(fault("Invalid Cell recovery manifest coordinates"));
+        }
+        Ok(())
     }
 
     /// The prefix of the certificate of `database`, which lies under the one of this Cell and is served by both regions.
@@ -731,10 +733,10 @@ impl BirthBinding {
             known: cut.manifest().names(self.replacement_database),
             blank: step::digest_blank(&self.replacement_birth_digest),
         };
-        if !database.is_taken_over_at(self.covered_position, self.covered_version)
-            || self.database_certificate_digest != database.certificate_digest
-            || !step::birth_certified(birth)
-        {
+        if !step::birth_bound(
+            database.is_taken_over_at(self.covered_position, self.covered_version),
+            self.database_certificate_digest == database.certificate_digest, birth,
+        ) {
             return Err(fault("Replacement birth disagrees with the certified source database"));
         }
         Ok(())

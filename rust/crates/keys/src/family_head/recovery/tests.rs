@@ -896,6 +896,16 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
 
     assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 45, digest)).is_ok(),
         "the floor is a version, and the cut at log position 7 has the version 45");
+    assert!(verify_cell_cut(&certificate, "other", &view(25, 7, digest)).is_err());
+    let mut foreign = view(25, 7, digest);
+    foreign.cell = "other".into();
+    assert!(verify_cell_cut(&certificate, "source", &foreign).is_err());
+    let mut inconsistent = certificate.clone();
+    inconsistent.manifest.behind.insert(bucket.database, None);
+    assert!(inconsistent.manifest.digest().is_err());
+    let mut repeated = certificate.clone();
+    repeated.manifest.databases.extend(certificate.manifest.databases.iter().cloned());
+    assert!(repeated.manifest.digest().is_err());
     let expired = verify_cell_cut(&certificate, "source", &view(40, 7, digest)).err().unwrap();
     assert!(expired.is(&Kind::NotFound(NotFoundKind::KeyExpired)), "the certified bucket expired");
     let retired = verify_cell_cut(&certificate, "source", &view(25, 46, digest)).err().unwrap();

@@ -124,12 +124,10 @@ pub fn verify_cell_cut<'a>(
 ) -> Result<VerifiedCellCut<'a>> {
     let manifest = &certificate.manifest;
     let digest = manifest.digest()?;
-    if expected_cell != manifest.cell
-        || view.cell != manifest.cell
-        || view.head.issuer.is_nil()
-        || certificate.before.issuer != view.head.issuer
-        || view.now == Timestamp::MIN
-    {
+    if !super::cell::cell_step::witness_bound(
+        expected_cell == manifest.cell, view.cell == manifest.cell,
+        view.head.issuer.as_u128(), certificate.before.issuer.as_u128(), view.now.0,
+    ) {
         return Err(fault("Cell recovery certificate disagrees with the witnessed Cell"));
     }
     let position =

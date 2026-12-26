@@ -47,6 +47,9 @@
     "proof::template_step::quoted": "rust/crates/host/src/logging/template/template_step.rs",
     "proof::template_step::pattern_char": "rust/crates/host/src/logging/template/template_step.rs",
     "proof::template_step::regex_char": "rust/crates/host/src/logging/template/template_step.rs",
+    "proof::cell_step::birth_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+    "proof::cell_step::witness_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+    "proof::cell_step::manifest_admitted": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::cell_step::prefix_byte": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::cell_step::cut_settled": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::cell_step::cut_retained": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
@@ -95,6 +98,57 @@
     "proof::family_subjects_step::member_served": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs"
   },
   "controls": {
+    "recovery_birth_bound_defect": {
+      "defect": "A birth with the wrong source certificate is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "at_cut && same_certificate && birth_certified(birth)",
+          "replace": "at_cut && birth_certified(birth)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "birth_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_witness_bound_defect": {
+      "defect": "A view from a different issuer is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "recorded != 0 && recorded == issuer && now",
+          "replace": "recorded != 0 && now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "witness_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_manifest_admitted_defect": {
+      "defect": "A retained census entry disagrees with the available database cuts.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "same_region) && strict_order && retention_agrees",
+          "replace": "same_region) && strict_order"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "manifest_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c05_uri_scan_byte": {
       "defect": "Lets a bracket into a path.",
       "mutate": [
