@@ -1,0 +1,67 @@
+{
+  "summary": "Every declared parameter slot has a supplied value. Only ordinary slots normalize undefined values to SQL null. A PATCH endpoint retains its temporal or absent value and rejects any other value. Surplus arguments survive unchanged.",
+  "caller_sources": [
+    "rust/crates/plan/src/parameters.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::parameter_step::covers_slots": "rust/crates/plan/src/parameter_step.rs",
+    "proof::parameter_step::bind_value": "rust/crates/plan/src/parameter_step.rs",
+    "proof::laws::untyped_tail": "verification/verus/plan_parameters/laws.rs"
+  },
+  "controls": {
+    "plan_parameters_refuse_exact_arity": {
+      "defect": "The last declared parameter demands an extra argument.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/parameter_step.rs",
+          "find": "values >= slots",
+          "replace": "values > slots"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/parameter_step.rs",
+          "function": "covers_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_parameters_accept_invalid_patch": {
+      "defect": "A non-temporal PATCH argument is taken as SQL null.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/parameter_step.rs",
+          "find": "(Some(Slot::Endpoint), Input::Other(_)) => None,",
+          "replace": "(Some(Slot::Endpoint), Input::Other(_)) => Some(null),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/parameter_step.rs",
+          "function": "bind_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_parameters_normalize_surplus": {
+      "defect": "An untyped argument past the last declared position inherits ordinary null normalization.",
+      "mutate": [
+        {
+          "file": "verification/verus/plan_parameters/laws.rs",
+          "find": "bind_value(None, input, null)",
+          "replace": "bind_value(Some(crate::parameter_step::Slot::Ordinary), input, null)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plan_parameters/laws.rs",
+          "function": "untyped_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

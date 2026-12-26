@@ -52913,6 +52913,8 @@
         "rtdb_plan::output_sources::reads_each_draw": "rust/crates/plan/src/output_sources.rs",
         "rtdb_plan::output_sources::source_of": "rust/crates/plan/src/output_sources.rs",
         "rtdb_plan::output_sources::sources": "rust/crates/plan/src/output_sources.rs",
+        "rtdb_plan::parameters::parameter_step::bind_value": "rust/crates/plan/src/parameter_step.rs",
+        "rtdb_plan::parameters::parameter_step::covers_slots": "rust/crates/plan/src/parameter_step.rs",
         "rtdb_plan::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::is_whole_sort": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
@@ -53484,6 +53486,18 @@
           "file": "rust/crates/plan/src/backfill_span.rs",
           "find": "required && dropped.is_none()",
           "replace": "required"
+        },
+        "plan_parameters_accept_invalid_patch": {
+          "function": "rtdb_plan::parameters::parameter_step::bind_value",
+          "file": "rust/crates/plan/src/parameter_step.rs",
+          "find": "(Some(Slot::Endpoint), Input::Other(_)) => None,",
+          "replace": "(Some(Slot::Endpoint), Input::Other(_)) => Some(null),"
+        },
+        "plan_parameters_refuse_exact_arity": {
+          "function": "rtdb_plan::parameters::parameter_step::covers_slots",
+          "file": "rust/crates/plan/src/parameter_step.rs",
+          "find": "values >= slots",
+          "replace": "values > slots"
         },
         "plan_parses_uncast_text": {
           "function": "rtdb_plan::access_step::uuid_cell",
