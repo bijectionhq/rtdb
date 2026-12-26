@@ -10,7 +10,7 @@ use rtdb_value::{
     unit_digest::UnitDigest,
 };
 
-use super::{Outcome, Receipt, ResolvedTransact};
+use super::{Outcome, Receipt, ResolvedTransact, record_shape};
 use crate::errors::invalid_record;
 use crate::family::{array, proto, timestamp_of};
 
@@ -44,7 +44,9 @@ impl ResolvedTransact {
     pub fn admit_dated_work(
         &mut self, founder: DatabaseId, evidence: OpenedDatedWork<'_>,
     ) -> std::result::Result<Timestamp, Refusal> {
-        if self.receipt.replayed || matches!(self.receipt.outcome, Outcome::Refused { .. }) || !self.dated_units.is_empty() {
+        if !record_shape::fresh_mint(
+            self.receipt.replayed, matches!(self.receipt.outcome, Outcome::Refused { .. }), self.dated_units.len(),
+        ) {
             return Err(Refusal::Malformed);
         }
         let request = RequestIdentity {
@@ -66,20 +68,21 @@ impl ResolvedTransact {
         let Some(first) = admissions.first() else {
             return Ok(());
         };
-        if matches!(self.receipt.outcome, Outcome::Refused { .. })
-            || self.receipt.basis.position() == 0 || self.receipt.basis.database_id() == [0; 16]
-            || first.founder().0 == [0; 16] || self.receipt.system_time == Timestamp::MIN
-            || !admissions.is_sorted_by(|left, right| left.unit() < right.unit())
-        {
+        if !record_shape::mint_header(
+            matches!(self.receipt.outcome, Outcome::Refused { .. }), self.receipt.basis.position(),
+            u128::from_be_bytes(self.receipt.basis.database_id()), u128::from_be_bytes(first.founder().0),
+            self.receipt.system_time != Timestamp::MIN,
+            admissions.is_sorted_by(|left, right| left.unit() < right.unit()),
+        ) {
             return Err(invalid_record());
         }
         let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest)
             .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();
-        if admissions.iter().any(|admission| {
-            admission.founder() != first.founder() || admission.origin().basis != self.receipt.basis
-                || admission.origin().system_time != self.receipt.system_time || admission.expires_at() != first.expires_at()
-                || admission.expires_at() <= admission.origin().system_time || !written.contains(&admission.unit())
-        }) {
+        if !admissions.iter().all(|admission| record_shape::mint_member(
+            admission.founder() == first.founder(), admission.origin().basis == self.receipt.basis,
+            admission.origin().system_time.0, self.receipt.system_time.0,
+            admission.expires_at().0, first.expires_at().0, written.contains(&admission.unit()),
+        )) {
             return Err(invalid_record());
         }
         Ok(())

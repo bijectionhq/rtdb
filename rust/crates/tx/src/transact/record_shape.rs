@@ -11,6 +11,23 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: record_shape = RTDB.Writer.RecordShape.freshMint
+pub open spec fn fresh_mint_spec(replayed: bool, refused: bool, prior: usize) -> bool {
+    prior == 0 && !replayed && !refused
+}
+
+// lean-link: record_shape = RTDB.Writer.RecordShape.mintHeader
+pub open spec fn mint_header_spec(refused: bool, position: u64, database: u128, founder: u128, stamped: bool, ordered: bool) -> bool {
+    stamped && ordered && !refused && position > 0 && database > 0 && founder > 0
+}
+
+// lean-link: record_shape = RTDB.Writer.RecordShape.mintMember
+pub open spec fn mint_member_spec(
+    same_founder: bool, same_basis: bool, minted: i64, committed: i64, expiry: i64, common: i64, written: bool,
+) -> bool {
+    written && same_basis && same_founder && minted == committed && expiry == common && committed < common
+}
+
 // lean-link: record_shape = RTDB.Writer.RecordShape.textSection
 pub open spec fn text_section_allowed_spec(same_cut: bool, admitted: bool) -> bool {
     admitted && same_cut
@@ -35,6 +52,32 @@ pub(super) open spec fn runs_from(committed: i64, asked: Option<i64>) -> i64 {
 }
 
 } // verus!
+
+/// A decided or already minted attempt cannot acquire a fresh expiry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == fresh_mint_spec(replayed, refused, prior),
+))]
+pub(super) fn fresh_mint(replayed: bool, refused: bool, prior: usize) -> bool {
+    !replayed && !refused && prior == 0
+}
+
+/// A nonempty mint batch requires a stamped, non-genesis receipt and distinct units in digest order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == mint_header_spec(refused, position, database, founder, stamped, ordered),
+))]
+pub(super) fn mint_header(refused: bool, position: u64, database: u128, founder: u128, stamped: bool, ordered: bool) -> bool {
+    !refused && position != 0 && database != 0 && founder != 0 && stamped && ordered
+}
+
+/// Each admission belongs to the receipt's write and has the batch's fixed expiry strictly after minting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == mint_member_spec(same_founder, same_basis, minted, committed, expiry, common, written),
+))]
+pub(super) fn mint_member(
+    same_founder: bool, same_basis: bool, minted: i64, committed: i64, expiry: i64, common: i64, written: bool,
+) -> bool {
+    same_founder && same_basis && minted == committed && expiry == common && minted < expiry && written
+}
 
 /// Whether the receipt states the legal deadline of an erase exactly where the record `erases`, and none before the time that
 /// it runs from.
@@ -96,6 +139,24 @@ pub(super) fn addresses_match(position: u64, version: u64, database: u128, owner
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mint_batch_has_one_founder_origin_and_strict_expiry() {
+        assert!(fresh_mint(false, false, 0));
+        assert!(!fresh_mint(true, false, 0));
+        assert!(!fresh_mint(false, true, 0));
+        assert!(!fresh_mint(false, false, 1));
+        assert!(mint_header(false, 1, 1 << 127, 2, true, true));
+        assert!(!mint_header(false, 1, 1, 0, true, true));
+        assert!(!mint_header(false, 1, 1, 2, true, false));
+        assert!(!mint_header(false, 1, 1, 2, false, true));
+        assert!(mint_member(true, true, -1, -1, 0, 0, true));
+        assert!(!mint_member(true, true, 0, 0, 0, 0, true));
+        assert!(!mint_member(true, true, -1, -1, 1, 0, true));
+        assert!(!mint_member(false, true, -1, -1, 0, 0, true));
+        assert!(!mint_member(true, false, -1, -1, 0, 0, true));
+        assert!(!mint_member(true, true, -1, -1, 0, 0, false));
+    }
 
     #[test]
     fn corrections_and_addresses_stay_with_their_record() {

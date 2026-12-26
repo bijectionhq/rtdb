@@ -1593,7 +1593,7 @@ The table says what is registered. A run record says what passed.
 | [`record_nesting`](../verus/record_nesting/area.json) | 2 | 3 | `rust/crates/tx/src/family/nesting.rs` |
 | [`record_operation`](../verus/record_operation/area.json) | 5 | 3 | `rust/crates/format/src/log_record/operation.rs` |
 | [`record_replace`](../verus/record_replace/area.json) | 9 | 9 | `rust/crates/cell-records/src/records/replace_step.rs` |
-| [`record_shape`](../verus/record_shape/area.json) | 7 | 10 | `rust/crates/tx/src/transact/record_shape.rs` |
+| [`record_shape`](../verus/record_shape/area.json) | 10 | 13 | `rust/crates/tx/src/transact/record_shape.rs` |
 | [`record_witness`](../verus/record_witness/area.json) | 13 | 8 | `rust/crates/cell-records/src/records/witness_step.rs` |
 | [`recordable`](../verus/recordable/area.json) | 1 | 4 | `rust/crates/typed/src/recorded_answer/recordable.rs` |
 | [`recovery_bucket`](../verus/recovery_bucket/area.json) | 9 | 5 | `rust/crates/keys/src/family_head/recovery/bucket_step.rs` |

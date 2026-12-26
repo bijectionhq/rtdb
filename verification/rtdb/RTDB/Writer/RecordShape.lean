@@ -2,6 +2,36 @@ import Std
 
 namespace RTDB.Writer.RecordShape
 
+def freshMint (replayed refused : Bool) (prior : Nat) : Prop :=
+  replayed = false ∧ refused = false ∧ prior = 0
+
+def mintHeader (refused : Bool) (position database founder : Nat) (stamped ordered : Bool) : Prop :=
+  refused = false ∧ 0 < position ∧ 0 < database ∧ 0 < founder ∧ stamped = true ∧ ordered = true
+
+def mintMember (sameFounder sameBasis : Bool) (minted committed expiry common : Int) (written : Bool) : Prop :=
+  sameFounder = true ∧ sameBasis = true ∧ minted = committed ∧ expiry = common ∧ minted < expiry ∧ written = true
+
+/-- Every member of a newly admitted mint shares one exclusive deadline after the ordered time. -/
+theorem fresh_batch {replayed refused stamped ordered : Bool} {prior position database founder : Nat}
+    {committed common : Int}
+    (fresh : freshMint replayed refused prior)
+    (header : mintHeader refused position database founder stamped ordered)
+    (members : List (Int × Int)) (nonempty : members ≠ [])
+    (valid : ∀ member ∈ members, mintMember true true member.1 committed member.2 common true) :
+    replayed = false ∧ prior = 0 ∧ 0 < position ∧ ordered = true ∧ committed < common ∧
+      ∀ member ∈ members, member = (committed, common) := by
+  have window : committed < common := by
+    cases members with
+    | nil => exact False.elim (nonempty rfl)
+    | cons head tail =>
+      have h := valid head (by simp)
+      unfold mintMember at h
+      omega
+  refine ⟨fresh.1, fresh.2.2, header.2.1, header.2.2.2.2.2, window, ?_⟩
+  intro member held
+  have h := valid member held
+  exact Prod.ext h.2.2.1 h.2.2.2.1
+
 def textSection (sameCut admitted : Bool) : Prop :=
   sameCut = true ∧ admitted = true
 

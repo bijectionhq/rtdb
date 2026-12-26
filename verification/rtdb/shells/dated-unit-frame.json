@@ -23,7 +23,7 @@
         "rust/crates/tx/src/transact/dated_work.rs"
       ],
       "require": {
-        "the encoded mint time agrees with the receipt's ordered system time": "admission\\.origin\\(\\)\\.system_time != self\\.receipt\\.system_time"
+        "the encoded mint time agrees with the receipt's ordered system time": "let Some\\(first\\) = admissions\\.first\\(\\) else \\{\\s*return Ok\\(\\(\\)\\);\\s*\\};\\s*if !record_shape::mint_header\\(\\s*matches!\\(self\\.receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\), self\\.receipt\\.basis\\.position\\(\\),\\s*u128::from_be_bytes\\(self\\.receipt\\.basis\\.database_id\\(\\)\\), u128::from_be_bytes\\(first\\.founder\\(\\)\\.0\\),\\s*self\\.receipt\\.system_time != Timestamp::MIN,\\s*admissions\\.is_sorted_by\\(\\|left, right\\| left\\.unit\\(\\) < right\\.unit\\(\\)\\),\\s*\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*let written: BTreeSet<_> = crate::record_effect::written_units\\(&self\\.effects\\)\\.map\\(UnitDigest\\)\\s*\\.chain\\(self\\.metadata\\.instant_units\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\)\\.collect\\(\\);\\s*if !admissions\\.iter\\(\\)\\.all\\(\\|admission\\| record_shape::mint_member\\(\\s*admission\\.founder\\(\\) == first\\.founder\\(\\), admission\\.origin\\(\\)\\.basis == self\\.receipt\\.basis,\\s*admission\\.origin\\(\\)\\.system_time\\.0, self\\.receipt\\.system_time\\.0,\\s*admission\\.expires_at\\(\\)\\.0, first\\.expires_at\\(\\)\\.0, written\\.contains\\(&admission\\.unit\\(\\)\\),\\s*\\)\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     }
   ]

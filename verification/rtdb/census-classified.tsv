@@ -26882,6 +26882,8 @@ rust/crates/tx/src/transact/candidate/tally.rs	install_declared	shell	installs n
 rust/crates/tx/src/transact/candidate/tally.rs	remember	shell	saves the first standing history of a tallied row
 rust/crates/tx/src/transact/candidate/tally.rs	remember_erased	shell	saves the first tolerant history for erasure
 rust/crates/tx/src/transact/candidate/tally.rs	tallied	shell	looks up grouped constraints for tally admission
+rust/crates/tx/src/transact/dated_work.rs	admit_dated_work	shell	Projects request identity and written units, delegates to fresh_mint and admit, and installs admissions only after check_unit_mints succeeds
+rust/crates/tx/src/transact/dated_work.rs	check_unit_mints	shell	For a nonempty batch passes strict digest order and receipt coordinates to mint_header, then checks every origin, expiry and written membership through mint_member
 rust/crates/tx/src/transact/dated_work.rs	unit_from_message	shell	Decodes the two fixed arrays and required timestamps using family helpers and supplies the receipt basis to from_committed
 rust/crates/tx/src/transact/dated_work.rs	unit_message	shell	Copies the unit digest, mint time, expiry and founder into their protobuf fields
 rust/crates/tx/src/transact/db_writer.rs	addressed_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules

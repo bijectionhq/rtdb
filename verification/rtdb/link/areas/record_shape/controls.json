@@ -1,5 +1,26 @@
 [
   {
+    "name": "remint_replay",
+    "file": "rust/crates/tx/src/transact/record_shape.rs",
+    "find": "prior == 0 && !replayed && !refused",
+    "replace": "prior == 0 && !refused",
+    "theorem": "link_fresh_mint_spec"
+  },
+  {
+    "name": "omit_mint_founder",
+    "file": "rust/crates/tx/src/transact/record_shape.rs",
+    "find": "position > 0 && database > 0 && founder > 0",
+    "replace": "position > 0 && database > 0",
+    "theorem": "link_mint_header_spec"
+  },
+  {
+    "name": "mint_at_expiry",
+    "file": "rust/crates/tx/src/transact/record_shape.rs",
+    "find": "expiry == common && committed < common",
+    "replace": "expiry == common && committed <= common",
+    "theorem": "link_mint_member_spec"
+  },
+  {
     "name": "ignore_section_schema",
     "file": "rust/crates/tx/src/transact/record_shape.rs",
     "find": "admitted && same_cut",

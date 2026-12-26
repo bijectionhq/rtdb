@@ -1,12 +1,16 @@
 {
-  "summary": "What the receipt of a record says of an erase and what a refusal may hold. is_erasure_stated passes a record that states a legal deadline exactly where it erases, no earlier than the time that the deadline runs from, which is the commit or the earlier request. is_outcome_kept passes a refusal only without metadata, and with effects only beside its frame.",
+  "summary": "An erase states a deadline no earlier than its origin. Refusals hold no metadata and need a frame for effects. Text sections and addresses belong to the receipt. Each first mint is for a written unit in a stamped, ordered batch sharing a fixed expiry after the commit.",
   "caller_sources": [
-    "rust/crates/tx/src/transact/checked.rs"
+    "rust/crates/tx/src/transact/checked.rs",
+    "rust/crates/tx/src/transact/dated_work.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::record_shape::fresh_mint": "rust/crates/tx/src/transact/record_shape.rs",
+    "proof::record_shape::mint_header": "rust/crates/tx/src/transact/record_shape.rs",
+    "proof::record_shape::mint_member": "rust/crates/tx/src/transact/record_shape.rs",
     "proof::record_shape::is_erasure_stated": "rust/crates/tx/src/transact/record_shape.rs",
     "proof::record_shape::is_outcome_kept": "rust/crates/tx/src/transact/record_shape.rs",
     "proof::laws::a_deadline_at_or_after_the_commit_passes": "verification/verus/record_shape/laws.rs",
@@ -16,6 +20,57 @@
     "proof::record_shape::text_section_allowed": "rust/crates/tx/src/transact/record_shape.rs"
   },
   "controls": {
+    "mint_on_refusal": {
+      "defect": "A refused attempt acquires a new mint.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "!replayed && !refused && prior == 0",
+          "replace": "!replayed && prior == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "fresh_mint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_duplicate_mints": {
+      "defect": "Unsorted or repeated units can enter the mint list.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "founder != 0 && stamped && ordered",
+          "replace": "founder != 0 && stamped"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "mint_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mint_at_another_time": {
+      "defect": "A unit acquires a mint outside the receipt's ordered instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "same_founder && same_basis && minted == committed && expiry == common",
+          "replace": "same_founder && same_basis && expiry == common"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "mint_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_erase_states_no_deadline": {
       "defect": "A record that erases may state no deadline.",
       "mutate": [

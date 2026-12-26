@@ -67770,8 +67770,11 @@
         "rtdb_tx::transact::receipts::retained::selected_row": "rust/crates/tx/src/transact/receipts/retained.rs",
         "rtdb_tx::transact::receipts::status::optional": "rust/crates/tx/src/transact/receipts/status.rs",
         "rtdb_tx::transact::record_shape::addresses_match": "rust/crates/tx/src/transact/record_shape.rs",
+        "rtdb_tx::transact::record_shape::fresh_mint": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::record_shape::is_erasure_stated": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::record_shape::is_outcome_kept": "rust/crates/tx/src/transact/record_shape.rs",
+        "rtdb_tx::transact::record_shape::mint_header": "rust/crates/tx/src/transact/record_shape.rs",
+        "rtdb_tx::transact::record_shape::mint_member": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::record_shape::text_erase_allowed": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::record_shape::text_section_allowed": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::recorded::Origin::append": "rust/crates/tx/src/transact/recorded.rs",
@@ -68511,6 +68514,24 @@
           "file": "rust/crates/tx/src/publication/address.rs",
           "find": "let end = vec![u8::MAX; 41];",
           "replace": "let end = vec![u8::MAX; 40];"
+        },
+        "record_shape_remint": {
+          "function": "rtdb_tx::transact::record_shape::fresh_mint",
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "!replayed && !refused && prior == 0",
+          "replace": "!replayed && !refused"
+        },
+        "record_shape_missing_stamp": {
+          "function": "rtdb_tx::transact::record_shape::mint_header",
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "founder != 0 && stamped && ordered",
+          "replace": "founder != 0 && ordered"
+        },
+        "record_shape_unwritten_mint": {
+          "function": "rtdb_tx::transact::record_shape::mint_member",
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "minted < expiry && written",
+          "replace": "minted < expiry"
         },
         "record_shape_record_shape_wrong_addresses_match": {
           "function": "rtdb_tx::transact::record_shape::addresses_match",

@@ -6099,7 +6099,21 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_dated_work_admission_mutants(self):
+        for original, mutant in (
+            ("left.unit() < right.unit()", "left.unit() <= right.unit()"),
+            ("admission.origin().system_time.0, self.receipt.system_time.0", "self.receipt.system_time.0, self.receipt.system_time.0"),
+            ("written.contains(&admission.unit())", "true"),
+            ("first.expires_at().0", "admission.expires_at().0"),
+            ("admission.origin().basis == self.receipt.basis", "true"),
+        ):
+            self.check_rejected_replacements(
+                "dated-unit-frame", "the encoded mint time agrees with the receipt's ordered system time", original, (mutant,),
+            )
         for law, original, mutant in (
+            ("the transaction derives request and written units from the selected ordered effect",
+             "self.receipt.replayed, matches!", "false, matches!"),
+            ("the transaction derives request and written units from the selected ordered effect",
+             "self.check_unit_mints(&admissions).map_err(|_| Refusal::Malformed)?;", ""),
             ("the separate fixed expiry is bound to the exact authenticated request and issuance policy",
              "expiry.identity != request || ", ""),
             ("every selected unit needs affirmative evidence for its exact predecessor or original mint",

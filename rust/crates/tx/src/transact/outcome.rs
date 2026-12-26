@@ -1099,7 +1099,8 @@ mod tests {
         assert!(!agrees([7; 16], 2, ContinuingHeader { time: ContinuingTime::Committed(Timestamp(31)), ..header }).unwrap());
 
         let bytes = record.encode().unwrap();
-        let mutations: [fn(&mut proto::TransactionRecord); 4] = [
+        let mutations: [fn(&mut proto::TransactionRecord); 5] = [
+            |wire: &mut proto::TransactionRecord| wire.dated_units[0].founder_database_id = vec![0; 16],
             |wire: &mut proto::TransactionRecord| wire.dated_units[0].mint_micros = Some(99),
             |wire: &mut proto::TransactionRecord| wire.dated_units[0].expires_micros = Some(30),
             |wire: &mut proto::TransactionRecord| wire.dated_units[0].unit_digest = vec![3; 32],
