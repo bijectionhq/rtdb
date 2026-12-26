@@ -6,12 +6,7 @@ pub mod fixed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shortest;
 
-/// `value` as a key writes it, so that the keys sort as the numbers ([`shortest::append`]).
-pub fn lex_hex(value: u64) -> String {
-    let mut text = String::new();
-    shortest::append(&mut text, value);
-    text
-}
+pub use shortest::lex_hex;
 
 /// The lowercase digits of `bytes`, two for each byte ([`fixed::append`]).
 pub fn hex_bytes(bytes: &[u8]) -> String {
@@ -73,6 +68,15 @@ mod tests {
         for value in (0..64).flat_map(|bit| [(1u64 << bit) - 1, 1 << bit]).chain([u64::MAX]) {
             let digits = format!("{value:x}");
             assert_eq!(lex_hex(value), format!("{:x}{digits}", digits.len() - 1));
+        }
+    }
+
+    #[test]
+    fn a_later_component_breaks_only_numeric_ties() {
+        let pair = |a, b| format!("{}{}", lex_hex(a), lex_hex(b));
+        for n in [0, 9, 15, 16, 255, 0xffff, (1 << 60) - 1, u64::MAX - 1] {
+            assert!(pair(n, u64::MAX) < pair(n + 1, 0));
+            assert!(pair(n, n) < pair(n, n + 1));
         }
     }
 

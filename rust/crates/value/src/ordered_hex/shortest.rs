@@ -95,6 +95,31 @@ pub proof fn sorted(a: u64, b: u64)
     }
 }
 
+/// Distinct numbers differ before either spelling ends, even when the keys continue.
+pub proof fn sorted_with_tails(a: u64, b: u64, x: Seq<u8>, y: Seq<u8>)
+    requires a < b,
+    ensures before(text(a) + x, text(b) + y),
+{
+    sorted(a, b);
+    a_number_is_short(a);
+    a_number_is_short(b);
+    spelling(a, size(a));
+    spelling(b, size(b));
+    let (left, right) = (text(a), text(b));
+    let i = choose|i: int| #[trigger] shared(left, right, i) && smaller(left, right, i);
+    if i == left.len() {
+        assert(left[0] == right[0]);
+        assert(ascii(size(a) - 1) == ascii(size(b) - 1));
+        assert(size(a) == size(b));
+        assert(false);
+    }
+    assert forall|j: int| 0 <= j < i implies (left + x)[j] == (right + y)[j] by {
+        assert(left[j] == right[j]);
+    }
+    assert(shared(left + x, right + y, i));
+    assert(smaller(left + x, right + y, i));
+}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == size(value), 1 <= out <= 16, decreases value))]
@@ -130,4 +155,18 @@ pub fn append(out: &mut String, value: u64) {
     push_digits(out, value, n);
     #[cfg(verus_keep_ghost)]
     proof! { assert(encode_utf8(out@) =~= encode_utf8(old(out)@) + text(value)); }
+}
+
+/// Write the length and shortest lowercase spelling used in ordered keys.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures encode_utf8(out@) == text(value)))]
+pub fn lex_hex(value: u64) -> String {
+    let mut out = String::new();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(out@ =~= Seq::<char>::empty());
+        assert(encode_utf8(out@) =~= Seq::<u8>::empty());
+        assert(Seq::<u8>::empty() + text(value) =~= text(value));
+    }
+    append(&mut out, value);
+    out
 }

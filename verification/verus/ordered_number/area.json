@@ -1,0 +1,92 @@
+{
+  "summary": "The shortest lowercase numeric spelling produced by lex_hex distinguishes arbitrary numeric components even when bytes follow. Within a namespace it orders keys numerically before consulting any following components.",
+  "caller_sources": [
+    "rust/crates/value/src/ordered_hex.rs",
+    "rust/crates/value/src/object.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fixed::push_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::lex::before_is_precedes": "rust/crates/value/src/lex.rs",
+    "proof::shortest::count": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::push_digits": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::append": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::lex_hex": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::sorted_with_tails": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::laws::numeric_component": "verification/verus/ordered_number/laws.rs",
+    "proof::laws::ordered_keys": "verification/verus/ordered_number/laws.rs"
+  },
+  "controls": {
+    "a_number_writes_as_zero": {
+      "defect": "The key writer discards the number it received.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "find": "append(&mut out, value);",
+          "replace": "append(&mut out, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "function": "lex_hex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_nibble_loses_its_high_bit": {
+      "defect": "Digits eight through fifteen collapse to the first eight digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "find": "push_digit(out, (value % 16) as u8);",
+          "replace": "push_digit(out, (value % 8) as u8);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "function": "push_digits",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_tie_forgets_its_suffix": {
+      "defect": "Matching numbers are taken as sufficient for equal keys regardless of their remaining bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/ordered_number/laws.rs",
+          "find": "(text(a) + x == text(b) + y) == (a == b && x == y)",
+          "replace": "(text(a) + x == text(b) + y) == (a == b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ordered_number/laws.rs",
+          "function": "numeric_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "larger_numbers_come_first": {
+      "defect": "The asserted key order reverses the order of numbers within one namespace.",
+      "mutate": [
+        {
+          "file": "verification/verus/ordered_number/laws.rs",
+          "find": "== (a < b || (a == b && precedes(x@, y@)))",
+          "replace": "== (a > b || (a == b && precedes(x@, y@)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ordered_number/laws.rs",
+          "function": "ordered_keys",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

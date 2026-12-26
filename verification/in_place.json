@@ -74190,9 +74190,11 @@
         "rtdb_value::ordered_hex::shortest::append": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::count": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::digits_are_sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::lex_hex": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::push_digits": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::sizes": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::sorted_with_tails": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_step::append_transfers_entries": "rust/crates/value/src/ordered_step.rs",
         "rtdb_value::ordered_step::capacity_nonzero": "rust/crates/value/src/ordered_step.rs",
         "rtdb_value::ordered_step::cmp_requires_ordering": "rust/crates/value/src/ordered_step.rs",
@@ -75462,6 +75464,12 @@
           "file": "rust/crates/value/src/ordered_hex/shortest.rs",
           "find": "push_digit(out, n - 1);",
           "replace": "push_digit(out, 0);"
+        },
+        "a_short_number_is_always_zero": {
+          "function": "rtdb_value::ordered_hex::shortest::lex_hex",
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "find": "append(&mut out, value);",
+          "replace": "append(&mut out, 0);"
         },
         "a_short_number_is_lost": {
           "function": "rtdb_value::identity::small",
