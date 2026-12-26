@@ -3,9 +3,9 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent};
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
-use rtdb_value::{time::{EventOp, Interval}, id::Iid, error::Result, timestamp::Timestamp};
+use rtdb_value::{time::Interval, id::Iid, error::Result, timestamp::Timestamp};
 
-use super::{fate_step::CellsSeen, row_fate::Found, same_time_step::{PartsSeen, part_stays, stays_whole}};
+use super::{fate_step::CellsSeen, row_fate::Found, same_time_step::{PartsSeen, part_stays}};
 use crate::merge::row_bytes;
 
 #[path = "resolution_step.rs"]
@@ -16,7 +16,7 @@ use resolution_step as resolution;
 #[path = "cohort_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cohort_step;
-use cohort_step::{self as step, Action};
+use cohort_step as step;
 
 #[path = "visit_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -26,6 +26,10 @@ use visit_step as visit;
 #[path = "merge_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod merge_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_step;
+use row_step::Turn;
 
 pub(crate) struct MergeStep {
     states: EntityState<AdmittedPolygonCalculator>,
@@ -49,25 +53,22 @@ impl MergeStep {
         let calculator = self.states.get(event.iid, || {
             AdmittedPolygonCalculator::new(None, Arc::clone(memory))
         });
-        let erase = event.op == EventOp::Erase;
         let Some(seen) = calculator.visit(&event.header(), |polygon| {
             polygon.each_range(CellsSeen::none(self.last_prunable_time), |seen, (lower, upper, system_to)| {
                 Ok(seen.with(lower.0, upper.0, system_to.0))
             })
         })?
         else {
-            return Ok(merged(erase, None));
+            return Ok(merged(row_step::covered(event.op)));
         };
-        let marker = visit::marker(erase, visit::asks_cohort(erase).then(same_time_erase));
+        let marker = row_step::cohort_marker(event.op, row_step::asks_cohort(event.op).then(same_time_erase));
         // A same-time cohort needs one output while file precedence resolves its operation order.
         let until = seen.current_until(marker, visit::tied_time(event.position.is_some(), event.system_from.0));
-        Ok(merged(erase, Some(until)))
+        Ok(merged(row_step::uncovered(event.op, until)))
     }
 }
 
-/// `answer` is `None` for an event that an erase met before covers.
-fn merged(erase: bool, answer: Option<Option<i64>>) -> Found {
-    let (behind, erase, until) = visit::merged(erase, answer);
+fn merged((behind, erase, until): (bool, bool, Option<i64>)) -> Found {
     Found::Merged { behind, erase, until }
 }
 
@@ -113,27 +114,36 @@ pub(crate) fn resolve_same_time(
             calculator: AdmittedPolygonCalculator::new(None, Arc::clone(memory)),
             cohort: resolution::fresh(),
         });
-        let (action, next, reset) = merge_step::transition(state.cohort, event.op, event.system_from.0);
-        if reset { state.calculator.reset(); }
-        state.cohort = next;
-        match action {
-            Action::Behind => {
-                let (behind, whole, parts) = merge_step::hidden();
+        let plan = row_step::plan(state.cohort, event.op, event.system_from.0);
+        if plan.reset { state.calculator.reset(); }
+        state.cohort = plan.next;
+        match plan.turn {
+            Turn::Hidden { behind, whole, parts } => {
                 stays(Found::SameTime { behind, whole, parts });
             }
-            Action::Erase => {
-                state.calculator.visit(&event.header(), |_| Ok(()))?;
-                charges.push(reserve_row(event, memory)?);
-                let mut marker = event.clone();
-                marker.valid_time = Interval::ALL;
-                result.push(marker);
-            }
-            Action::Resolve => {
+            Turn::Mark => mark_erase(&mut state.calculator, event, memory, &mut result, &mut charges)?,
+            Turn::Resolve => {
                 stays(resolve_row(&mut state.calculator, event, memory, &mut result, &mut charges)?);
             }
         }
     }
     Ok((result, charges))
+}
+
+/// An erase covers its whole entity, so its marker does too.
+fn mark_erase(
+    calculator: &mut AdmittedPolygonCalculator,
+    event: &PageEvent,
+    memory: &Arc<MemoryBudget>,
+    result: &mut Vec<PageEvent>,
+    charges: &mut Vec<Arc<MemoryReservation>>,
+) -> Result<()> {
+    calculator.visit(&event.header(), |_| Ok(()))?;
+    charges.push(reserve_row(event, memory)?);
+    let mut marker = event.clone();
+    marker.valid_time = Interval::ALL;
+    result.push(marker);
+    Ok(())
 }
 
 fn reserve_row(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
@@ -150,7 +160,7 @@ fn resolve_row(
     charges: &mut Vec<Arc<MemoryReservation>>,
 ) -> Result<Found> {
     let header = event.header();
-    let whole = stays_whole(header.position.is_some(), header.commit_position, merge_step::redacted(header.op));
+    let whole = row_step::whole_row(header.position.is_some(), header.commit_position, header.op);
     let mut parts = PartsSeen::none(event.system_from.0);
     calculator.visit(&header, |polygon| {
         if whole {

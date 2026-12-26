@@ -1,0 +1,893 @@
+{
+  "summary": "Placement evidence, registry answers, float columns, refresh rounds, maintenance refusals and scan windows.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/pins/placing.rs",
+    "rust/crates/query/src/lib.rs",
+    "rust/crates/columnar/src/float_vectors.rs",
+    "rust/crates/database/src/view_cache.rs",
+    "rust/crates/maintenance/src/lib.rs",
+    "rust/crates/query-scan/src/basis.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::placing_step::fresh": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+    "proof::placing_step::pending": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+    "proof::placing_step::refusal_evidence": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+    "proof::placing_step::evidence": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+    "proof::placing_step::known": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+    "proof::placing_step::consult_witness": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+    "proof::placing_step::released": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+    "proof::placing_step::contributes": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+    "proof::registry_step::nonempty": "rust/crates/query/src/registry_step.rs",
+    "proof::registry_step::search": "rust/crates/query/src/registry_step.rs",
+    "proof::registry_step::failed": "rust/crates/query/src/registry_step.rs",
+    "proof::registry_step::missing": "rust/crates/query/src/registry_step.rs",
+    "proof::registry_step::defined": "rust/crates/query/src/registry_step.rs",
+    "proof::registry_step::resolved": "rust/crates/query/src/registry_step.rs",
+    "proof::registry_step::answer": "rust/crates/query/src/registry_step.rs",
+    "proof::registry_step::complete": "rust/crates/query/src/registry_step.rs",
+    "proof::float_vectors_step::fits_width": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+    "proof::float_vectors_step::fixed_width": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+    "proof::float_vectors_step::admitted": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+    "proof::float_vectors_step::valid_row": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+    "proof::float_vectors_step::match_tag": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+    "proof::float_vectors_step::required_tag": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+    "proof::float_vectors_step::component_tag": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+    "proof::float_vectors_step::metadata": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+    "proof::refresh_step::joiners": "rust/crates/database/src/view_cache/refresh_step.rs",
+    "proof::refresh_step::heard": "rust/crates/database/src/view_cache/refresh_step.rs",
+    "proof::refresh_step::role": "rust/crates/database/src/view_cache/refresh_step.rs",
+    "proof::refresh_step::answer": "rust/crates/database/src/view_cache/refresh_step.rs",
+    "proof::refresh_step::observe": "rust/crates/database/src/view_cache/refresh_step.rs",
+    "proof::refresh_step::disconnected": "rust/crates/database/src/view_cache/refresh_step.rs",
+    "proof::refresh_step::lost": "rust/crates/database/src/view_cache/refresh_step.rs",
+    "proof::refresh_step::after_change": "rust/crates/database/src/view_cache/refresh_step.rs",
+    "proof::maintenance_step::invalid": "rust/crates/maintenance/src/maintenance_step.rs",
+    "proof::maintenance_step::closed": "rust/crates/maintenance/src/maintenance_step.rs",
+    "proof::maintenance_step::cause": "rust/crates/maintenance/src/maintenance_step.rs",
+    "proof::maintenance_step::code": "rust/crates/maintenance/src/maintenance_step.rs",
+    "proof::maintenance_step::attach": "rust/crates/maintenance/src/maintenance_step.rs",
+    "proof::maintenance_step::report": "rust/crates/maintenance/src/maintenance_step.rs",
+    "proof::maintenance_step::invalid_report": "rust/crates/maintenance/src/maintenance_step.rs",
+    "proof::maintenance_step::closed_report": "rust/crates/maintenance/src/maintenance_step.rs",
+    "proof::basis_step::use_defaults": "rust/crates/query-scan/src/basis/basis_step.rs",
+    "proof::basis_step::range_for": "rust/crates/query-scan/src/basis/basis_step.rs",
+    "proof::basis_step::read_point": "rust/crates/query-scan/src/basis/basis_step.rs",
+    "proof::basis_step::default_clock": "rust/crates/query-scan/src/basis/basis_step.rs",
+    "proof::basis_step::clock": "rust/crates/query-scan/src/basis/basis_step.rs",
+    "proof::basis_step::without_limit": "rust/crates/query-scan/src/basis/basis_step.rs",
+    "proof::basis_step::system": "rust/crates/query-scan/src/basis/basis_step.rs",
+    "proof::basis_step::empty_window": "rust/crates/query-scan/src/basis/basis_step.rs",
+    "proof::laws::renewal_never_consults_the_witness": "verification/verus/w27_c18_steps/laws.rs",
+    "proof::laws::absent_is_distinct_from_zero": "verification/verus/w27_c18_steps/laws.rs",
+    "proof::laws::fixed_width_round_trips": "verification/verus/w27_c18_steps/laws.rs",
+    "proof::laws::distinct_legs_keep_distinct_tags": "verification/verus/w27_c18_steps/laws.rs",
+    "proof::laws::publication_finishes_a_waiter": "verification/verus/w27_c18_steps/laws.rs",
+    "proof::laws::closing_ignores_the_invalid_code": "verification/verus/w27_c18_steps/laws.rs",
+    "proof::laws::range_ignores_the_point_and_cut_ignores_the_default": "verification/verus/w27_c18_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c18_placing_fresh": {
+      "defect": "Allows the witness to settle an existing hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "find": "pub(crate) fn fresh(held: bool, live: bool) -> bool {\n    !held && live\n}\n",
+          "replace": "pub(crate) fn fresh(held: bool, live: bool) -> bool {\n    live\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_placing_pending": {
+      "defect": "Reverses the witness test for a pending placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "find": "if fresh(held, live)",
+          "replace": "if !fresh(held, live)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_placing_refusal_evidence": {
+      "defect": "Forgets a refusal already recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "find": "\n    if refused { Evidence::Fenced } else { pending(held, live) }\n}",
+          "replace": "\n    if refused { Evidence::Skip } else { pending(held, live) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "function": "refusal_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_placing_evidence": {
+      "defect": "Applies refusal evidence to commit arms.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "find": "if refusal { refusal_evidence",
+          "replace": "if !refusal { refusal_evidence"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "function": "evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_placing_known": {
+      "defect": "Mistakes an ignored arm for a recorded refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "find": "matches!(evidence, Evidence::Fenced)",
+          "replace": "matches!(evidence, Evidence::Skip)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "function": "known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_placing_consult_witness": {
+      "defect": "Requires a recorded refusal before consulting the witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "find": "matches!(evidence, Evidence::Witness)",
+          "replace": "matches!(evidence, Evidence::Fenced)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "function": "consult_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_placing_released": {
+      "defect": "Accepts a different request for a refusal arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "find": "\n    refusal && same\n}",
+          "replace": "\n    refusal || same\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "function": "released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_placing_contributes": {
+      "defect": "Extends a request fence with an unarmed pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
+          "function": "contributes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_registry_nonempty": {
+      "defect": "Reads just one partition when two are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "find": "\n    if count == 1 { Search::Only } else { Search::Ordered(count) }\n}",
+          "replace": "\n    if count == 2 { Search::Only } else { Search::Ordered(count) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "function": "nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_registry_search": {
+      "defect": "Looks for a partition in an empty catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "find": "\n    if count == 0 { Search::Empty } else { nonempty(count) }\n}",
+          "replace": "\n    if count == 0 { Search::Only } else { nonempty(count) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "function": "search",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_registry_failed": {
+      "defect": "Treats a catalog refusal as a missing definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "find": "\n    Reply::Failed(error)\n}",
+          "replace": "\n    Reply::Missing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "function": "failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_registry_missing": {
+      "defect": "Assigns ordinal zero to a missing version.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "find": "\n    Reply::Missing\n}",
+          "replace": "\n    Reply::Defined(0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "function": "missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_registry_defined": {
+      "defect": "Drops a definition returned by the registry.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "find": "\n    Reply::Defined(n)\n}",
+          "replace": "\n    Reply::Missing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "function": "defined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_registry_resolved": {
+      "defect": "Forgets the ordinal of a successful lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "find": "Some(n) => defined(n),",
+          "replace": "Some(n) => defined(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "function": "resolved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_registry_answer": {
+      "defect": "Conflates a missing definition with ordinal zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "find": "pub(crate) fn answer<E>(reply: Reply<E>) -> Result<Option<u32>, E> {\n    match reply {\n        Reply::Failed(error) => Err(error),\n        Reply::Missing => Ok(None),\n        Reply::Defined(n) => Ok(Some(n)),\n    }\n}\n",
+          "replace": "pub(crate) fn answer<E>(reply: Reply<E>) -> Result<Option<u32>, E> {\n    match reply {\n        Reply::Failed(error) => Err(error),\n        Reply::Missing => Ok(Some(0)),\n        Reply::Defined(n) => Ok(Some(n)),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_registry_complete": {
+      "defect": "Drops the first matching partition's answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "find": "answer(resolved(value))",
+          "replace": "answer(resolved(None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/registry_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_float_vectors_fits_width": {
+      "defect": "Rejects the largest Arrow width.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "find": "rows <= i32::MAX as usize",
+          "replace": "rows < i32::MAX as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "function": "fits_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_float_vectors_fixed_width": {
+      "defect": "Truncates all fixed lists to zero width.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "find": "\n    if fits_width(rows) { Some(rows as i32) } else { None }\n}",
+          "replace": "\n    if fits_width(rows) { Some(0) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "function": "fixed_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_float_vectors_admitted": {
+      "defect": "Admits the non-float lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "find": "\n    if floats { Some(kind) } else { None }\n}",
+          "replace": "\n    if !floats { Some(kind) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_float_vectors_valid_row": {
+      "defect": "Inverts the Arrow validity bitmap.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "find": "\n    !null\n}",
+          "replace": "\n    null\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "function": "valid_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_float_vectors_match_tag": {
+      "defect": "Loses a matching sparse field id.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "find": "\n    if same_type { Some(id) } else { None }\n}",
+          "replace": "\n    if same_type { Some(0) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "function": "match_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_float_vectors_required_tag": {
+      "defect": "Invents a missing float child.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "find": "None => Err(()),",
+          "replace": "None => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "function": "required_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_float_vectors_component_tag": {
+      "defect": "Assigns the double tag to single precision values.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "find": "pub(crate) fn component_tag(single: bool, singles: i8, doubles: i8) -> i8 {\n    if single { singles } else { doubles }\n}\n",
+          "replace": "pub(crate) fn component_tag(single: bool, singles: i8, doubles: i8) -> i8 {\n    if single { doubles } else { doubles }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "function": "component_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_float_vectors_metadata": {
+      "defect": "Retains the construction field when metadata differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "find": "\n    if same_type { Ok(array) } else { Err(array) }\n}",
+          "replace": "\n    if !same_type { Ok(array) } else { Err(array) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "function": "metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_refresh_joiners": {
+      "defect": "Counts the monitor as its own listener.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "find": "pub(crate) fn joiners(receivers: usize) -> usize {\n    if receivers == 0 { 0 } else { receivers - 1 }\n}\n",
+          "replace": "pub(crate) fn joiners(receivers: usize) -> usize {\n    if receivers == 0 { 0 } else { receivers }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "function": "joiners",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_refresh_heard": {
+      "defect": "Drops the only waiting joiner.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "find": "joiners(receivers) > 0",
+          "replace": "joiners(receivers) > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "function": "heard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_refresh_role": {
+      "defect": "Joins a different round.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "find": "Some((id, rx)) => Role::Join(id, rx),",
+          "replace": "Some((id, rx)) => Role::Join(0, rx),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "function": "role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_refresh_answer": {
+      "defect": "Continues after receiving an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "find": "\n    Progress::Return(value)\n}",
+          "replace": "\n    Progress::Check\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_refresh_observe": {
+      "defect": "Abandons an open round before publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "find": "\n    match value {\n        Some(result) => answer(result),\n        None => Progress::Check,\n    }\n}",
+          "replace": "\n    match value {\n        Some(result) => answer(result),\n        None => Progress::Rejoin,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "function": "observe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_refresh_disconnected": {
+      "defect": "Treats a closed watch as a new value.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "find": "Err(_) => true,",
+          "replace": "Err(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "function": "disconnected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_refresh_lost": {
+      "defect": "Keeps listening to a dropped sender.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "find": "\n    Progress::Rejoin\n}",
+          "replace": "\n    Progress::Check\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "function": "lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_refresh_after_change": {
+      "defect": "Retries promotion after losing the round.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "find": "if closed { lost() }",
+          "replace": "if closed { Progress::Check }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/refresh_step.rs",
+          "function": "after_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_maintenance_invalid": {
+      "defect": "Discards evidence of an invalid state.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "find": "\n    Fault::Invalid(detail)\n}",
+          "replace": "\n    Fault::Closed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "function": "invalid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_maintenance_closed": {
+      "defect": "Classifies shutdown as invalid input.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "find": "\n    Fault::Closed\n}",
+          "replace": "\n    Fault::Invalid(String::new())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_maintenance_cause": {
+      "defect": "Selects the invalid state cause for a closed scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "find": "pub(crate) fn cause<M>(fault: &Fault<M>) -> Cause {\n    match fault {\n        Fault::Invalid(_) => Cause::InvalidState,\n        Fault::Closed => Cause::Ended,\n    }\n}\n",
+          "replace": "pub(crate) fn cause<M>(fault: &Fault<M>) -> Cause {\n    match fault {\n        Fault::Invalid(_) => Cause::InvalidState,\n        Fault::Closed => Cause::InvalidState,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "function": "cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_maintenance_code": {
+      "defect": "Uses the invalid state code when the scope ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "find": "pub(crate) fn code<C>(cause: Cause, invalid: C, closed: C) -> C {\n    match cause {\n        Cause::InvalidState => invalid,\n        Cause::Ended => closed,\n    }\n}\n",
+          "replace": "pub(crate) fn code<C>(cause: Cause, invalid: C, closed: C) -> C {\n    match cause {\n        Cause::InvalidState => invalid,\n        Cause::Ended => invalid,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "function": "code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_maintenance_attach": {
+      "defect": "Replaces an invalid state's detail with the end-of-scope wording.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "find": "Notice::Invalid(code, detail)",
+          "replace": "Notice::Closed(code)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "function": "attach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_maintenance_report": {
+      "defect": "Interchanges the two owner-declared codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "find": "code(cause(&fault), invalid, closed)",
+          "replace": "code(cause(&fault), closed, invalid)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_maintenance_invalid_report": {
+      "defect": "Labels an invalid state with the shutdown code.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "find": "report(invalid(detail), bad, ended)",
+          "replace": "report(invalid(detail), ended, bad)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "function": "invalid_report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_maintenance_closed_report": {
+      "defect": "Labels a shutdown with the invalid state code.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "find": "report(closed(), bad, ended)",
+          "replace": "report(closed(), ended, bad)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/maintenance_step.rs",
+          "function": "closed_report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_basis_use_defaults": {
+      "defect": "Overrides an explicit valid-time selector.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "find": "\n    !explicit\n}",
+          "replace": "\n    explicit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "function": "use_defaults",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_basis_range_for": {
+      "defect": "Reads the statement range for an explicit selector.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "find": "if default { read() } else { None }",
+          "replace": "if default { read() } else { read() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "function": "range_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_basis_read_point": {
+      "defect": "Consults the point override only when a range has precedence.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "find": "\n    default && !range\n}",
+          "replace": "\n    default && range\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "function": "read_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_basis_default_clock": {
+      "defect": "Reuses a point clock for a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "find": "\n    if range { None } else { at }\n}",
+          "replace": "\n    if range { at } else { at }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "function": "default_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_basis_clock": {
+      "defect": "Reads the wall clock for an explicit selector.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "find": "else { Some(minimum) }",
+          "replace": "else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "function": "clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_basis_without_limit": {
+      "defect": "Skips interval validation for an explicit system selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "find": "\n    if default { System::Empty } else { System::Validate }\n}",
+          "replace": "\n    if !default { System::Empty } else { System::Validate }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "function": "without_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_basis_system": {
+      "defect": "Ignores the admitted cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "find": "\n    match limit {\n        Some(cut) => System::Window(cut),\n        None => without_limit(default),\n    }\n}",
+          "replace": "\n    match limit {\n        Some(cut) => System::Window(0),\n        None => without_limit(default),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "function": "system",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c18_basis_empty_window": {
+      "defect": "Extends a cutless window to the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "find": "\n    (minimum, minimum)\n}",
+          "replace": "\n    (minimum, 0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/basis/basis_step.rs",
+          "function": "empty_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,3 +1,8 @@
+#[path = "held_query_delivery_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_query_delivery_step;
+use held_query_delivery_step as step;
+
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
@@ -73,6 +78,12 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
     }
 
     async fn still_reads(&self, lost: &rtdb_query::LostFile) -> Result<bool> {
-        crate::restart::still_reads(self.delivering().await?.placed().handle(), lost).await
+        let finding = match step::plan(self.delivering().await, lost) {
+            step::Action::Inspect(attachment, file) => {
+                step::observe(crate::restart::still_reads(attachment.placed().handle(), file).await)
+            }
+            step::Action::Report(finding) => finding,
+        };
+        step::report(finding)
     }
 }

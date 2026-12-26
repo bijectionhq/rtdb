@@ -1,5 +1,10 @@
 //! Binding pages over one settled family member, under the ordinary answer lease.
 
+#[path = "family_member_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_member_step;
+use family_member_step as step;
+
 use std::{num::NonZeroU32, sync::Arc};
 
 use rtdb_log::DatabaseLog;
@@ -69,6 +74,42 @@ fn incomplete() -> Anomaly {
     )
 }
 
+fn validate_probe(
+    history: &FamilySubjectHistory, member: DatabaseId, visibility: &DecisionVisibility, bindings: &[BindingRef],
+) -> Result<()> {
+    let member = u128::from_be_bytes(member.0);
+    let database = u128::from_be_bytes(*history.log.database().as_bytes());
+    if !step::probe_ready(step::same_member(database, member), bindings.len()) {
+        return Err(ProtectedRowUnreadable.into());
+    }
+    for binding in bindings {
+        let descendant = binding.intent.descendant().map(|id| u128::from_be_bytes(id.0));
+        if !step::binding_allowed(descendant, member, visibility.admits_write_label(&binding.place)) {
+            return Err(ProtectedRowUnreadable.into());
+        }
+    }
+    Ok(())
+}
+
+fn check_probe_table(head: &crate::read_capture::CapturedHead) -> Result<()> {
+    let table = binding::table().table_ref();
+    let place_label = head.fold().meta.table(&table).map(|_| {
+        visibility_at_cut(head, &table, head.cut().basis)
+            .is_some_and(|column| column.column == rtdb_typed::model::PLACE)
+    });
+    if !step::table_allowed(place_label) {
+        return Err(ProtectedRowUnreadable.into());
+    }
+    Ok(())
+}
+
+async fn check_probe_grants(grant: &dyn FamilyPointGrant, bindings: &[BindingRef]) -> Result<()> {
+    for (ordinal, binding) in bindings.iter().enumerate() {
+        grant.check_write(ordinal, binding).await?;
+    }
+    Ok(())
+}
+
 impl HostedDatabase {
     /// Reads the member's binding points under one captured answer lease.
     pub async fn descendant_binding_probe(
@@ -76,14 +117,7 @@ impl HostedDatabase {
         visibility: &DecisionVisibility, bindings: &[BindingRef], cancellation: &CancellationToken,
     ) -> Result<(Vec<DescendantBindingProbe>, Arc<dyn AdapterReadDelivery>)> {
         let member = DatabaseId(self.database_id());
-        if *history.log.database().as_bytes() != member.0
-            || bindings.is_empty()
-            || bindings.iter().any(|binding| {
-                binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)
-            })
-        {
-            return Err(ProtectedRowUnreadable.into());
-        }
+        validate_probe(history, member, visibility, bindings)?;
         cancellation.run_until_cancelled(async {
             let handle = &self.handle;
             if matches!(source, MemberRead::Writer) {
@@ -106,21 +140,14 @@ impl HostedDatabase {
                 |head, ctx| async move {
                     let storage = self.storage.with_read_context(&ctx);
                     let fold = head.fold();
-                    let table = binding::table().table_ref();
-                    if fold.meta.table(&table).is_some()
-                        && visibility_at_cut(&head, &table, head.cut().basis)
-                            .is_none_or(|column| column.column != rtdb_typed::model::PLACE)
-                    {
-                        return Err(ProtectedRowUnreadable.into());
-                    }
+                    check_probe_table(&head)?;
                     let form = admission.family_closure().applied_ledger_mark(member.0);
                     let basis = form.0.into_iter().filter_map(|(issuer, mark)| {
                         // Only the member's own ledger shares the ceiling's version space.
-                        mark.map(|mark| (DatabaseId(issuer), Version(if issuer == member.0 { mark.min(at.0) } else { mark })))
+                        step::applied_version(issuer == member.0, mark, at.0)
+                            .map(|version| (DatabaseId(issuer), Version(version)))
                     }).collect();
-                    for (ordinal, binding) in bindings.iter().enumerate() {
-                        grant.check_write(ordinal, binding).await?;
-                    }
+                    check_probe_grants(grant, bindings).await?;
                     let mut reads = rtdb_catalog::Admission::read(&self.memory)?;
                     rtdb_tx::transact::probe_single_log_descendant_bindings(
                         fold, storage.engine_files(), &mut reads, visibility, bindings, birth, &basis,

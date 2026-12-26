@@ -1,3 +1,8 @@
+#[path = "untaken_jobs_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod untaken_jobs_step;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_maintenance::jobs::UntakenJobs;
@@ -12,16 +17,16 @@ pub(crate) fn register_untaken_jobs(
 ) -> Result<crate::metrics::MetricRegistration> {
     metrics.register_observed_counters(
         series(&jobs),
-        Arc::new(move || jobs.totals().map(|(_, total)| total).to_vec()),
+        Arc::new(move || untaken_jobs_step::counts(&jobs.totals())),
         crate::metrics::MetricScope::Process,
     )
 }
 
 fn series(jobs: &UntakenJobs) -> Vec<crate::metrics::ObservedSeries> {
-    jobs.totals().map(|(kind, _)| crate::metrics::ObservedSeries {
+    untaken_jobs_step::kinds(&jobs.totals()).into_iter().map(|kind| crate::metrics::ObservedSeries {
         name: JOB_UNTAKEN_TOTAL,
         tags: BTreeMap::from([("kind".into(), kind.into())]),
-    }).to_vec()
+    }).collect()
 }
 
 #[cfg(test)]

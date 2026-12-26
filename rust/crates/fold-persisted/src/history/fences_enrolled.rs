@@ -12,6 +12,10 @@ use super::{
 };
 use crate::{proto, schemas::{FENCES_ENROLLED_ID, FENCES_ENROLLED_NAME}};
 
+#[path = "fences_enrolled_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fences_enrolled_step;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FencesEnrolled {
     pub incarnation: FenceIncarnation,
@@ -21,13 +25,15 @@ pub struct FencesEnrolled {
 
 impl FencesEnrolled {
     pub fn fold(&self, before: &FenceRegister, incarnation: FenceIncarnation) -> Result<FenceRegister> {
-        if self.incarnation != incarnation {
+        let same_database = self.incarnation.database == incarnation.database;
+        if !fences_enrolled_step::is_own(same_database, self.incarnation.marker.0, incarnation.marker.0) {
             return Err(invalid("Fence enrollment belongs to another database incarnation"));
         }
         let mut register = before.clone();
         register.clear_claim_enrollments();
         for (&(namespace, ledger), &issuer) in &self.tags {
-            if !before.enrollment(namespace, ledger).is_some_and(|tag| tag.lineage == issuer.lineage) {
+            let same_lineage = before.enrollment(namespace, ledger).map(|tag| tag.lineage == issuer.lineage);
+            if !fences_enrolled_step::keeps_lineage(same_lineage) {
                 return Err(invalid("Fence open enrollment cannot change a folded tag's lineage"));
             }
             register.mark_enrolled(namespace, ledger, issuer)
@@ -35,6 +41,12 @@ impl FencesEnrolled {
         }
         Ok(register)
     }
+}
+
+fn tag_of(tag: &proto::fences_enrolled::Tag) -> Result<((FenceNamespace, DatabaseId), FenceIssuer)> {
+    let namespace = FenceNamespace(SNAPSHOT.fixed(tag.namespace.as_deref(), "an enrollment tag's namespace")?);
+    let ledger = DatabaseId(SNAPSHOT.fixed(tag.ledger_id.as_deref(), "an enrollment tag's ledger")?);
+    Ok(((namespace, ledger), issuer_of(tag.issuer.as_ref())?))
 }
 
 impl Schema for FencesEnrolled {
@@ -57,10 +69,7 @@ impl Schema for FencesEnrolled {
         let wire = proto::FencesEnrolled::decode(bytes).map_err(malformed)?;
         let incarnation = FenceIncarnation::from_bytes(SNAPSHOT.fixed(wire.incarnation.as_deref(), "the enrollment's incarnation")?);
         let open = NonZeroU64::new(wire.open).ok_or_else(|| invalid("Fence enrollment requires a writer open"))?;
-        let tags = wire.tags.into_iter().map(|tag| {
-            let key = (FenceNamespace(SNAPSHOT.fixed(tag.namespace.as_deref(), "an enrollment tag's namespace")?), DatabaseId(SNAPSHOT.fixed(tag.ledger_id.as_deref(), "an enrollment tag's ledger")?));
-            Ok((key, issuer_of(tag.issuer.as_ref())?))
-        }).collect::<Result<Vec<_>>>()?;
+        let tags = wire.tags.iter().map(tag_of).collect::<Result<Vec<_>>>()?;
         SNAPSHOT.ascending(&tags, |(left, _), (right, _)| left < right, "the enrollment tags")?;
         Ok(Self { incarnation, open, tags: tags.into_iter().collect() })
     }

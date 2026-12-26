@@ -1,3 +1,7 @@
+#[path = "placed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placed_step;
+
 pub const RETIRED_RESTORE_CAUSE: &str = "rtdb.history.RestoreCause";
 use rtdb_value::schema::SchemaId;
 
@@ -12,8 +16,8 @@ pub fn placed<'a>(admissions: impl IntoIterator<Item = (&'a str, SchemaId)>) -> 
 pub fn selects_placed(family: &str) -> bool {
     matches!(family,
         "rtdb.fold.PlacedHeadSnapshot" | "rtdb.fold.PlacementTrailSnapshot" | "rtdb.fold.PurgeLogged" | "rtdb.fold.PurgeFrontiers"
-        | "rtdb.fold.CarriesFolded" | "rtdb.fold.VersionedCarries" | RETIRED_RESTORE_CAUSE | "rtdb.fold.AnchorAttempts"
-    )
+        | RETIRED_RESTORE_CAUSE | "rtdb.fold.AnchorAttempts"
+    ) || placed_step::carry_family(family)
 }
 
 impl DbHead {
@@ -38,6 +42,12 @@ mod tests {
             "rtdb.fold.PurgeLogged", "rtdb.fold.PurgeFrontiers",
         ] {
             assert!(placed([reservation, (retired, schema)]));
+        }
+        for family in [
+            "rtdb.fold.CarriesFolded", "rtdb.fold.VersionedCarries", RETIRED_RESTORE_CAUSE, "rtdb.fold.AnchorAttempts",
+        ] {
+            assert!(placed([(family, schema)]));
+            assert!(!selects_placed(&format!("{family}x")));
         }
         assert!(!placed([reservation]));
     }

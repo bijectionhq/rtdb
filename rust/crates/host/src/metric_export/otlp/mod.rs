@@ -1,6 +1,8 @@
 //! One cumulative stream per configured destination. No work or backlog on instrument callers.
 mod wire;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ledger_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod otlp_step;
@@ -32,8 +34,6 @@ use crate::metrics::{
 use crate::otlp::Payload;
 use ledger_step::Ledger;
 use wire::*;
-
-const BATCH_POINTS: usize = 256;
 
 #[derive(Default)]
 struct Stats {
@@ -164,7 +164,7 @@ impl Publisher {
         clock: &dyn Monotonic,
         wall: &dyn WallClock,
     ) -> Result<()> {
-        let deadline = clock.now().saturating_add(Duration::from_secs(10));
+        let deadline = clock.now().saturating_add(Duration::from_secs(batch_step::deadline_seconds()));
         let rows = tokio::select! {
             biased;
             _ = clock.sleep_until(deadline) => return Err(invalid("OTLP metric sampling deadline expired")),
@@ -172,7 +172,7 @@ impl Publisher {
         };
         let time = nanos(wall.now());
         let mut ledger = ledger_step::opened(rows.rows().len());
-        for batch in rows.rows().chunks(BATCH_POINTS) {
+        for batch in rows.rows().chunks(batch_step::batch_points()) {
             let send = async {
                 let payload = encode(batch, &self.resource, self.start, time, &self.memory)?;
                 crate::otlp::send(
@@ -220,11 +220,10 @@ fn decode(body: &[u8]) -> Result<u64> {
 }
 
 fn unit_name(unit: Option<CatalogMetricUnit>) -> &'static str {
-    match unit {
-        Some(CatalogMetricUnit::Bytes) => "By",
-        Some(CatalogMetricUnit::Seconds) => "s",
-        None => "",
-    }
+    batch_step::unit_label(unit.map(|unit| match unit {
+        CatalogMetricUnit::Bytes => true,
+        CatalogMetricUnit::Seconds => false,
+    }))
 }
 
 /// Per row allow a map entry, a metric, point vector growth, both bucket arrays and framing. Charge variable text and
@@ -280,15 +279,16 @@ fn timer_point(
     let count = otlp_step::point_count(count).ok_or_else(|| invalid("Negative timer count"))?;
     let count = publication_step::timer_count(count, otlp_step::buckets_hold(buckets, count))
         .ok_or_else(|| invalid("Inconsistent timer bucket counts"))?;
+    let second = f64::from(batch_step::second_nanos());
     Ok(OtlpHistogramPoint {
         attributes,
         start,
         time,
         count,
-        sum: total_ns / 1e9,
+        sum: total_ns / second,
         buckets: buckets.to_vec(),
         bounds: CatalogMetric::TIMER_BOUNDS_NS
-            .map(|ns| ns as f64 / 1e9)
+            .map(|ns| ns as f64 / second)
             .into(),
     })
 }

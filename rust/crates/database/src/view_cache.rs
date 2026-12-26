@@ -5,8 +5,12 @@ use rtdb_value::error::Result;
 use tokio::sync::{Notify, watch};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refresh_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turns;
 
+use refresh_step::{Progress, Role};
 use turns::Turns;
 
 type Answer<T> = Option<Result<T>>;
@@ -50,11 +54,11 @@ impl<T: Clone> FreshViewCoalescer<T> {
         loop {
             let role = {
                 let mut turns = self.turns();
-                turns.drop_unheard(|(tx, _)| tx.receiver_count() > 1);
+                turns.drop_unheard(|(tx, _)| refresh_step::heard(tx.receiver_count()));
                 turns.enter(extra, || watch::channel(None), |(_, rx)| rx.clone())
             };
 
-            let Some((my_id, mut rx)) = role else {
+            let Role::Join(my_id, mut rx) = refresh_step::role(role) else {
                 let _guard = ActiveRoundGuard(self);
                 if rtdb_effects::buggify!("database::delay_refresh_leader") {
                     rtdb_effects::yield_now().await;
@@ -67,7 +71,7 @@ impl<T: Clone> FreshViewCoalescer<T> {
                 tokio::pin!(notified);
                 notified.as_mut().enable();
 
-                if let Some(result) = rx.borrow().clone() {
+                if let Progress::Return(result) = refresh_step::observe(rx.borrow().clone()) {
                     return result;
                 }
 
@@ -76,7 +80,7 @@ impl<T: Clone> FreshViewCoalescer<T> {
                 }
                 let promoted = {
                     let mut turns = self.turns();
-                    if let Some(result) = rx.borrow().clone() {
+                    if let Progress::Return(result) = refresh_step::observe(rx.borrow().clone()) {
                         return result;
                     }
                     turns.promote(my_id)
@@ -92,13 +96,12 @@ impl<T: Clone> FreshViewCoalescer<T> {
                 tokio::select! {
                     biased;
                     changed = rx.changed() => {
-                        match changed {
-                            Ok(()) => {
-                                if let Some(result) = rx.borrow().clone() {
-                                    return result;
-                                }
-                            }
-                            Err(_) => break,
+                        let closed = refresh_step::disconnected(changed);
+                        let value = if closed { None } else { rx.borrow().clone() };
+                        match refresh_step::after_change(closed, value) {
+                            Progress::Return(result) => return result,
+                            Progress::Check => {}
+                            Progress::Rejoin => break,
                         }
                     }
                     _ = &mut notified => {}

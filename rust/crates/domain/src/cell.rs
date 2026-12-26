@@ -21,6 +21,10 @@ use vstd::prelude::*;
 
 use rtdb_value::error::{Anomaly, Result};
 
+#[path = "cell_bound_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cell_bound_step;
+
 mod hash_range;
 pub use hash_range::KeyHashRange;
 
@@ -86,7 +90,7 @@ impl CellRange {
         if coordinate > PLACE_CELLS {
             return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell coordinate is at most 2^32"));
         }
-        Ok(Self::narrow(u128::from(place) * u128::from(PLACE_CELLS) + u128::from(coordinate)))
+        Ok(cell_bound_step::canonical(place, coordinate))
     }
 }
 

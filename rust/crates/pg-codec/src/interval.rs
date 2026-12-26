@@ -1,3 +1,8 @@
+#[path = "interval_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interval_step;
+use interval_step as step;
+
 use rtdb_value::error::Result;
 use crate::codec_step;
 use crate::errors::{invalid, temporal_overflow};
@@ -24,36 +29,39 @@ fn period_parts(period: &str, negative: bool, period_syntax: bool) -> Result<(i6
         ordered(&mut previous, index)?;
         signed_digits(number, period_syntax)?;
         let value = number.parse::<i32>().map_err(invalid)?;
-        *field = if negative { value.checked_neg().ok_or_else(|| invalid("Interval period overflow"))? } else { value };
+        *field = step::period_value(value, negative).ok_or_else(|| invalid("Interval period overflow"))?;
     }
-    let months = i64::from(years) * 12 + i64::from(months);
-    let days = weeks.checked_mul(7).and_then(|weeks| days.checked_add(weeks)).ok_or_else(|| invalid("Interval days overflow"))?;
+    let months = step::month_count(years, months);
+    let days = step::day_count(weeks, days).ok_or_else(|| invalid("Interval days overflow"))?;
     Ok((months, days))
 }
 
 pub(crate) fn duration_micros(text: &str) -> Result<i64> {
     let (seconds, nanos) = duration(text)?;
-    seconds
-        .checked_mul(1_000_000)
-        .and_then(|micros| micros.checked_add(i64::from(nanos / 1000)))
+    step::total_micros(seconds, nanos)
         .ok_or_else(|| temporal_overflow("Duration microseconds overflow"))
 }
 
 fn duration_nanos(seconds: i64, fraction: u32) -> Result<i64> {
-    i64::try_from(i128::from(seconds) * 1_000_000_000 + i128::from(fraction)).map_err(invalid)
+    i64::try_from(step::total_nanos(seconds, fraction)).map_err(invalid)
+}
+
+fn duration_body(text: &str) -> Result<(bool, &str)> {
+    let (negative, text) = text.strip_prefix('-').map_or((false, text.strip_prefix('+').unwrap_or(text)), |text| (true, text));
+    let text = text.strip_prefix(['P', 'p']).ok_or_else(|| invalid("Duration requires an ISO-8601 P prefix"))?;
+    Ok((negative, text))
 }
 
 fn duration(text: &str) -> Result<(i64, u32)> {
-    let (negative, text) = text.strip_prefix('-').map_or((false, text.strip_prefix('+').unwrap_or(text)), |text| (true, text));
-    let text = text.strip_prefix(['P', 'p']).ok_or_else(|| invalid("Duration requires an ISO-8601 P prefix"))?;
+    let (negative, text) = duration_body(text)?;
     let (date, time) = text.split_once(['T', 't']).map_or((text, None), |(date, time)| (date, Some(time)));
-    if (time == Some("") && text.ends_with('T')) || (date.is_empty() && time.is_none_or(str::is_empty)) { return Err(invalid("Duration requires a component")); }
+    if !step::has_component(!date.is_empty(), time.map(|part| !part.is_empty()), text.ends_with('T')) { return Err(invalid("Duration requires a component")); }
     let days = if date.is_empty() { 0 } else {
         let number = date.strip_suffix(['D', 'd']).ok_or_else(|| invalid("Duration date part requires days"))?;
         signed_digits(number, true)?;
-        number.parse::<i64>().map_err(invalid)?.checked_mul(86_400).ok_or_else(|| invalid("Duration days overflow"))?
+        step::day_seconds(number.parse::<i64>().map_err(invalid)?).ok_or_else(|| invalid("Duration days overflow"))?
     };
-    duration_parts(time.unwrap_or(""), days, negative, true)
+    duration_parts(time.unwrap_or_default(), days, negative, true)
 }
 
 fn duration_parts(time: &str, days: i64, negative: bool, duration_syntax: bool) -> Result<(i64, u32)> {
@@ -66,24 +74,44 @@ fn duration_parts(time: &str, days: i64, negative: bool, duration_syntax: bool) 
         let unit = if duration_syntax { unit.to_ascii_uppercase() } else { unit };
         let (index, field, multiplier) = match unit { b'H' => (0, &mut hours, 3600), b'M' => (1, &mut minutes, 60), b'S' => (2, &mut seconds, 1), _ => return Err(invalid("Invalid ISO duration unit")) };
         ordered(&mut previous, index)?;
-        let parts = if duration_syntax { number.split_once(['.', ',']) } else { number.split_once('.') };
-        let (whole, fractional) = match parts {
-            Some((whole, fractional)) if unit == b'S' => (whole, Some(fractional)),
-            _ => (number, None),
-        };
+        let (whole, fractional) = seconds_parts(number, unit, duration_syntax);
         signed_digits(whole, duration_syntax)?;
         *field = whole.parse::<i64>().map_err(invalid)?.checked_mul(multiplier).ok_or_else(|| invalid("Interval seconds overflow"))?;
         if let Some(digits) = fractional {
-            if digits.len() > 9 || !digits.bytes().all(|byte| byte.is_ascii_digit()) { return Err(invalid("Interval seconds allow at most nine fractional digits")); }
-            fraction = digits.bytes().fold(0i32, |value, byte| value * 10 + i32::from(byte - b'0')) * 10i32.pow(9 - digits.len() as u32);
-            if whole.starts_with('-') { fraction = -fraction; }
+            fraction = parse_fraction(digits, whole.starts_with('-'))?;
         }
     }
-    let seconds = minutes.checked_add(seconds).and_then(|minutes| hours.checked_add(minutes)).and_then(|seconds| days.checked_add(seconds))
-        .and_then(|seconds| seconds.checked_add(i64::from(fraction.div_euclid(1_000_000_000)))).ok_or_else(|| invalid("Duration seconds overflow"))?;
+    finish_duration(days, hours, minutes, seconds, fraction, negative)
+}
+
+fn seconds_parts(number: &str, unit: u8, duration_syntax: bool) -> (&str, Option<&str>) {
+    let parts = if duration_syntax { number.split_once(['.', ',']) } else { number.split_once('.') };
+    match parts {
+        Some((whole, fractional)) if unit == b'S' => (whole, Some(fractional)),
+        _ => (number, None),
+    }
+}
+
+fn parse_fraction(digits: &str, negative: bool) -> Result<i32> {
+    if !step::fraction_fits(digits.len()) || !step::all_digits(digits.as_bytes()) {
+        return Err(invalid("Interval seconds allow at most nine fractional digits"));
+    }
+    let value = digits.bytes().fold(0i32, |value, byte| value * 10 + i32::from(byte - b'0'));
+    let magnitude = value * 10i32.pow(9 - digits.len() as u32);
+    Ok(step::signed_fraction(magnitude, negative))
+}
+
+fn finish_duration(
+    days: i64, hours: i64, minutes: i64, seconds: i64, fraction: i32, negative: bool,
+) -> Result<(i64, u32)> {
+    let seconds = step::add_seconds(minutes, seconds)
+        .and_then(|minutes| step::add_seconds(hours, minutes))
+        .and_then(|seconds| step::add_seconds(days, seconds))
+        .and_then(|seconds| step::add_seconds(seconds, i64::from(fraction.div_euclid(1_000_000_000))))
+        .ok_or_else(|| invalid("Duration seconds overflow"))?;
     let fraction = fraction.rem_euclid(1_000_000_000) as u32;
     if !negative { return Ok((seconds, fraction)); }
-    let (seconds, fraction) = if fraction == 0 { (-i128::from(seconds), 0) } else { (-i128::from(seconds) - 1, 1_000_000_000 - fraction) };
+    let (seconds, fraction) = step::negated(seconds, fraction);
     Ok((i64::try_from(seconds).map_err(invalid)?, fraction))
 }
 
@@ -98,7 +126,7 @@ fn component<'a>(remaining: &mut &'a str) -> Result<(&'a str, u8)> {
 
 fn signed_digits(number: &str, plus: bool) -> Result<()> {
     let digits = number.strip_prefix('-').or_else(|| if plus { number.strip_prefix('+') } else { None }).unwrap_or(number);
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) { return Err(invalid("Invalid ISO interval number")); }
+    if digits.is_empty() || !step::all_digits(digits.as_bytes()) { return Err(invalid("Invalid ISO interval number")); }
     Ok(())
 }
 

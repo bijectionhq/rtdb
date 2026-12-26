@@ -1,0 +1,751 @@
+{
+  "summary": "Read-only keeper bindings, cold erasure selection, feed definitions, native capabilities and sent rows.",
+  "caller_sources": [
+    "rust/crates/log/src/keeper/read_only.rs",
+    "rust/crates/maintenance/src/jobs/domain/cold_erasure.rs",
+    "rust/crates/database/src/feeds/definitions.rs",
+    "rust/crates/native-api/src/grpc/mod.rs",
+    "rust/crates/native-api/src/grpc/query/sent_rows.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::read_only_step::keeper_key": "rust/crates/log/src/keeper/read_only_step.rs",
+    "proof::read_only_step::keeper_node": "rust/crates/log/src/keeper/read_only_step.rs",
+    "proof::read_only_step::signing_bytes": "rust/crates/log/src/keeper/read_only_step.rs",
+    "proof::read_only_step::signing_request": "rust/crates/log/src/keeper/read_only_step.rs",
+    "proof::read_only_step::head_key": "rust/crates/log/src/keeper/read_only_step.rs",
+    "proof::read_only_step::head_read": "rust/crates/log/src/keeper/read_only_step.rs",
+    "proof::read_only_step::validator": "rust/crates/log/src/keeper/read_only_step.rs",
+    "proof::read_only_step::changed_read": "rust/crates/log/src/keeper/read_only_step.rs",
+    "proof::cold_erasure_step::archive_at": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+    "proof::cold_erasure_step::owed": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+    "proof::cold_erasure_step::same_length": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+    "proof::cold_erasure_step::key_matches": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+    "proof::cold_erasure_step::target": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+    "proof::cold_erasure_step::coverage": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+    "proof::cold_erasure_step::successor": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+    "proof::cold_erasure_step::staged": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+    "proof::definitions_step::builtin": "rust/crates/database/src/feeds/definitions_step.rs",
+    "proof::definitions_step::genesis": "rust/crates/database/src/feeds/definitions_step.rs",
+    "proof::definitions_step::registered": "rust/crates/database/src/feeds/definitions_step.rs",
+    "proof::definitions_step::removed": "rust/crates/database/src/feeds/definitions_step.rs",
+    "proof::definitions_step::position": "rust/crates/database/src/feeds/definitions_step.rs",
+    "proof::definitions_step::current": "rust/crates/database/src/feeds/definitions_step.rs",
+    "proof::definitions_step::drop_lookup": "rust/crates/database/src/feeds/definitions_step.rs",
+    "proof::definitions_step::admit_absence": "rust/crates/database/src/feeds/definitions_step.rs",
+    "proof::capabilities_step::change_features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+    "proof::capabilities_step::features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+    "proof::capabilities_step::page_limits": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+    "proof::capabilities_step::wait_fits": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+    "proof::capabilities_step::wait_millis": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+    "proof::capabilities_step::key_bytes": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+    "proof::capabilities_step::key_bounds": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+    "proof::capabilities_step::row_deadlines": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+    "proof::sent_rows_step::include_column": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+    "proof::sent_rows_step::pair": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+    "proof::sent_rows_step::row_at": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+    "proof::sent_rows_step::first_row": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+    "proof::sent_rows_step::next_row": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+    "proof::sent_rows_step::has_bytes": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+    "proof::sent_rows_step::row_bytes": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+    "proof::sent_rows_step::advance": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+    "proof::laws::the_validator_does_not_redirect_the_head": "verification/verus/w27_c20_steps/laws.rs",
+    "proof::laws::the_signing_domain_and_message_are_bound": "verification/verus/w27_c20_steps/laws.rs",
+    "proof::laws::an_absent_erase_or_archive_has_no_candidate": "verification/verus/w27_c20_steps/laws.rs",
+    "proof::laws::a_named_manifest_must_still_lag": "verification/verus/w27_c20_steps/laws.rs",
+    "proof::laws::a_different_key_length_precludes_publication": "verification/verus/w27_c20_steps/laws.rs",
+    "proof::laws::registration_skips_the_drop_lookup": "verification/verus/w27_c20_steps/laws.rs",
+    "proof::laws::a_drop_is_consulted_at_the_selected_page_end": "verification/verus/w27_c20_steps/laws.rs",
+    "proof::laws::advertised_waits_are_monotone": "verification/verus/w27_c20_steps/laws.rs",
+    "proof::laws::replay_stops_at_the_batch_boundary": "verification/verus/w27_c20_steps/laws.rs",
+    "proof::laws::a_missing_or_bottom_column_cannot_contribute": "verification/verus/w27_c20_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c20_read_only_keeper_key": {
+      "defect": "Replaces the authenticated keeper key with zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "find": "    digest\n",
+          "replace": "    [0; 32]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "function": "keeper_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_read_only_keeper_node": {
+      "defect": "Reports the zero node for a nonzero keeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "find": "    id\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "function": "keeper_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_read_only_signing_bytes": {
+      "defect": "Erases the signed message.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "find": "    bytes\n",
+          "replace": "    &[]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "function": "signing_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_read_only_signing_request": {
+      "defect": "Signs an empty payload under the requested domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "find": "    (kind, signing_bytes(bytes))",
+          "replace": "    (kind, &[])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "function": "signing_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_read_only_head_key": {
+      "defect": "Clears the head object key.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "find": "    key\n",
+          "replace": "    \"\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "function": "head_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_read_only_head_read": {
+      "defect": "Forgets the requested head on an unconditional read.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "find": "    (port, head_key(key))",
+          "replace": "    (port, \"\")"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "function": "head_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_read_only_validator": {
+      "defect": "Drops the validator of a conditional head read.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "find": "Some(tag) => Some(tag)",
+          "replace": "Some(tag) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "function": "validator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_read_only_changed_read": {
+      "defect": "Makes every conditional head read unconditional.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "find": "    (head_key(key), validator(known))",
+          "replace": "    (head_key(key), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/read_only_step.rs",
+          "function": "changed_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_cold_erasure_archive_at": {
+      "defect": "Loses the latest table erase at archive selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "find": "=> Some((root, erase))",
+          "replace": "=> Some((root, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "function": "archive_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_cold_erasure_owed": {
+      "defect": "Schedules only current manifests.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "find": "    if lagging",
+          "replace": "    if !lagging"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_cold_erasure_same_length": {
+      "defect": "Rejects equal length manifest names.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "find": "    stored == requested",
+          "replace": "    stored != requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "function": "same_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_cold_erasure_key_matches": {
+      "defect": "Accepts a manifest name of the wrong length.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "find": "requested.len()) { return false; }",
+          "replace": "requested.len()) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "function": "key_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_cold_erasure_target": {
+      "defect": "Settles a different manifest.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "find": "    if named",
+          "replace": "    if !named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "function": "target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_cold_erasure_coverage": {
+      "defect": "Reverses the ledger interval for the selected predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "find": "    match target { Some(t) => Some((t, after, through))",
+          "replace": "    match target { Some(t) => Some((t, through, after))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "function": "coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_cold_erasure_successor": {
+      "defect": "Drops a settled predecessor before staging.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "find": "Some(evidence) => Some((summary, evidence))",
+          "replace": "Some(evidence) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_cold_erasure_staged": {
+      "defect": "Hides a successfully staged publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "find": "    match result { Ok(record) => Ok(Some(record))",
+          "replace": "    match result { Ok(record) => Ok(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
+          "function": "staged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_definitions_builtin": {
+      "defect": "Routes a registry table to the legal hold definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "find": "    if same_table",
+          "replace": "    if !same_table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "function": "builtin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_definitions_genesis": {
+      "defect": "Hides the built-in table at the initial version.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "find": "    registered(0, definition)",
+          "replace": "    registered(1, definition)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "function": "genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_definitions_registered": {
+      "defect": "Records a put as a drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "find": "    (at, Some(definition))",
+          "replace": "    (at, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "function": "registered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_definitions_removed": {
+      "defect": "Backdates a registration removal to genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "find": "    (at, None)",
+          "replace": "    (0, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "function": "removed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_definitions_position": {
+      "defect": "Discards an explicit batch position at a time tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "find": "    Some(at) => Position::Recorded(at),",
+          "replace": "    Some(at) => Position::ByTime,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_definitions_current": {
+      "defect": "Drops the selected definition even for a registration.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "find": "    entry.1.as_ref()",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "function": "current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_definitions_drop_lookup": {
+      "defect": "Looks for a drop at genesis instead of the page end.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "find": "None => Some(through)",
+          "replace": "None => Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "function": "drop_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_definitions_admit_absence": {
+      "defect": "Admits an unknown table while refusing a recorded drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "find": "    if known_drop",
+          "replace": "    if !known_drop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "function": "admit_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_capabilities_change_features": {
+      "defect": "Reverses the two change stream features.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "find": "    (progress, applied)\n",
+          "replace": "    (applied, progress)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "function": "change_features",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_capabilities_features": {
+      "defect": "Duplicates exact read in the progress slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "find": "[read, changes.0, changes.1]",
+          "replace": "[read, read, changes.1]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "function": "features",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_capabilities_page_limits": {
+      "defect": "Applies the change group limit to query rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "find": "    (rows, groups)\n",
+          "replace": "    (groups, rows)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "function": "page_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_capabilities_wait_fits": {
+      "defect": "Rejects the largest representable wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "find": "    ms <= u64::MAX as u128",
+          "replace": "    ms < u64::MAX as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "function": "wait_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_capabilities_wait_millis": {
+      "defect": "Resets an oversized wait to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "find": "else { u64::MAX }",
+          "replace": "else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "function": "wait_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_capabilities_key_bytes": {
+      "defect": "Reports a zero key length.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "find": "    bytes as u32\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "function": "key_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_capabilities_key_bounds": {
+      "defect": "Collapses the range of retry keys to its minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "find": "key_bytes(maximum)",
+          "replace": "key_bytes(minimum)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "function": "key_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_capabilities_row_deadlines": {
+      "defect": "Advertises an unsupported per-row deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "find": "    0\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
+          "function": "row_deadlines",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_sent_rows_include_column": {
+      "defect": "Includes a bottom column in row identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "find": "    present && !bottom",
+          "replace": "    present || !bottom"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "function": "include_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_sent_rows_pair": {
+      "defect": "Drops every paired value column.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "find": "(true, Some(c)) => Some((reader, c))",
+          "replace": "(true, Some(c)) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "function": "pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_sent_rows_row_at": {
+      "defect": "Reads one row beyond the batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "find": "if index < count",
+          "replace": "if index <= count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "function": "row_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_sent_rows_first_row": {
+      "defect": "Loses the first nonempty row of each batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "find": "row_at(0, count)",
+          "replace": "row_at(1, count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "function": "first_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_sent_rows_next_row": {
+      "defect": "Repeats a row instead of advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "find": "row_at(advance(row), count)",
+          "replace": "row_at(row, count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "function": "next_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_sent_rows_has_bytes": {
+      "defect": "Drops single-byte row encodings.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "find": "    length != 0",
+          "replace": "    length > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "function": "has_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_sent_rows_row_bytes": {
+      "defect": "Omits every nonempty row from the digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "find": "if has_bytes(bytes.len())",
+          "replace": "if !has_bytes(bytes.len())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "function": "row_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c20_sent_rows_advance": {
+      "defect": "Reuses the current row index.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "find": "    row + 1\n",
+          "replace": "    row\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

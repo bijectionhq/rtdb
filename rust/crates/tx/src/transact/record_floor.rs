@@ -3,6 +3,10 @@
 //! A record states each put with the name of its table and the raw bytes of its texts. The rest of a put counts for nothing
 //! here, so a sum of these numbers never refuses a record that the log would carry.
 
+#[path = "record_floor_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_floor_step;
+
 use arrow_array::{Array, GenericByteArray, RecordBatch, StructArray, cast::AsArray, types::ByteArrayType};
 use arrow_buffer::ArrowNativeType;
 use arrow_schema::DataType;
@@ -11,8 +15,7 @@ use rtdb_value::{byte_sum::ByteSum, id::TableRef};
 /// The fewest bytes that the puts of `page`, one for each struct in its column `doc`, take in a record.
 pub fn least_put_bytes(table: &TableRef, page: &RecordBatch) -> usize {
     let Some(documents) = page.column_by_name("doc").and_then(|column| column.as_struct_opt()) else { return 0 };
-    let rows = documents.len() - documents.null_count();
-    if rows == 0 { return 0; }
+    let Some(rows) = record_floor_step::put_rows(documents.len(), documents.null_count()) else { return 0 };
     let names = ByteSum::of(table.schema.len()).plus(table.table.len()).times(rows);
     let texts = documents.fields().iter().zip(documents.columns())
         .filter(|(field, _)| rtdb_columnar::documents::plain_scalar_field(field))
@@ -21,11 +24,11 @@ pub fn least_put_bytes(table: &TableRef, page: &RecordBatch) -> usize {
             DataType::Binary => stated(documents, column.as_binary::<i32>()),
             _ => 0,
         }));
-    names.with(texts).get().unwrap_or(usize::MAX)
+    record_floor_step::least(names.with(texts).get())
 }
 
 fn stated<T: ByteArrayType>(documents: &StructArray, texts: &GenericByteArray<T>) -> usize {
-    (0..texts.len()).filter(|&row| documents.is_valid(row) && texts.is_valid(row))
+    (0..texts.len()).filter(|&row| record_floor_step::states_text(documents.is_valid(row), texts.is_valid(row)))
         .map(|row| texts.value_length(row).as_usize()).sum()
 }
 

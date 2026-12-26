@@ -1,6 +1,9 @@
 //! Load hints and probe orders.
 #![allow(unsafe_code)]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod probe_step;
+
 /// Hint that the caller will soon read this element.
 #[inline]
 pub fn prefetch_read_l1<T>(_slot: &T) {
@@ -21,7 +24,7 @@ pub fn prefetch_read_l1<T>(_slot: &T) {
 /// Original positions in key order, grouping equal keys contiguously.
 #[allow(clippy::indexing_slicing, reason = "The order holds the positions of the keys.")]
 pub fn permutation<T: Ord>(keys: &[T]) -> Vec<usize> {
-    let mut order: Vec<_> = (0..keys.len()).collect();
+    let mut order = probe_step::positions(keys.len());
     order.sort_unstable_by_key(|&index| &keys[index]);
     order
 }
@@ -30,6 +33,16 @@ pub fn permutation<T: Ord>(keys: &[T]) -> Vec<usize> {
 mod tests {
     use crate::{intersects_iids, matching_iid_rows};
     use rtdb_value::id::Iid;
+
+    #[test]
+    fn a_permutation_names_each_position_once_in_key_order() {
+        assert!(super::permutation::<u8>(&[]).is_empty());
+        assert_eq!(super::permutation(&[30, 10, 20]), [1, 2, 0]);
+        let mut order = super::permutation(&[1, 0, 1, 0]);
+        order[..2].sort_unstable();
+        order[2..].sort_unstable();
+        assert_eq!(order, [1, 3, 0, 2]);
+    }
 
     #[test]
     fn sorted_leaf_merge_matches_scalar_with_gaps_and_multiple_versions() {

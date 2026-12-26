@@ -1,0 +1,222 @@
+{
+  "summary": "Pure decisions for windows of whole commits, the gauges of waiting erases and the pairing of members of one kind.",
+  "caller_sources": [
+    "rust/crates/host/src/metrics/pending_retirements.rs",
+    "rust/crates/typed/src/changes/whole.rs",
+    "rust/crates/value/src/order.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::whole_step::is_cut": "rust/crates/typed/src/changes/whole_step.rs",
+    "proof::whole_step::admits": "rust/crates/typed/src/changes/whole_step.rs",
+    "proof::whole_step::sheds": "rust/crates/typed/src/changes/whole_step.rs",
+    "proof::whole_step::covered": "rust/crates/typed/src/changes/whole_step.rs",
+    "proof::whole_step::last_shown": "rust/crates/typed/src/changes/whole_step.rs",
+    "proof::pending_retirements_step::pending_name": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+    "proof::pending_retirements_step::oldest_age_name": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+    "proof::pending_retirements_step::scrape_bytes": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+    "proof::matching::of_one_kind": "rust/crates/value/src/order/matching.rs",
+    "proof::matching::last_together": "rust/crates/value/src/order/matching.rs",
+    "proof::matching::paired": "rust/crates/value/src/order/matching.rs",
+    "proof::laws::a_shed_group_stays_out": "verification/verus/w27_c07_steps/laws.rs",
+    "proof::laws::an_admitted_group_is_not_cut": "verification/verus/w27_c07_steps/laws.rs",
+    "proof::laws::the_only_group_is_never_shed": "verification/verus/w27_c07_steps/laws.rs",
+    "proof::laws::a_page_ends_within_its_coverage": "verification/verus/w27_c07_steps/laws.rs",
+    "proof::laws::the_two_gauges_have_two_names": "verification/verus/w27_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c07_whole_is_cut": {
+      "defect": "A shorter coverage cuts the group at its own end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "find": "        Some(at) => at > through,\n",
+          "replace": "        Some(at) => at >= through,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "function": "is_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_whole_admits": {
+      "defect": "A later piece of a group that was shed starts the group again without its first pieces.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "find": "        Some(stop) => at < stop,\n",
+          "replace": "        Some(stop) => at <= stop,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_whole_sheds": {
+      "defect": "The byte target sheds the only group, so the reader never goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "find": "    would_truncate(before, limit) || (kept > 1 && bytes > target)\n",
+          "replace": "    would_truncate(before, limit) || bytes > target\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "function": "sheds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_whole_covered": {
+      "defect": "An opening ceiling counts as the coverage of a source.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "find": "    if contributed { Some(through) } else { None }\n",
+          "replace": "    Some(through)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_whole_last_shown": {
+      "defect": "A page tells its coverage for its last commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "find": "        Some(at) => at,\n        None => through,\n",
+          "replace": "        Some(_) => through,\n        None => through,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "function": "last_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_retirements_pending_name": {
+      "defect": "The count goes out under another name.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "find": "    \"rtdb_erase_retirement_pending\"\n",
+          "replace": "    \"rtdb_erase_retirement\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "function": "pending_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_retirements_oldest_age_name": {
+      "defect": "The alert on the oldest wait reads a series that no node exports.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "find": "    \"rtdb_erase_retirement_pending_oldest_age_seconds\"\n",
+          "replace": "    \"rtdb_erase_retirement_pending_oldest_age\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "function": "oldest_age_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_retirements_scrape_bytes": {
+      "defect": "A scrape reserves no memory for its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "find": "    1024\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "function": "scrape_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_matching_of_one_kind": {
+      "defect": "A list is of the kind of a shorter one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "    if many != right.count() { return false; }\n    let mut at = 0;",
+          "replace": "    if many != right.count() { return true; }\n    let mut at = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/matching.rs",
+          "function": "of_one_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_matching_last_together": {
+      "defect": "A member that only ties is taken, whatever its kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "            if said { return free; }",
+          "replace": "            return free;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/matching.rs",
+          "function": "last_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c07_matching_paired": {
+      "defect": "A set pairs off with a longer one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "    let many = left.count();\n    if many != right.count() { return false; }\n    // The places",
+          "replace": "    let many = left.count();\n    if many != right.count() { return true; }\n    // The places"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/matching.rs",
+          "function": "paired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

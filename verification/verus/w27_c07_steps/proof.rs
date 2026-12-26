@@ -1,0 +1,25 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/value/src/truth.rs"]
+pub mod truth;
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+pub mod scalar_order;
+#[path = "../../../rust/crates/value/src/tree.rs"]
+pub mod tree;
+#[path = "../../../rust/crates/value/src/order/matching.rs"]
+pub mod matching;
+
+#[path = "../../../rust/crates/typed/src/changes/delivery.rs"]
+pub mod delivery;
+pub mod changes { pub use crate::delivery; }
+#[path = "../../../rust/crates/typed/src/changes/whole_step.rs"]
+mod whole_step;
+
+#[path = "../../../rust/crates/host/src/metrics/pending_retirements_step.rs"]
+mod pending_retirements_step;
+
+mod laws;
+
+fn main() {}

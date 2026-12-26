@@ -5,9 +5,9 @@ use rtdb_erasure::PendingRetirements;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::error::Result;
 
-const PENDING: &str = "rtdb_erase_retirement_pending";
-/// `monitoring/rtdb-alerts.yml` names this series.
-const OLDEST_AGE_SECONDS: &str = "rtdb_erase_retirement_pending_oldest_age_seconds";
+#[path = "pending_retirements_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pending_retirements_step;
 
 struct PendingRetirementMetrics {
     pending: Arc<PendingRetirements>,
@@ -25,12 +25,12 @@ pub(crate) fn register_pending_retirements(
 
 impl CatalogMetrics for PendingRetirementMetrics {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
-        let reservation = self.memory.reserve(1024)?;
+        let reservation = self.memory.reserve(pending_retirements_step::scrape_bytes())?;
         let reading = self.pending.reading();
         let gauge = |name: &str, value: f64| CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: None, value };
         Ok(CatalogRows::new(vec![
-            gauge(PENDING, reading.databases as f64),
-            gauge(OLDEST_AGE_SECONDS, reading.oldest_age.as_secs_f64()),
+            gauge(pending_retirements_step::pending_name(), reading.databases as f64),
+            gauge(pending_retirements_step::oldest_age_name(), reading.oldest_age.as_secs_f64()),
         ], reservation))
     }
 }

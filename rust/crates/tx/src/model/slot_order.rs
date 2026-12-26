@@ -3,6 +3,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "slot_order_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod slot_order_step;
+
 use std::cmp::Ordering;
 
 use rtdb_value::{lex, retry_identity::same_slot};
@@ -17,7 +21,11 @@ use vstd::{
 
 impl PartialEq for TxKey {
     fn eq(&self, other: &Self) -> bool {
-        same_slot(self.key.as_bytes(), self.namespace, other.key.as_bytes(), other.namespace)
+        let comparable = slot_order_step::may_match(
+            self.namespace.is_some(), other.namespace.is_some(),
+            self.key.as_bytes().len(), other.key.as_bytes().len(),
+        );
+        comparable && same_slot(self.key.as_bytes(), self.namespace, other.key.as_bytes(), other.namespace)
     }
 }
 
@@ -32,10 +40,21 @@ impl PartialOrd for TxKey {
 impl Ord for TxKey {
     fn cmp(&self, other: &Self) -> Ordering {
         #[cfg(verus_keep_ghost)]
-        proof! { scope_injective(*self, *other); }
-        match lex::compare(scope(self), scope(other)) {
-            Ordering::Equal => lex::compare(self.key.as_bytes(), other.key.as_bytes()),
-            order => order,
+        proof! {
+            scope_injective(*self, *other);
+            if self.namespace is None || other.namespace is None {
+                lex::first_difference(namespace(*self), namespace(*other), 0);
+                lex::first_difference(namespace(*other), namespace(*self), 0);
+            }
+        }
+        let order = match slot_order_step::scope_order(self.namespace.is_some(), other.namespace.is_some()) {
+            Some(order) => order,
+            None => lex::compare(scope(self), scope(other)),
+        };
+        if slot_order_step::needs_word(order) {
+            lex::compare(self.key.as_bytes(), other.key.as_bytes())
+        } else {
+            order
         }
     }
 }
@@ -43,7 +62,7 @@ impl Ord for TxKey {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == namespace(*key)))]
 fn scope(key: &TxKey) -> &[u8] {
     match &key.namespace {
-        Some(named) => named,
+        Some(named) => slot_order_step::named_bytes(named),
         None => &[],
     }
 }

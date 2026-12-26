@@ -1,13 +1,14 @@
 //! Control's side of the cell's store admission: which RTDB builds may write, and from which generation the keepers
 //! hold every append to it.
 
+#[path = "store_admission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod store_admission_step;
+
 use rtdb_cell_records::records::{StoreAdmissionEdit, StoreAdmissionRecord};
 use rtdb_domain::revision::RevisionSet;
 
 use super::*;
-
-const WITNESS_WITHIN: Duration = Duration::from_secs(2);
-const MAX_WITNESS_POOLS: usize = 4;
 
 impl ControlPlane {
     /// The admission in force, `None` while every build may write.
@@ -22,7 +23,7 @@ impl ControlPlane {
         let (cell, records) = (self.desk.cell(), self.desk.records());
         let edit = records.set_store_admission(cell, expected, revisions).await?;
         let StoreAdmissionEdit::Recorded(record) = &edit else { return Ok(edit) };
-        if record.floor == record.generation {
+        if !store_admission_step::needs_round(record.floor, record.generation) {
             return Ok(edit);
         }
         // The round begins after the generation was recorded, so it bounds every observation of an older one.
@@ -31,7 +32,9 @@ impl ControlPlane {
             Err(error) => Err(error),
         };
         match settled {
-            Ok(Some(settled)) if settled.generation == record.generation => Ok(StoreAdmissionEdit::Recorded(settled)),
+            Ok(Some(settled)) if store_admission_step::same_edit(record.generation, settled.generation) => {
+                Ok(StoreAdmissionEdit::Recorded(settled))
+            }
             Ok(moved) => Ok(StoreAdmissionEdit::Conflict(moved)),
             Err(error) => {
                 tracing::warn!(code = %error.code.name, generation = record.generation, "The store admission's floor did not advance");
@@ -44,16 +47,16 @@ impl ControlPlane {
     /// floor that moves early lets a build write that the admission no longer lists. So it is widened to hold Control's own time.
     async fn keeper_witness(&self) -> Result<ForkTimeWitness> {
         let minimum = self.acquire_clock_policy().await?;
-        for pool in self.membership().receipt_probe_window(None, MAX_WITNESS_POOLS) {
-            let budget = &DispatchBudget::within(self.dialer.monotonic(), WITNESS_WITHIN);
+        for pool in self.membership().receipt_probe_window(None, store_admission_step::pool_limit()) {
+            let budget = &DispatchBudget::within(self.dialer.monotonic(), Duration::from_secs(store_admission_step::budget_seconds()));
             if let Some(Ok(answer)) = budget.run(self.dispatcher.read(&pool, LifecycleRead::ForkTime { minimum }, budget)).await
                 && let Ok(witness) = answer.fork_time_witness().and_then(|witness| self.believed(witness))
                 && witness.covers(minimum.into_inner())
             {
-                let behind = i64::try_from(minimum.into_inner().max_behind_us).unwrap_or(i64::MAX);
-                return Ok(witness.holding(rtdb_value::timestamp::Timestamp(self.wall.now().as_micros().saturating_add(behind))));
+                let until = store_admission_step::hold_until(self.wall.now().as_micros(), minimum.into_inner().max_behind_us);
+                return Ok(witness.holding(rtdb_value::timestamp::Timestamp(until)));
             }
         }
-        Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "No pool of the cell answered with keeper time"))
+        Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, store_admission_step::unwitnessed()))
     }
 }

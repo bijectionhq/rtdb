@@ -1,6 +1,11 @@
 //! One authenticated root for the whole family. A slot begins with a
 //! checkpoint and may carry one receipt at that generation, then consecutive
 //! turns. The root alone commits a prefix. A tail past it is never promoted.
+#[path = "journal_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod journal_step;
+use journal_step::{Kind, Slot};
+
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
@@ -8,6 +13,7 @@ use std::{
 
 use bincode::Options;
 use rtdb_crypto::symmetric::Aes256Siv;
+use rtdb_value::stated::Stated;
 use sha2::{Digest as _, Sha256};
 
 use super::{DOMAIN, Directory, Id, Locked, NAME, family_step, invalid, manifest::Image};
@@ -21,21 +27,13 @@ const FILE_LIMIT: u64 = FRAME_LIMIT as u64 + 8 + JOURNAL_LIMIT;
 const MARK_LIMIT: u64 = 1024;
 type Digest = [u8; 32];
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Slot { A, B }
-
 impl Slot {
-    fn other(self) -> Self { match self { Self::A => Self::B, Self::B => Self::A } }
-    fn name(self) -> &'static str { match self { Self::A => "family.a", Self::B => "family.b" } }
+    fn other(self) -> Self { journal_step::alternate_slot(self) }
+    fn name(self) -> &'static str { journal_step::slot_name(self) }
 }
 
-#[derive(Clone, Copy)]
-enum Kind { Checkpoint, Receipt, Turn }
-
 impl Kind {
-    fn label(self) -> &'static [u8] {
-        match self { Self::Checkpoint => b"checkpoint", Self::Receipt => b"receipt", Self::Turn => b"turn" }
-    }
+    fn label(self) -> &'static [u8] { journal_step::label(self).as_bytes() }
 }
 
 #[derive(Clone, Copy)]
@@ -53,7 +51,7 @@ struct Head {
 impl Head {
     fn encode(self, cipher: &mut Aes256Siv, scope: Id) -> io::Result<Vec<u8>> {
         let bytes = bincode::serialize(&(
-            self.slot == Slot::B, self.base, self.sequence, self.dated,
+            journal_step::slot_bit(self.slot), self.base, self.sequence, self.dated,
             self.checkpoint_bytes, self.committed, self.tail, self.image,
         )).map_err(io::Error::other)?;
         cipher.seal(&[DOMAIN, &scope, b"head"], &bytes).map_err(|_| invalid("cannot seal family marker"))
@@ -109,8 +107,13 @@ impl Frame {
         stream.read_exact(&mut size)?;
         let size = u64::from_le_bytes(size);
         require!(family_step::sealed_size(size, FRAME_LIMIT as u64), "invalid family frame length");
-        let mut bytes = vec![0; size as usize];
-        stream.read_exact(&mut bytes)?;
+        let mut arriving = Stated::new(size).arriving(FRAME_LIMIT)
+            .map_err(|_| invalid("invalid family frame length"))?;
+        let mut bytes = Vec::new();
+        while let Some(next) = arriving.step() {
+            bytes.resize(next.end, 0);
+            stream.read_exact(bytes.split_at_mut(next.start).1)?;
+        }
         let data = cipher.open(&[
             DOMAIN, &scope, self.slot.name().as_bytes(), self.kind.label(), &self.sequence.to_le_bytes(), &self.prior,
         ], &bytes).map_err(|_| invalid("family record authentication failed"))?;
@@ -212,14 +215,14 @@ impl Journal {
 
 
     pub(super) fn compact(&mut self) -> io::Result<()> {
-        if self.head.committed != self.head.checkpoint_bytes {
+        if journal_step::needs_compaction(self.head.committed, self.head.checkpoint_bytes) {
             self.head = checkpoint(&self.directory, &mut self.cipher, self.scope, self.head.slot.other(), self.head.sequence, &self.image)?;
         }
         Ok(())
     }
 
     pub(super) fn publish(&mut self, sequence: u64, image: Image, replace: bool) -> io::Result<()> {
-        require!(family_step::next_sequence(self.head.sequence) == Some(sequence), "nonconsecutive family publication");
+        require!(journal_step::accepts_turn(family_step::next_sequence(self.head.sequence), sequence), "nonconsecutive family publication");
         self.install(sequence, image, replace, Kind::Turn)
     }
 

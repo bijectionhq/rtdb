@@ -14,6 +14,10 @@ use rtdb_effects::actor::exclusive::ExclusiveLaw;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[path = "stepping_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stepping_step;
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -73,6 +77,34 @@ verus! {
         pub(super) open spec fn exports(self) -> bool { self is Exporting || self is Rolling || self is Publishing }
 
         pub(super) open spec fn closes(self) -> bool { self is Finishing || self is Closing }
+
+        pub(super) open spec fn stance(self) -> Posture<SteppingAct> {
+            match self {
+                Stepping::Exporting => Posture::Resting,
+                Stepping::Rolling => Posture::Acting(SteppingAct::Roll),
+                Stepping::Publishing => Posture::Acting(SteppingAct::Publish),
+                Stepping::Finishing => Posture::Acting(SteppingAct::FinishStep),
+                Stepping::Closing => Posture::Acting(SteppingAct::CloseRegistry),
+                Stepping::Ended => Posture::Ended,
+            }
+        }
+
+        /// While it exports, a close goes before a step, a step before the end of a publication, and that before the next one.
+        pub(super) open spec fn place(self, source: SteppingSource) -> Option<u8> {
+            if self is Exporting {
+                match source {
+                    SteppingSource::Close => Some(0u8),
+                    SteppingSource::Roll => Some(1u8),
+                    SteppingSource::Published => Some(2u8),
+                    SteppingSource::Due => Some(3u8),
+                    SteppingSource::Deadline => None,
+                }
+            } else if self.closes() && source is Deadline {
+                Some(0u8)
+            } else {
+                None
+            }
+        }
     }
 
     impl ExclusiveLaw for Stepping {
@@ -126,25 +158,11 @@ impl ExclusiveCore for Stepping {
     }
 
     fn posture(&self) -> Posture<SteppingAct> {
-        match self {
-            Self::Exporting => Posture::Resting,
-            Self::Rolling => Posture::Acting(SteppingAct::Roll),
-            Self::Publishing => Posture::Acting(SteppingAct::Publish),
-            Self::Finishing => Posture::Acting(SteppingAct::FinishStep),
-            Self::Closing => Posture::Acting(SteppingAct::CloseRegistry),
-            Self::Ended => Posture::Ended,
-        }
+        stepping_step::posture_of(*self)
     }
 
     fn rank(&self, source: SteppingSource) -> Option<u8> {
-        match (self, source) {
-            (Self::Exporting, SteppingSource::Close) => Some(0),
-            (Self::Exporting, SteppingSource::Roll) => Some(1),
-            (Self::Exporting, SteppingSource::Published) => Some(2),
-            (Self::Exporting, SteppingSource::Due) => Some(3),
-            (Self::Finishing | Self::Closing, SteppingSource::Deadline) => Some(0),
-            (_, _) => None,
-        }
+        stepping_step::place_of(*self, source)
     }
 }
 

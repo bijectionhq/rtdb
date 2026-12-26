@@ -1,0 +1,274 @@
+{
+  "summary": "Runs of a family delta, answers of an OTLP endpoint, enrollments of fences and labels that a batch takes away.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/local/family/delta.rs",
+    "rust/crates/fold-persisted/src/history/fences_enrolled.rs",
+    "rust/crates/host/src/otlp.rs",
+    "rust/crates/tx/src/transact/ended_labels.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::delta_step::common_prefix": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::common_suffix": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::has_anchor": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::next_block": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::end_before": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::copy_at": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::copy_length": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::stated_length": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::is_written": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::fits": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::is_literal": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::copy_span": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::delta_step::is_whole": "rust/crates/typed-memory/src/durable/local/family/delta_step.rs",
+    "proof::fences_enrolled_step::is_own": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
+    "proof::fences_enrolled_step::keeps_lineage": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
+    "proof::otlp_step::is_retried": "rust/crates/host/src/otlp_step.rs",
+    "proof::otlp_step::answer_of": "rust/crates/host/src/otlp_step.rs",
+    "proof::otlp_step::backoff_seconds": "rust/crates/host/src/otlp_step.rs",
+    "proof::otlp_step::wait_seconds": "rust/crates/host/src/otlp_step.rs",
+    "proof::otlp_step::is_last": "rust/crates/host/src/otlp_step.rs",
+    "proof::otlp_step::decode_room": "rust/crates/host/src/otlp_step.rs",
+    "proof::otlp_step::is_silent": "rust/crates/host/src/otlp_step.rs",
+    "proof::removed_label_step::has_columns": "rust/crates/tx/src/transact/removed_label_step.rs",
+    "proof::removed_label_step::generation_of": "rust/crates/tx/src/transact/removed_label_step.rs",
+    "proof::removed_label_step::takes_place": "rust/crates/tx/src/transact/removed_label_step.rs",
+    "proof::removed_label_step::gives_label": "rust/crates/tx/src/transact/removed_label_step.rs",
+    "proof::laws::an_image_is_rebuilt_from_its_shared_ends": "verification/verus/w27_c10_steps/laws.rs",
+    "proof::laws::a_match_is_a_copy_inside_the_predecessor": "verification/verus/w27_c10_steps/laws.rs",
+    "proof::laws::an_enrollment_has_one_incarnation": "verification/verus/w27_c10_steps/laws.rs",
+    "proof::laws::each_backoff_doubles": "verification/verus/w27_c10_steps/laws.rs",
+    "proof::laws::the_deadline_ends_a_delivery_before_its_last_attempt": "verification/verus/w27_c10_steps/laws.rs",
+    "proof::laws::an_erase_takes_place_only_with_a_label": "verification/verus/w27_c10_steps/laws.rs",
+    "proof::laws::a_slice_passes_over_an_earlier_table": "verification/verus/w27_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c10_fences_is_own": {
+      "defect": "Folds the enrollment of an earlier incarnation of the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
+          "find": "    same_database && named == marker\n}\n\n/// Whether a tag",
+          "replace": "    same_database\n}\n\n/// Whether a tag"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
+          "function": "is_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_fences_keeps_lineage": {
+      "defect": "Marks a tag that was never folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
+          "function": "keeps_lineage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_otlp_is_retried": {
+      "defect": "Gives up where a gateway timed out.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "find": "    code == 429 || code == 502 || code == 503 || code == 504\n}\n\n/// What a status",
+          "replace": "    code == 429 || code == 502 || code == 503\n}\n\n/// What a status"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "function": "is_retried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_otlp_answer_of": {
+      "defect": "Sends a payload again that the endpoint never takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "find": "{ Answered::Later } else { Answered::Refused }\n}\n\n#[",
+          "replace": "{ Answered::Later } else { Answered::Later }\n}\n\n#["
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "function": "answer_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_otlp_backoff_seconds": {
+      "defect": "Stops doubling the wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "find": "        3 => 8,\n",
+          "replace": "        3 => 4,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "function": "backoff_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_otlp_wait_seconds": {
+      "defect": "Ignores the wait that the endpoint states.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "find": "        Some(seconds) => seconds,\n        None => backoff_seconds",
+          "replace": "        Some(_) => backoff_seconds(attempt),\n        None => backoff_seconds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "function": "wait_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_otlp_is_last": {
+      "defect": "Waits once more after the last attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "find": "    attempt >= ATTEMPTS - 1\n",
+          "replace": "    attempt >= ATTEMPTS\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "function": "is_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_otlp_decode_room": {
+      "defect": "Reserves only the bytes of the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "find": "    limit * 32\n}",
+          "replace": "    limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "function": "decode_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_otlp_is_silent": {
+      "defect": "Takes an answer with a body for one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "find": "    length == 0\n",
+          "replace": "    length != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/otlp_step.rs",
+          "function": "is_silent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_labels_has_columns": {
+      "defect": "Reads the history only of a table that never had labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/removed_label_step.rs",
+          "find": "{ columns != 0 }",
+          "replace": "{ columns == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/removed_label_step.rs",
+          "function": "has_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_labels_generation_of": {
+      "defect": "Takes the versions of a dropped table for those of today.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/removed_label_step.rs",
+          "find": "        Some(generation) => generation,\n        None => 0,\n    }\n}\n\n/// Whether a version hides",
+          "replace": "        Some(_) => 0,\n        None => 0,\n    }\n}\n\n/// Whether a version hides"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/removed_label_step.rs",
+          "function": "generation_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_labels_takes_place": {
+      "defect": "Lets a version show through a newer one that has no label.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/removed_label_step.rs",
+          "find": "        Part::Covers | Part::Labels => true,\n        Part::Out => false,",
+          "replace": "        Part::Labels => true,\n        Part::Covers | Part::Out => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/removed_label_step.rs",
+          "function": "takes_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c10_labels_gives_label": {
+      "defect": "Names the label of a version that has none left.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/removed_label_step.rs",
+          "find": "        Part::Labels => true,\n        Part::Covers | Part::Out => false,",
+          "replace": "        Part::Covers | Part::Labels => true,\n        Part::Out => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/removed_label_step.rs",
+          "function": "gives_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

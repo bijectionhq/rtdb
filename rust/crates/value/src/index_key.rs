@@ -35,6 +35,9 @@ mod ranges;
 mod span;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value;
+#[path = "index_key_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod index_key_step;
 pub use bound::{prefix_range, successor};
 #[cfg(verus_keep_ghost)]
 pub use bound::{below_successor, extends, extension_is_not_before, successor_spec, within};
@@ -75,18 +78,16 @@ pub fn retained_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
 /// Decodes the first value that [`ordered_field`] wrote and returns the remaining key bytes. A NaN has the one word
 /// `u64::MAX` here, so a word of [`retained_field`] that keeps the bits of another NaN is refused.
 pub fn split_ordered_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
-    let (held, rest) = split_held(key)?;
-    Some((held.read(float_order::f64_from_written_key, utf8)?, rest))
+    index_key_step::first_value(split_held(key), |held| held.read(float_order::f64_from_written_key, utf8))
 }
 
 /// Decodes the first value that [`retained_field`] wrote. All bit patterns are values here, including
 /// the all-ones key that the ordered codec reserves for canonical NaN.
 pub fn split_retained_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
-    let (held, rest) = split_held(key)?;
-    Some((held.read(float_order::f64_from_retained, utf8)?, rest))
+    index_key_step::first_value(split_held(key), |held| held.read(float_order::f64_from_retained, utf8))
 }
 
-fn utf8(bytes: Vec<u8>) -> Option<String> { String::from_utf8(bytes).ok() }
+fn utf8(bytes: Vec<u8>) -> Option<String> { index_key_step::undamaged(String::from_utf8(bytes)) }
 
 #[cfg(test)]
 mod tests {

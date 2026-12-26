@@ -4,6 +4,10 @@
 //! whether the copies of a pool still belong to this move. The head can: `finish_move` takes the move off it in the write
 //! that ends the move, and no other move gets the same id.
 
+#[path = "selected_move_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selected_move_step;
+
 use rtdb_cell_records::records::MoveGuard;
 use rtdb_log::{DatabaseLog, log_error};
 use rtdb_store::register::{Db, Pool};
@@ -32,8 +36,9 @@ impl MoveHead for AdoptedHead<'_> {
     async fn selects(&self) -> Result<bool> {
         // No head is ever deleted, so one that is not found says nothing about the move.
         let head = self.log.head().await.map_err(log_error)?;
-        Ok(head.pool == self.log.db.pool
-            && self.log.move_control(&head).await.map_err(log_error)?.is_some_and(|(id, _)| id == self.id))
+        if head.pool != self.log.db.pool { return Ok(false); }
+        let control = self.log.move_control(&head).await.map_err(log_error)?;
+        Ok(selected_move_step::names_move(control.map(|(id, body)| (id.as_u128(), body)), self.id.as_u128()))
     }
 }
 

@@ -7,6 +7,9 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 #[path = "frame_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_step;
+#[path = "peer_protocol_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod peer_protocol_step;
 
 /// Maximum framed peer message size (64 KiB).
 pub const MAX_PEER_FRAME_BYTES: usize = 64 << 10;
@@ -37,7 +40,7 @@ impl<'a> PreparedFrame<'a> {
 
     pub async fn write(self, stream: &mut (impl AsyncWrite + Unpin)) -> Result<()> {
         let (high, low) = frame_step::protocol_header(self.protocol.len()).ok_or_else(frame_size)?;
-        stream.write_all(&self.length.to_be_bytes()).await.map_err(io_error)?;
+        stream.write_all(&peer_protocol_step::length_prefix(self.length)).await.map_err(io_error)?;
         stream.write_all(&[high, low]).await.map_err(io_error)?;
         stream.write_all(self.protocol.as_bytes()).await.map_err(io_error)?;
         stream.write_all(&self.body).await.map_err(io_error)?;
@@ -54,7 +57,7 @@ pub async fn read_frame<T: DeserializeOwned>(
 ) -> Result<T> {
     let mut len_buf = [0u8; 4];
     stream.read_exact(&mut len_buf).await.map_err(io_error)?;
-    let total = u32::from_be_bytes(len_buf);
+    let total = peer_protocol_step::stated_length(len_buf);
     if !frame_step::length_admitted(total, MAX_PEER_FRAME_BYTES) {
         return Err(malformed("Invalid peer frame length"));
     }

@@ -4,6 +4,11 @@
 //! ends before the next drop, and the page after it starts there. So no row is read under the definition of another table,
 //! and a feed goes on over a drop.
 
+#[path = "definitions_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod definitions_step;
+use definitions_step::Position;
+
 use std::collections::BTreeSet;
 
 use rtdb_format::event::{StoredOperation, schema_change_key};
@@ -42,9 +47,9 @@ pub async fn read_feed_definition(
         page_span::generation_end(start, at.0, definition.generation, end)
     });
     let defined = Registered::read(head, storage, table).await?.at(through).cloned();
-    if defined.is_none() {
-        let dropped = meta.definition_at_version(&name, Version(through)).map(|definition| definition.dropped);
-        if !page_span::known_without_definition(dropped) { return Err(unknown_table(table)); }
+    if let Some(at) = definitions_step::drop_lookup(defined.as_ref(), through) {
+        let dropped = meta.definition_at_version(&name, Version(at)).map(|definition| definition.dropped);
+        definitions_step::admit_absence(page_span::known_without_definition(dropped)).map_err(|()| unknown_table(table))?;
     }
     Ok(FeedDefinition { defined, through })
 }
@@ -104,7 +109,9 @@ impl Registered {
 
     async fn read(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<Self> {
         let builtin = legal_hold_definition();
-        if *table == builtin.table { return Ok(Self(vec![(0, Some(Defined::fresh(builtin)))])); }
+        if let Some(definition) = definitions_step::builtin(*table == builtin.table, builtin) {
+            return Ok(Self(vec![definitions_step::genesis(Defined::fresh(definition))]));
+        }
         let registry = cells::definitions();
         let iid = head.fold().snapshot().iids(&registry).of(&EntityId::Binary(cells::definition_id(table)));
         let mut budget = storage.read_budget()?;
@@ -113,21 +120,21 @@ impl Registered {
         ).await?;
         let mut definitions = Vec::new();
         for event in rows.point(&registry, iid)? {
-            let at = match recorded_position(event) {
-                Some(at) => at,
-                None => storage.batch_written_at(head, event.system_from).await?,
+            let at = match definitions_step::position(recorded_position(event)) {
+                Position::Recorded(at) => at,
+                Position::ByTime => storage.batch_written_at(head, event.system_from).await?,
             };
-            let defined = match &event.operation {
-                StoredOperation::Put(cells) => Some(cells::decode_definition(cells)?),
-                StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
+            let entry = match &event.operation {
+                StoredOperation::Put(cells) => definitions_step::registered(at, cells::decode_definition(cells)?),
+                StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => definitions_step::removed(at),
             };
-            definitions.push((at, defined));
+            definitions.push(entry);
         }
         Ok(Self(definitions))
     }
 
     /// The definition in force at `version`.
     fn at(&self, version: u64) -> Option<&Defined> {
-        self.0.get(page_span::definition_index(&self.0, version)?)?.1.as_ref()
+        definitions_step::current(self.0.get(page_span::definition_index(&self.0, version)?)?)
     }
 }

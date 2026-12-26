@@ -7,6 +7,8 @@ pub fn cursor_expired() -> tonic::Status {
     ))
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod capabilities_step;
 mod changes;
 pub mod client;
 pub mod query;
@@ -35,19 +37,20 @@ pub mod native_paths {
 
 /// The typed `rtdb.session.v1.Capabilities` of `rtdb.v1`: the features it serves and the limits it enforces.
 pub fn native_capabilities() -> Capabilities {
+    let changes = capabilities_step::change_features(
+        Feature::ChangesProgressOnly as i32, Feature::ChangesAppliedPositions as i32,
+    );
+    let (max_page_rows, max_change_groups) = capabilities_step::page_limits(MAX_PAGE_ROWS, MAX_CHANGE_GROUPS);
+    let (min_key_bytes, max_key_bytes) = capabilities_step::key_bounds(
+        crate::transact::MIN_KEY_BYTES, crate::transact::MAX_KEY_BYTES,
+    );
     Capabilities {
-        features: vec![
-            Feature::ExactRead as i32,
-            Feature::ChangesProgressOnly as i32,
-            Feature::ChangesAppliedPositions as i32,
-        ],
+        features: capabilities_step::features(Feature::ExactRead as i32, changes).into(),
         limits: Some(ServiceLimits {
-            max_page_rows: MAX_PAGE_ROWS,
-            max_change_groups: MAX_CHANGE_GROUPS,
-            max_wait_millis: u64::try_from(MAX_WAIT.as_millis()).unwrap_or(u64::MAX),
-            min_key_bytes: crate::transact::MIN_KEY_BYTES as u32,
-            max_key_bytes: crate::transact::MAX_KEY_BYTES as u32,
-            max_row_deadlines: 0,
+            max_page_rows, max_change_groups,
+            max_wait_millis: capabilities_step::wait_millis(MAX_WAIT.as_millis()),
+            min_key_bytes, max_key_bytes,
+            max_row_deadlines: capabilities_step::row_deadlines(),
         }),
     }
 }

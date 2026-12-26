@@ -12,6 +12,9 @@ use rtdb_value::{lapse::WitnessedLower, timestamp::Timestamp};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placing_step;
+
 /// What the register does with the record.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -58,10 +61,12 @@ pub(super) fn judge(
     pin: HistoryPinState, held: Option<HistoryPinState>, refused: bool, witnessed_lo: Option<WitnessedLower>,
 ) -> Placing {
     if let Some(arm) = pin.settling {
-        if matches!(arm.on, SettlesOn::Refusal) {
-            if refused { return Placing::Fenced(arm.request); }
-            if held.is_none() && pin.holds(witnessed_lo) && past_fence(arm, witnessed_lo) { return Placing::Settles(arm.request); }
-        }
+        let evidence = placing_step::evidence(
+            matches!(arm.on, SettlesOn::Refusal), refused, held.is_some(), pin.holds(witnessed_lo),
+        );
+        let refused = placing_step::known(&evidence);
+        if refused { return Placing::Fenced(arm.request); }
+        if placing_step::consult_witness(&evidence) && past_fence(arm, witnessed_lo) { return Placing::Settles(arm.request); }
     }
     if held.is_none() && !pin.holds(witnessed_lo) { return Placing::Nothing; }
     if pin.after.is_some() && !owns_hold(held, pin.settling) { return Placing::Nothing; }
@@ -88,8 +93,9 @@ pub(super) fn fenced_until(standing: Option<Timestamp>, until: Timestamp) -> Tim
     out == latest || (freed_by_refusal(*pin) && pin.armed_on(request@) && out == Some(pin.expires)),
 ))]
 pub(super) fn latest_freed(latest: Option<Timestamp>, pin: &HistoryPinState, request: &[u8; 32]) -> Option<Timestamp> {
-    match pin.settling {
-        Some(arm) => if arm.places_for(request) { Some(fenced_until(latest, pin.expires)) } else { latest },
-        None => latest,
-    }
+    let arm = match pin.settling {
+        Some(arm) => Some((matches!(arm.on, SettlesOn::Refusal), arm.names(request))),
+        None => None,
+    };
+    if placing_step::contributes(arm) { Some(fenced_until(latest, pin.expires)) } else { latest }
 }

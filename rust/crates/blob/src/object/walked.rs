@@ -47,7 +47,7 @@ impl<T, G> Walked<T, G> {
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<T: Default, G> Default for Walked<T, G> {
-    fn default() -> Self { Self::Whole(T::default()) }
+    fn default() -> Self { Self::new(T::default(), None) }
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]

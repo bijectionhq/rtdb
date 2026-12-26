@@ -6,6 +6,10 @@
 //! that a removal waits for: workers, merges, publication and planning. The measured rate only warns. Refusing writes stays with
 //! the configured rate, because a slow hour must not stop a database.
 
+#[path = "removal_pace_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod removal_pace_step;
+
 use std::{collections::BTreeMap, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
 use bijection_effects::Tick;
@@ -38,6 +42,31 @@ struct Pace {
     reported: Option<(RemovalState, Tick)>,
 }
 
+impl Pace {
+    fn observe(&mut self, hits: &UnitHits, now: Tick) {
+        if let Some(at) = removal_pace_step::timed_since(self.seen_at, !self.owed.is_empty()) {
+            self.spent = self.spent.saturating_add(now.saturating_duration_since(at));
+            let removed = self.owed.iter().map(|(file, bytes)| {
+                removal_pace_step::removed_bytes(*bytes, hits.get(file).is_some())
+            }).sum();
+            self.removed = removal_pace_step::accumulate(self.removed, removed);
+        }
+        self.owed = hits.iter().map(|(file, hit)| (*file, hit.bytes)).collect();
+        self.seen_at = Some(now);
+    }
+
+    fn sample_rate(&mut self, empty: bool) -> Option<u64> {
+        if removal_pace_step::sample(self.removed, SAMPLE_BYTES, !self.spent.is_zero(), self.spent >= SAMPLE_TIME) {
+            let micros = removal_pace_step::sample_micros(self.spent.as_micros());
+            self.rate = Some(measured_rate(self.removed, micros));
+            self.stalled = removal_pace_step::stalled(self.removed, SAMPLE_BYTES);
+            (self.removed, self.spent) = (0, Duration::ZERO);
+        }
+        (self.rate, self.stalled) = removal_pace_step::keep_rate(self.rate, self.stalled, empty);
+        self.rate
+    }
+}
+
 /// Active: the removal pace of each database that this process plans.
 #[derive(Default)]
 pub(super) struct RemovalPaces(Mutex<BTreeMap<Uuid, Pace>>);
@@ -49,25 +78,11 @@ impl RemovalPaces {
     /// once there is one.
     pub(super) fn note(&self, database: Uuid, hits: &UnitHits, now: Tick) -> Option<u64> {
         let mut paces = self.paces();
-        if hits.is_empty() && !paces.contains_key(&database) { return None; }
+        let empty = hits.is_empty();
+        if !removal_pace_step::track(empty, paces.contains_key(&database)) { return None; }
         let pace = paces.entry(database).or_default();
-        if let Some(seen_at) = pace.seen_at && !pace.owed.is_empty() {
-            pace.spent = pace.spent.saturating_add(now.saturating_duration_since(seen_at));
-            let removed: u64 = pace.owed.iter().filter(|(file, _)| hits.get(file).is_none()).map(|(_, bytes)| *bytes).sum();
-            pace.removed = pace.removed.saturating_add(removed);
-        }
-        pace.owed = hits.iter().map(|(file, hit)| (*file, hit.bytes)).collect();
-        pace.seen_at = Some(now);
-        if (pace.removed >= SAMPLE_BYTES && !pace.spent.is_zero()) || pace.spent >= SAMPLE_TIME {
-            // A sample of less than a microsecond counts as one.
-            let micros = u64::try_from(pace.spent.as_micros()).unwrap_or(u64::MAX).max(1);
-            pace.rate = Some(measured_rate(pace.removed, micros));
-            pace.stalled = pace.removed < SAMPLE_BYTES;
-            (pace.removed, pace.spent) = (0, Duration::ZERO);
-        }
-        // What held up a removal that is over says nothing of the next one.
-        if hits.is_empty() && pace.stalled { (pace.rate, pace.stalled) = (None, false); }
-        pace.rate
+        pace.observe(hits, now);
+        pace.sample_rate(empty)
     }
 
     /// Whether `state` is told now: when it begins, when it changes and at an interval while it lasts. `None` ends it.
@@ -78,7 +93,8 @@ impl RemovalPaces {
             return false;
         };
         let pace = paces.entry(database).or_default();
-        if pace.reported.is_some_and(|(told, at)| told == state && now < at.saturating_add(REPEAT)) { return false; }
+        let previous = pace.reported.map(|(told, at)| (told == state, now < at.saturating_add(REPEAT)));
+        if !removal_pace_step::report(previous) { return false; }
         pace.reported = Some((state, now));
         true
     }

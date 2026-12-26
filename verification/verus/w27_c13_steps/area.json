@@ -1,0 +1,896 @@
+{
+  "summary": "Native change charges, pool refusal redaction, fresh probe reuse, evaluator stack budgets, page key framing and node metric bounds.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes/page.rs",
+    "rust/crates/value/src/error/pool_need.rs",
+    "rust/crates/cell/src/fresh.rs",
+    "rust/crates/eval/src/lib.rs",
+    "rust/crates/keys/src/keyrings/page.rs",
+    "rust/crates/session/src/node_runtime/metrics.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::change_page_step::whole_entry": "rust/crates/typed/src/changes/change_page_step.rs",
+    "proof::change_page_step::add_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
+    "proof::change_page_step::table_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
+    "proof::change_page_step::address_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
+    "proof::change_page_step::envelope_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
+    "proof::change_page_step::base_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
+    "proof::change_page_step::retain_image": "rust/crates/typed/src/changes/change_page_step.rs",
+    "proof::change_page_step::finish_change": "rust/crates/typed/src/changes/change_page_step.rs",
+    "proof::pool_need_step::successful": "rust/crates/value/src/error/pool_need_step.rs",
+    "proof::pool_need_step::named": "rust/crates/value/src/error/pool_need_step.rs",
+    "proof::pool_need_step::context_entry": "rust/crates/value/src/error/pool_need_step.rs",
+    "proof::pool_need_step::decoded": "rust/crates/value/src/error/pool_need_step.rs",
+    "proof::pool_need_step::hide_database": "rust/crates/value/src/error/pool_need_step.rs",
+    "proof::pool_need_step::public_status": "rust/crates/value/src/error/pool_need_step.rs",
+    "proof::pool_need_step::redact": "rust/crates/value/src/error/pool_need_step.rs",
+    "proof::pool_need_step::redacted": "rust/crates/value/src/error/pool_need_step.rs",
+    "proof::fresh_step::initial_capacity": "rust/crates/cell/src/fresh_step.rs",
+    "proof::fresh_step::vacant": "rust/crates/cell/src/fresh_step.rs",
+    "proof::fresh_step::expired": "rust/crates/cell/src/fresh_step.rs",
+    "proof::fresh_step::live": "rust/crates/cell/src/fresh_step.rs",
+    "proof::fresh_step::upgraded": "rust/crates/cell/src/fresh_step.rs",
+    "proof::fresh_step::lookup": "rust/crates/cell/src/fresh_step.rs",
+    "proof::fresh_step::reuse": "rust/crates/cell/src/fresh_step.rs",
+    "proof::fresh_step::retained": "rust/crates/cell/src/fresh_step.rs",
+    "proof::walk_step::bound_row": "rust/crates/eval/src/walk_step.rs",
+    "proof::walk_step::kibibytes": "rust/crates/eval/src/walk_step.rs",
+    "proof::walk_step::mebibytes": "rust/crates/eval/src/walk_step.rs",
+    "proof::walk_step::red_zone_kib": "rust/crates/eval/src/walk_step.rs",
+    "proof::walk_step::segment_mib": "rust/crates/eval/src/walk_step.rs",
+    "proof::walk_step::red_zone_bytes": "rust/crates/eval/src/walk_step.rs",
+    "proof::walk_step::segment_bytes": "rust/crates/eval/src/walk_step.rs",
+    "proof::walk_step::walk_stack": "rust/crates/eval/src/walk_step.rs",
+    "proof::page_key_step::upper_half": "rust/crates/keys/src/keyrings/page_key_step.rs",
+    "proof::page_key_step::lower_half": "rust/crates/keys/src/keyrings/page_key_step.rs",
+    "proof::page_key_step::upper_byte": "rust/crates/keys/src/keyrings/page_key_step.rs",
+    "proof::page_key_step::lower_byte": "rust/crates/keys/src/keyrings/page_key_step.rs",
+    "proof::page_key_step::half_bytes": "rust/crates/keys/src/keyrings/page_key_step.rs",
+    "proof::page_key_step::word_bytes": "rust/crates/keys/src/keyrings/page_key_step.rs",
+    "proof::page_key_step::leaf_bytes": "rust/crates/keys/src/keyrings/page_key_step.rs",
+    "proof::page_key_step::page_info": "rust/crates/keys/src/keyrings/page_key_step.rs",
+    "proof::metrics_step::node_bytes": "rust/crates/session/src/node_runtime/metrics_step.rs",
+    "proof::metrics_step::base_reservation": "rust/crates/session/src/node_runtime/metrics_step.rs",
+    "proof::metrics_step::metric_bytes": "rust/crates/session/src/node_runtime/metrics_step.rs",
+    "proof::metrics_step::database_bytes": "rust/crates/session/src/node_runtime/metrics_step.rs",
+    "proof::metrics_step::reserve_database": "rust/crates/session/src/node_runtime/metrics_step.rs",
+    "proof::metrics_step::database_rows": "rust/crates/session/src/node_runtime/metrics_step.rs",
+    "proof::metrics_step::row_capacity": "rust/crates/session/src/node_runtime/metrics_step.rs",
+    "proof::metrics_step::finite_limit": "rust/crates/session/src/node_runtime/metrics_step.rs",
+    "proof::laws::payload_cannot_undo_a_saturated_charge": "verification/verus/w27_c13_steps/laws.rs",
+    "proof::laws::no_payload_leaves_the_image_charge": "verification/verus/w27_c13_steps/laws.rs",
+    "proof::laws::repeated_redaction_is_stable": "verification/verus/w27_c13_steps/laws.rs",
+    "proof::laws::decoded_needs_lose_only_the_database": "verification/verus/w27_c13_steps/laws.rs",
+    "proof::laws::a_present_slot_reuses_exactly_the_upgrade": "verification/verus/w27_c13_steps/laws.rs",
+    "proof::laws::neither_miss_shares_a_round": "verification/verus/w27_c13_steps/laws.rs",
+    "proof::laws::the_segment_covers_eight_red_zones": "verification/verus/w27_c13_steps/laws.rs",
+    "proof::laws::coordinates_recover_both_numbers": "verification/verus/w27_c13_steps/laws.rs",
+    "proof::laws::a_funded_snapshot_has_room_for_its_row_count": "verification/verus/w27_c13_steps/laws.rs",
+    "proof::laws::extending_a_snapshot_never_reduces_the_charge": "verification/verus/w27_c13_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c13_typed_whole_entry": {
+      "defect": "Drops a singleton whole group.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "find": "    if count > 0 { Some(None) } else { None }\n",
+          "replace": "    if count > 1 { Some(None) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "function": "whole_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_typed_add_bytes": {
+      "defect": "Undercounts a charge that exceeds addressable memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "find": "    if extra > usize::MAX - held { usize::MAX } else { held + extra }\n",
+          "replace": "    if extra > usize::MAX - held { held } else { held + extra }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "function": "add_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_typed_table_bytes": {
+      "defect": "Omits the schema from the table charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "find": "    add_bytes(schema, name)\n",
+          "replace": "    add_bytes(0, name)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "function": "table_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_typed_address_bytes": {
+      "defect": "Omits the place from a row address.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "find": "    add_bytes(add_bytes(table, place), id)\n",
+          "replace": "    add_bytes(table, id)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "function": "address_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_typed_envelope_bytes": {
+      "defect": "Shrinks the fixed envelope by eight bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "find": "    add_bytes(48, transition)\n",
+          "replace": "    add_bytes(40, transition)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "function": "envelope_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_typed_base_bytes": {
+      "defect": "Loses the address charge before counting images.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "find": "    add_bytes(envelope, address)\n",
+          "replace": "    add_bytes(envelope, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "function": "base_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_typed_retain_image": {
+      "defect": "Replaces the previous balance with another image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "find": "    add_bytes(bytes, image)\n",
+          "replace": "    add_bytes(image, image)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "function": "retain_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_typed_finish_change": {
+      "defect": "Discards retained images when the action carries a payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "find": "    match payload {\n        Some(size) => add_bytes(retained, size),\n        None => retained,\n    }\n",
+          "replace": "    match payload {\n        Some(size) => size,\n        None => retained,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "function": "finish_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_value_successful": {
+      "defect": "Discards every successfully converted value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "find": "    match result {\n        Ok(value) => Some(value),\n        Err(_) => None,\n    }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "function": "successful",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_value_named": {
+      "defect": "Drops the key and value from a present entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "find": "    match value {\n        Some(v) => Some((key, v)),\n        None => None,\n    }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_value_context_entry": {
+      "defect": "Suppresses the context update after serialization.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "find": "    named(key, successful(encoded))\n",
+          "replace": "    named(key, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "function": "context_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_value_decoded": {
+      "defect": "Loses a valid need read from context.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "find": "    match entry {\n        Some(result) => successful(result),\n        None => None,\n    }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "function": "decoded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_value_hide_database": {
+      "defect": "Reveals the private database identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "find": "    None\n",
+          "replace": "    _database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "function": "hide_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_value_public_status": {
+      "defect": "Loses a reported firing time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "find": "    (next, draining)\n",
+          "replace": "    (None, draining)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "function": "public_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_value_redact": {
+      "defect": "Inverts the draining bit during redaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "find": "    let (work, database, next, draining) = fields;\n    let status = public_status(next, draining);\n    (work, hide_database(database), status.0, status.1)\n",
+          "replace": "    let (work, database, next, draining) = fields;\n    let status = public_status(next, draining);\n    (work, hide_database(database), status.0, !status.1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "function": "redact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_value_redacted": {
+      "defect": "Forwards an unredacted need to a restricted caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "find": "    match need {\n        Some(fields) => Some(redact(fields)),\n        None => None,\n    }\n",
+          "replace": "    need\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "function": "redacted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_cell_initial_capacity": {
+      "defect": "Allocates space before any database has a reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "find": "    0\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "function": "initial_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_cell_vacant": {
+      "defect": "Reports an absent key as a dead reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "find": "    Slot::Vacant\n",
+          "replace": "    Slot::Expired\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "function": "vacant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_cell_expired": {
+      "defect": "Loses the distinction between an expired reference and a miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "find": "    Slot::Expired\n",
+          "replace": "    Slot::Vacant\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "function": "expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_cell_live": {
+      "defect": "Discards a probe with a live owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "find": "    Slot::Live(probe)\n",
+          "replace": "    Slot::Expired\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "function": "live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_cell_upgraded": {
+      "defect": "Mistakes an unsuccessful upgrade for a missing slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "find": "    match upgrade {\n        Some(probe) => live(probe),\n        None => expired(),\n    }\n",
+          "replace": "    match upgrade {\n        Some(probe) => live(probe),\n        None => vacant(),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "function": "upgraded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_cell_lookup": {
+      "defect": "Treats an unseen database as already probed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "find": "    match entry {\n        Some(upgrade) => upgraded(upgrade),\n        None => vacant(),\n    }\n",
+          "replace": "    match entry {\n        Some(upgrade) => upgraded(upgrade),\n        None => expired(),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_cell_reuse": {
+      "defect": "Starts a new round even on a live hit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "find": "    match slot {\n        Slot::Vacant | Slot::Expired => None,\n        Slot::Live(probe) => Some(probe),\n    }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "function": "reuse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_cell_retained": {
+      "defect": "Keeps dead weak references during the sweep.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "find": "    match slot {\n        Slot::Live(_) => true,\n        Slot::Vacant | Slot::Expired => false,\n    }\n",
+          "replace": "    match slot {\n        Slot::Live(_) | Slot::Expired => true,\n        Slot::Vacant => false,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/fresh_step.rs",
+          "function": "retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_eval_bound_row": {
+      "defect": "Drops the supplied values after a successful bind.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "find": "    match bound {\n        Ok(program) => Ok((program, row)),\n        Err(error) => Err(error),\n    }\n",
+          "replace": "    match bound {\n        Ok(program) => Ok((program, &[])),\n        Err(error) => Err(error),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "function": "bound_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_eval_kibibytes": {
+      "defect": "Uses decimal kilobytes for stack sizes.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "find": "    count * 1024\n",
+          "replace": "    count * 1000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "function": "kibibytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_eval_mebibytes": {
+      "defect": "Shortens each MiB by 24 KiB.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "find": "    kibibytes(count * 1024)\n",
+          "replace": "    kibibytes(count * 1000)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "function": "mebibytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_eval_red_zone_kib": {
+      "defect": "Halves the threshold for moving to a fresh stack.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "find": "    256\n",
+          "replace": "    128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "function": "red_zone_kib",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_eval_segment_mib": {
+      "defect": "Requests only one MiB of stack.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "find": "    2\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "function": "segment_mib",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_eval_red_zone_bytes": {
+      "defect": "Starts stack growth one KiB late.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "find": "    kibibytes(red_zone_kib())\n",
+          "replace": "    kibibytes(255)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "function": "red_zone_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_eval_segment_bytes": {
+      "defect": "Grows the segment by one extra MiB.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "find": "    mebibytes(segment_mib())\n",
+          "replace": "    mebibytes(3)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "function": "segment_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_eval_walk_stack": {
+      "defect": "Reverses the guard threshold and the stack allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "find": "    (red_zone_bytes(), segment_bytes())\n",
+          "replace": "    (segment_bytes(), red_zone_bytes())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/walk_step.rs",
+          "function": "walk_stack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_keys_upper_half": {
+      "defect": "Takes the low half for the leading half.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "find": "    (word / 65536) as u16\n",
+          "replace": "    (word % 65536) as u16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "function": "upper_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_keys_lower_half": {
+      "defect": "Repeats the high half.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "find": "    (word % 65536) as u16\n",
+          "replace": "    (word / 65536) as u16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "function": "lower_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_keys_upper_byte": {
+      "defect": "Emits the trailing byte first.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "find": "    (half / 256) as u8\n",
+          "replace": "    (half % 256) as u8\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "function": "upper_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_keys_lower_byte": {
+      "defect": "Repeats the leading byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "find": "    (half % 256) as u8\n",
+          "replace": "    (half / 256) as u8\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "function": "lower_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_keys_half_bytes": {
+      "defect": "Uses little-endian bytes within each half.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "find": "    [upper_byte(half), lower_byte(half)]\n",
+          "replace": "    [lower_byte(half), upper_byte(half)]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "function": "half_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_keys_word_bytes": {
+      "defect": "Reverses the two halves of a coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "find": "    let high = half_bytes(upper_half(word));\n    let low = half_bytes(lower_half(word));\n    [high[0], high[1], low[0], low[1]]\n",
+          "replace": "    let high = half_bytes(upper_half(word));\n    let low = half_bytes(lower_half(word));\n    [low[0], low[1], high[0], high[1]]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "function": "word_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_keys_leaf_bytes": {
+      "defect": "Uses the object number in both coordinates.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "find": "    (word_bytes(object), word_bytes(page))\n",
+          "replace": "    (word_bytes(object), word_bytes(object))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "function": "leaf_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_keys_page_info": {
+      "defect": "Places page bytes before object bytes in HKDF info.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "find": "    [object, page]\n",
+          "replace": "    [page, object]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/page_key_step.rs",
+          "function": "page_info",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_session_node_bytes": {
+      "defect": "Halves the node reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    512\n",
+          "replace": "    256\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "function": "node_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_session_base_reservation": {
+      "defect": "Halves the fixed catalog allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    8192\n",
+          "replace": "    4096\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "function": "base_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_session_metric_bytes": {
+      "defect": "Rejects an exact fit for a tagged metric.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    if name > usize::MAX - 1024 { None } else { Some(name + 1024) }\n",
+          "replace": "    if name >= usize::MAX - 1024 { None } else { Some(name + 1024) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "function": "metric_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_session_database_bytes": {
+      "defect": "Reserves space for only two database metrics.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    match metric_bytes(name) {\n        Some(size) => if size > usize::MAX / 3 { None } else { Some(size * 3) },\n        None => None,\n    }\n",
+          "replace": "    match metric_bytes(name) {\n        Some(size) => if size > usize::MAX / 3 { None } else { Some(size * 2) },\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "function": "database_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_session_reserve_database": {
+      "defect": "Drops all earlier reservations.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    match database_bytes(name) {\n        Some(cost) => if bytes > usize::MAX - cost { None } else { Some(bytes + cost) },\n        None => None,\n    }\n",
+          "replace": "    match database_bytes(name) {\n        Some(cost) => if bytes > usize::MAX - cost { None } else { Some(cost) },\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "function": "reserve_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_session_database_rows": {
+      "defect": "Allocates one fewer row per database.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    if count > usize::MAX / 4 { None } else { Some(count * 4) }\n",
+          "replace": "    if count > usize::MAX / 4 { None } else { Some(count * 3) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "function": "database_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_session_row_capacity": {
+      "defect": "Leaves one fixed row out of the capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    match database_rows(count) {\n        Some(rows) => if rows > usize::MAX - 9 { None } else { Some(9 + rows) },\n        None => None,\n    }\n",
+          "replace": "    match database_rows(count) {\n        Some(rows) => if rows > usize::MAX - 9 { None } else { Some(8 + rows) },\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "function": "row_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c13_session_finite_limit": {
+      "defect": "Reports the unbounded sentinel as a memory limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "find": "    if limit < usize::MAX { Some(limit) } else { None }\n",
+          "replace": "    Some(limit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/metrics_step.rs",
+          "function": "finite_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

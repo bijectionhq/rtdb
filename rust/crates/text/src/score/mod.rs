@@ -10,6 +10,9 @@ mod operand_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tally_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod document_step;
+
 use std::collections::BTreeMap;
 
 use crate::query::Query;
@@ -88,13 +91,22 @@ impl Scorer {
     }
 
     fn score_document(&self, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
-        match &self.query.expanded_idfs {
-            Some(terms) => self.score_patterns(terms, visit),
-            None => match tally_step::inline_width(self.query().terms().len()) {
-                Some(width) => self.score_inline(width, visit),
-                None => self.score_exact(visit),
-            },
+        use document_step::Plan;
+        match document_step::plan(self.query.expanded_idfs.as_ref(), self.query().terms().len()) {
+            Plan::Patterns(terms) => self.score_patterns(terms, visit),
+            Plan::Single => self.score_single(visit),
+            Plan::Inline(width) => self.score_inline(width, visit),
+            Plan::Vector => self.score_exact(visit),
         }
+    }
+
+    fn score_single(&self, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
+        let query = self.query();
+        let mut count = 0;
+        let length = stored_length(visit(&mut |token| {
+            count = document_step::single_count(count, query.exact_operand(token));
+        }));
+        self.score(&document_step::single_frequencies(count), length)
     }
 
     /// Small exact queries need only a stack buffer. Scoring sees precisely the query's slots.
@@ -104,7 +116,7 @@ impl Scorer {
         let length = stored_length(visit(&mut |token| {
             tally_step::tally(&mut counts, width, query.exact_operand(token));
         }));
-        self.score(tally_step::frequencies(&counts, width), length)
+        self.score(document_step::active_counts(&counts, width), length)
     }
 
     fn score_patterns(&self, terms: &BTreeMap<String, f64>, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
@@ -145,6 +157,9 @@ mod tests {
             score_step::exact_count(&mut frequencies, Some(1));
             assert_eq!(frequencies, [3, u32::MAX, 7]);
         }
+        assert_eq!(document_step::single_count(u32::MAX, Some(0)), u32::MAX);
+        assert_eq!(document_step::single_count(3, None), 3);
+        assert_eq!(document_step::single_count(3, Some(0)), 4);
         assert_eq!(score_step::increment(u32::MAX), u32::MAX);
         assert_eq!(score_step::first_match(false), None);
     }

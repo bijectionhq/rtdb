@@ -3,6 +3,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "family_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_step;
+
 use rtdb_value::tree::Node;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::tree::{Shape, Tree};
@@ -34,7 +38,11 @@ pub(crate) open spec fn entry_part_spec(index: usize) -> Option<EntryPart> {
     out is Some <==> index < 2,
 ))]
 pub(crate) fn entry_part(index: usize) -> Option<EntryPart> {
-    match index {
+    let slot = match family_step::entry_slot(index) {
+        Some(slot) => slot,
+        None => return None,
+    };
+    match slot {
         0 => Some(EntryPart::Key),
         1 => Some(EntryPart::Value),
         _ => None,
@@ -84,6 +92,7 @@ impl<'a, T> Shape for Family<'a, T> {
     ensures out == child_count_spec(first as nat, end as nat),
 ))]
 fn child_count(first: usize, end: usize) -> usize {
+    if let Some(count) = family_step::direct_count(first, end) { return count; }
     if first < end { end - first } else { 0 }
 }
 
@@ -94,6 +103,7 @@ fn child_count(first: usize, end: usize) -> usize {
         first <= out,
 ))]
 fn child_position(first: usize, index: usize) -> usize {
+    if let Some(position) = family_step::direct_position(first, index) { return position; }
     first + index
 }
 

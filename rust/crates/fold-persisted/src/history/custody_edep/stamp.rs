@@ -5,6 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "stamp_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stamp_step;
+
 use rtdb_value::coord::Version;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -59,7 +63,12 @@ pub open spec fn covers(entries: Seq<(Version, u64)>, through: u64, stamp: u64) 
 pub(super) fn enters(line: &ValueLine<u64>, at: Version, stamp: u64) -> Result<bool, Refused> {
     #[cfg(verus_keep_ghost)]
     proof! { entered(line.view(), (at, stamp), at.0); }
-    match line.rise(at, stamp) {
+    use stamp_step::Rise;
+    let tip = match line.last() {
+        Some(entry) => Some((entry.0.0, entry.1)),
+        None => None,
+    };
+    match stamp_step::classify(tip, at.0, stamp) {
         Rise::Higher => Ok(true),
         Rise::Held => Ok(false),
         Rise::Twice => Err(Refused::Twice),

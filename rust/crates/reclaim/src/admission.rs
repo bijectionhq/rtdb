@@ -2,9 +2,14 @@
 //!
 //! Each is made here by the decision it stands for, names its database, and is neither `Clone` nor `Copy`.
 
+#[path = "admission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
+
 use uuid::Uuid;
 
-use crate::kernel_step::{Disposal, OwedFacts, OwedStep, owed_step};
+use admission_step::Pending;
+use crate::kernel_step::{Disposal, OwedFacts};
 
 /// Authority to record that one dropped database is destroyed with an uncovered range. Only [`crate::disposal_verdict`]
 /// gives one out.
@@ -25,10 +30,7 @@ pub struct UnreadAdmission { database: Uuid }
 impl UnreadAdmission {
     /// The one constructor. It admits exactly the step that asks for the record, and otherwise answers that step.
     pub(crate) fn decide<H, S>(database: Uuid, step: Disposal<H, S>) -> Result<Self, Disposal<H, S>> {
-        match step {
-            Disposal::RecordUnread => Ok(Self { database }),
-            step => Err(step),
-        }
+        admission_step::admit_unread(database, step).map(|database| Self { database })
     }
 
     pub fn database(&self) -> Uuid { self.database }
@@ -64,9 +66,9 @@ pub enum OwedVerdict {
 
 /// Judges what the log of `database` still owes its relatives, before its masking mark closes.
 pub fn owed_verdict(database: Uuid, facts: &OwedFacts) -> OwedVerdict {
-    match owed_step(facts) {
-        OwedStep::Close => OwedVerdict::Close(MarkCloseAdmission { database }),
-        OwedStep::Record => OwedVerdict::Record,
-        OwedStep::Wait => OwedVerdict::Wait,
+    match admission_step::judge(database, facts) {
+        Ok(database) => OwedVerdict::Close(MarkCloseAdmission { database }),
+        Err(Pending::Record) => OwedVerdict::Record,
+        Err(Pending::Wait) => OwedVerdict::Wait,
     }
 }

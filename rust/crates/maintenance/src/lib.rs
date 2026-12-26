@@ -4,6 +4,9 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod maintenance_step;
+
 pub(crate) mod allocation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carry_step;
@@ -61,12 +64,20 @@ impl SnapshotSource for rtdb_fold_persisted::PartitionState {
     fn snapshot(&self) -> std::sync::Arc<rtdb_fold_persisted::PartitionValue> { self.value() }
 }
 
-/// Reading a stored file within the memory budget, as compaction reads its inputs.
+use rtdb_unit_store::errors::{INVALID_STATE, MAINTENANCE_CLOSED};
+use rtdb_value::error::{Anomaly, Code};
 
-fn invalid(message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(rtdb_unit_store::errors::INVALID_STATE, message.to_string())
+fn anomaly(notice: maintenance_step::Notice<Code, String>) -> Anomaly {
+    match notice {
+        maintenance_step::Notice::Invalid(code, detail) => Anomaly::from_code(code, detail),
+        maintenance_step::Notice::Closed(code) => Anomaly::from_code(code, "Maintenance scope ended"),
+    }
 }
 
-fn closed() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(rtdb_unit_store::errors::MAINTENANCE_CLOSED, "Maintenance scope ended")
+fn invalid(message: impl std::fmt::Display) -> Anomaly {
+    anomaly(maintenance_step::invalid_report(message.to_string(), INVALID_STATE, MAINTENANCE_CLOSED))
+}
+
+fn closed() -> Anomaly {
+    anomaly(maintenance_step::closed_report(INVALID_STATE, MAINTENANCE_CLOSED))
 }

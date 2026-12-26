@@ -1,0 +1,335 @@
+{
+  "summary": "Pure decisions for the length of a peer frame, the encoding of a location, the totals of an accept loop and the centre of mass of a geometry.",
+  "caller_sources": [
+    "rust/crates/cell-membership/src/peer_protocol.rs",
+    "rust/crates/value/src/spatial_geometry.rs",
+    "rust/crates/host/src/metrics/accept.rs",
+    "rust/crates/geometry/src/centroid.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::peer_protocol_step::length_prefix": "rust/crates/cell-membership/src/peer_protocol_step.rs",
+    "proof::peer_protocol_step::stated_length": "rust/crates/cell-membership/src/peer_protocol_step.rs",
+    "proof::spatial_geometry_step::layout": "rust/crates/value/src/spatial_geometry_step.rs",
+    "proof::spatial_geometry_step::tag": "rust/crates/value/src/spatial_geometry_step.rs",
+    "proof::spatial_geometry_step::is_accuracy": "rust/crates/value/src/spatial_geometry_step.rs",
+    "proof::spatial_geometry_step::encoded_bytes": "rust/crates/value/src/spatial_geometry_step.rs",
+    "proof::spatial_geometry_step::framed": "rust/crates/value/src/spatial_geometry_step.rs",
+    "proof::accept_step::total_at": "rust/crates/host/src/metrics/accept_step.rs",
+    "proof::centroid_step::higher": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::centroid_step::weighing": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::centroid_step::is_linear": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::centroid_step::returns_to_origin": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::centroid_step::meridian": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::centroid_step::cancels": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::centroid_step::visits": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::centroid_step::held_bytes": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::centroid_step::sort_work": "rust/crates/geometry/src/centroid_step.rs",
+    "proof::laws::a_length_is_stated_in_one_way": "verification/verus/w27_c04_steps/laws.rs",
+    "proof::laws::a_tag_names_one_layout": "verification/verus/w27_c04_steps/laws.rs",
+    "proof::laws::an_encoding_begins_with_its_tag": "verification/verus/w27_c04_steps/laws.rs",
+    "proof::laws::no_accuracy_is_below_zero": "verification/verus/w27_c04_steps/laws.rs",
+    "proof::laws::no_two_totals_share_a_place": "verification/verus/w27_c04_steps/laws.rs",
+    "proof::laws::every_total_is_listed": "verification/verus/w27_c04_steps/laws.rs",
+    "proof::laws::a_rank_names_one_support": "verification/verus/w27_c04_steps/laws.rs",
+    "proof::laws::no_two_weighings_agree": "verification/verus/w27_c04_steps/laws.rs",
+    "proof::laws::more_work_is_charged_no_less": "verification/verus/w27_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c04_peer_length_prefix": {
+      "defect": "States the two high bytes of a length in the wrong order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/peer_protocol_step.rs",
+          "find": "[(high / 256) as u8, (high % 256) as u8, ",
+          "replace": "[(high % 256) as u8, (high / 256) as u8, "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/peer_protocol_step.rs",
+          "function": "length_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_peer_stated_length": {
+      "defect": "Leaves out the high half of the length that a peer states.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/peer_protocol_step.rs",
+          "find": "    high * 65536 + low\n",
+          "replace": "    low\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/peer_protocol_step.rs",
+          "function": "stated_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_spatial_layout": {
+      "defect": "Reads a point without an accuracy as a geometry.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "find": "        1 => Some(Layout::Position),\n",
+          "replace": "        1 => Some(Layout::Geometry),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "function": "layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_spatial_tag": {
+      "defect": "Writes a measured point under the tag of a point without an accuracy.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "find": "fn tag(layout: Layout) -> u8 {\n    match layout {\n        Layout::Geometry => 0,\n        Layout::Position => 1,\n        Layout::Measured => 2,\n",
+          "replace": "fn tag(layout: Layout) -> u8 {\n    match layout {\n        Layout::Geometry => 0,\n        Layout::Position => 1,\n        Layout::Measured => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "function": "tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_spatial_is_accuracy": {
+      "defect": "Takes infinity for an accuracy.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "find": "    bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000\n",
+          "replace": "    bits <= 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "function": "is_accuracy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_spatial_encoded_bytes": {
+      "defect": "Makes no room for the tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "find": "{ usize::MAX } else { 1 + accuracy + payload }\n}",
+          "replace": "{ usize::MAX } else { accuracy + payload }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "function": "encoded_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_spatial_framed": {
+      "defect": "Leaves out the accuracy of a measured point.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "find": "    out.extend_from_slice(accuracy);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/spatial_geometry_step.rs",
+          "function": "framed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_accept_total_at": {
+      "defect": "Lists the handshake failures twice and the mismatches of a protocol never.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/accept_step.rs",
+          "find": "4 => Some(Total::AlpnMismatches),",
+          "replace": "4 => Some(Total::HandshakeFailures),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/accept_step.rs",
+          "function": "total_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_centroid_higher": {
+      "defect": "Lets a line hide the area beside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "find": "        (Some(Support::Lines), _) => other,\n",
+          "replace": "        (Some(Support::Lines), _) => one,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "function": "higher",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_centroid_weighing": {
+      "defect": "Weighs a line on the plane as an arc.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "find": "{ Weighing::Arc } else { Weighing::Segment }",
+          "replace": "{ Weighing::Arc } else { Weighing::Arc }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "function": "weighing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_centroid_is_linear": {
+      "defect": "Takes the edges of an area on the plane for lines.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "find": "Weighing::Arc | Weighing::Segment)\n",
+          "replace": "Weighing::Arc | Weighing::Triangle)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "function": "is_linear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_centroid_returns_to_origin": {
+      "defect": "Moves the moment back where there is no mass.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "find": "        Weighing::Segment | Weighing::Triangle => !massless,\n",
+          "replace": "        Weighing::Segment | Weighing::Triangle => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "function": "returns_to_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_centroid_meridian": {
+      "defect": "Leaves a point its longitude at the antimeridian.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "find": "        Meridian::West\n    } else {",
+          "replace": "        Meridian::Own\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "function": "meridian",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_centroid_cancels": {
+      "defect": "Names a direction for a moment that is nothing beside its mass.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "find": "    !finite || negligible\n",
+          "replace": "    !finite\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "function": "cancels",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_centroid_visits": {
+      "defect": "Charges nothing for a geometry that is too large to count.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "find": "{ usize::MAX } else { components + positions }",
+          "replace": "{ 0 } else { components + positions }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "function": "visits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_centroid_held_bytes": {
+      "defect": "Charges nothing for positions that are too many to hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "find": "        Some(bytes) => bytes,\n        None => usize::MAX,\n",
+          "replace": "        Some(bytes) => bytes,\n        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "function": "held_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c04_centroid_sort_work": {
+      "defect": "Charges the comparisons and not the points.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "find": "{ usize::MAX } else { compared + points },",
+          "replace": "{ usize::MAX } else { compared },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/centroid_step.rs",
+          "function": "sort_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

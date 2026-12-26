@@ -1,0 +1,462 @@
+{
+  "summary": "Pure decisions of the process supervisor, the walk of a range proof, the expiry of a held answer, the tables of a projected birth and the fence of a decided record.",
+  "caller_sources": [
+    "rust/crates/history/src/merkle.rs",
+    "rust/crates/host/src/driver.rs",
+    "rust/crates/typed/src/witness_expiry.rs",
+    "rust/crates/writer/src/pipeline/fork/projection.rs",
+    "rust/crates/writer/src/speculation/candidate.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::supervision_step::is_running": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision_step::awaits_addresses": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision_step::is_over": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision_step::order_of": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision_step::hears": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision_step::place_of": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision_step::act_of": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision_step::posture_of": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::opening::opening_step::is_before": "rust/crates/history/src/merkle/opening_step.rs",
+    "proof::opening::opening_step::is_leaf": "rust/crates/history/src/merkle/opening_step.rs",
+    "proof::opening::opening_step::next_unused": "rust/crates/history/src/merkle/opening_step.rs",
+    "proof::opening::opens": "rust/crates/history/src/merkle/opening.rs",
+    "proof::opening::rebuild": "rust/crates/history/src/merkle/opening.rs",
+    "proof::witness_expiry_step::is_held": "rust/crates/typed/src/witness_expiry_step.rs",
+    "proof::witness_expiry_step::valid_slice": "rust/crates/typed/src/witness_expiry_step.rs",
+    "proof::witness_expiry_step::ending": "rust/crates/typed/src/witness_expiry_step.rs",
+    "proof::projection_step::is_omitted": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+    "proof::projection_step::is_empty": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+    "proof::projection_step::held_rows": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+    "proof::projection_step::section_generation": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+    "proof::candidate_step::decided": "rust/crates/writer/src/speculation/candidate_step.rs",
+    "proof::candidate_step::parted": "rust/crates/writer/src/speculation/candidate_step.rs",
+    "proof::candidate_step::rewritten": "rust/crates/writer/src/speculation/candidate_step.rs",
+    "proof::candidate_step::sealed": "rust/crates/writer/src/speculation/candidate_step.rs",
+    "proof::candidate_step::fence_of": "rust/crates/writer/src/speculation/candidate_step.rs",
+    "proof::laws::no_two_sources_share_a_place": "verification/verus/w27_c01_steps/laws.rs",
+    "proof::laws::an_act_hears_nothing": "verification/verus/w27_c01_steps/laws.rs",
+    "proof::laws::a_running_process_can_be_stopped": "verification/verus/w27_c01_steps/laws.rs",
+    "proof::laws::a_stopping_process_stays_deaf": "verification/verus/w27_c01_steps/laws.rs",
+    "proof::laws::a_rewritten_record_keeps_its_fence": "verification/verus/w27_c01_steps/laws.rs",
+    "proof::laws::a_row_that_ended_at_the_read_is_not_held": "verification/verus/w27_c01_steps/laws.rs",
+    "proof::laws::an_earlier_read_holds_no_less": "verification/verus/w27_c01_steps/laws.rs",
+    "proof::laws::an_open_end_is_the_last": "verification/verus/w27_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c01_supervision_is_running": {
+      "defect": "Says of a process that runs that it does not.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "find": "Supervising::Starting | Supervising::Serving => true,",
+          "replace": "Supervising::Starting | Supervising::Serving => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "function": "is_running",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_supervision_awaits_addresses": {
+      "defect": "Never takes the addresses that let the process serve.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "find": "Supervising::Starting => true,",
+          "replace": "Supervising::Starting => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "function": "awaits_addresses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_supervision_is_over": {
+      "defect": "Lets a stopped process wait for more news.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "find": "Supervising::Stopped(_) => true,",
+          "replace": "Supervising::Stopped(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_supervision_order_of": {
+      "defect": "Gives the addresses the place of a command.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "find": "pub(super) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 0,",
+          "replace": "pub(super) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "function": "order_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_supervision_hears": {
+      "defect": "Waits for the addresses again once the process serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "find": "HostSource::Ready => awaits_addresses(state),",
+          "replace": "HostSource::Ready => is_running(state),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_supervision_place_of": {
+      "defect": "Listens to a source that the state does not hear.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "find": "    if hears(state, source) { Some(order_of(source)) } else { None }\n",
+          "replace": "    Some(order_of(source))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_supervision_act_of": {
+      "defect": "Stops the components of a process that has to drain first.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "find": "pub(super) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::Drain),",
+          "replace": "pub(super) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::StopComponents),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "function": "act_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_supervision_posture_of": {
+      "defect": "Lets a stopped process rest for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "find": "        None => if is_over(state) { Posture::Ended } else { Posture::Resting },\n",
+          "replace": "        None => Posture::Resting,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision_step.rs",
+          "function": "posture_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_opening_is_before": {
+      "defect": "Reads the subtree right before the run from the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "find": "    hi <= first\n",
+          "replace": "    hi < first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "function": "is_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_opening_is_leaf": {
+      "defect": "Takes a whole subtree for one leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "find": "    hi - lo == 1\n",
+          "replace": "    hi - lo >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "function": "is_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_opening_next_unused": {
+      "defect": "Reads one hash past the end of a proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "find": "    if used < held { Some(used) }",
+          "replace": "    if used <= held { Some(used) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "function": "next_unused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_opening_opens": {
+      "defect": "Opens an empty run.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "find": "    if n == 0 || n as u64 > size - first { return false; }",
+          "replace": "    if n as u64 > size - first { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_opening_rebuild": {
+      "defect": "Reads every leaf at the first place of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "find": "run[(lo - first) as usize]",
+          "replace": "run[0]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "function": "rebuild",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_projection_is_omitted": {
+      "defect": "Drops the receipts of a replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+          "find": "    holds_receipts && filtered\n",
+          "replace": "    holds_receipts\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+          "function": "is_omitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_projection_is_empty": {
+      "defect": "Puts no file for a table of one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+          "find": "    rows == 0\n",
+          "replace": "    rows <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_projection_held_rows": {
+      "defect": "Forgets the count that a file states.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+          "find": "        Some(rows) => rows,\n",
+          "replace": "        Some(_) => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+          "function": "held_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_projection_section_generation": {
+      "defect": "Derives the sections of a redefined table under its first generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+          "find": "        Some(generation) => generation,\n",
+          "replace": "        Some(_) => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
+          "function": "section_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_candidate_decided": {
+      "defect": "Forgets the fence that a record was decided under.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "find": "Fenced { record, settles_before: armed }",
+          "replace": "Fenced { record, settles_before: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_candidate_parted": {
+      "defect": "Loses the fence of a record that is taken out to be rewritten.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "find": "Fence { settles_before: fenced.settles_before })",
+          "replace": "Fence { settles_before: None })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "function": "parted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_candidate_rewritten": {
+      "defect": "Puts a rewritten record under no fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "find": "    Fenced { record, settles_before: fence.settles_before }\n",
+          "replace": "    Fenced { record, settles_before: None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "function": "rewritten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_candidate_sealed": {
+      "defect": "Seals a record without its fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "find": "    (frame, rewritten(record, fence))\n",
+          "replace": "    (frame, Fenced { record, settles_before: None })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_candidate_fence_of": {
+      "defect": "Says that a fenced record has no fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "find": "    fenced.settles_before\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/candidate_step.rs",
+          "function": "fence_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_law_a_stopping_process_stays_deaf": {
+      "defect": "Promises that a stopping process hears its sources.",
+      "mutate": [
+        {
+          "file": "verification/verus/w27_c01_steps/laws.rs",
+          "find": "    ensures !out,\n",
+          "replace": "    ensures out,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w27_c01_steps/laws.rs",
+          "function": "a_stopping_process_stays_deaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c01_law_a_rewritten_record_keeps_its_fence": {
+      "defect": "Hands back the first record after a rewrite.",
+      "mutate": [
+        {
+          "file": "verification/verus/w27_c01_steps/laws.rs",
+          "find": "    let (_, fence) = parted(decided(first, armed));\n    rewritten(second, fence)\n",
+          "replace": "    let (record, fence) = parted(decided(first, armed));\n    rewritten(record, fence)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w27_c01_steps/laws.rs",
+          "function": "a_rewritten_record_keeps_its_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

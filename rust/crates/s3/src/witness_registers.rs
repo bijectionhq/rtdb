@@ -7,6 +7,11 @@
 //! A failed condition is a definitive refusal. Every other write failure, including `ReplicatedWriteConflictException`
 //! from a concurrent write in another region, leaves the outcome unknown for the protocol to settle by reading.
 
+#[path = "witness_registers_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness_registers_step;
+use witness_registers_step as step;
+
 use std::{collections::HashMap, num::NonZeroU64};
 
 use async_trait::async_trait;
@@ -46,7 +51,7 @@ impl WitnessRegisters for DynamoWitnessRegisters {
     }
 
     async fn put(&self, key: &WitnessKey, expected: Option<NonZeroU64>, value: &[u8]) -> Result<Put> {
-        let next = expected.map_or(Some(NonZeroU64::MIN), |version| version.checked_add(1))
+        let next = step::next(expected.map(NonZeroU64::get)).and_then(NonZeroU64::new)
             .ok_or_else(|| Anomaly::from_code(crate::errors::WITNESS_ANSWER, "Witness version exhausted"))?;
         let request = acts::put_item(&self.client)
             .table_name(&self.table)
@@ -76,19 +81,25 @@ impl WitnessRegisters for DynamoWitnessRegisters {
     }
 }
 
+fn item_version(field: Option<&AttributeValue>) -> Option<NonZeroU64> {
+    let digits = field?.as_n().ok()?;
+    if !step::version_syntax(digits.as_bytes().first().copied(), digits.bytes().all(step::digit)) {
+        return None;
+    }
+    NonZeroU64::new(digits.parse().ok()?)
+}
+
 /// Decode one item the witness wrote: its own key, a positive decimal version and a binary value.
 fn decode_item(key: &str, item: &HashMap<String, AttributeValue>) -> Result<Stored> {
     let answer = |message: &'static str| Anomaly::from_code(crate::errors::WITNESS_ANSWER, message);
-    if item.len() != 3 || item.get(KEY).and_then(|stored| stored.as_s().ok()).map(String::as_str) != Some(key) {
+    let stored_key = item.get(KEY).and_then(|stored| stored.as_s().ok()).map(String::as_str);
+    if !step::shape(item.len(), stored_key == Some(key)) {
         return Err(answer("A witness item has another key or unknown attributes"));
     }
-    let version = item.get(VERSION).and_then(|stored| stored.as_n().ok())
-        .filter(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) && !digits.starts_with('0'))
-        .and_then(|digits| digits.parse::<u64>().ok())
-        .and_then(NonZeroU64::new)
+    let version = item_version(item.get(VERSION))
         .ok_or_else(|| answer("A witness item has no positive version"))?;
-    let value = item.get(VALUE).and_then(|stored| stored.as_b().ok())
-        .ok_or_else(|| answer("A witness item has no binary value"))?;
+    let value = step::binary(item.get(VALUE).and_then(|stored| stored.as_b().ok()))
+        .map_err(|()| answer("A witness item has no binary value"))?;
     Ok(Stored { version, value: value.as_ref().to_vec() })
 }
 

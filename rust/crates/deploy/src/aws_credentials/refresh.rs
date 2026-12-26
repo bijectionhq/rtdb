@@ -1,22 +1,23 @@
+#[path = "refresh_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refresh_step;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use bijection_effects::{WallClock, WallTime};
 use rtdb_value::error::{Kind, Result};
 use tokio::sync::Mutex;
 
-use super::life_step::{CredentialLifetime, reuses, stands_in};
+use super::life_step::{self, CredentialLifetime};
 
 impl From<Option<WallTime>> for CredentialLifetime {
     fn from(expiry: Option<WallTime>) -> Self {
-        match expiry {
-            Some(expiry) => Self::ExpiresAt(expiry.as_micros()),
-            None => Self::Unbounded,
-        }
+        refresh_step::lifetime(expiry.map(|end| end.as_micros()))
     }
 }
 
 /// `duration` in microseconds, for the instants of [`super::life_step`].
-pub(super) fn micros(duration: Duration) -> u64 { u64::try_from(duration.as_micros()).unwrap_or(u64::MAX) }
+pub(super) fn micros(duration: Duration) -> u64 { refresh_step::margin_micros(duration.as_micros()) }
 
 /// Monitor Object: caches a resolved cloud credential until `margin` before its expiry on the
 /// injected [`WallClock`], serializing concurrent refreshes under an async mutex (Pass L §3.5).
@@ -38,21 +39,23 @@ impl<C: Clone> Refreshing<C> {
     {
         let mut slot = self.cached.lock().await;
         if let Some((cred, lifetime)) = slot.as_ref()
-            && reuses(*lifetime, self.wall.now().as_micros(), micros(self.margin))
+            && let Some(hit) = refresh_step::cached(cred, *lifetime, self.wall.now().as_micros(), micros(self.margin))
         {
-            return Ok(cred.clone());
+            return Ok(hit.clone());
         }
         match fetch().await {
             Ok((cred, expiry)) => {
-                *slot = Some((cred.clone(), expiry));
+                *slot = refresh_step::replacement(cred.clone(), expiry);
                 Ok(cred)
             }
             Err(error) => {
                 if let Some((cred, lifetime)) = slot.as_ref()
-                    && stands_in(*lifetime, matches!(error.code.kind, Kind::Unavailable(_)), self.wall.now().as_micros())
+                    && let Some(backup) = refresh_step::fallback(
+                        cred, *lifetime, matches!(error.code.kind, Kind::Unavailable(_)), self.wall.now().as_micros(),
+                    )
                 {
                     tracing::warn!(code = %error.code.name, "Cloud credential refresh failed; using cached credential");
-                    return Ok(cred.clone());
+                    return Ok(backup.clone());
                 }
                 Err(error)
             }
@@ -69,6 +72,12 @@ mod tests {
 
     #[derive(Default)]
     struct Clock(AtomicI64);
+
+    #[test]
+    fn an_oversized_margin_never_wraps() {
+        assert_eq!(micros(Duration::from_micros(u64::MAX)), u64::MAX);
+        assert_eq!(micros(Duration::MAX), u64::MAX);
+    }
 
     impl WallClock for Clock {
         fn now(&self) -> WallTime {

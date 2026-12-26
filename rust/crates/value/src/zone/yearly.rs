@@ -17,6 +17,10 @@ use crate::calendar::{
 };
 use crate::{calendar::CivilDate, error::Result, tzdb::Rule};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod yearly_step;
+use yearly_step as step;
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -481,12 +485,7 @@ proof fn a_year_inside_the_calendar(day: int, year: int)
 ))]
 fn falls_in(rule: &Rule, year: i32) -> Result<i64> {
     let month = rule.month as u32;
-    let day = if rule.day < 0 {
-        let (end, back) = (CivilDate::month_length(year, month) + 1, (-(rule.day as i32)) as u32);
-        if back < end { end - back } else { 0 }
-    } else {
-        rule.day as u32
-    };
+    let day = step::month_day(rule.day, CivilDate::month_length(year, month));
     #[cfg(verus_keep_ghost)]
     proof! {
         if regular(*rule) && MIN_CALENDAR_YEAR < year < MAX_CALENDAR_YEAR {
@@ -500,18 +499,17 @@ fn falls_in(rule: &Rule, year: i32) -> Result<i64> {
     }
     let named = match CivilDate::from_ymd(year, month, day) { Ok(date) => date, Err(refusal) => return Err(refusal) };
     let on = named.iso_day_of_week();
-    let to_weekday = if rule.weekday == 0 {
+    let to_weekday = if step::is_dated(rule.weekday) {
         0
-    } else if rule.day < 0 {
-        // 259 is 37 weeks, so that nothing falls below zero.
-        -(((on + 259 - rule.weekday as u32) % 7) as i64)
+    } else if step::counts_from_end(rule.day) {
+        step::back_to_weekday(on, rule.weekday)
     } else {
         ((rule.weekday as u32 + 7 - on) % 7) as i64
     };
     let moved = named.plus_days(if rule.end_of_day { to_weekday + 1 } else { to_weekday });
     let date = match moved { Ok(date) => date, Err(refusal) => return Err(refusal) };
     let clock = match rule.definition { 0 => 0, 1 => rule.before, _ => rule.standard };
-    Ok(date.epoch_day() * 86_400 + rule.second as i64 - clock as i64)
+    Ok(step::instant_of(date.epoch_day(), rule.second, clock))
 }
 
 /// The offset in force at `second` in a zone with the offset `initial`, then the `listed` changes, then the `yearly` ones.
@@ -521,7 +519,7 @@ fn falls_in(rule: &Rule, year: i32) -> Result<i64> {
 ))]
 pub(super) fn offset_at(initial: i32, listed: &[(i64, i32)], yearly: &[Rule], second: i64) -> Result<i32> {
     let count = listed.len();
-    if count == 0 || yearly.len() == 0 || second <= listed[count - 1].0 {
+    if !step::goes_on(count, yearly.len()) || second <= listed[count - 1].0 {
         let found = offsets::in_force(listed, second);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -534,7 +532,7 @@ pub(super) fn offset_at(initial: i32, listed: &[(i64, i32)], yearly: &[Rule], se
                 }
             }
         }
-        return Ok(match found { Some(offset) => offset, None => initial });
+        return Ok(step::offset_or_initial(found, initial));
     }
     let lasting = listed[count - 1].1;
     #[cfg(verus_keep_ghost)]

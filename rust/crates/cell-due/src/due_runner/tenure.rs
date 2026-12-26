@@ -11,21 +11,17 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "tenure_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tenure_step;
+use tenure_step as step;
+use tenure_step::Repair;
+
 use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
 #[cfg(verus_keep_ghost)]
 use rtdb_effects::actor::exclusive::ExclusiveLaw;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// When the next page of the queue is read.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Repair<T> {
-    /// Nothing says that the queue holds more than the tenure knows.
-    Settled,
-    AtOnce,
-    At(T),
-}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -255,10 +251,10 @@ impl<T> Tenure<T> {
             (Phase::Splitting, TenureNews::Pressure) => Self { phase: Phase::Batch, sweeping: true, ..self },
 
             (Phase::Waiting, TenureNews::RepairDue) => {
-                if self.sweeping || matches!(self.repair, Repair::Settled) {
-                    Self { repair_first: true, ..self }
-                } else {
+                if step::pages_now(self.sweeping, &self.repair) {
                     Self { phase: Phase::Paging, repair_first: false, ..self }
+                } else {
+                    Self { repair_first: true, ..self }
                 }
             }
             (Phase::Waiting, TenureNews::ChildEnded | TenureNews::Missed) => self.relisting(),
@@ -293,23 +289,17 @@ impl<T> Tenure<T> {
                 }
             }
             (Phase::Firing, TenureNews::Fired { retry }) => {
-                let repair = match (self.repair, retry) {
-                    (Repair::Settled, Some(at)) => Repair::At(at),
-                    (repair, _) => repair,
-                };
+                let repair = step::after_fire(self.repair, retry);
                 Self { phase: Phase::Batch, repair, ..self }
             }
             (Phase::Merging, TenureNews::Merged { retry }) => {
-                let repair = match retry {
-                    Some(at) => Repair::At(at),
-                    None => self.repair,
-                };
+                let repair = step::after_merge(self.repair, retry);
                 Self { phase: Phase::Waiting, repair, ..self }
             }
 
             (Phase::Paging, TenureNews::Page { more, rescan, retry }) => {
                 let rescan = self.rescan || rescan;
-                let retry = self.retry || retry;
+                let retry = step::leaves_retry(self.retry, retry);
                 if more {
                     Self { phase: Phase::Waiting, repair: Repair::AtOnce, open: true, rescan, retry, ..self }
                 } else {
@@ -320,13 +310,7 @@ impl<T> Tenure<T> {
                 Self { phase: Phase::Waiting, repair: Repair::At(retry), open: false, ..self }
             }
             (Phase::Closing { prune: _ }, TenureNews::Closed { empty, retry }) => {
-                let repair = if self.retry {
-                    Repair::At(retry)
-                } else if self.rescan {
-                    Repair::AtOnce
-                } else {
-                    Repair::Settled
-                };
+                let repair = step::after_listing(self.retry, self.rescan, retry);
                 Self { phase: Phase::Waiting, repair, acquire: self.retry, rescan: false, retry: false, ..self }.settling(empty)
             }
             (_, _) => self,

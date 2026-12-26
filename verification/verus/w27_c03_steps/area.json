@@ -1,0 +1,299 @@
+{
+  "summary": "Pure decisions for float fields and signs, collection unions, the states of the metric exporter and namespace identities, and the shipped cuts of floats and checks of live items.",
+  "caller_sources": [
+    "rust/crates/blob/src/namespace.rs",
+    "rust/crates/geometry/src/predicates/collection.rs",
+    "rust/crates/host/src/metric_export/mod.rs",
+    "rust/crates/typed/src/submit/columnar.rs",
+    "rust/crates/value/src/numeric.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::namespace_step::names_something": "rust/crates/blob/src/namespace_step.rs",
+    "proof::collection_step::member_asks": "rust/crates/geometry/src/predicates/collection_step.rs",
+    "proof::collection_step::traces_union": "rust/crates/geometry/src/predicates/collection_step.rs",
+    "proof::stepping::stepping_step::posture_of": "rust/crates/host/src/metric_export/stepping_step.rs",
+    "proof::stepping::stepping_step::place_of": "rust/crates/host/src/metric_export/stepping_step.rs",
+    "proof::whole_float::whole_float_step::is_negative": "rust/crates/value/src/whole_float_step.rs",
+    "proof::whole_float::whole_float_step::without_sign": "rust/crates/value/src/whole_float_step.rs",
+    "proof::whole_float::whole_float_step::with_hidden_bit": "rust/crates/value/src/whole_float_step.rs",
+    "proof::whole_float::whole_float_step::place_of_field": "rust/crates/value/src/whole_float_step.rs",
+    "proof::whole_float::whole_float_step::signed_size": "rust/crates/value/src/whole_float_step.rs",
+    "proof::whole_float::split": "rust/crates/value/src/whole_float.rs",
+    "proof::whole_float::truncated": "rust/crates/value/src/whole_float.rs",
+    "proof::whole_float::nearest": "rust/crates/value/src/whole_float.rs",
+    "proof::live_items::every_item": "rust/crates/typed/src/submit/columnar/live_items.rs",
+    "proof::live_items::all_live": "rust/crates/typed/src/submit/columnar/live_items.rs",
+    "proof::laws::a_settled_union_is_not_traced": "verification/verus/w27_c03_steps/laws.rs",
+    "proof::laws::one_uncertain_member_is_not_traced": "verification/verus/w27_c03_steps/laws.rs",
+    "proof::laws::each_classification_asks_its_own": "verification/verus/w27_c03_steps/laws.rs",
+    "proof::laws::no_two_sources_share_a_place": "verification/verus/w27_c03_steps/laws.rs",
+    "proof::laws::a_close_hears_only_its_deadline": "verification/verus/w27_c03_steps/laws.rs",
+    "proof::laws::a_close_is_heard_at_rest": "verification/verus/w27_c03_steps/laws.rs",
+    "proof::laws::an_ended_exporter_hears_nothing": "verification/verus/w27_c03_steps/laws.rs",
+    "proof::laws::a_float_is_cut_to_one_integer": "verification/verus/w27_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c03_names_something": {
+      "defect": "Takes an identity without a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/namespace_step.rs",
+          "find": "    bytes > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/namespace_step.rs",
+          "function": "names_something",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_member_asks": {
+      "defect": "Passes over a member that has no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/collection_step.rs",
+          "find": "        Classification::Unknown => MemberAsks::Refuses,\n    }\n}\n\n/// Whether",
+          "replace": "        Classification::Unknown => MemberAsks::Passes,\n    }\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/collection_step.rs",
+          "function": "member_asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_traces_union": {
+      "defect": "Keeps the answer of two uncertain members that may cover each other.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/collection_step.rs",
+          "find": "        _ => uncertain >= 2,\n",
+          "replace": "        _ => uncertain > 2,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/collection_step.rs",
+          "function": "traces_union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_posture_of": {
+      "defect": "A close publishes the partial step where the step before it is still to be finished.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping_step.rs",
+          "find": "Stepping::Finishing => Posture::Acting(SteppingAct::FinishStep),",
+          "replace": "Stepping::Finishing => Posture::Acting(SteppingAct::CloseRegistry),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping_step.rs",
+          "function": "posture_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_place_of": {
+      "defect": "A close does not hear the end of its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping_step.rs",
+          "find": "(Stepping::Finishing | Stepping::Closing, SteppingSource::Deadline) => Some(0),",
+          "replace": "(Stepping::Finishing | Stepping::Closing, SteppingSource::Deadline) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping_step.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_is_negative": {
+      "defect": "Takes a positive float for a negative one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "find": "bool {\n    bits >= 0x8000_0000_0000_0000\n",
+          "replace": "bool {\n    bits < 0x8000_0000_0000_0000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "function": "is_negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_without_sign": {
+      "defect": "Leaves the sign bit in the size.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "find": "{ bits - 0x8000_0000_0000_0000 } else { bits }\n}",
+          "replace": "{ bits } else { bits }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "function": "without_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_with_hidden_bit": {
+      "defect": "Leaves out the hidden bit of a normal float.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "find": "    if field == 0 { fraction } else { fraction + 0x0010_0000_0000_0000 }\n",
+          "replace": "    if field == 0 { fraction } else { fraction }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "function": "with_hidden_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_place_of_field": {
+      "defect": "Doubles every normal float.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "find": "    if field == 0 { 0 } else { field - 1 }\n",
+          "replace": "    if field == 0 { 0 } else { field }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "function": "place_of_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_signed_size": {
+      "defect": "Rounds a negative float to a positive integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "find": "        Some(-(size as i128))\n",
+          "replace": "        Some(size as i128)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_float_step.rs",
+          "function": "signed_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_split": {
+      "defect": "Takes a small fraction for more than a half.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_float.rs",
+          "find": "return Some((0, Order::Less));",
+          "replace": "return Some((0, Order::Greater));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_float.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_truncated": {
+      "defect": "Cuts a negative float to a positive integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_float.rs",
+          "find": "Some(-(whole as i128))",
+          "replace": "Some(whole as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_float.rs",
+          "function": "truncated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_nearest": {
+      "defect": "Takes the integer further from zero at every half.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_float.rs",
+          "find": "takes_next(rest, Tie::Even, whole % 2 == 1)",
+          "replace": "takes_next(rest, Tie::Away, whole % 2 == 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_float.rs",
+          "function": "nearest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_every_item": {
+      "defect": "Ends the list at a null item.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/columnar/live_items.rs",
+          "find": "Some(None) => return None,",
+          "replace": "Some(None) => return Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/columnar/live_items.rs",
+          "function": "every_item",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c03_all_live": {
+      "defect": "Lets a null among the items through.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/columnar/live_items.rs",
+          "find": "_ => return false,",
+          "replace": "_ => return true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/columnar/live_items.rs",
+          "function": "all_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,9 @@
 //! The permission to destroy log records, held by every call of this crate that does.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "trim_basis_step.rs"]
+mod trim_basis_step;
+
 use logkeeper_contract::{Checkpoint, DbRef, Lsn, NamedCheckpoint, ReadResult, RootFetch, SegmentRef};
 use rtdb_log_release::TrimCut;
 
@@ -33,7 +37,9 @@ impl TrimBasis {
     }
 
     /// The last position at or below `most` whose record may go.
-    pub fn limit(&self, most: Lsn) -> Lsn { self.cut.limit(most) }
+    pub fn limit(&self, most: Lsn) -> Lsn {
+        Lsn(trim_basis_step::limit(most.0, self.cut.checkpoint().through.0))
+    }
 }
 
 impl DatabaseLog {

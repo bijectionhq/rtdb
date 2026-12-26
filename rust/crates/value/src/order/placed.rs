@@ -6,6 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "placed/placed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placed_step;
+
 use super::{key::OrderKey, local_time::LocalTime};
 use crate::{error::Result, instant_text::Instant, zone::overflow};
 #[cfg(verus_keep_ghost)]
@@ -53,7 +57,7 @@ pub open spec fn placed_by(zone: Zone, key: OrderKey<'_>) -> bool {
 ))]
 fn local<F: FnOnce(Instant) -> Result<Found>>(reading: Instant, locate: F) -> Result<LocalTime> {
     let (offset, skipped) = match locate(reading) { Ok(found) => found, Err(refusal) => return Err(refusal) };
-    let Some(second) = reading.seconds().checked_sub(offset as i64) else { return Err(overflow()); };
+    let Some(second) = placed_step::resolved_second(reading.seconds(), offset) else { return Err(overflow()); };
     let skipped_at = match skipped { Some(change) => Some(Instant::whole(change)), None => None };
     let local = LocalTime { reading, instant: reading.at_second(second), skipped_at };
     #[cfg(verus_keep_ghost)]
@@ -101,7 +105,7 @@ pub(super) fn midnight<F: FnOnce(Instant) -> Result<Found>>(midnight: Instant, l
     proof_with! { Ghost(zone) }
     let placed = local(midnight, locate);
     let local = match placed { Ok(local) => local, Err(refusal) => return Err(refusal) };
-    let first = match local.skipped_at { Some(change) => change, None => local.instant };
+    let first = placed_step::first_moment(local.skipped_at, local.instant);
     let day = LocalTime { reading: local.reading, instant: first, skipped_at: local.skipped_at };
     #[cfg(verus_keep_ghost)]
     proof! {

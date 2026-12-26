@@ -11,6 +11,10 @@ use super::{Hash, shape::split};
 #[cfg(verus_keep_ghost)]
 use super::shape::power;
 
+#[path = "opening_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod opening_step;
+
 /// The most leaves a tree may hold, so a size and every index fit the encodings that carry them.
 pub const MAX_LEAVES: u64 = 1 << 48;
 
@@ -164,19 +168,17 @@ pub(super) fn opens<N: Fn(Hash, Hash) -> Hash>(
 fn rebuild<N: Fn(Hash, Hash) -> Hash>(
     lo: u64, hi: u64, first: u64, run: &[Hash], left: &[Hash], right: &[Hash], taken: &mut Taken, node: &N,
 ) -> Option<Hash> {
-    if hi <= first {
-        if taken.left >= left.len() { return None; }
-        let hash = left[taken.left];
-        taken.left += 1;
-        return Some(hash);
+    if opening_step::is_before(hi, first) {
+        let at = match opening_step::next_unused(taken.left, left.len()) { Some(at) => at, None => return None };
+        taken.left = at + 1;
+        return Some(left[at]);
     }
     if lo >= first + run.len() as u64 {
-        if taken.right >= right.len() { return None; }
-        let hash = right[taken.right];
-        taken.right += 1;
-        return Some(hash);
+        let at = match opening_step::next_unused(taken.right, right.len()) { Some(at) => at, None => return None };
+        taken.right = at + 1;
+        return Some(right[at]);
     }
-    if hi - lo == 1 {
+    if opening_step::is_leaf(lo, hi) {
         return Some(run[(lo - first) as usize]);
     }
     let at = split(hi - lo);

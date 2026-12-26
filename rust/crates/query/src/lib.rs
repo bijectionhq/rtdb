@@ -8,6 +8,9 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryReservation;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod registry_step;
+
 mod point_read;
 mod side_indexes;
 mod text_score_admission;
@@ -73,12 +76,21 @@ pub fn definition_ordinal(
     key: &rtdb_catalog::DefinitionKey,
 ) -> rtdb_value::error::Result<Option<u32>> {
     use rtdb_plan::Catalog;
-    let database = context.catalog.database(context.catalog.default_database())?;
+    use registry_step::{Search, answer, complete, failed};
+    let database = match context.catalog.database(context.catalog.default_database()) {
+        Ok(database) => database,
+        Err(error) => return answer(failed(error)),
+    };
     let partitions = database.partitions();
-    Ok(definition_step::first_ordinal(partitions.len(), |index| {
+    let lookup = |index| {
         definition_step::partition(partitions, index)
             .and_then(|part| part.snapshot().table_catalog().definition_ordinal(key))
-    }))
+    };
+    match registry_step::search(partitions.len()) {
+        Search::Empty => complete(None),
+        Search::Only => complete(lookup(0)),
+        Search::Ordered(count) => complete(definition_step::first_ordinal(count, lookup)),
+    }
 }
 
 mod index_source;

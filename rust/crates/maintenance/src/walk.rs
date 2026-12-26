@@ -4,6 +4,10 @@
 //! an answer is kept whatever it says, and the walk ends only behind its last item. Verus area `table_walk`.
 #![allow(unexpected_cfgs)]
 
+#[path = "walk_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod walk_step;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -79,7 +83,8 @@ impl<T: Copy, R, E> Walk<T, R, E> {
         ensures out.whole(), out.list() == items@, out.passed() == 0,
     ))]
     pub(crate) fn over(items: Vec<T>) -> Self {
-        Self { items, at: 0, done: Vec::new(), failed: Vec::new() }
+        let (items, done, failed) = walk_step::begin(items);
+        Self { items, at: 0, done, failed }
     }
 
     /// The item to work on now, or the answers of all of them. However many failed, there are no answers before the last item
@@ -102,10 +107,11 @@ impl<T: Copy, R, E> Walk<T, R, E> {
     ))]
     pub(crate) fn turn(self) -> Turn<T, R, E> {
         if self.at < self.items.len() {
-            let item = self.items[self.at];
+            let item = walk_step::item_at(&self.items, self.at);
             return Turn::Work(item, Asked { walk: self });
         }
-        Turn::Over(Answers { done: self.done, failed: self.failed })
+        let (done, failed) = walk_step::finish_walk(self.done, self.failed);
+        Turn::Over(Answers { done, failed })
     }
 }
 
@@ -127,15 +133,15 @@ impl<T: Copy, R, E> Asked<T, R, E> {
         let mut walk = self.walk;
         #[cfg(verus_keep_ghost)]
         proof! { assert(walk.items.len() == walk.items@.len()); }
-        let item = walk.items[walk.at];
+        let at = walk.at;
         walk.at += 1;
-        match answer {
-            Ok(found) => {
+        match walk_step::tag_answer(&walk.items, at, answer) {
+            Ok((item, found)) => {
                 #[cfg(verus_keep_ghost)]
                 proof! { assert forall|other: T| named(walk.done@, other) || other == item implies #[trigger] named(walk.done@.push((item, found)), other) by { a_name_stays(walk.done@, (item, found), other); } }
-                walk.done.push((item, found));
+                walk.done = walk_step::record_success(walk.done, item, found);
             }
-            Err(error) => {
+            Err((item, error)) => {
                 #[cfg(verus_keep_ghost)]
                 proof! { assert forall|other: T| named(walk.failed@, other) || other == item implies #[trigger] named(walk.failed@.push((item, error)), other) by { a_name_stays(walk.failed@, (item, error), other); } }
                 walk.failed.push((item, error));
@@ -164,7 +170,7 @@ where F: std::future::Future<Output = rtdb_value::error::Result<R>> {
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub(crate) fn unless_failed<K, T>(found: T, failed: Vec<(K, rtdb_value::error::Anomaly)>) -> rtdb_value::error::Result<T> {
-    failed.into_iter().next().map_or(Ok(found), |(_, error)| Err(error))
+    walk_step::all_or_first(found, failed.into_iter().next())
 }
 
 #[cfg(test)]

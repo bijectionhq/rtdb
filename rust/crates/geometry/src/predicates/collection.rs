@@ -18,6 +18,12 @@ use crate::{
     Rel,
 };
 
+#[path = "collection_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collection_step;
+
+use collection_step::{member_asks, traces_union, MemberAsks};
+
 /// Whether the boundary of the members' union comes as near to a position as
 /// its accuracy, at the edges that are asked for.
 pub(super) fn reaches_boundary(
@@ -40,6 +46,44 @@ pub(super) fn reaches_boundary(
     })
 }
 
+/// Whether an equal member is held already. Each comparison is charged.
+fn is_held(relevant: &[&Geometry], member: &Geometry, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+    for prior in relevant {
+        work.charge(member.position_count())?;
+        if *prior == member {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The classification from the members one by one, and the distinct members that are uncertain. The first member that the
+/// position is inside ends the search.
+fn by_member<'m>(
+    point: Pos,
+    accuracy: f64,
+    members: &'m [Geometry],
+    work: &mut GeometryWork,
+) -> Result<(Classification, Vec<&'m Geometry>), GeometryRefusal> {
+    let mut relevant = Vec::new();
+    let mut found = Classification::Outside;
+    for member in members {
+        let one = super::classify(point, Some(accuracy), member, work)?;
+        found = in_either(found, one);
+        match member_asks(one) {
+            MemberAsks::Settles => break,
+            MemberAsks::Passes => {},
+            MemberAsks::Refines => {
+                if !is_held(&relevant, member, work)? {
+                    relevant.push(member);
+                }
+            },
+            MemberAsks::Refuses => return Err(crate::invalid("A member has no classification at a known accuracy")),
+        }
+    }
+    Ok((found, relevant))
+}
+
 /// A collection is a union. Member boundaries covered by another member's
 /// interior, or by area on both sides of a shared edge, are not its boundary.
 /// Refinement partitions edges at every crossing before deciding exposure.
@@ -56,31 +100,8 @@ pub(super) fn classify(
                 .len()
                 .saturating_mul(std::mem::size_of::<&Geometry>()),
         )?;
-        let mut relevant = Vec::new();
-        let mut found = Classification::Outside;
-        for member in members {
-            let one = super::classify(point, Some(accuracy), member, work)?;
-            found = in_either(found, one);
-            match one {
-                Classification::Inside => return Ok(found),
-                Classification::Outside => {},
-                Classification::Uncertain => {
-                    let mut duplicate = false;
-                    for prior in &relevant {
-                        work.charge(member.position_count())?;
-                        if *prior == member {
-                            duplicate = true;
-                            break;
-                        }
-                    }
-                    if !duplicate {
-                        relevant.push(member);
-                    }
-                },
-                Classification::Unknown => return Err(crate::invalid("A member has no classification at a known accuracy")),
-            }
-        }
-        if relevant.len() < 2 {
+        let (found, relevant) = by_member(point, accuracy, members, work)?;
+        if !traces_union(found, relevant.len()) {
             return Ok(found);
         }
         let inside = relevant.iter().try_fold(false, |inside, member| {

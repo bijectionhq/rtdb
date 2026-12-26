@@ -5,7 +5,11 @@
 //! continuation seals this digest, and the next page sends a row only if the rows it passed over have the same one. All
 //! the pages together are then the answer of the last run (`verification/verus/native_page_cut`).
 
-use arrow_array::RecordBatch;
+#[path = "sent_rows_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sent_rows_step;
+
+use arrow_array::{ArrayRef, RecordBatch};
 use rtdb_columnar::ColumnReader;
 use rtdb_value::{error::Result, identity::Identity, logical::LogicalType};
 use sha2::{Digest, Sha256};
@@ -17,18 +21,32 @@ use sha2::{Digest, Sha256};
 #[derive(Default)]
 pub(super) struct SentRows(Sha256);
 
+fn identity_columns(batch: &RecordBatch) -> Result<Vec<(ColumnReader<'_>, &ArrayRef)>> {
+    let mut columns = Vec::with_capacity(batch.num_columns());
+    for (index, field) in batch.schema_ref().fields().iter().enumerate() {
+        let reader = ColumnReader::new(field)?;
+        let bottom = matches!(reader.logical(), LogicalType::Nothing);
+        if let Some(pair) = sent_rows_step::pair(reader, batch.columns().get(index), bottom) {
+            columns.push(pair);
+        }
+    }
+    Ok(columns)
+}
+
 impl SentRows {
     pub(super) fn pass(&mut self, batch: &RecordBatch) -> Result<()> {
-        let schema = batch.schema_ref();
-        let readers = schema.fields().iter().map(|field| ColumnReader::new(field)).collect::<Result<Vec<_>>>()?;
-        for row in 0..batch.num_rows() {
+        let columns = identity_columns(batch)?;
+        let mut next = sent_rows_step::first_row(batch.num_rows(), columns.len());
+        while let Some(row) = next {
             let mut cells = Identity::new();
-            for (reader, column) in readers.iter().zip(batch.columns()) {
-                // A column of the bottom type holds no value to tell rows apart.
-                if matches!(reader.logical(), LogicalType::Nothing) { continue; }
+            for (reader, column) in &columns {
                 reader.read(column.as_ref(), row)?.identify(&mut cells);
             }
-            self.0.update(cells.into_bytes());
+            let bytes = cells.into_bytes();
+            if let Some(bytes) = sent_rows_step::row_bytes(&bytes) {
+                self.0.update(bytes);
+            }
+            next = sent_rows_step::next_row(row, batch.num_rows());
         }
         Ok(())
     }

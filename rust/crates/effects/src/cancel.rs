@@ -8,6 +8,10 @@
 //! world must make the work wait where it matters, with a gate or with a store that answers later. The number that comes back
 //! says how many places there were, and a test asserts it.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "cancel_step.rs"]
+mod cancel_step;
+
 use std::future::Future;
 use std::pin::pin;
 use std::task::Poll;
@@ -37,10 +41,11 @@ pub async fn drop_at<T>(waits: usize, work: impl Future<Output = T>) -> Cut<T> {
     let mut work = pin!(work);
     let mut left = waits;
     std::future::poll_fn(|cx| {
-        if left == 0 { return Poll::Ready(Cut::Dropped); }
+        if cancel_step::drop_now(left) { return Poll::Ready(Cut::Dropped); }
         if let Poll::Ready(answer) = work.as_mut().poll(cx) { return Poll::Ready(Cut::Ended(answer)); }
-        left -= 1;
-        if left == 0 { Poll::Ready(Cut::Dropped) } else { Poll::Pending }
+        let (next, drop) = cancel_step::pending(left);
+        left = next;
+        if drop { Poll::Ready(Cut::Dropped) } else { Poll::Pending }
     }).await
 }
 
@@ -49,15 +54,15 @@ pub async fn drop_at<T>(waits: usize, work: impl Future<Output = T>) -> Cut<T> {
 pub async fn at_every_await<W, T>(
     mut world: impl AsyncFnMut() -> W, mut work: impl AsyncFnMut(&W) -> T, mut check: impl AsyncFnMut(W, Cut<T>),
 ) -> usize {
-    let mut waits = 0;
+    let mut waits = cancel_step::first_cut();
     loop {
         let made = world().await;
         let cut = drop_at(waits, work(&made)).await;
         let ended = matches!(cut, Cut::Ended(_));
         check(made, cut).await;
-        if ended { return waits.saturating_sub(1); }
-        waits += 1;
-        assert!(waits < MOST, "the work still waits after {MOST} waits");
+        if let Some(count) = cancel_step::completed(ended, waits) { return count; }
+        waits = cancel_step::next_cut(waits);
+        assert!(cancel_step::below_limit(waits, MOST), "the work still waits after {MOST} waits");
     }
 }
 

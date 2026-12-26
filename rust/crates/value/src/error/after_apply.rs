@@ -4,6 +4,11 @@
 //! behind an applied write answers [`AfterApply`]: `?` turns each failure into a [`MayStand`], which marks the outcome of the
 //! key as unknown, and a plain [`Anomaly`] cannot leave the function.
 
+#[path = "after_apply_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod after_apply_step;
+use after_apply_step as step;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -21,9 +26,9 @@ pub type AfterApply<T> = Result<T, MayStand>;
         && told.code == failed.code),
 ))]
 pub fn behind_what_stands<T>(stands: bool, ended: super::Result<T>) -> super::Result<T> {
-    match ended {
-        Err(failed) if stands => Err(MayStand::behind(failed).into_anomaly()),
-        ended => ended,
+    match step::to_mark(stands, ended) {
+        Err(failed) => Err(MayStand::behind(failed).into_anomaly()),
+        Ok(unchanged) => unchanged,
     }
 }
 

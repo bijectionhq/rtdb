@@ -17,6 +17,11 @@ use crate::Decision;
 use crate::derived::DerivedPublisher;
 use crate::TrieCatalog;
 
+#[path = "derived_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derived_step;
+use derived_step as step;
+
 /// Stores an intrinsic file for a published trie and retires the files it replaces in the same publication.
 pub async fn publish_derived_file(
     store: &UnitStore, publisher: &dyn DerivedPublisher, catalog: &TrieCatalog,
@@ -26,8 +31,11 @@ pub async fn publish_derived_file(
         crate::errors::DERIVED_OVER_UNKNOWN_TRIE, format!("Trie {key} is not in {}'s catalog", entry.table),
     ))?;
     let retires = owner.derived_files().iter().filter(|(record, _)| {
-        record.kind() == staged.record.kind() && record.artefact_id() == staged.record.artefact_id()
-            && record.definition_version() == staged.record.definition_version()
+        step::is_replaced(
+            record.kind() == staged.record.kind(),
+            record.artefact_id() == staged.record.artefact_id(),
+            record.definition_version() == staged.record.definition_version(),
+        )
     }).map(|(_, object)| Retirement::File(object.name)).collect();
     let name = store.object_allocator()?.allocate()?.history_name();
     let key = ObjectKey::new(published_object_key(name)?)?;
@@ -44,7 +52,7 @@ pub async fn publish_derived_file(
         // The writer that appends the publication marks it with the ledgers the job was planned under.
         planned: None,
     };
-    let record = derived_retirement(entry.oid, base, retires, vec![(owner.data.name, vec![file])])?;
+    let record = derived_retirement(entry.oid, base, retires, step::one_derivation(owner.data.name, file))?;
     if rtdb_effects::buggify!("catalog::race_derived_publication") {
         rtdb_effects::yield_now().await;
     }

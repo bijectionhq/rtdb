@@ -16,6 +16,11 @@ use rtdb_effects::actor::exclusive::ExclusiveLaw;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+// The area `served_settling` mounts this file by its path, so this one is named by its own.
+#[path = "settling/settling_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod settling_step;
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -104,21 +109,11 @@ impl ExclusiveCore for Settling {
     }
 
     fn posture(&self) -> Posture<SettlingAct> {
-        match self {
-            Self::Pass => Posture::Acting(SettlingAct::Settle),
-            Self::Waiting { .. } => Posture::Resting,
-            Self::Reading => Posture::Acting(SettlingAct::ReadHeads),
-            Self::Stopped => Posture::Ended,
-        }
+        settling_step::posture(*self)
     }
 
     fn rank(&self, source: SettlingSource) -> Option<u8> {
-        match (self, source) {
-            (Self::Waiting { .. }, SettlingSource::Stop) => Some(0),
-            (Self::Waiting { retry: false }, SettlingSource::Owed) => Some(1),
-            (Self::Waiting { .. }, SettlingSource::Timer) => Some(2),
-            (_, _) => None,
-        }
+        settling_step::rank(*self, source)
     }
 }
 

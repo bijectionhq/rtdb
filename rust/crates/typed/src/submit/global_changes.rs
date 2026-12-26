@@ -14,8 +14,10 @@ use crate::fence::FenceIncarnation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_cut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod resume;
-use resume::{Resume, resume};
+use page_step::{Plan, Refusal};
 
 const VERSIONS_PER_PAGE: usize = 16;
 
@@ -48,37 +50,52 @@ pub fn require_scope(scope: &ReaderScope) -> Result<()> {
 /// Reads each selected history through its seek port in increasing version order.
 pub fn page<Versions: IntoIterator<Item = Version>>(
     head: Cursor, floor: Version, after: Option<Cursor>, keys: &BTreeSet<Vec<u8>>,
-    mut versions: impl FnMut(&[u8], Version, Version) -> Versions,
+    versions: impl FnMut(&[u8], Version, Version) -> Versions,
 ) -> Result<Page> {
-    if !(1..=crate::model::MAX_QUERIES).contains(&keys.len())
-        || keys.iter().any(|key| key.is_empty() || key.len() > crate::model::MAX_KEY_BYTES)
-    {
+    require_selection(keys)?;
+    let cursor = after.map(|after| (after.incarnation == head.incarnation, after.position.0));
+    match page_step::plan(cursor, floor.0, head.position.0) {
+        Plan::Head => Ok(Page { cursor: head, changes: Vec::new() }),
+        Plan::Read(after) => Ok(changes_after(head, Version(after), keys, versions)),
+        Plan::Refuse(refusal, after) => Err(refused(refusal, Version(after), floor)),
+    }
+}
+
+fn require_selection(keys: &BTreeSet<Vec<u8>>) -> Result<()> {
+    let every_key = keys.iter().all(|key| page_step::key_valid(key.len(), crate::model::MAX_KEY_BYTES));
+    if !page_step::selection_valid(keys.len(), crate::model::MAX_QUERIES, every_key) {
         return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
             "A named-global subscription selects one to 64 valid keys"));
     }
-    let Some(after) = after else { return Ok(Page { cursor: head, changes: Vec::new() }); };
-    match resume(after.incarnation == head.incarnation, after.position.0, floor.0, head.position.0) {
-        Resume::Reads => {}
-        Resume::Reopened => return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::IncarnationChanged).code(),
-            "The named-global subscription must reopen after restore")),
-        Resume::Retired => return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(),
-            "The named-global cursor is below the retained floor")
-            .with_context("position", after.position.0.into()).with_context("floor", floor.0.into())),
-        Resume::Ahead => return Err(Anomaly::from_code(Kind::Busy(BusyKind::BasisAhead).code(),
-            "The named-global cursor is ahead of the applied head")),
-    }
+    Ok(())
+}
 
+fn refused(refusal: Refusal, after: Version, floor: Version) -> Anomaly {
+    let (kind, message) = match refusal {
+        Refusal::Reopened => (Kind::Conflict(ConflictKind::IncarnationChanged),
+            "The named-global subscription must reopen after restore"),
+        Refusal::Retired => (Kind::NotFound(NotFoundKind::CutRetired), "The named-global cursor is below the retained floor"),
+        Refusal::Ahead => (Kind::Busy(BusyKind::BasisAhead), "The named-global cursor is ahead of the applied head"),
+    };
+    let refused = Anomaly::from_code(kind.code(), message);
+    if !page_step::tells_positions(refusal) { return refused; }
+    refused.with_context("position", after.0.into()).with_context("floor", floor.0.into())
+}
+
+fn changes_after<Versions: IntoIterator<Item = Version>>(
+    head: Cursor, after: Version, keys: &BTreeSet<Vec<u8>>, mut versions: impl FnMut(&[u8], Version, Version) -> Versions,
+) -> Page {
     let mut changes = Vec::new();
     for key in keys {
-        changes.extend(versions(key, after.position, head.position).into_iter()
-            .take(VERSIONS_PER_PAGE + 1).map(|generation| (generation, key)));
+        changes.extend(versions(key, after, head.position).into_iter()
+            .take(page_step::versions_read(VERSIONS_PER_PAGE)).map(|generation| (generation, key)));
     }
     changes.sort_unstable();
     let positions: Vec<_> = changes.iter().map(|(generation, _)| generation.0).collect();
     let (count, position) = resume::cursor(&positions, VERSIONS_PER_PAGE, head.position.0);
     let cursor = Cursor { position: Version(position), ..head };
     let changes = changes.into_iter().take(count).map(|(generation, key)| Change { generation, key: key.clone() }).collect();
-    Ok(Page { cursor, changes })
+    Page { cursor, changes }
 }
 
 #[cfg(test)]

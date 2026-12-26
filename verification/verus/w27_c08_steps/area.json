@@ -1,0 +1,296 @@
+{
+  "summary": "Joined key ranges, the owed page of a due tenure, the end that a typed cell tells and the memory charge of transaction metadata.",
+  "caller_sources": [
+    "rust/crates/value/src/index_key/ranges.rs",
+    "rust/crates/cell-due/src/due_runner/tenure.rs",
+    "rust/crates/fold-persisted/src/typed_cell.rs",
+    "rust/crates/tx/src/transaction_api/submission.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::ranges_step::is_unbounded": "rust/crates/value/src/index_key/ranges_step.rs",
+    "proof::ranges_step::touches": "rust/crates/value/src/index_key/ranges_step.rs",
+    "proof::ranges_step::ends_later": "rust/crates/value/src/index_key/ranges_step.rs",
+    "proof::ranges_step::holds_none": "rust/crates/value/src/index_key/ranges_step.rs",
+    "proof::ranges_step::sole": "rust/crates/value/src/index_key/ranges_step.rs",
+    "proof::tenure_step::pages_now": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+    "proof::tenure_step::after_fire": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+    "proof::tenure_step::after_merge": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+    "proof::tenure_step::leaves_retry": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+    "proof::tenure_step::after_listing": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+    "proof::typed_cell_step::ticks": "rust/crates/fold-persisted/src/typed_cell_step.rs",
+    "proof::typed_cell_step::told_end": "rust/crates/fold-persisted/src/typed_cell_step.rs",
+    "proof::submission_step::metadata_charge": "rust/crates/tx/src/transaction_api/submission_step.rs",
+    "proof::laws::a_joined_range_holds_what_the_two_held": "verification/verus/w27_c08_steps/laws.rs",
+    "proof::laws::ranges_that_do_not_meet_leave_a_gap": "verification/verus/w27_c08_steps/laws.rs",
+    "proof::laws::a_failed_fire_owes_a_page": "verification/verus/w27_c08_steps/laws.rs",
+    "proof::laws::no_act_drops_an_owed_page": "verification/verus/w27_c08_steps/laws.rs",
+    "proof::laws::only_a_quiet_listing_settles": "verification/verus/w27_c08_steps/laws.rs",
+    "proof::laws::a_sweep_reads_no_page": "verification/verus/w27_c08_steps/laws.rs",
+    "proof::laws::an_end_beyond_micros_is_refused": "verification/verus/w27_c08_steps/laws.rs",
+    "proof::laws::a_smaller_document_costs_no_more": "verification/verus/w27_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c08_ranges_is_unbounded": {
+      "defect": "Takes an end of one byte for no bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "find": "    end.len() == 0\n",
+          "replace": "    end.len() == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "function": "is_unbounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_ranges_touches": {
+      "defect": "Sees a gap after a range without an upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "find": "    is_unbounded(end) || !matches!(",
+          "replace": "    !matches!("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "function": "touches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_ranges_ends_later": {
+      "defect": "Shortens a range without an upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "find": "    !is_unbounded(end) && (is_unbounded(hi)",
+          "replace": "    (is_unbounded(hi)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "function": "ends_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_ranges_holds_none": {
+      "defect": "Takes one range for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "find": "    ranges.len() == 0\n",
+          "replace": "    ranges.len() <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "function": "holds_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_ranges_sole": {
+      "defect": "Gives the first of several ranges as the only one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "find": "if ranges.len() == 1 {",
+          "replace": "if ranges.len() >= 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "function": "sole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_tenure_pages_now": {
+      "defect": "Reads a page in a sweep.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "find": "Repair::AtOnce | Repair::At(_) => !sweeping,",
+          "replace": "Repair::AtOnce | Repair::At(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "function": "pages_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_tenure_after_fire": {
+      "defect": "Puts off a page that is owed at once after a failed fire.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "find": "        (held, _) => held,\n",
+          "replace": "        (held, None) => held,\n        (_, Some(at)) => Repair::At(at),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "function": "after_fire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_tenure_after_merge": {
+      "defect": "Drops an owed page after a merge.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "find": "pub(super) fn after_merge<T>(held: Repair<T>, retry: Option<T>) -> Repair<T> {\n    match retry {\n        Some(at) => Repair::At(at),\n        None => held,",
+          "replace": "pub(super) fn after_merge<T>(held: Repair<T>, retry: Option<T>) -> Repair<T> {\n    match retry {\n        Some(at) => Repair::At(at),\n        None => Repair::Settled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "function": "after_merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_tenure_leaves_retry": {
+      "defect": "Forgets what an earlier page left to try again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "find": "    held || page\n",
+          "replace": "    page\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "function": "leaves_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_tenure_after_listing": {
+      "defect": "Settles after a listing that something changed under.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "find": "    } else if changed {\n        Repair::AtOnce\n",
+          "replace": "    } else if changed {\n        Repair::Settled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "function": "after_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_typed_cell_ticks": {
+      "defect": "Loses an instant that converts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_cell_step.rs",
+          "find": "pub(crate) fn ticks<E>(rescaled: Result<i64, E>) -> Option<i64> {\n    match rescaled {\n        Ok(micros) => Some(micros),",
+          "replace": "pub(crate) fn ticks<E>(rescaled: Result<i64, E>) -> Option<i64> {\n    match rescaled {\n        Ok(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_cell_step.rs",
+          "function": "ticks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_typed_cell_told_end": {
+      "defect": "Reads a row with an end as one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_cell_step.rs",
+          "find": "        Some(at) => Ok(Some(at)),\n",
+          "replace": "        Some(_) => Ok(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_cell_step.rs",
+          "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_submission_metadata_charge": {
+      "defect": "Leaves out what holds the document.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/submission_step.rs",
+          "find": "{ Some(retained + 128) }",
+          "replace": "{ Some(retained) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/submission_step.rs",
+          "function": "metadata_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_law_refused_end": {
+      "defect": "Gives an instant that converts to the law of one that does not.",
+      "mutate": [
+        {
+          "file": "verification/verus/w27_c08_steps/laws.rs",
+          "find": "ticks(Err::<i64, u8>(error))",
+          "replace": "ticks(Ok::<i64, u8>(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w27_c08_steps/laws.rs",
+          "function": "an_end_beyond_micros_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c08_law_smaller_document": {
+      "defect": "Swaps the smaller and the larger document.",
+      "mutate": [
+        {
+          "file": "verification/verus/w27_c08_steps/laws.rs",
+          "find": "(submission_step::metadata_charge(small), submission_step::metadata_charge(large))",
+          "replace": "(submission_step::metadata_charge(large), submission_step::metadata_charge(small))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w27_c08_steps/laws.rs",
+          "function": "a_smaller_document_costs_no_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -5,6 +5,10 @@ use rtdb_crypto::symmetric::hkdf_sha256;
 
 use super::Leaf;
 
+#[path = "page_key_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_key_step;
+
 #[allow(clippy::expect_used, reason = "HKDF-SHA256 gives up to 8160 bytes, and no other key may stand in for this one.")]
 pub(super) fn expand(salt: &[u8], secret: &[u8], info: &[&[u8]]) -> Key32 {
     Key32::new(*hkdf_sha256::<32>(salt, secret, info).expect("32 bytes is a valid HKDF length"))
@@ -16,10 +20,11 @@ pub struct PageKey(Key32);
 
 impl PageKey {
     pub(super) fn derive(seed: &Key32, leaf: Leaf) -> Self {
+        let (object, page) = page_key_step::leaf_bytes(leaf.object, leaf.page);
         Self(expand(
             b"rtdb/keyhome/page/v1",
             seed.as_bytes(),
-            &[&leaf.object.to_be_bytes()[..], &leaf.page.to_be_bytes()[..]],
+            &page_key_step::page_info(&object, &page),
         ))
     }
 

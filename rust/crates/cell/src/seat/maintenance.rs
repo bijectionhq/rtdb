@@ -1,3 +1,7 @@
+#[path = "maintenance_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod maintenance_step;
+
 use std::time::Duration;
 
 use logkeeper_contract::{Head, Lsn, Versioned};
@@ -63,22 +67,54 @@ impl DatabaseMaintenance<'_> {
     }
 
     pub async fn compact_once(&self, worker: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
-        let Some(root) = self.job_root().await? else { return Ok(()) };
+        use maintenance_step::Work;
+        let mut work = maintenance_step::start(self.job_root().await?);
+        if matches!(work, Work::Done) { return Ok(()); }
         let cancellation = CancellationToken::new();
         let db_id = Uuid::from_bytes(self.0.handle.database_id());
         let writer = self.0.writer();
-        worker.retire_artefacts(db_id, root, &writer, &cancellation).await?;
-        let Some(root) = self.job_root().await? else { return Ok(()) };
+        loop {
+            work = match work {
+                Work::Retire(root) => {
+                    worker.retire_artefacts(db_id, root, &writer, &cancellation).await?;
+                    maintenance_step::retired(self.job_root().await?)
+                }
+                Work::Compact(root) => self.compact_root(worker, db_id, root, &cancellation).await?,
+                Work::Sections(root) => {
+                    let sections = worker.section_requests(db_id, self.0.planning.sections(root)).await?.complete()?;
+                    worker.publish_local(sections, &cancellation, writer).await?;
+                    return Ok(());
+                }
+                Work::Done => return Ok(()),
+            };
+        }
+    }
+
+    async fn compact_root(
+        &self, worker: &rtdb_maintenance::jobs::DomainJobs, db_id: Uuid, root: JobRoot, cancellation: &CancellationToken,
+    ) -> Result<maintenance_step::Work<JobRoot>> {
         let requests = worker.compaction_requests(db_id, self.0.planning.compaction(root)).await?;
-        let decisions = worker.publish_local(requests, &cancellation, writer).await?;
-        let Some(after) = self.job_root().await? else { return Ok(()) };
-        if after == root && decisions.contains(&Decision::Applied) { return Ok(()); }
-        let sections = worker.section_requests(db_id, self.0.planning.sections(after)).await?.complete()?;
-        worker.publish_local(sections, &cancellation, writer).await?;
-        Ok(())
+        let decisions = worker.publish_local(requests, cancellation, self.0.writer()).await?;
+        let after = self.job_root().await?;
+        Ok(maintenance_step::compacted(after, after == Some(root), decisions.contains(&Decision::Applied)))
     }
 
     pub async fn restrict(&self, narrowing: Narrowing) -> Result<Drained> {
         self.0.writes.restrict(narrowing).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::maintenance_step::{Work, compacted, retired, start};
+
+    #[test]
+    fn a_pass_replans_sections_at_the_refreshed_root() {
+        assert!(matches!(start(Some(1)), Work::Retire(1)));
+        assert!(matches!(retired(Some(2)), Work::Compact(2)));
+        assert!(matches!(compacted(Some(3), false, true), Work::Sections(3)));
+        assert!(matches!(compacted(Some(2), true, false), Work::Sections(2)));
+        assert!(matches!(compacted(Some(2), true, true), Work::Done));
+        assert!(matches!(compacted(None::<u64>, false, false), Work::Done));
     }
 }

@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_fold_core::{erasure::{EraseMark, Slot}, temporal::time_map::UNKNOWN_LABEL};
+use rtdb_fold_core::{erasure::{EraseMark, LineageErasures, Slot}, temporal::time_map::UNKNOWN_LABEL};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_typed::{changes::prior_images, model::ValidTime};
 use rtdb_value::{error::Result, id::{Iid, TableRef}, labels::Visibility, time::Interval};
@@ -16,6 +16,11 @@ use rtdb_value::{error::Result, id::{Iid, TableRef}, labels::Visibility, time::I
 use super::db_writer::{DbHead, HeadState};
 use crate::ended_label_step::{Declared, Left, Part, Taking, Version, asks_history, part, takes_unnamed};
 use crate::typed::derive::RowHistories;
+
+#[path = "removed_label_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod removed_label_step;
+use removed_label_step::{gives_label, has_columns, takes_place};
 
 /// The part of a stored row that an effect takes from its readers.
 pub(super) enum Ended<'a> {
@@ -28,6 +33,85 @@ pub(super) enum Ended<'a> {
     Versions(&'a [EraseMark]),
 }
 
+impl Ended<'_> {
+    fn taking(&self) -> Taking {
+        match self {
+            Self::Slice(_) => Taking::Slice,
+            Self::Row => Taking::Row,
+            Self::Versions(_) => Taking::Named,
+        }
+    }
+
+    /// Whether an erase by unit names the version at `mark`.
+    fn names(&self, mark: &EraseMark) -> bool { matches!(self, Self::Versions(versions) if versions.contains(mark)) }
+}
+
+/// The stored versions of one row, as an effect finds them.
+struct Row<'a> {
+    table: &'a TableRef,
+    iid: Iid,
+    /// Where the table of today began.
+    generation: u64,
+    erasures: &'a LineageErasures,
+    /// Each column that ever held the label of the table.
+    columns: &'a BTreeSet<&'a str>,
+}
+
+impl Row<'_> {
+    /// What the lineage's erases left of the version at `mark`.
+    fn left(&self, mark: &EraseMark) -> Left {
+        match self.erasures.slot(self.table, self.iid, mark.time, mark.version, mark.ordinal) {
+            None => Left::Whole,
+            Some(Slot::Tombstone) => Left::Cover,
+            Some(Slot::Erased) => Left::Nothing,
+        }
+    }
+
+    /// The part that `ended` takes of the version that `event` stored.
+    fn part_of(&self, ended: &Ended<'_>, event: &StoredEvent) -> Part {
+        let header = event.header();
+        let mark = EraseMark { time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() };
+        let (put, earlier) = match &event.operation {
+            StoredOperation::Put(cells) =>
+                (true, rtdb_fold_persisted::census::predates_generation(self.generation, crate::typed::cells::written_position(cells))),
+            _ => (false, false),
+        };
+        part(ended.taking(), Version { put, left: self.left(&mark), earlier, named: ended.names(&mark) })
+    }
+
+    fn name(&self, event: &StoredEvent, labels: &mut BTreeSet<Vec<u8>>) {
+        let StoredOperation::Put(cells) = &event.operation else { return };
+        labels.extend(self.columns.iter().filter_map(|column| Visibility::label_in(column, cells)).map(<[u8]>::to_vec));
+    }
+
+    /// A label that nobody can read is told as an unknown one, so every scope hears of the erase.
+    fn tell_unread(&self, lacks: &BTreeSet<String>, labels: &mut BTreeSet<Vec<u8>>) {
+        if self.columns.iter().any(|column| lacks.contains(*column)) { labels.insert(unknown_label()); }
+    }
+
+    /// The versions that `ended` can reach, newest first. A put or a delete takes only what stands, and an erase every
+    /// version. One version of each label tells those of a row.
+    fn held<'h>(
+        &self, base: &HeadState, after: &DbHead, histories: &'h dyn RowHistories, ended: &Ended<'_>, labels: &mut BTreeSet<Vec<u8>>,
+    ) -> Result<&'h [StoredEvent]> {
+        match ended {
+            Ended::Slice(valid) => histories.believed(self.table, self.iid, valid.lower()),
+            Ended::Row => {
+                let mut read = super::db_writer::shown_read(after, base.snapshot(), self.table, self.iid);
+                read.columns.extend(self.columns.iter().map(|column| (*column).to_owned()));
+                let shown = histories.shown(&read)?;
+                self.tell_unread(&shown.lacks, labels);
+                Ok(&shown.versions)
+            }
+            Ended::Versions(_) => {
+                let every = histories.retained(self.table, self.iid)?;
+                self.tell_unread(&histories.aside_of(self.table, every), labels);
+                Ok(every)
+            }
+        }
+    }
+}
+
 /// The labels of the stored versions that `ended` takes from readers of `iid` in `table`, over the head `base`.
 pub(super) fn ended_labels(
     base: &HeadState, after: &DbHead, histories: &dyn RowHistories, table: &TableRef, iid: Iid, ended: Ended<'_>,
@@ -38,66 +122,29 @@ pub(super) fn ended_labels(
     if !asks_history(base.snapshot().contains_table(table), named_unknown) { return Ok(()); }
     let columns: BTreeSet<&str> = base.meta.visibility_columns(table)
         .chain(after.visibility(table).map(|visibility| visibility.column.as_str())).collect();
-    if columns.is_empty() { return Ok(()); }
-    let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
-    let taking = match ended {
-        Ended::Slice(_) => Taking::Slice,
-        Ended::Row => Taking::Row,
-        Ended::Versions(_) => Taking::Named,
-    };
-    let erasures = base.snapshot().lineage_erasures();
-    let taken = |event: &StoredEvent| {
-        let header = event.header();
-        let (version, ordinal) = (header.version().transaction_version().0, header.ordinal());
-        let (put, earlier) = match &event.operation {
-            StoredOperation::Put(cells) =>
-                (true, rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))),
-            _ => (false, false),
-        };
-        let left = match erasures.slot(table, iid, event.system_from, version, ordinal) {
-            None => Left::Whole,
-            Some(Slot::Tombstone) => Left::Cover,
-            Some(Slot::Erased) => Left::Nothing,
-        };
-        let named = matches!(ended, Ended::Versions(versions)
-            if versions.contains(&EraseMark { time: event.system_from, version, ordinal }));
-        part(taking, Version { put, left, earlier, named })
-    };
-    // A put or a delete takes only what stands, and an erase every version. One version of each label tells those of a row.
-    let held = match ended {
-        Ended::Slice(valid) => histories.believed(table, iid, valid.lower())?,
-        Ended::Row => {
-            let mut read = super::db_writer::shown_read(after, base.snapshot(), table, iid);
-            read.columns.extend(columns.iter().map(|column| (*column).to_owned()));
-            let shown = histories.shown(&read)?;
-            // A label that nobody can read is told as an unknown one, so every scope hears of the erase.
-            if columns.iter().any(|column| shown.lacks.contains(*column)) { labels.insert(unknown_label()); }
-            &shown.versions
-        }
-        Ended::Versions(_) => {
-            let every = histories.retained(table, iid)?;
-            let lacks = histories.aside_of(table, every);
-            if columns.iter().any(|column| lacks.contains(*column)) { labels.insert(unknown_label()); }
-            every
-        }
-    };
+    if !has_columns(columns.len()) { return Ok(()); }
+    let generation = removed_label_step::generation_of(base.meta.table(table).map(|definition| definition.generation));
+    let row = Row { table, iid, generation, erasures: base.snapshot().lineage_erasures(), columns: &columns };
+    let held = row.held(base, after, histories, &ended, labels)?;
+    name_taken(&row, &ended, held, labels);
+    Ok(())
+}
+
+/// Name the label of each version among `held` that `ended` takes from its readers.
+fn name_taken(row: &Row<'_>, ended: &Ended<'_>, held: &[StoredEvent], labels: &mut BTreeSet<Vec<u8>>) {
     // Newest first: nothing below an erase of the row stands.
     let standing = held.iter()
         .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-        .map(|event| (event, taken(event)));
-    let mut name = |event: &StoredEvent| {
-        let StoredOperation::Put(cells) = &event.operation else { return };
-        labels.extend(columns.iter().filter_map(|column| Visibility::label_in(column, cells)).map(<[u8]>::to_vec));
-    };
+        .map(|event| (event, row.part_of(ended, event)));
     match ended {
         Ended::Slice(valid) => {
-            let edits = standing.filter(|(_, part)| *part != Part::Out)
-                .map(|(event, part)| (slice(event.valid_time), (part == Part::Labels).then_some(event)));
-            for (_, event) in prior_images(edits, slice(valid)) { name(event); }
+            let edits = standing.filter(|(_, part)| takes_place(*part))
+                .map(|(event, part)| (slice(event.valid_time), gives_label(part).then_some(event)));
+            for (_, event) in prior_images(edits, slice(*valid)) { row.name(event, labels); }
         }
-        Ended::Row | Ended::Versions(_) => standing.filter(|(_, part)| *part == Part::Labels).for_each(|(event, _)| name(event)),
+        Ended::Row | Ended::Versions(_) =>
+            standing.filter(|(_, part)| gives_label(*part)).for_each(|(event, _)| row.name(event, labels)),
     }
-    Ok(())
 }
 
 pub(super) fn slice(valid: Interval) -> ValidTime {
@@ -112,7 +159,12 @@ pub(super) fn ends_unknown_labels(base: &HeadState, metadata: &super::Metadata, 
     // An erase that leaves its rows to later records ends rows it does not name.
     let resolves = effects.iter().any(|effect| effect.kind().ends_unnamed_rows())
         && base.meta.has_visibility_history();
-    resolves || metadata.defines().iter().any(|(table, definition)| {
+    resolves || redeclares_labels(base, metadata)
+}
+
+/// Whether a declaration takes the rows of a table that has labels, without naming them.
+fn redeclares_labels(base: &HeadState, metadata: &super::Metadata) -> bool {
+    metadata.defines().iter().any(|(table, definition)| {
         base.meta.table(table).filter(|before| before.visibility.is_some()).is_some_and(|before| takes_unnamed(Declared {
             same_label: definition.visibility == before.visibility, same_generation: definition.generation == before.generation,
         }))

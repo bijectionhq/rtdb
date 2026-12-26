@@ -57,6 +57,8 @@ pub use advance::{IncompleteHistory, SealStep};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cursor_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod following;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_read;
@@ -123,7 +125,7 @@ impl FeedPosition {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.cursors.is_empty() && self.pending_merges.is_empty()
+        cursor_step::position_empty(self.cursors.len(), self.pending_merges.len())
     }
 
     /// Writes the live cursors followed by pending merge cursors, each list prefixed by its count.
@@ -144,7 +146,7 @@ impl FeedPosition {
             };
             let cursors = decode_cursors(&mut body).ok_or_else(malformed)?;
             let pending_merges = decode_cursors(&mut body).ok_or_else(malformed)?;
-            if !body.is_empty() {
+            if !cursor_step::body_complete(body.len()) {
                 return Err(malformed());
             }
             return Ok(Self { cursors, pending_merges });
@@ -190,18 +192,20 @@ fn take_u8(input: &mut &[u8]) -> Option<u8> {
     }
 }
 
+fn decode_word([a, b, c, d]: [u8; 4]) -> u32 {
+    cursor_step::join_u32(cursor_step::join_u16(a, b), cursor_step::join_u16(c, d))
+}
+
 fn take_u32(input: &mut &[u8]) -> Option<u32> {
-    match input.try_get_u32() {
-        Ok(value) => Some(value),
-        Err(_) => None,
-    }
+    let (&word, rest) = (*input).split_first_chunk::<4>()?;
+    *input = rest;
+    Some(decode_word(word))
 }
 
 fn take_u64(input: &mut &[u8]) -> Option<u64> {
-    match input.try_get_u64() {
-        Ok(value) => Some(value),
-        Err(_) => None,
-    }
+    let (&[a, b, c, d, e, f, g, h], rest) = (*input).split_first_chunk::<8>()?;
+    *input = rest;
+    Some(cursor_step::join_u64(decode_word([a, b, c, d]), decode_word([e, f, g, h])))
 }
 
 fn decode_one_cursor(input: &mut &[u8]) -> Option<RangeCursor> {
@@ -1351,7 +1355,7 @@ impl PoolFeedVerifier {
         &self, previous: Option<Head>, last: Option<VerifiedSeal>, next: &Head, is_lost: bool,
     ) -> std::result::Result<bool, IncompleteHistory> {
         if is_lost { return Ok(true); }
-        let seal_bound = last.as_ref().map(VerifiedSeal::seal).map(|seal| seal.commit.min(seal.last));
+        let seal_bound = last.as_ref().map(VerifiedSeal::seal).map(|seal| cursor_step::seal_bound(seal.commit.0, seal.last.0));
         match &previous {
             Some(Head::Cold(cold)) => {
                 Self::links_cold_split(cold, next)?;
@@ -1364,9 +1368,7 @@ impl PoolFeedVerifier {
             }
             Some(Head::End { .. }) | None => {}
         }
-        if let Some(bound) = seal_bound
-            && next.recorded() < bound
-        {
+        if !cursor_step::covers_bound(next.recorded().0, seal_bound) {
             return Err(IncompleteHistory);
         }
         Ok(true)
@@ -1535,7 +1537,7 @@ fn non_hot_seal_step(
     if position_step::still_writes(is_lost_end, is_hot_here) {
         return None;
     }
-    let recorded_ge = current.as_ref().is_some_and(|head| head.recorded() >= seal.last);
+    let recorded_ge = cursor_step::recorded_seal(current.as_ref().map(|head| head.recorded().0), seal.last.0);
     Some(if feed_step::non_hot_seal_is_duplicate(is_lost_end, recorded_ge) {
         SealStep::Duplicate
     } else {

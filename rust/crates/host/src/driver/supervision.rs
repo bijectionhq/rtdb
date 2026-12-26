@@ -13,6 +13,10 @@ use rtdb_effects::actor::exclusive::ExclusiveLaw;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[path = "supervision_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod supervision_step;
+
 /// What made the process stop.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -133,24 +137,9 @@ impl ExclusiveCore for Supervising {
         self.turn(message)
     }
 
-    fn posture(&self) -> Posture<HostAct> {
-        match self {
-            Self::Starting | Self::Serving => Posture::Resting,
-            Self::Draining => Posture::Acting(HostAct::Drain),
-            Self::Stopping(_) => Posture::Acting(HostAct::StopComponents),
-            Self::Stopped(_) => Posture::Ended,
-        }
-    }
+    fn posture(&self) -> Posture<HostAct> { supervision_step::posture_of(self) }
 
-    fn rank(&self, source: HostSource) -> Option<u8> {
-        match (self, source) {
-            (Self::Starting, HostSource::Ready) => Some(0),
-            (Self::Starting | Self::Serving, HostSource::Commands) => Some(1),
-            (Self::Starting | Self::Serving, HostSource::Exit) => Some(2),
-            (Self::Starting | Self::Serving, HostSource::Components) => Some(3),
-            (_, _) => None,
-        }
-    }
+    fn rank(&self, source: HostSource) -> Option<u8> { supervision_step::place_of(self, source) }
 }
 
 #[cfg(test)]

@@ -1,0 +1,400 @@
+{
+  "summary": "Pure decisions for OTLP requests, resolved clock readings, recorded page overlays, probe orders, due failure series and structural epochs.",
+  "caller_sources": [
+    "rust/crates/host/src/metric_export/otlp/mod.rs",
+    "rust/crates/value/src/order/placed.rs",
+    "rust/crates/catalog/src/page_view.rs",
+    "rust/crates/format/src/probe.rs",
+    "rust/crates/host/src/metrics/due_failures.rs",
+    "rust/crates/typed-memory/src/memory/epochs.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "placed",
+    "--verify-module",
+    "batch_step",
+    "--verify-module",
+    "page_view_step",
+    "--verify-module",
+    "probe_step",
+    "--verify-module",
+    "due_failures_step",
+    "--verify-module",
+    "epochs_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::batch_step::batch_points": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+    "proof::batch_step::deadline_seconds": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+    "proof::batch_step::second_nanos": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+    "proof::batch_step::unit_label": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+    "proof::placed::placed_step::resolved_second": "rust/crates/value/src/order/placed/placed_step.rs",
+    "proof::placed::placed_step::first_moment": "rust/crates/value/src/order/placed/placed_step.rs",
+    "proof::placed::local": "rust/crates/value/src/order/placed.rs",
+    "proof::placed::timestamp": "rust/crates/value/src/order/placed.rs",
+    "proof::placed::midnight": "rust/crates/value/src/order/placed.rs",
+    "proof::placed::utc_day": "rust/crates/value/src/order/placed.rs",
+    "proof::page_view_step::coordinates": "rust/crates/catalog/src/page_view/page_view_step.rs",
+    "proof::page_view_step::recorded": "rust/crates/catalog/src/page_view/page_view_step.rs",
+    "proof::page_view_step::names_twice": "rust/crates/catalog/src/page_view/page_view_step.rs",
+    "proof::page_view_step::reason": "rust/crates/catalog/src/page_view/page_view_step.rs",
+    "proof::probe_step::positions": "rust/crates/format/src/probe/probe_step.rs",
+    "proof::due_failures_step::series_name": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+    "proof::due_failures_step::tags": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+    "proof::epochs_step::removed_row": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+    "proof::epochs_step::shown_value": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+    "proof::epochs_step::checked_version": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+    "proof::laws::a_full_request_is_small": "verification/verus/w27_c06_steps/laws.rs",
+    "proof::laws::positions_rise": "verification/verus/w27_c06_steps/laws.rs",
+    "proof::laws::a_removed_binding_moves_the_erasure_epoch": "verification/verus/w27_c06_steps/laws.rs",
+    "proof::laws::another_removal_moves_it_only_for_legal_holds": "verification/verus/w27_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c06_batch_batch_points": {
+      "defect": "Sends a request of one point less.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "find": "-> usize {\n    256\n",
+          "replace": "-> usize {\n    255\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "function": "batch_points",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_batch_deadline_seconds": {
+      "defect": "A publication may take a minute.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "find": "-> u64 {\n    10\n",
+          "replace": "-> u64 {\n    60\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "function": "deadline_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_batch_second_nanos": {
+      "defect": "Counts a second as so many microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "find": "{\n    1_000_000_000\n",
+          "replace": "{\n    1_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "function": "second_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_batch_unit_label": {
+      "defect": "A point without a unit is told in seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "find": "        None => \"\",\n",
+          "replace": "        None => \"s\",\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "function": "unit_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_placed_resolved_second": {
+      "defect": "Answers the reading where no second holds the result.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/placed/placed_step.rs",
+          "find": "if shown < i64::MIN + offset { None }",
+          "replace": "if shown < i64::MIN + offset { Some(shown) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/placed/placed_step.rs",
+          "function": "resolved_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_placed_first_moment": {
+      "defect": "A day whose midnight was skipped starts at the midnight.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/placed/placed_step.rs",
+          "find": "        Some(change) => change,\n",
+          "replace": "        Some(_) => midnight,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/placed/placed_step.rs",
+          "function": "first_moment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_placed_local": {
+      "defect": "A reading is shown as the instant that it resolves to.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "    Ok(local)\n",
+          "replace": "    Ok(LocalTime { reading: local.instant, instant: local.instant, skipped_at: local.skipped_at })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/placed.rs",
+          "function": "local",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_placed_timestamp": {
+      "defect": "A local timestamp is an instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "    if zoned { return",
+          "replace": "    if !zoned { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/placed.rs",
+          "function": "timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_placed_midnight": {
+      "defect": "A day is its first instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "    Ok(OrderKey::Local(day))",
+          "replace": "    Ok(OrderKey::Instant(first))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/placed.rs",
+          "function": "midnight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_placed_utc_day": {
+      "defect": "A day is the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "{ OrderKey::Day(day) }",
+          "replace": "{ OrderKey::Day(if day < i64::MAX { day + 1 } else { 0 }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/placed.rs",
+          "function": "utc_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_page_view_coordinates": {
+      "defect": "Blames the patch page for a missing page.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/page_view/page_view_step.rs",
+          "find": "        (None, _) => Err(Gap::Page),\n",
+          "replace": "        (None, _) => Err(Gap::PatchPage),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/page_view/page_view_step.rs",
+          "function": "coordinates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_page_view_recorded": {
+      "defect": "Records the two pages in each other's place.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/page_view/page_view_step.rs",
+          "find": "    (Some(page), Some(patch_page))\n}",
+          "replace": "    (Some(patch_page), Some(page))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/page_view/page_view_step.rs",
+          "function": "recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_page_view_names_twice": {
+      "defect": "Refuses the overlays that name each page once.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/page_view/page_view_step.rs",
+          "find": "    distinct != entries\n",
+          "replace": "    distinct == entries\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/page_view/page_view_step.rs",
+          "function": "names_twice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_page_view_reason": {
+      "defect": "Blames the patch for a missing page.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/page_view/page_view_step.rs",
+          "find": "names no page\",\n",
+          "replace": "names no patch\",\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/page_view/page_view_step.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_probe_positions": {
+      "defect": "Leaves out every position.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/probe/probe_step.rs",
+          "find": "    order\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/probe/probe_step.rs",
+          "function": "positions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_due_failures_series_name": {
+      "defect": "Exports the series under a name that no alert reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+          "find": "    \"rtdb_due_failures_total\"\n",
+          "replace": "    \"rtdb_due_failures\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+          "function": "series_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_due_failures_tags": {
+      "defect": "Tags the kind with the phase.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+          "find": "[(\"kind\", kind), (\"phase\", phase)]",
+          "replace": "[(\"kind\", phase), (\"phase\", kind)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+          "function": "tags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_epochs_removed_row": {
+      "defect": "A removed binding counts as live.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "find": "    if system { Some(false) } else { None }\n",
+          "replace": "    if system { Some(true) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "function": "removed_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_epochs_shown_value": {
+      "defect": "A row that ends before it is valid enters its partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "find": "    if shows { value } else { None }\n}",
+          "replace": "    value\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "function": "shown_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c06_epochs_checked_version": {
+      "defect": "The head is checked at version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "find": "        None => head,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "function": "checked_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

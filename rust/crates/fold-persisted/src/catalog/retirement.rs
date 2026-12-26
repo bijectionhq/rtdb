@@ -3,6 +3,11 @@
 //! The writer records the difference before publishing the root.
 //! Collection deletes a retired page or file once no retained root, pin or lease reaches it.
 
+#[path = "retirement_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retirement_step;
+use retirement_step as step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::key::ObjectKey;
@@ -46,6 +51,10 @@ async fn image_changes(since: &BoundedCatalog, next: &BoundedCatalog, store: &Un
     Ok(())
 }
 
+fn identity(root: &ObjectRef) -> step::Root {
+    step::identity(root.name.space.bytes(), root.name.seq, root.digest)
+}
+
 /// The pages, files and staging objects this catalog adds or retires relative to its previous root.
 pub async fn root_changes(
     since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root: &ObjectRef, names: &ObjectNameKey,
@@ -53,9 +62,11 @@ pub async fn root_changes(
 ) -> Result<RootChanges> {
     let mut changes = RootChanges::default();
     image_changes(since, catalog, store, &mut changes).await?;
-    if let Some(previous) = previous.filter(|previous| previous != root) {
-        changes.retired.insert(root_key(&previous, names)?);
+    let changed = step::supersedes(previous.as_ref().map(identity), &identity(root));
+    let (retired, added) = step::top_pages(previous.as_ref(), root, changed);
+    if let Some(previous) = retired {
+        changes.retired.insert(root_key(previous, names)?);
     }
-    changes.added.insert(root_key(root, names)?);
+    changes.added.insert(root_key(added, names)?);
     Ok(changes)
 }

@@ -10,6 +10,10 @@
 //! proved at the keeper-witnessed time its audit settled it with this database covered; written only once every line is
 //! proved ([`rtdb_catalog::ColdEraseSettlement::settle`], its one decider), dated by the latest proof.
 
+#[path = "cold_erasure_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cold_erasure_step;
+
 use std::sync::Arc;
 
 use rtdb_catalog::{ColdEraseSettlement, ColdManifestSummary, ColdPlan, PublishRecord};
@@ -42,8 +46,13 @@ impl DomainJobs {
     /// The manifests of `table`'s cold archive at `head` whose erase settlement lags the table's latest erase: each owes
     /// a settlement before any section or backfill over its runs plans.
     pub(in crate::jobs) fn owed_cold_erasure<'a>(head: &'a HeadState, table: &TableRef) -> Vec<&'a ColdManifestSummary> {
-        let Some(erase) = head.catalog().last_erase(table) else { return Vec::new() };
-        head.cold_archive(table).map_or_else(Vec::new, |archive| archive.unsettled_manifests(erase))
+        let latest = head.catalog().last_erase(table).map(|erase| erase.0);
+        let Some((archive, erase)) = cold_erasure_step::archive_at(head.cold_archive(table), latest) else {
+            return Vec::new();
+        };
+        archive.manifests.iter().filter_map(|summary| {
+            cold_erasure_step::owed(summary, summary.needs_erasure_settlement(Version(erase)))
+        }).collect()
     }
 
     /// The requests settling each manifest [`Self::owed_cold_erasure`] names, at `root` under `ledger`.
@@ -57,6 +66,18 @@ impl DomainJobs {
             .collect()
     }
 
+    fn cold_target<'a>(
+        head: &'a HeadState, table: &TableRef, manifest: &str,
+    ) -> Option<(&'a ColdManifestSummary, u64, u64)> {
+        let latest = head.catalog().last_erase(table).map(|erase| erase.0);
+        let (archive, erase) = cold_erasure_step::archive_at(head.cold_archive(table), latest)?;
+        archive.manifests.iter().find_map(|summary| {
+            let owed = cold_erasure_step::owed(summary, summary.needs_erasure_settlement(Version(erase)));
+            let named = cold_erasure_step::key_matches(summary.manifest_key.as_str().as_bytes(), manifest.as_bytes());
+            cold_erasure_step::coverage(cold_erasure_step::target(owed, named), summary.erase_settled_through.0, erase)
+        })
+    }
+
     /// Builds the successor of `table`'s cold manifest `manifest` settling its runs' erasure through the table's latest
     /// erase, once every line is proved; `None` while one is owed, or once the manifest no longer lags.
     #[expect(clippy::too_many_arguments, reason = "the job's coordinates and its publication store, as `execute_job` holds them")]
@@ -65,14 +86,12 @@ impl DomainJobs {
         store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let catalog = head.catalog();
-        let Some(erase) = catalog.last_erase(table) else { return Ok(None) };
-        let Some(summary) = Self::owed_cold_erasure(head, table).into_iter()
-            .find(|summary| summary.manifest_key.as_str() == manifest)
-            else { return Ok(None) };
+        let Some((summary, after, through)) = Self::cold_target(head, table, manifest) else { return Ok(None) };
         let lines = self.coverage.lines(
-            self.store.as_ref(), self.domain.as_str(), db_id, table, summary.erase_settled_through, erase,
+            self.store.as_ref(), self.domain.as_str(), db_id, table, Version(after), Version(through),
         ).await?;
-        let Some(settled) = ColdEraseSettlement::settle(erase, lines)? else { return Ok(None) };
+        let settlement = ColdEraseSettlement::settle(Version(through), lines)?;
+        let Some((summary, settled)) = cold_erasure_step::successor(summary, settlement) else { return Ok(None) };
         let loaded = self.cold_predecessor(summary).await?;
         let successor_key = rtdb_blob::key::ObjectKey::new(store.object_allocator()?.allocate()?.to_string()).map_err(crate::invalid)?;
         let oid = catalog.table_catalog().require_entry(table)?.oid;
@@ -81,6 +100,6 @@ impl DomainJobs {
                 database: *db_id.as_bytes(), table, root: root.planned(), manifest_key: &summary.manifest_key, manifest: &loaded,
             }, &successor_key, &settled,
         )?;
-        Self::stage_cold_successor(store, record, cancellation).await.map(Some)
+        cold_erasure_step::staged(Self::stage_cold_successor(store, record, cancellation).await)
     }
 }

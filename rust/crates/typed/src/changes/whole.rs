@@ -6,6 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ChangeLimits, delivery, group_limit};
 
+#[path = "whole_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod whole_step;
+
 struct Group<T> {
     entries: Vec<T>,
     bytes: u128,
@@ -34,7 +38,7 @@ impl<T> WholeWindow<T> {
         self.contributed = true;
         if !delivery::shortens(Some(self.through), through) { return; }
         self.through = through;
-        while self.groups.last_key_value().is_some_and(|(&at, _)| at > self.through) {
+        while whole_step::is_cut(self.last(), self.through) {
             if let Some((_, group)) = self.groups.pop_last() {
                 self.bytes -= group.bytes;
             }
@@ -43,7 +47,9 @@ impl<T> WholeWindow<T> {
 
     /// Common coverage before applying the output page limit. An opening
     /// ceiling alone is never evidence that a source completed its walk.
-    pub fn through(&self) -> Option<u64> { self.contributed.then_some(self.through) }
+    pub fn through(&self) -> Option<u64> { whole_step::covered(self.contributed, self.through) }
+
+    fn last(&self) -> Option<u64> { self.groups.keys().next_back().copied() }
 
     /// Return the tighter bound to drain if the page stopped inside a
     /// selected commit. An over-read strictly past the bound is complete.
@@ -58,16 +64,15 @@ impl<T> WholeWindow<T> {
     /// The first whole commit always fits the merge target. Its individual
     /// transport pages must still have passed their hard admission limits.
     pub fn push(&mut self, at: u64, entry: T, bytes: usize) {
-        if at > self.through || self.first_omitted.is_some_and(|stop| at >= stop) {
+        if !whole_step::admits(at, self.through, self.first_omitted) {
             return;
         }
         let group = self.groups.entry(at).or_insert_with(|| Group { entries: Vec::new(), bytes: 0 });
         group.entries.push(entry);
         group.bytes += bytes as u128;
         self.bytes += bytes as u128;
-        while delivery::would_truncate(self.groups.len().saturating_sub(1), group_limit(self.limits.groups))
-            || (self.groups.len() > 1 && self.bytes > self.limits.byte_limit() as u128)
-        {
+        let (limit, target) = (group_limit(self.limits.groups), self.limits.byte_limit() as u128);
+        while whole_step::sheds(self.groups.len(), limit, self.bytes, target) {
             let Some((at, group)) = self.groups.pop_last() else { break };
             self.first_omitted = Some(at);
             self.bytes -= group.bytes;
@@ -87,7 +92,7 @@ impl<T> WholeWindow<T> {
     }
 
     fn finish_by(self, compare: impl Fn(&T, &T) -> std::cmp::Ordering) -> (u64, Vec<(u64, Vec<T>)>) {
-        let last = self.groups.last_key_value().map_or(self.through, |(&at, _)| at);
+        let last = whole_step::last_shown(self.last(), self.through);
         let through = delivery::coverage_end(self.through, self.first_omitted, last);
         let groups = self.groups.into_iter().map(|(at, mut group)| {
             group.entries.sort_by(&compare);

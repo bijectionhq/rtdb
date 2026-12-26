@@ -1,0 +1,913 @@
+{
+  "summary": "Retired admissions, text scorer bindings, local maintenance passes, credential refresh, untaken job counters and inclusive IID ranges.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/placed.rs",
+    "rust/crates/query/src/text_scores.rs",
+    "rust/crates/cell/src/seat/maintenance.rs",
+    "rust/crates/deploy/src/aws_credentials/refresh.rs",
+    "rust/crates/maintenance/src/jobs/untaken.rs",
+    "rust/crates/query-scan/src/side_index.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::placed_step::same_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+    "proof::placed_step::folded_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+    "proof::placed_step::versioned_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+    "proof::placed_step::folded": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+    "proof::placed_step::versioned": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+    "proof::placed_step::carry_format": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+    "proof::placed_step::selects": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+    "proof::placed_step::carry_family": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+    "proof::text_scores_step::singleton": "rust/crates/query/src/text_scores_step.rs",
+    "proof::text_scores_step::lookup": "rust/crates/query/src/text_scores_step.rs",
+    "proof::text_scores_step::same_column": "rust/crates/query/src/text_scores_step.rs",
+    "proof::text_scores_step::binding_matches": "rust/crates/query/src/text_scores_step.rs",
+    "proof::text_scores_step::same_probe": "rust/crates/query/src/text_scores_step.rs",
+    "proof::text_scores_step::select": "rust/crates/query/src/text_scores_step.rs",
+    "proof::text_scores_step::binding": "rust/crates/query/src/text_scores_step.rs",
+    "proof::text_scores_step::probe": "rust/crates/query/src/text_scores_step.rs",
+    "proof::maintenance_step::retire": "rust/crates/cell/src/seat/maintenance_step.rs",
+    "proof::maintenance_step::compact": "rust/crates/cell/src/seat/maintenance_step.rs",
+    "proof::maintenance_step::sections": "rust/crates/cell/src/seat/maintenance_step.rs",
+    "proof::maintenance_step::start": "rust/crates/cell/src/seat/maintenance_step.rs",
+    "proof::maintenance_step::retired": "rust/crates/cell/src/seat/maintenance_step.rs",
+    "proof::maintenance_step::defer_sections": "rust/crates/cell/src/seat/maintenance_step.rs",
+    "proof::maintenance_step::section_plan": "rust/crates/cell/src/seat/maintenance_step.rs",
+    "proof::maintenance_step::compacted": "rust/crates/cell/src/seat/maintenance_step.rs",
+    "proof::refresh_step::fits_margin": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::exact_margin": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::margin_micros": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::lifetime": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::available": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::cached": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::fallback": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::replacement": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+    "proof::untaken_step::counter": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+    "proof::untaken_step::report_order": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+    "proof::untaken_step::compaction": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+    "proof::untaken_step::artefact": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+    "proof::untaken_step::sections": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+    "proof::untaken_step::cold_offload": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+    "proof::untaken_step::cold_sections": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+    "proof::untaken_step::cold_erasure": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+    "proof::untaken_step::reading": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+    "proof::side_index_step::reversed": "rust/crates/query-scan/src/side_index_step.rs",
+    "proof::side_index_step::same_iid": "rust/crates/query-scan/src/side_index_step.rs",
+    "proof::side_index_step::closed": "rust/crates/query-scan/src/side_index_step.rs",
+    "proof::side_index_step::span": "rust/crates/query-scan/src/side_index_step.rs",
+    "proof::side_index_step::above_floor": "rust/crates/query-scan/src/side_index_step.rs",
+    "proof::side_index_step::below_ceiling": "rust/crates/query-scan/src/side_index_step.rs",
+    "proof::side_index_step::between": "rust/crates/query-scan/src/side_index_step.rs",
+    "proof::side_index_step::may_contain": "rust/crates/query-scan/src/side_index_step.rs",
+    "proof::laws::only_carry_formats_select_through_the_carry_path": "verification/verus/w27_c17_steps/laws.rs",
+    "proof::laws::a_probe_cannot_restore_an_unbound_column": "verification/verus/w27_c17_steps/laws.rs",
+    "proof::laws::sections_use_the_changed_root": "verification/verus/w27_c17_steps/laws.rs",
+    "proof::laws::an_absent_root_stops_even_without_deferral": "verification/verus/w27_c17_steps/laws.rs",
+    "proof::laws::expiry_stops_both_cache_paths": "verification/verus/w27_c17_steps/laws.rs",
+    "proof::laws::a_margin_does_not_shorten_the_fallback_window": "verification/verus/w27_c17_steps/laws.rs",
+    "proof::laws::the_two_section_counts_are_independent": "verification/verus/w27_c17_steps/laws.rs",
+    "proof::laws::population_is_exactly_the_closed_interval": "verification/verus/w27_c17_steps/laws.rs",
+    "proof::laws::widening_preserves_candidates": "verification/verus/w27_c17_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c17_placed_same_name": {
+      "defect": "Accepts a different family name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "family == expected",
+          "replace": "family != expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_placed_folded_name": {
+      "defect": "Misspells the retired CarriesFolded admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "    \"rtdb.fold.CarriesFolded\"\n",
+          "replace": "    \"rtdb.fold.CarriesFoldedX\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "function": "folded_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_placed_versioned_name": {
+      "defect": "Misspells the retired VersionedCarries admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "    \"rtdb.fold.VersionedCarries\"\n",
+          "replace": "    \"rtdb.fold.VersionedCarriesX\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "function": "versioned_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_placed_folded": {
+      "defect": "Inverts the CarriesFolded test.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "same_name(family, folded_name())",
+          "replace": "!same_name(family, folded_name())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "function": "folded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_placed_versioned": {
+      "defect": "Inverts the VersionedCarries test.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "same_name(family, versioned_name())",
+          "replace": "!same_name(family, versioned_name())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "function": "versioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_placed_carry_format": {
+      "defect": "Misidentifies folded carries as versioned.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "if folded(family) { Carry::Folded }",
+          "replace": "if folded(family) { Carry::Versioned }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "function": "carry_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_placed_selects": {
+      "defect": "Selects the placed runtime for unknown admissions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "Carry::Other => false,",
+          "replace": "Carry::Other => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_placed_carry_family": {
+      "defect": "Forgets the versioned format.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "selects(carry_format(family))",
+          "replace": "folded(family)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "function": "carry_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_text_scores_singleton": {
+      "defect": "Treats the first entry as the only binding in a two-entry map.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "find": "    entries == 1",
+          "replace": "    entries <= 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "function": "singleton",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_text_scores_lookup": {
+      "defect": "Skips the only binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "find": "if singleton(entries) { Lookup::Only }",
+          "replace": "if singleton(entries) { Lookup::Empty }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_text_scores_same_column": {
+      "defect": "Inverts the column comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "find": "    column == requested\n",
+          "replace": "    column != requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "function": "same_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_text_scores_binding_matches": {
+      "defect": "Ignores the analyzer of the bound column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "find": "same_column(column, requested) && same_analyzer",
+          "replace": "same_column(column, requested)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "function": "binding_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_text_scores_same_probe": {
+      "defect": "Accepts a distinct probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "find": "    stored == requested",
+          "replace": "    stored != requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "function": "same_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_text_scores_select": {
+      "defect": "Discards matching entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "find": "if hit { return Some(value); }",
+          "replace": "if !hit { return Some(value); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_text_scores_binding": {
+      "defect": "Shares a probe map between different columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "find": "select(binding_matches(column, requested, same_analyzer), probes)",
+          "replace": "select(same_analyzer, probes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_text_scores_probe": {
+      "defect": "Returns a scorer for a missing probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "find": "select(same_probe(stored, requested), scorer)",
+          "replace": "Some(scorer)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_scores_step.rs",
+          "function": "probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_maintenance_retire": {
+      "defect": "Skips the Retire phase with a live root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "find": "    Work::Retire(root)\n",
+          "replace": "    Work::Done\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "function": "retire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_maintenance_compact": {
+      "defect": "Skips the Compact phase with a live root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "find": "    Work::Compact(root)\n",
+          "replace": "    Work::Done\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "function": "compact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_maintenance_sections": {
+      "defect": "Skips the Sections phase with a live root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "find": "    Work::Sections(root)\n",
+          "replace": "    Work::Done\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "function": "sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_maintenance_start": {
+      "defect": "Stops before Retire despite a refreshed root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "find": "Some(r) => retire(r),",
+          "replace": "Some(_) => Work::Done,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_maintenance_retired": {
+      "defect": "Stops before Compact despite a refreshed root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "find": "Some(r) => compact(r),",
+          "replace": "Some(_) => Work::Done,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "function": "retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_maintenance_defer_sections": {
+      "defect": "Defers sections when the root changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "find": "    applied && unchanged",
+          "replace": "    applied || unchanged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "function": "defer_sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_maintenance_section_plan": {
+      "defect": "Reverses section deferral.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "find": "if defer_sections(unchanged, applied)",
+          "replace": "if !defer_sections(unchanged, applied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "function": "section_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_maintenance_compacted": {
+      "defect": "Schedules sections even when compaction applied to an unchanged root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "find": "Some(next) => section_plan(next, unchanged, applied),",
+          "replace": "Some(next) => sections(next),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat/maintenance_step.rs",
+          "function": "compacted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_refresh_fits_margin": {
+      "defect": "Rejects the largest exact margin.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "find": "micros <= u64::MAX as u128",
+          "replace": "micros < u64::MAX as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "function": "fits_margin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_refresh_exact_margin": {
+      "defect": "Drops a representable refresh margin.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "find": "    micros as u64",
+          "replace": "    0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "function": "exact_margin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_refresh_margin_micros": {
+      "defect": "Wraps an oversized margin to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "find": "else { u64::MAX }",
+          "replace": "else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "function": "margin_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_refresh_lifetime": {
+      "defect": "Treats provider expiry as a file reread.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "find": "Some(instant) => CredentialLifetime::ExpiresAt(instant),",
+          "replace": "Some(instant) => CredentialLifetime::ReadAgainAt(instant),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "function": "lifetime",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_refresh_available": {
+      "defect": "Returns a credential only when unusable.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "find": "if usable { return Some(credential); }",
+          "replace": "if !usable { return Some(credential); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "function": "available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_refresh_cached": {
+      "defect": "Ignores the early refresh margin.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "find": "life_step::reuses(life, now, margin)",
+          "replace": "life_step::reuses(life, now, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "function": "cached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_refresh_fallback": {
+      "defect": "Serves cached credentials after an explicit refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "find": "life_step::stands_in(life, unavailable, now)",
+          "replace": "life_step::stands_in(life, true, now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "function": "fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_refresh_replacement": {
+      "defect": "Loses expiry when installing a refreshed credential.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "find": "    Some((credential, life))",
+          "replace": "    Some((credential, CredentialLifetime::Unbounded))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_untaken_counter": {
+      "defect": "Charges a compaction to cold offload.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "find": "Bucket::Compaction => hot.0,",
+          "replace": "Bucket::Compaction => cold.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "function": "counter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_untaken_report_order": {
+      "defect": "Exchanges the first two report positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "find": "Bucket::Compaction, Bucket::Artefact, Bucket::Sections,",
+          "replace": "Bucket::Artefact, Bucket::Compaction, Bucket::Sections,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "function": "report_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_untaken_compaction": {
+      "defect": "Relabels the compaction count as artefact.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "find": "(\"compaction\", count)",
+          "replace": "(\"artefact\", count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "function": "compaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_untaken_artefact": {
+      "defect": "Relabels the artefact count as sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "find": "(\"artefact\", count)",
+          "replace": "(\"sections\", count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "function": "artefact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_untaken_sections": {
+      "defect": "Relabels the sections count as cold_offload.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "find": "(\"sections\", count)",
+          "replace": "(\"cold_offload\", count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "function": "sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_untaken_cold_offload": {
+      "defect": "Relabels the cold_offload count as cold_sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "find": "(\"cold_offload\", count)",
+          "replace": "(\"cold_sections\", count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "function": "cold_offload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_untaken_cold_sections": {
+      "defect": "Relabels the cold_sections count as cold_erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "find": "(\"cold_sections\", count)",
+          "replace": "(\"cold_erasure\", count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "function": "cold_sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_untaken_cold_erasure": {
+      "defect": "Relabels the cold_erasure count as compaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "find": "(\"cold_erasure\", count)",
+          "replace": "(\"compaction\", count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "function": "cold_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_untaken_reading": {
+      "defect": "Reports hot sections as cold sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "find": "Bucket::Sections => sections(count),",
+          "replace": "Bucket::Sections => cold_sections(count),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/untaken_step.rs",
+          "function": "reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_side_index_reversed": {
+      "defect": "Discards a singleton range.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "find": "    first > last",
+          "replace": "    first >= last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "function": "reversed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_side_index_same_iid": {
+      "defect": "Matches a different IID.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "find": "    left == right",
+          "replace": "    left != right"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "function": "same_iid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_side_index_closed": {
+      "defect": "Treats reversed endpoints as unrestricted.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "find": "if reversed(first, last) { Span::Empty }",
+          "replace": "if reversed(first, last) { Span::All }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_side_index_span": {
+      "defect": "Reverses the captured interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "find": "Some((first, last)) => closed(first, last),",
+          "replace": "Some((first, last)) => closed(last, first),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_side_index_above_floor": {
+      "defect": "Excludes the first IID.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "find": "    iid >= first",
+          "replace": "    iid > first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "function": "above_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_side_index_below_ceiling": {
+      "defect": "Excludes the final IID.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "find": "    iid <= last",
+          "replace": "    iid < last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "function": "below_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_side_index_between": {
+      "defect": "Accepts an IID outside one endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "find": "above_floor(first, iid) && below_ceiling(last, iid)",
+          "replace": "above_floor(first, iid) || below_ceiling(last, iid)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "function": "between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c17_side_index_may_contain": {
+      "defect": "Allows every IID for a single-point population.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "find": "Span::Point(at) => same_iid(iid, at),",
+          "replace": "Span::Point(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "function": "may_contain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,488 @@
+{
+  "summary": "Writer turns, post-apply failures, birth timers, loss refusals, Standing evidence and witness registers.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/on_writer.rs",
+    "rust/crates/value/src/error/after_apply.rs",
+    "rust/crates/cell/src/lifecycle/birth_deadlines.rs",
+    "rust/crates/erasure/src/passes/collection/loss.rs",
+    "rust/crates/log/src/head_annex/standing.rs",
+    "rust/crates/s3/src/witness_registers.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::writer_turn_step::needs_hygiene": "rust/crates/cell/src/lifecycle/acts/writer_turn_step.rs",
+    "proof::writer_turn_step::unseated": "rust/crates/cell/src/lifecycle/acts/writer_turn_step.rs",
+    "proof::writer_turn_step::seat": "rust/crates/cell/src/lifecycle/acts/writer_turn_step.rs",
+    "proof::writer_turn_step::wake": "rust/crates/cell/src/lifecycle/acts/writer_turn_step.rs",
+    "proof::writer_turn_step::cleanup": "rust/crates/cell/src/lifecycle/acts/writer_turn_step.rs",
+    "proof::writer_turn_step::release": "rust/crates/cell/src/lifecycle/acts/writer_turn_step.rs",
+    "proof::writer_turn_step::after_park": "rust/crates/cell/src/lifecycle/acts/writer_turn_step.rs",
+    "proof::writer_turn_step::finish": "rust/crates/cell/src/lifecycle/acts/writer_turn_step.rs",
+    "proof::after_apply_step::write": "rust/crates/value/src/error/after_apply_step.rs",
+    "proof::after_apply_step::direct": "rust/crates/value/src/error/after_apply_step.rs",
+    "proof::after_apply_step::behind": "rust/crates/value/src/error/after_apply_step.rs",
+    "proof::after_apply_step::failure": "rust/crates/value/src/error/after_apply_step.rs",
+    "proof::after_apply_step::classify": "rust/crates/value/src/error/after_apply_step.rs",
+    "proof::after_apply_step::separate": "rust/crates/value/src/error/after_apply_step.rs",
+    "proof::after_apply_step::report": "rust/crates/value/src/error/after_apply_step.rs",
+    "proof::after_apply_step::to_mark": "rust/crates/value/src/error/after_apply_step.rs",
+    "proof::birth_deadlines_step::stage": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+    "proof::birth_deadlines_step::non_parked": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+    "proof::birth_deadlines_step::head": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+    "proof::birth_deadlines_step::row_owner": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+    "proof::birth_deadlines_step::owns_stages": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+    "proof::birth_deadlines_step::plan": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+    "proof::birth_deadlines_step::needs_reader": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+    "proof::birth_deadlines_step::needs_slots": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+    "proof::loss_step::unrooted": "rust/crates/erasure/src/passes/collection/loss_step.rs",
+    "proof::loss_step::uncertified": "rust/crates/erasure/src/passes/collection/loss_step.rs",
+    "proof::loss_step::other": "rust/crates/erasure/src/passes/collection/loss_step.rs",
+    "proof::loss_step::code": "rust/crates/erasure/src/passes/collection/loss_step.rs",
+    "proof::loss_step::successor_detail": "rust/crates/erasure/src/passes/collection/loss_step.rs",
+    "proof::loss_step::ordinary_detail": "rust/crates/erasure/src/passes/collection/loss_step.rs",
+    "proof::loss_step::detail": "rust/crates/erasure/src/passes/collection/loss_step.rs",
+    "proof::loss_step::notice": "rust/crates/erasure/src/passes/collection/loss_step.rs",
+    "proof::standing_step::empty": "rust/crates/log/src/head_annex/standing_step.rs",
+    "proof::standing_step::decoded": "rust/crates/log/src/head_annex/standing_step.rs",
+    "proof::standing_step::unmarked": "rust/crates/log/src/head_annex/standing_step.rs",
+    "proof::standing_step::live_mark": "rust/crates/log/src/head_annex/standing_step.rs",
+    "proof::standing_step::no_fence": "rust/crates/log/src/head_annex/standing_step.rs",
+    "proof::standing_step::fixed": "rust/crates/log/src/head_annex/standing_step.rs",
+    "proof::standing_step::selected": "rust/crates/log/src/head_annex/standing_step.rs",
+    "proof::standing_step::fence": "rust/crates/log/src/head_annex/standing_step.rs",
+    "proof::witness_registers_step::initial": "rust/crates/s3/src/witness_registers_step.rs",
+    "proof::witness_registers_step::increment": "rust/crates/s3/src/witness_registers_step.rs",
+    "proof::witness_registers_step::next": "rust/crates/s3/src/witness_registers_step.rs",
+    "proof::witness_registers_step::shape": "rust/crates/s3/src/witness_registers_step.rs",
+    "proof::witness_registers_step::digit": "rust/crates/s3/src/witness_registers_step.rs",
+    "proof::witness_registers_step::leading": "rust/crates/s3/src/witness_registers_step.rs",
+    "proof::witness_registers_step::version_syntax": "rust/crates/s3/src/witness_registers_step.rs",
+    "proof::witness_registers_step::binary": "rust/crates/s3/src/witness_registers_step.rs",
+    "proof::laws::a_park_failure_follows_a_successful_act": "verification/verus/w27_c14_steps/laws.rs",
+    "proof::laws::the_act_failure_takes_precedence": "verification/verus/w27_c14_steps/laws.rs",
+    "proof::laws::a_live_parked_database_needs_slots_and_a_wake": "verification/verus/w27_c14_steps/laws.rs",
+    "proof::laws::an_ended_unheld_database_neither_arms_nor_wakes": "verification/verus/w27_c14_steps/laws.rs",
+    "proof::laws::selecting_a_resume_keeps_the_suspension": "verification/verus/w27_c14_steps/laws.rs",
+    "proof::laws::only_a_failure_behind_the_write_needs_marking": "verification/verus/w27_c14_steps/laws.rs",
+    "proof::laws::a_successor_refusal_names_the_same_successor": "verification/verus/w27_c14_steps/laws.rs",
+    "proof::laws::coverage_and_other_holds_are_distinct": "verification/verus/w27_c14_steps/laws.rs",
+    "proof::laws::a_register_never_reuses_a_version": "verification/verus/w27_c14_steps/laws.rs",
+    "proof::laws::the_last_version_cannot_wrap": "verification/verus/w27_c14_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c14_after_apply_write": {
+      "defect": "Reverses the phase of a write.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "find": "    if stands { Write::Applied } else { Write::Skipped }\n}\n",
+          "replace": "    if !stands { Write::Applied } else { Write::Skipped }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_after_apply_direct": {
+      "defect": "Marks an error even though no write stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "find": "    Failure::Direct(error)\n}\n",
+          "replace": "    Failure::Behind(error)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "function": "direct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_after_apply_behind": {
+      "defect": "Forwards an unmarked failure after application.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "find": "    Failure::Behind(error)\n}\n",
+          "replace": "    Failure::Direct(error)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "function": "behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_after_apply_failure": {
+      "defect": "Drops the standing write on the failure path.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "find": "    match phase {\n        Write::Skipped => direct(error),\n        Write::Applied => behind(error),\n    }\n}\n",
+          "replace": "    match phase {\n        Write::Skipped => direct(error),\n        Write::Applied => direct(error),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "function": "failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_after_apply_classify": {
+      "defect": "Classifies every failure as preceding the write.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "find": "    match ended {\n        Ok(value) => Ok(value),\n        Err(error) => Err(failure(phase, error)),\n    }\n}\n",
+          "replace": "    match ended {\n        Ok(value) => Ok(value),\n        Err(error) => Err(failure(Write::Skipped, error)),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_after_apply_separate": {
+      "defect": "Lets an error behind the write bypass marking.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "find": "    match error {\n        Failure::Direct(e) => Ok(Err(e)),\n        Failure::Behind(e) => Err(e),\n    }\n}\n",
+          "replace": "    match error {\n        Failure::Direct(e) => Ok(Err(e)),\n        Failure::Behind(e) => Ok(Err(e)),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "function": "separate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_after_apply_report": {
+      "defect": "Reports both kinds of failure as direct.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "find": "    match outcome {\n        Ok(value) => Ok(Ok(value)),\n        Err(error) => separate(error),\n    }\n}\n",
+          "replace": "    match outcome {\n        Ok(value) => Ok(Ok(value)),\n        Err(Failure::Behind(e)) => Ok(Err(e)),\n        Err(Failure::Direct(e)) => Ok(Err(e)),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_after_apply_to_mark": {
+      "defect": "Marks only failures before the write.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "find": "    report(classify(write(stands), ended))\n}\n",
+          "replace": "    report(classify(write(!stands), ended))\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply_step.rs",
+          "function": "to_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_birth_deadlines_stage": {
+      "defect": "Skips the import even with a deadline store.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "find": "    match store {\n        Some(deadlines) => Ok(deadlines),\n        None => Err(empty),\n    }\n}\n",
+          "replace": "    match store {\n        Some(deadlines) => Err(empty),\n        None => Err(empty),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_birth_deadlines_non_parked": {
+      "defect": "Treats an ended head as serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "find": "    if hot { State::Serving } else { State::Ended }\n}\n",
+          "replace": "    if !hot { State::Serving } else { State::Ended }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "function": "non_parked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_birth_deadlines_head": {
+      "defect": "Bypasses parked head handling.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "find": "    if parked { State::Parked } else { non_parked(hot) }\n}\n",
+          "replace": "    if !parked { State::Parked } else { non_parked(hot) }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_birth_deadlines_row_owner": {
+      "defect": "Arms a serving writer's rows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "find": "    match head {\n        State::Parked => Owner::Birth,\n        State::Serving => Owner::Writer,\n        State::Ended => Owner::Nobody,\n    }\n}\n",
+          "replace": "    match head {\n        State::Parked => Owner::Birth,\n        State::Serving => Owner::Birth,\n        State::Ended => Owner::Nobody,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "function": "row_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_birth_deadlines_owns_stages": {
+      "defect": "Forgets stages on a serving head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "find": "    matches!(head, State::Parked | State::Serving)\n}\n",
+          "replace": "    matches!(head, State::Parked)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "function": "owns_stages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_birth_deadlines_plan": {
+      "defect": "Discards slots when birth owns row timers.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "find": "    if !owns_stages(head) {\n        Work::None\n    } else {\n        match row_owner(head) {\n            Owner::Birth => Work::SlotsAndStages,\n            Owner::Writer | Owner::Nobody => Work::StagesOnly,\n        }\n    }\n}\n",
+          "replace": "    if !owns_stages(head) {\n        Work::None\n    } else {\n        match row_owner(head) {\n            Owner::Birth => Work::StagesOnly,\n            Owner::Writer | Owner::Nobody => Work::StagesOnly,\n        }\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "function": "plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_birth_deadlines_needs_reader": {
+      "defect": "Loads ended heads and skips live ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "find": "    !matches!(work, Work::None)\n}\n",
+          "replace": "    matches!(work, Work::None)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "function": "needs_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_birth_deadlines_needs_slots": {
+      "defect": "Reads slots for a serving writer instead of a parked one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "find": "    matches!(work, Work::SlotsAndStages)\n}\n",
+          "replace": "    matches!(work, Work::StagesOnly)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
+          "function": "needs_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_witness_registers_initial": {
+      "defect": "Starts a newly created register at two.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "find": "    Some(1)\n}\n",
+          "replace": "    Some(2)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_witness_registers_increment": {
+      "defect": "Reuses the expected version.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "find": "    version + 1\n}\n",
+          "replace": "    version\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "function": "increment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_witness_registers_next": {
+      "defect": "Allows an exhausted register to be rewritten.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "find": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { None } else { Some(increment(version)) }\n        }\n    }\n}\n",
+          "replace": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { Some(version) } else { Some(increment(version)) }\n        }\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_witness_registers_shape": {
+      "defect": "Accepts extra attributes on a matching key.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "find": "    attributes == 3 && same_key\n}\n",
+          "replace": "    attributes == 3 || same_key\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "function": "shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_witness_registers_digit": {
+      "defect": "Excludes nine from the decimal alphabet.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "find": "    byte >= 48 && byte <= 57\n}\n",
+          "replace": "    byte >= 48 && byte < 57\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "function": "digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_witness_registers_leading": {
+      "defect": "Accepts a leading zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "find": "    match first {\n        Some(byte) => digit(byte) && byte != 48,\n        None => false,\n    }\n}\n",
+          "replace": "    match first {\n        Some(byte) => digit(byte) && byte >= 48,\n        None => false,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "function": "leading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_witness_registers_version_syntax": {
+      "defect": "Accepts malformed digits following a valid first byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "find": "    leading(first) && digits\n}\n",
+          "replace": "    leading(first) || digits\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "function": "version_syntax",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c14_witness_registers_binary": {
+      "defect": "Refuses a valid binary payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "find": "    match field {\n        Some(value) => Ok(value),\n        None => Err(()),\n    }\n}\n",
+          "replace": "    match field {\n        Some(value) => Err(()),\n        None => Err(()),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/witness_registers_step.rs",
+          "function": "binary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

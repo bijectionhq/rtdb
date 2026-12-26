@@ -1,0 +1,915 @@
+{
+  "summary": "Flight SQL shutdown, document scoring, keeper probes, canonical cell bounds, removal pace and reclaim permissions.",
+  "caller_sources": [
+    "rust/crates/flight-sql/src/server.rs",
+    "rust/crates/text/src/score/mod.rs",
+    "rust/crates/cell/src/peer/keeper_probes.rs",
+    "rust/crates/domain/src/cell.rs",
+    "rust/crates/maintenance/src/jobs/removal_pace.rs",
+    "rust/crates/reclaim/src/admission.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::keeper_probes_step::at_rank": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+    "proof::keeper_probes_step::skip_other": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+    "proof::keeper_probes_step::other": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+    "proof::keeper_probes_step::select_peer": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+    "proof::keeper_probes_step::seconds": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+    "proof::keeper_probes_step::fraction": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+    "proof::keeper_probes_step::nanos": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+    "proof::keeper_probes_step::age": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+    "proof::cell_bound_step::first": "rust/crates/domain/src/cell_bound_step.rs",
+    "proof::cell_bound_step::on_boundary": "rust/crates/domain/src/cell_bound_step.rs",
+    "proof::cell_bound_step::is_last": "rust/crates/domain/src/cell_bound_step.rs",
+    "proof::cell_bound_step::successor": "rust/crates/domain/src/cell_bound_step.rs",
+    "proof::cell_bound_step::next_start": "rust/crates/domain/src/cell_bound_step.rs",
+    "proof::cell_bound_step::limit": "rust/crates/domain/src/cell_bound_step.rs",
+    "proof::cell_bound_step::inside": "rust/crates/domain/src/cell_bound_step.rs",
+    "proof::cell_bound_step::canonical": "rust/crates/domain/src/cell_bound_step.rs",
+    "proof::server_step::stops": "rust/crates/flight-sql/src/server_step.rs",
+    "proof::server_step::sweeps": "rust/crates/flight-sql/src/server_step.rs",
+    "proof::server_step::turn": "rust/crates/flight-sql/src/server_step.rs",
+    "proof::server_step::begin_shutdown": "rust/crates/flight-sql/src/server_step.rs",
+    "proof::server_step::closes": "rust/crates/flight-sql/src/server_step.rs",
+    "proof::server_step::after_close": "rust/crates/flight-sql/src/server_step.rs",
+    "proof::server_step::after_calls": "rust/crates/flight-sql/src/server_step.rs",
+    "proof::server_step::next": "rust/crates/flight-sql/src/server_step.rs",
+    "proof::removal_pace_step::track": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+    "proof::removal_pace_step::timed_since": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+    "proof::removal_pace_step::removed_bytes": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+    "proof::removal_pace_step::accumulate": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+    "proof::removal_pace_step::sample": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+    "proof::removal_pace_step::sample_micros": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+    "proof::removal_pace_step::stalled": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+    "proof::removal_pace_step::keep_rate": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+    "proof::removal_pace_step::report": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+    "proof::admission_step::unread_required": "rust/crates/reclaim/src/admission_step.rs",
+    "proof::admission_step::outstanding": "rust/crates/reclaim/src/admission_step.rs",
+    "proof::admission_step::admit_unread": "rust/crates/reclaim/src/admission_step.rs",
+    "proof::admission_step::can_close": "rust/crates/reclaim/src/admission_step.rs",
+    "proof::admission_step::needs_record": "rust/crates/reclaim/src/admission_step.rs",
+    "proof::admission_step::pending": "rust/crates/reclaim/src/admission_step.rs",
+    "proof::admission_step::admit_close": "rust/crates/reclaim/src/admission_step.rs",
+    "proof::admission_step::judge": "rust/crates/reclaim/src/admission_step.rs",
+    "proof::document_step::single": "rust/crates/text/src/score/document_step.rs",
+    "proof::document_step::inline_plan": "rust/crates/text/src/score/document_step.rs",
+    "proof::document_step::exact_plan": "rust/crates/text/src/score/document_step.rs",
+    "proof::document_step::plan": "rust/crates/text/src/score/document_step.rs",
+    "proof::document_step::single_hit": "rust/crates/text/src/score/document_step.rs",
+    "proof::document_step::single_count": "rust/crates/text/src/score/document_step.rs",
+    "proof::document_step::single_frequencies": "rust/crates/text/src/score/document_step.rs",
+    "proof::document_step::active_counts": "rust/crates/text/src/score/document_step.rs",
+    "proof::laws::cancellation_closes_on_both_sides_of_the_drain": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::patterns_take_precedence_at_scalar_width": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::scalar_tally_agrees_with_the_active_inline_slot": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::a_local_peer_never_consumes_the_last_skip": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::the_roll_age_loses_no_milliseconds": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::adjacent_places_share_one_bound": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::only_the_last_place_can_reach_the_top": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::a_short_sample_needs_time_and_expires_on_idle": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::a_full_sample_survives_idle": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::recording_for_living_readers_unlocks_closure": "verification/verus/w27_c16_steps/laws.rs",
+    "proof::laws::a_deferred_disposal_preserves_its_hold": "verification/verus/w27_c16_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c16_keeper_probes_at_rank": {
+      "defect": "Asks the preceding peer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "function": "at_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_keeper_probes_skip_other": {
+      "defect": "Fails to consume another writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "find": "    remaining - 1\n",
+          "replace": "    remaining\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "function": "skip_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_keeper_probes_other": {
+      "defect": "Skips the chosen peer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "find": "    if at_rank(remaining) { Selection::Ask } else { Selection::Skip(skip_other(remaining)) }\n",
+          "replace": "    if at_rank(remaining) { Selection::Skip(remaining) } else { Selection::Skip(skip_other(remaining)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "function": "other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_keeper_probes_select_peer": {
+      "defect": "Allows the caller to probe itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "find": "    if local { Selection::Skip(remaining) } else { other(remaining) }\n",
+          "replace": "    if local { Selection::Ask } else { other(remaining) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "function": "select_peer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_keeper_probes_seconds": {
+      "defect": "Overstates the whole seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "find": "    millis / 1000\n",
+          "replace": "    millis / 100\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "function": "seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_keeper_probes_fraction": {
+      "defect": "Drops hundreds of milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "find": "    (millis % 1000) as u32\n",
+          "replace": "    (millis % 100) as u32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "function": "fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_keeper_probes_nanos": {
+      "defect": "Converts milliseconds to microseconds instead of nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "find": "    fraction_ms * 1_000_000\n",
+          "replace": "    fraction_ms * 1000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "function": "nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_keeper_probes_age": {
+      "defect": "Rounds away the subsecond age.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "find": "    (seconds(millis), nanos(fraction(millis)))\n",
+          "replace": "    (seconds(millis), 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+          "function": "age",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_cell_bound_first": {
+      "defect": "Ignores the width of the place.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "find": "    u64::from(place) * WIDTH\n",
+          "replace": "    u64::from(place)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "function": "first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_cell_bound_on_boundary": {
+      "defect": "Carries at the start of a place.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "find": "    coordinate == WIDTH\n",
+          "replace": "    coordinate == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "function": "on_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_cell_bound_is_last": {
+      "defect": "Treats the first place as the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "find": "    place == u32::MAX\n",
+          "replace": "    place == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "function": "is_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_cell_bound_successor": {
+      "defect": "Does not advance the place.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "find": "    place + 1\n",
+          "replace": "    place\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_cell_bound_next_start": {
+      "defect": "Repeats the current prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "find": "    first(successor(place))\n",
+          "replace": "    first(place)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "function": "next_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_cell_bound_limit": {
+      "defect": "Wraps the top bound to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "find": "    if is_last(place) { None } else { Some(next_start(place)) }\n",
+          "replace": "    if is_last(place) { Some(0) } else { Some(next_start(place)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_cell_bound_inside": {
+      "defect": "Loses the in-place coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "find": "    first(place) + coordinate\n",
+          "replace": "    first(place)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "function": "inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_cell_bound_canonical": {
+      "defect": "Converts every place boundary to the top.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "find": "    if on_boundary(coordinate) { limit(place) } else { Some(inside(place, coordinate)) }\n",
+          "replace": "    if on_boundary(coordinate) { None } else { Some(inside(place, coordinate)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "function": "canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_server_stops": {
+      "defect": "Treats a sweep tick as cancellation.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "find": "    matches!(event, Event::Cancelled)\n",
+          "replace": "    matches!(event, Event::Tick)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "function": "stops",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_server_sweeps": {
+      "defect": "Sweeps on completion of judging.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "find": "    matches!(event, Event::Tick)\n",
+          "replace": "    matches!(event, Event::Judged)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "function": "sweeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_server_turn": {
+      "defect": "Skips the sweep on a tick.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "find": "    if stops(event) { Turn::Stop }\n    else if sweeps(event) { Turn::Sweep }\n    else { Turn::Continue }\n",
+          "replace": "    if stops(event) { Turn::Stop }\n    else if sweeps(event) { Turn::Continue }\n    else { Turn::Continue }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_server_begin_shutdown": {
+      "defect": "Waits before closing admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "find": "    Shutdown::Close\n",
+          "replace": "    Shutdown::Drain\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "function": "begin_shutdown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_server_closes": {
+      "defect": "Omits the close after draining.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "find": "    matches!(stage, Shutdown::Close | Shutdown::CloseAgain)\n",
+          "replace": "    matches!(stage, Shutdown::Close)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_server_after_close": {
+      "defect": "Reports stopped before draining calls.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "find": "    match stage {\n        Shutdown::Close => Shutdown::Drain,\n        Shutdown::CloseAgain | Shutdown::Drain | Shutdown::Report => Shutdown::Report,\n    }\n",
+          "replace": "    Shutdown::Report\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "function": "after_close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_server_after_calls": {
+      "defect": "Reports before closing late sessions.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "find": "    if matches!(stage, Shutdown::Drain) { Some(Shutdown::CloseAgain) } else { None }\n",
+          "replace": "    if matches!(stage, Shutdown::Drain) { Some(Shutdown::Report) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "function": "after_calls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_server_next": {
+      "defect": "Terminates at the first close.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "find": "    if closes(stage) { Some(after_close(stage)) } else { after_calls(stage) }\n",
+          "replace": "    if closes(stage) { None } else { after_calls(stage) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server_step.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_removal_pace_track": {
+      "defect": "Ignores the first active round.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "find": "    !empty || known\n",
+          "replace": "    !empty && known\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "function": "track",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_removal_pace_timed_since": {
+      "defect": "Times only idle intervals.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "find": "    if owed { seen } else { None }\n",
+          "replace": "    if owed { None } else { seen }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "function": "timed_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_removal_pace_removed_bytes": {
+      "defect": "Counts the files still waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "find": "    if still_owed { 0 } else { bytes }\n",
+          "replace": "    if still_owed { bytes } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "function": "removed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_removal_pace_accumulate": {
+      "defect": "Drops a batch at overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "find": "    if more > u64::MAX - removed { u64::MAX } else { removed + more }\n",
+          "replace": "    if more > u64::MAX - removed { removed } else { removed + more }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "function": "accumulate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_removal_pace_sample": {
+      "defect": "Excludes a sample at the byte threshold.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "find": "    (bytes >= threshold && elapsed) || timed_out\n",
+          "replace": "    (bytes > threshold && elapsed) || timed_out\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "function": "sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_removal_pace_sample_micros": {
+      "defect": "Allows a zero divisor for a submicrosecond sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "find": "    if elapsed == 0 { 1 } else if elapsed > u64::MAX as u128 { u64::MAX } else { elapsed as u64 }\n",
+          "replace": "    if elapsed == 0 { 0 } else if elapsed > u64::MAX as u128 { u64::MAX } else { elapsed as u64 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "function": "sample_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_removal_pace_stalled": {
+      "defect": "Marks a full sample stalled.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "find": "    bytes < threshold\n",
+          "replace": "    bytes <= threshold\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "function": "stalled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_removal_pace_keep_rate": {
+      "defect": "Forgets a completed full sample on idle.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "find": "    if stalled && empty { (None, false) } else { (rate, stalled) }\n",
+          "replace": "    if stalled || empty { (None, false) } else { (rate, stalled) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "function": "keep_rate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_removal_pace_report": {
+      "defect": "Suppresses a change during the repeat interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "find": "    match previous {\n        Some((same, early)) => !same || !early,\n        None => true,\n    }\n",
+          "replace": "    match previous {\n        Some((same, early)) => !same && !early,\n        None => true,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/removal_pace_step.rs",
+          "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_admission_unread_required": {
+      "defect": "Confuses completed disposal with an unread incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "find": "    matches!(step, Disposal::RecordUnread)\n",
+          "replace": "    matches!(step, Disposal::Gone)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "function": "unread_required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_admission_outstanding": {
+      "defect": "Discards the deferred disposal.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "find": "    if unread_required(&step) { None } else { Some(step) }\n",
+          "replace": "    if unread_required(&step) { Some(step) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "function": "outstanding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_admission_admit_unread": {
+      "defect": "Refuses a required unread record.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "find": "    match outstanding(step) {\n        Some(other) => Err(other),\n        None => Ok(database),\n    }\n",
+          "replace": "    match outstanding(step) {\n        Some(other) => Err(other),\n        None => Err(Disposal::Gone),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "function": "admit_unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_admission_can_close": {
+      "defect": "Grants closure while publication may still happen.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "find": "    matches!(step, OwedStep::Close)\n",
+          "replace": "    matches!(step, OwedStep::Wait)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "function": "can_close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_admission_needs_record": {
+      "defect": "Omits a required incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "find": "    matches!(step, OwedStep::Record)\n",
+          "replace": "    matches!(step, OwedStep::Close)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "function": "needs_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_admission_pending": {
+      "defect": "Exchanges recording and waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "find": "    if needs_record(step) { Pending::Record } else { Pending::Wait }\n",
+          "replace": "    if needs_record(step) { Pending::Wait } else { Pending::Record }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_admission_admit_close": {
+      "defect": "Blocks an authorized close.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "find": "    if can_close(step) { Ok(database) } else { Err(pending(step)) }\n",
+          "replace": "    if can_close(step) { Err(Pending::Wait) } else { Err(pending(step)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "function": "admit_close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_admission_judge": {
+      "defect": "Ignores outstanding erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "find": "    admit_close(database, owed_step(facts))\n",
+          "replace": "    admit_close(database, OwedStep::Close)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/admission_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_document_single": {
+      "defect": "Treats an empty query as a single operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "find": "    width == 1\n",
+          "replace": "    width == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_document_inline_plan": {
+      "defect": "Sends the scalar case to the vector.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "find": "    if single(width) { Plan::Single } else { Plan::Inline(width) }\n",
+          "replace": "    if single(width) { Plan::Vector } else { Plan::Inline(width) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "function": "inline_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_document_exact_plan": {
+      "defect": "Collapses a wide exact query to one slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "find": "    match tally_step::inline_width(terms) {\n        Some(width) => inline_plan(width),\n        None => Plan::Vector,\n    }\n",
+          "replace": "    match tally_step::inline_width(terms) {\n        Some(width) => inline_plan(width),\n        None => Plan::Single,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "function": "exact_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_document_plan": {
+      "defect": "Discards pattern bindings.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "find": "    match expanded {\n        Some(table) => Plan::Patterns(table),\n        None => exact_plan(terms),\n    }\n",
+          "replace": "    match expanded {\n        Some(_) => Plan::Vector,\n        None => exact_plan(terms),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "function": "plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_document_single_hit": {
+      "defect": "Counts tokens outside the query.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "find": "    matches!(operand, Some(0))\n",
+          "replace": "    matches!(operand, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "function": "single_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_document_single_count": {
+      "defect": "Increments only misses.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "find": "    if single_hit(operand) { score_step::increment(count) } else { count }\n",
+          "replace": "    if single_hit(operand) { count } else { score_step::increment(count) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "function": "single_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_document_single_frequencies": {
+      "defect": "Drops the frequency of a single operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "find": "    [count]\n",
+          "replace": "    [0u32]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "function": "single_frequencies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c16_document_active_counts": {
+      "defect": "Omits every active inline frequency.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "find": "    tally_step::frequencies(counts, tally_step::bounded_width(width))\n",
+          "replace": "    tally_step::frequencies(counts, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/document_step.rs",
+          "function": "active_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

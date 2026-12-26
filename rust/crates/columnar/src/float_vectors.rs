@@ -13,6 +13,9 @@ use crate::{charge_step, size_error, values::layout_error};
 use crate::union_places::{FloatNull, float_null};
 use crate::values_funded::values_funded_step as step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod float_vectors_step;
+
 pub struct PackedFloatColumn {
     pub array: ArrayRef,
     pub field: Arc<arrow_schema::Field>,
@@ -24,10 +27,10 @@ pub fn float_vector_kind(value: &Value) -> Option<ListKind> {
     let (list, kind) = match value {
         Value::List(list) => (list, ListKind::List),
         Value::FixedSizeList(list) =>
-            (list, ListKind::FixedSizeList(i32::try_from(list.len()).ok()?)),
+            (list, ListKind::FixedSizeList(float_vectors_step::fixed_width(list.len())?)),
         _ => return None,
     };
-    float_elements(list).then_some(kind)
+    float_vectors_step::admitted(kind, float_elements(list))
 }
 
 fn float_elements(list: &ListValue) -> bool {
@@ -136,7 +139,7 @@ fn float_rows(
 ) -> Result<ArrayRef> {
     let cells = values.iter().map(Borrow::borrow);
     let nulls = cells.clone().any(Value::is_null)
-        .then(|| NullBuffer::from(cells.map(|value| !value.is_null()).collect::<Vec<_>>()));
+        .then(|| NullBuffer::from(cells.map(|value| float_vectors_step::valid_row(value.is_null())).collect::<Vec<_>>()));
     // XTDB's union field is non-nullable even when one of its selected legs is null.
     let construction_item = if dense {
         Arc::new(item.as_ref().clone().with_nullable(true))
@@ -166,11 +169,13 @@ pub fn pack_float_vectors(
     let components = values.iter().map(Borrow::borrow).flat_map(|value| float_components(value, fixed));
     let child = layout.build(components, count)?;
     let array = float_rows(item, dense, width, values, offset_count, child)?;
-    let array = if array.data_type() == field.data_type() {
-        array
-    } else {
-        let data = array.to_data().into_builder().data_type(field.data_type().clone()).build().map_err(arrow_error)?;
-        arrow_array::make_array(data)
+    let same_type = array.data_type() == field.data_type();
+    let array = match float_vectors_step::metadata(array, same_type) {
+        Ok(array) => array,
+        Err(array) => {
+            let data = array.to_data().into_builder().data_type(field.data_type().clone()).build().map_err(arrow_error)?;
+            arrow_array::make_array(data)
+        }
     };
     let retained = charge_step::retained_column(array.get_array_memory_size(), field.size()).ok_or_else(size_error)?;
     let custody = crate::memory::sole_charge(&mut reservation)?;
@@ -191,11 +196,11 @@ impl FloatChildren {
         match component {
             FloatComponent::F32(value) => {
                 f32s.append_value(value);
-                *f32_id
+                float_vectors_step::component_tag(true, *f32_id, *f64_id)
             }
             FloatComponent::F64(value) => {
                 f64s.append_value(value);
-                *f64_id
+                float_vectors_step::component_tag(false, *f32_id, *f64_id)
             }
             FloatComponent::Null => match self.null {
                 FloatNull::Leg(null_id) => null_id,
@@ -227,9 +232,9 @@ impl FloatChildren {
 fn dense_child(
     fields: &UnionFields, components: impl Iterator<Item = Result<FloatComponent>>, count: usize,
 ) -> Result<ArrayRef> {
-    let id = |ty: &DataType| fields.iter().find_map(|(id, field)| (field.data_type() == ty).then_some(id));
-    let f32_id = id(&DataType::Float32).ok_or_else(layout_error)?;
-    let f64_id = id(&DataType::Float64).ok_or_else(layout_error)?;
+    let id = |ty: &DataType| fields.iter().find_map(|(id, field)| float_vectors_step::match_tag(field.data_type() == ty, id));
+    let f32_id = float_vectors_step::required_tag(id(&DataType::Float32)).map_err(|()| layout_error())?;
+    let f64_id = float_vectors_step::required_tag(id(&DataType::Float64)).map_err(|()| layout_error())?;
     let padding_id = fields.iter().next().ok_or_else(layout_error)?.0;
     let mut children = FloatChildren {
         singles: (f32_id, Float32Builder::with_capacity(count)),

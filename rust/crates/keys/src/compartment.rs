@@ -3,31 +3,31 @@
 //! Each such object has its own [`KeyringId`], derived from its lineage, its one unit and its immutable name. So the
 //! retirement of that one keyring destroys the object, and no sibling with the same unit.
 
+#[path = "compartment_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod compartment_step;
+use compartment_step as step;
+
 use rtdb_value::unit_digest::UnitDigest;
 use sha2::{Digest as _, Sha256};
 
 use crate::names::{KeyringId, LineageId};
 
-const COMPARTMENT_KEYRING_DOMAIN: &[u8] = b"rtdb/keys/compartment-keyring/v1\0";
+const COMPARTMENT_KEYRING_DOMAIN: &[u8; 33] = b"rtdb/keys/compartment-keyring/v1\0";
 
 /// Deterministically derives the dedicated [`KeyringId`] for `compartment_unit` inside `lineage`.
 pub fn compartment_keyring_id(lineage: LineageId, compartment_unit: UnitDigest) -> KeyringId {
     let mut hasher = Sha256::new();
-    hasher.update(COMPARTMENT_KEYRING_DOMAIN);
-    hasher.update(lineage.0);
-    hasher.update(compartment_unit.0);
+    hasher.update(step::key_input(COMPARTMENT_KEYRING_DOMAIN, &lineage.0, &compartment_unit.0));
     let digest: [u8; 32] = hasher.finalize().into();
-    let mut keyring = [0u8; 16];
-    keyring.copy_from_slice(&digest[..16]);
-    KeyringId { lineage, keyring }
+    KeyringId { lineage, keyring: step::keyring(&digest) }
 }
 
 /// Separate each immutable run, including simultaneous jobs and sibling forks.
 /// An erasure digest alone grants no authority over another publication.
 pub fn cold_object_scope(unit: UnitDigest, key: &str) -> UnitDigest {
     let mut hash = Sha256::new();
-    hash.update(b"rtdb/cold-object/v1\0");
-    hash.update(unit.0);
+    hash.update(step::object_prefix(b"rtdb/cold-object/v1\0", &unit.0));
     hash.update(key.as_bytes());
     UnitDigest(hash.finalize().into())
 }

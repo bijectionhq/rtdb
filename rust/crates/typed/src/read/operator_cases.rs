@@ -5,6 +5,11 @@
 //! store compares its answer with the answer of the same read at named places. The list and a match over all operators are
 //! one text, so a new operator does not compile without a read.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "operator_cases_step.rs"]
+mod operator_cases_step;
+
+use operator_cases_step::{self as step, Field, Index};
 use super::{OrderedQuery, PageOperator, query_unit};
 use crate::{
     filter::{Column, Compare, Filter, OrderKey, Predicate, ValidSelect},
@@ -40,45 +45,58 @@ macro_rules! cases {
 cases! {
     PageOperator::Describe => [(None, Shape::Describe)],
     PageOperator::PrimaryRows => [(None, Shape::PrimaryRows {
-        project: Projection::All, limit: 10, after: None, include_system_from: false,
+        project: Projection::All, limit: step::page_limit(), after: None, include_system_from: false,
     })],
     PageOperator::Units(_) => [(
         Some(Filter::Contains { column: Column::Units, value: Value::Binary(UNIT.to_vec()) }),
-        Shape::UnitRows { project: Projection::All, limit: 10, after: None }
+        Shape::UnitRows { project: Projection::All, limit: step::page_limit(), after: None }
     )],
-    PageOperator::FirstExpiry { .. } => [(None, Shape::FirstExpiry { after: 0, through: None })],
+    PageOperator::FirstExpiry { .. } => [(None, {
+        let (after, through) = step::first_expiry();
+        Shape::FirstExpiry { after, through }
+    })],
     PageOperator::Ordered(OrderedQuery::Rows(_)) => [(None, Shape::Rows {
-        project: Projection::All, order: vec![OrderKey { column: field("n"), descending: false }], limit: 10, after: None,
+        project: Projection::All, order: vec![OrderKey { column: Column::Field(column_name(step::index_column(Index::Ordered))), descending: false }], limit: step::page_limit(), after: None,
     })],
     PageOperator::Ordered(OrderedQuery::Aggregate(_)) => [
         (None, Shape::CompleteCount),
-        (Some(Filter::Compare { column: field("n"), op: Compare::Gt, value: Value::Int64(0) }), Shape::CompleteCount)
+        (Some({
+            let (field, lower) = step::count_predicate();
+            Filter::Compare { column: Column::Field(column_name(field)), op: Compare::Gt, value: Value::Int64(lower) }
+        }), Shape::CompleteCount)
     ],
     PageOperator::Section => [
-        (None, Shape::Text { index: "text".into(), query: "fox".into(), project: Projection::All, limit: 10, after: None }),
+        (None, Shape::Text { index: "text".into(), query: "fox".into(), project: Projection::All, limit: step::page_limit(), after: None }),
         (None, Shape::Total { index: "total".into(), group: Vec::new(), frame: None })
     ],
-    PageOperator::Scalar => [(None, Shape::Aggregate { group_by: vec!["unindexed".into()], measures: vec![Measure::Count] })],
+    PageOperator::Scalar => [(None, Shape::Aggregate { group_by: vec![column_name(step::scalar_group())], measures: vec![Measure::Count] })],
 }
 
-fn field(name: &str) -> Column { Column::Field(name.into()) }
+fn column_name(field: Field) -> String {
+    match field { Field::Body => "body", Field::Number => "n", Field::Unindexed => "unindexed" }.into()
+}
+
+fn column(field: Field) -> ColumnDef {
+    let ty = if step::is_text(field) { ColumnType::Utf8 } else { ColumnType::Int64 };
+    ColumnDef { name: column_name(field), ty, nullable: false, backfill: None }
+}
 
 /// A table with the columns `body` (text), `n` and `unindexed` (integers above zero), whose rows expire.
 pub fn definition(table: TableName) -> TableDef {
-    let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: false, backfill: None };
+    let (valid_mode, expires) = step::table_modes();
     let index = |name: &str, kind| IndexDef { name: name.into(), kind };
     TableDef {
         table,
-        columns: vec![column("body", ColumnType::Utf8), column("n", ColumnType::Int64), column("unindexed", ColumnType::Int64)],
+        columns: vec![column(Field::Body), column(Field::Number), column(Field::Unindexed)],
         indexes: vec![
-            index("text", IndexKind::Text { column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new() }),
-            index("by_n", IndexKind::Ordered { columns: vec!["n".into()] }),
+            index("text", IndexKind::Text { column: column_name(step::index_column(Index::Text)), analyzer: Default::default(), filter_fields: Vec::new() }),
+            index("by_n", IndexKind::Ordered { columns: vec![column_name(step::index_column(Index::Ordered))] }),
             index("total", IndexKind::Total {
                 group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
                 on_expire: Default::default(), bound: None,
             }),
         ],
-        valid_mode: false.into(), expires: true, place_by: None, domain: None,
+        valid_mode: valid_mode.into(), expires, place_by: None, domain: None,
     }
 }
 
@@ -92,7 +110,8 @@ pub fn cases(def: &TableDef) -> Vec<Case> {
             shape, staged: Default::default(), section_after: None,
         };
         let unit = query_unit(&query);
-        let selected = PageOperator::select(&query, def, None, RowAccess::All, unit.as_deref()).ok().map(|operator| name(&operator));
+        let choice = PageOperator::select(&query, def, None, RowAccess::All, unit.as_deref());
+        let selected = step::selection(choice).map(|operator| name(&operator));
         Case { operator, selected, query }
     }).collect()
 }

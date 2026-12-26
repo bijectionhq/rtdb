@@ -3,6 +3,10 @@
 //! the process's deployment (`rtdb_deploy::providers`); memory
 //! providers come from `memory::MemoryMedia` (feature `memory`).
 
+#[path = "providers_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod providers_step;
+
 use std::sync::Arc;
 
 use logkeeper_contract::{EvidenceVerifier, SegmentKeys};
@@ -31,13 +35,15 @@ pub enum Providers {
 impl Providers {
     /// The role these providers were built for, in diagnostics.
     pub fn role_name(&self) -> &'static str {
-        match self {
-            Self::Node(_) => "node",
-            Self::Worker(_) => "worker",
-            Self::Ingress(_) => "ingress",
-            Self::Control(_) => "control",
-            Self::Follower(_) => "follower",
-        }
+        use providers_step::{Role, RoutingRole, StorageRole};
+
+        providers_step::name(match self {
+            Self::Node(_) => Role::Storage(StorageRole::Node),
+            Self::Worker(_) => Role::Storage(StorageRole::Worker),
+            Self::Ingress(_) => Role::Routing(RoutingRole::Ingress),
+            Self::Control(_) => Role::Routing(RoutingRole::Control),
+            Self::Follower(_) => Role::Storage(StorageRole::Follower),
+        })
     }
 }
 

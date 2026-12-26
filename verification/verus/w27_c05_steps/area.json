@@ -1,0 +1,278 @@
+{
+  "summary": "Pure decisions for derived files, affine maps, awaited births and the buckets of the point index.",
+  "caller_sources": [
+    "rust/crates/catalog/src/io/derived.rs",
+    "rust/crates/geometry/src/affine.rs",
+    "rust/crates/host/src/metrics/awaited_births.rs",
+    "rust/crates/typed-memory/src/memory/points.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::points_step::slot_of": "rust/crates/typed-memory/src/memory/points_step.rs",
+    "proof::points_step::bucket_of": "rust/crates/typed-memory/src/memory/points_step.rs",
+    "proof::points_step::split_from": "rust/crates/typed-memory/src/memory/points_step.rs",
+    "proof::points_step::side_of": "rust/crates/typed-memory/src/memory/points_step.rs",
+    "proof::affine_step::joined": "rust/crates/geometry/src/affine_step.rs",
+    "proof::affine_step::parted": "rust/crates/geometry/src/affine_step.rs",
+    "proof::affine_step::stored": "rust/crates/geometry/src/affine_step.rs",
+    "proof::affine_step::admission_steps": "rust/crates/geometry/src/affine_step.rs",
+    "proof::affine_step::raw_bytes": "rust/crates/geometry/src/affine_step.rs",
+    "proof::awaited_births_step::shown": "rust/crates/host/src/metrics/awaited_births_step.rs",
+    "proof::awaited_births_step::name_of": "rust/crates/host/src/metrics/awaited_births_step.rs",
+    "proof::awaited_births_step::measure": "rust/crates/host/src/metrics/awaited_births_step.rs",
+    "proof::derived_step::is_replaced": "rust/crates/catalog/src/io/derived_step.rs",
+    "proof::derived_step::one_derivation": "rust/crates/catalog/src/io/derived_step.rs",
+    "proof::memory_step::point_bucket": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::laws::a_split_moves_only_the_keys_of_the_new_slot": "verification/verus/w27_c05_steps/laws.rs",
+    "proof::laws::a_split_reads_the_former_bucket": "verification/verus/w27_c05_steps/laws.rs",
+    "proof::laws::a_joined_position_parts_again": "verification/verus/w27_c05_steps/laws.rs",
+    "proof::laws::a_reservation_grows_with_its_value": "verification/verus/w27_c05_steps/laws.rs",
+    "proof::laws::the_two_gauges_have_two_units": "verification/verus/w27_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c05_points_slot_of": {
+      "defect": "Gives every hash the last slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
+          "find": "    hash & mask\n",
+          "replace": "    mask\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
+          "function": "slot_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_points_bucket_of": {
+      "defect": "Gives every slot that is not open the first bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
+          "find": "    point_bucket(slot, count, width / 2)\n",
+          "replace": "    if slot < count { slot } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
+          "function": "bucket_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_points_split_from": {
+      "defect": "Splits the first bucket every time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
+          "find": "    point_bucket(next, next, width / 2)\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
+          "function": "split_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_points_side_of": {
+      "defect": "Moves the keys that stay and keeps those that move.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
+          "find": "    if bucket == next { Side::Moves }",
+          "replace": "    if bucket != next { Side::Moves }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
+          "function": "side_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_affine_joined": {
+      "defect": "Swaps x and y on the way in.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "find": "    let all = [point[0], point[1], height];\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(all@ =~= xyz(point@, height)); }\n",
+          "replace": "    let all = [point[1], point[0], height];\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_affine_parted": {
+      "defect": "Hands on y as the height.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "find": "    (point, all[2])\n",
+          "replace": "    (point, all[1])\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "function": "parted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_affine_stored": {
+      "defect": "Stores a negative zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "find": "if is_zero { Some(zero) } else { Some(value) },\n        _",
+          "replace": "if is_zero { Some(value) } else { Some(value) },\n        _"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_affine_admission_steps": {
+      "defect": "Charges nothing for a value whose steps are too many to count.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "find": "{ usize::MAX } else { positions + components }",
+          "replace": "{ 0 } else { positions + components }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "function": "admission_steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_affine_raw_bytes": {
+      "defect": "Reserves half of the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "find": "{ usize::MAX } else { retained * 16 }",
+          "replace": "{ usize::MAX } else { retained * 8 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/affine_step.rs",
+          "function": "raw_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_awaited_births_shown": {
+      "defect": "Leaves out the age.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "find": "    [Gauge::Births, Gauge::OldestAge]\n",
+          "replace": "    [Gauge::Births, Gauge::Births]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_awaited_births_name_of": {
+      "defect": "Shows the age under the name of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "find": "        Gauge::OldestAge => oldest,\n    }\n}\n\n",
+          "replace": "        Gauge::OldestAge => births,\n    }\n}\n\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "function": "name_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_awaited_births_measure": {
+      "defect": "Shows milliseconds as seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "find": "(oldest_age_millis as i128, 1_000)",
+          "replace": "(oldest_age_millis as i128, 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "function": "measure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_derived_is_replaced": {
+      "defect": "Retires the files of other versions too.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/io/derived_step.rs",
+          "find": "    same_kind && same_artefact && same_version\n",
+          "replace": "    same_kind && same_artefact\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/io/derived_step.rs",
+          "function": "is_replaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c05_derived_one_derivation": {
+      "defect": "Adds no file to the trie.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/io/derived_step.rs",
+          "find": "    files.push(file);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(files@ =~= seq![file]); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/io/derived_step.rs",
+          "function": "one_derivation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

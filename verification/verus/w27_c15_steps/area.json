@@ -1,0 +1,893 @@
+{
+  "summary": "AWS credential binding, operator cases, recovery cadence, cancellation cuts, log trim prefixes and S3 object prefixes.",
+  "caller_sources": [
+    "rust/crates/deploy/src/aws_credentials/mod.rs",
+    "rust/crates/typed/src/read/operator_cases.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/assembly.rs",
+    "rust/crates/effects/src/cancel.rs",
+    "rust/crates/log/src/trim_basis.rs",
+    "rust/crates/s3/src/lib.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::assembly_step::periods": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+    "proof::assembly_step::interval": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+    "proof::assembly_step::holder_period": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+    "proof::assembly_step::lifecycle_period": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+    "proof::assembly_step::bucket_inputs": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+    "proof::assembly_step::shipper_period": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+    "proof::assembly_step::designated": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+    "proof::assembly_step::source_periods": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+    "proof::source_step::refresh_margin_secs": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+    "proof::source_step::json_location": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+    "proof::source_step::key_pair": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+    "proof::source_step::keys": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+    "proof::source_step::file_keys": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+    "proof::source_step::issue": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+    "proof::source_step::provider_issue": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+    "proof::source_step::file_issue": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+    "proof::cancel_step::drop_now": "rust/crates/effects/src/cancel_step.rs",
+    "proof::cancel_step::after_wait": "rust/crates/effects/src/cancel_step.rs",
+    "proof::cancel_step::pending": "rust/crates/effects/src/cancel_step.rs",
+    "proof::cancel_step::first_cut": "rust/crates/effects/src/cancel_step.rs",
+    "proof::cancel_step::wait_count": "rust/crates/effects/src/cancel_step.rs",
+    "proof::cancel_step::below_limit": "rust/crates/effects/src/cancel_step.rs",
+    "proof::cancel_step::next_cut": "rust/crates/effects/src/cancel_step.rs",
+    "proof::cancel_step::completed": "rust/crates/effects/src/cancel_step.rs",
+    "proof::trim_basis_step::has_successor": "rust/crates/log/src/trim_basis_step.rs",
+    "proof::trim_basis_step::successor": "rust/crates/log/src/trim_basis_step.rs",
+    "proof::trim_basis_step::retain_from": "rust/crates/log/src/trim_basis_step.rs",
+    "proof::trim_basis_step::earlier": "rust/crates/log/src/trim_basis_step.rs",
+    "proof::trim_basis_step::intersect": "rust/crates/log/src/trim_basis_step.rs",
+    "proof::trim_basis_step::shared_prefix": "rust/crates/log/src/trim_basis_step.rs",
+    "proof::trim_basis_step::last_released": "rust/crates/log/src/trim_basis_step.rs",
+    "proof::trim_basis_step::limit": "rust/crates/log/src/trim_basis_step.rs",
+    "proof::prefix_step::default_path_style": "rust/crates/s3/src/prefix_step.rs",
+    "proof::prefix_step::has_text": "rust/crates/s3/src/prefix_step.rs",
+    "proof::prefix_step::configured": "rust/crates/s3/src/prefix_step.rs",
+    "proof::prefix_step::present": "rust/crates/s3/src/prefix_step.rs",
+    "proof::prefix_step::parsed": "rust/crates/s3/src/prefix_step.rs",
+    "proof::prefix_step::without_base": "rust/crates/s3/src/prefix_step.rs",
+    "proof::prefix_step::with_base": "rust/crates/s3/src/prefix_step.rs",
+    "proof::prefix_step::plan": "rust/crates/s3/src/prefix_step.rs",
+    "proof::operator_cases_step::is_text": "rust/crates/typed/src/read/operator_cases_step.rs",
+    "proof::operator_cases_step::index_column": "rust/crates/typed/src/read/operator_cases_step.rs",
+    "proof::operator_cases_step::scalar_group": "rust/crates/typed/src/read/operator_cases_step.rs",
+    "proof::operator_cases_step::table_modes": "rust/crates/typed/src/read/operator_cases_step.rs",
+    "proof::operator_cases_step::page_limit": "rust/crates/typed/src/read/operator_cases_step.rs",
+    "proof::operator_cases_step::first_expiry": "rust/crates/typed/src/read/operator_cases_step.rs",
+    "proof::operator_cases_step::count_predicate": "rust/crates/typed/src/read/operator_cases_step.rs",
+    "proof::operator_cases_step::selection": "rust/crates/typed/src/read/operator_cases_step.rs",
+    "proof::laws::the_session_and_expiry_travel_together": "verification/verus/w27_c15_steps/laws.rs",
+    "proof::laws::the_ordered_count_uses_a_numeric_index": "verification/verus/w27_c15_steps/laws.rs",
+    "proof::laws::buckets_check_the_interval_used_by_holders": "verification/verus/w27_c15_steps/laws.rs",
+    "proof::laws::the_completing_cut_counts_exactly_the_previous_waits": "verification/verus/w27_c15_steps/laws.rs",
+    "proof::laws::intersecting_prefixes_preserves_the_inclusive_boundary": "verification/verus/w27_c15_steps/laws.rs",
+    "proof::laws::a_second_trim_cannot_extend_the_first": "verification/verus/w27_c15_steps/laws.rs",
+    "proof::laws::a_parsed_bucket_prefix_precedes_the_root": "verification/verus/w27_c15_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c15_assembly_periods": {
+      "defect": "Transposes the deployment intervals.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "find": "    Periods { shipper, buckets }\n",
+          "replace": "    Periods { shipper: buckets, buckets: shipper }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "function": "periods",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_assembly_interval": {
+      "defect": "Resolves each job against the opposite interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "find": "    match job { Job::Images => periods.shipper, Job::Buckets => periods.buckets }\n",
+          "replace": "    match job { Job::Images => periods.buckets, Job::Buckets => periods.shipper }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "function": "interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_assembly_holder_period": {
+      "defect": "Makes the holder check the bucket cadence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "find": "    interval(periods, Job::Images)\n",
+          "replace": "    interval(periods, Job::Buckets)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "function": "holder_period",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_assembly_lifecycle_period": {
+      "defect": "Runs bucket lifecycle passes at the shipping cadence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "find": "    interval(periods, Job::Buckets)\n",
+          "replace": "    interval(periods, Job::Images)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "function": "lifecycle_period",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_assembly_bucket_inputs": {
+      "defect": "Reverses the two periods checked by the bucket constructor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "find": "    (lifecycle_period(periods), holder_period(periods))\n",
+          "replace": "    (holder_period(periods), lifecycle_period(periods))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "function": "bucket_inputs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_assembly_shipper_period": {
+      "defect": "Uses the lifecycle period for image passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "find": "    checked.1\n",
+          "replace": "    checked.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "function": "shipper_period",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_assembly_designated": {
+      "defect": "Schedules the shipper at a different interval from the coverage check.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "find": "    let checked = bucket_inputs(periods);\n    (checked, shipper_period(checked))\n",
+          "replace": "    let checked = bucket_inputs(periods);\n    (checked, checked.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "function": "designated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_assembly_source_periods": {
+      "defect": "Assigns the image interval to the bucket job.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "find": "    designated(&periods(images, buckets))\n",
+          "replace": "    designated(&periods(buckets, images))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+          "function": "source_periods",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_source_refresh_margin_secs": {
+      "defect": "Waits until expiry to refresh credentials.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "find": "    60\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "function": "refresh_margin_secs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_source_json_location": {
+      "defect": "Transposes the only two fields disclosed for a parse error.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "find": "    (line, column)\n",
+          "replace": "    (column, line)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "function": "json_location",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_source_key_pair": {
+      "defect": "Exposes the secret as the key identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "find": "    (id, secret)\n",
+          "replace": "    (secret, id)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "function": "key_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_source_keys": {
+      "defect": "Loses a temporary credential's session token.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "find": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: token }\n",
+          "replace": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "function": "keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_source_file_keys": {
+      "defect": "Accepts a file with missing key material.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "find": "    if valid { Some(keys(key_pair(id, secret), token)) } else { None }\n",
+          "replace": "    if !valid { Some(keys(key_pair(id, secret), token)) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "function": "file_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_source_issue": {
+      "defect": "Hides the expiry of a bounded credential.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "find": "    let (expires_at, lifetime) = window;\n    Issued { keys, expires_at, lifetime }\n",
+          "replace": "    let (_, lifetime) = window;\n    Issued { keys, expires_at: None, lifetime }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "function": "issue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_source_provider_issue": {
+      "defect": "Binds provider credentials with exchanged key fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "find": "    issue(keys(key_pair(id, secret), token), window)\n",
+          "replace": "    issue(keys(key_pair(secret, id), token), window)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "function": "provider_issue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_source_file_issue": {
+      "defect": "Rejects a live token file.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "find": "    match window { Some(w) => Some(issue(keys, w)), None => None }\n",
+          "replace": "    match window { Some(_) => None, None => None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "function": "file_issue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_cancel_drop_now": {
+      "defect": "Drops the work one wait too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "    left == 0\n",
+          "replace": "    left == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "function": "drop_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_cancel_after_wait": {
+      "defect": "Leaves a consumed wait in the budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "    if left == 0 { 0 } else { left - 1 }\n",
+          "replace": "    if left == 0 { 0 } else { left }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "function": "after_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_cancel_pending": {
+      "defect": "Uses the old budget to decide whether to drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "    let next = after_wait(left);\n    (next, drop_now(next))\n",
+          "replace": "    let next = after_wait(left);\n    (next, drop_now(left))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_cancel_first_cut": {
+      "defect": "Skips the drop before the first poll.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "    0\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "function": "first_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_cancel_wait_count": {
+      "defect": "Counts the completed run as another wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "    after_wait(waits)\n",
+          "replace": "    waits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "function": "wait_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_cancel_below_limit": {
+      "defect": "Admits the first disallowed run.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "    waits < limit\n",
+          "replace": "    waits <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "function": "below_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_cancel_next_cut": {
+      "defect": "Returns to the first wait instead of advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "    if waits == usize::MAX { waits } else { waits + 1 }\n",
+          "replace": "    if waits == usize::MAX { waits } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "function": "next_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_cancel_completed": {
+      "defect": "Stops the sweep when the work was dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "find": "    if ended { Some(wait_count(waits)) } else { None }\n",
+          "replace": "    if !ended { Some(wait_count(waits)) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/cancel_step.rs",
+          "function": "completed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_trim_basis_has_successor": {
+      "defect": "Treats the maximal LSN as having a successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "find": "    through != u64::MAX\n",
+          "replace": "    through == u64::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "function": "has_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_trim_basis_successor": {
+      "defect": "Retains the last released position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "find": "    through + 1\n",
+          "replace": "    through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_trim_basis_retain_from": {
+      "defect": "Drops the inclusive boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "find": "    if has_successor(through) { Some(successor(through)) } else { None }\n",
+          "replace": "    if has_successor(through) { Some(through) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "function": "retain_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_trim_basis_earlier": {
+      "defect": "Chooses the later finite retention point.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "find": "    if x < y { x } else { y }\n",
+          "replace": "    if x < y { y } else { x }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_trim_basis_intersect": {
+      "defect": "Ignores a finite request against an unbounded cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "find": "    match (a, b) {\n        (Some(x), Some(y)) => Some(earlier(x, y)),\n        (Some(x), None) => Some(x),\n        (None, other) => other,\n    }\n",
+          "replace": "    match (a, b) {\n        (Some(x), Some(y)) => Some(earlier(x, y)),\n        (Some(_), None) => None,\n        (None, other) => other,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "function": "intersect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_trim_basis_shared_prefix": {
+      "defect": "Discards the recovery boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "find": "    intersect(retain_from(asked), retain_from(held))\n",
+          "replace": "    intersect(retain_from(asked), None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "function": "shared_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_trim_basis_last_released": {
+      "defect": "Releases the first retained record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "find": "    match first { Some(n) => n - 1, None => u64::MAX }\n",
+          "replace": "    match first { Some(n) => n, None => u64::MAX }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "function": "last_released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_trim_basis_limit": {
+      "defect": "Lets the request outrun the checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "find": "    last_released(shared_prefix(asked, held))\n",
+          "replace": "    last_released(shared_prefix(asked, asked))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_basis_step.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_prefix_default_path_style": {
+      "defect": "Forces path style on an unconfigured endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "find": "    false\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "function": "default_path_style",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_prefix_has_text": {
+      "defect": "Discards one-byte prefixes.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "find": "    bytes > 0\n",
+          "replace": "    bytes > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "function": "has_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_prefix_configured": {
+      "defect": "Parses empty prefixes and skips nonempty ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "find": "    if has_text(bytes) { Some(prefix) } else { None }\n",
+          "replace": "    if has_text(bytes) { None } else { Some(prefix) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "function": "configured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_prefix_present": {
+      "defect": "Loses a successfully validated object key.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "find": "    match key { Ok(value) => Ok(Some(value)), Err(error) => Err(error) }\n",
+          "replace": "    match key { Ok(_) => Ok(None), Err(error) => Err(error) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "function": "present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_prefix_parsed": {
+      "defect": "Silently accepts an invalid configured prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "find": "    match key { Some(k) => present(k), None => Ok(None) }\n",
+          "replace": "    match key { Some(_) => Ok(None), None => Ok(None) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "function": "parsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_prefix_without_base": {
+      "defect": "Ignores a storage root without a bucket prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "find": "    match root { Some(r) => Prefix::Root(r), None => Prefix::Bare }\n",
+          "replace": "    match root { Some(_) => Prefix::Bare, None => Prefix::Bare }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "function": "without_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_prefix_with_base": {
+      "defect": "Keeps only the bucket prefix when both keys are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "find": "    match root { Some(r) => Prefix::Join(base, r), None => Prefix::Base(base) }\n",
+          "replace": "    match root { Some(_) => Prefix::Base(base), None => Prefix::Base(base) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "function": "with_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_prefix_plan": {
+      "defect": "Omits the root from the join plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "find": "    match base { Some(b) => with_base(b, root), None => without_base(root) }\n",
+          "replace": "    match base { Some(b) => with_base(b, None), None => without_base(root) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/prefix_step.rs",
+          "function": "plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_operator_cases_is_text": {
+      "defect": "Makes numeric columns textual.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "find": "    match field { Field::Body => true, Field::Number | Field::Unindexed => false }\n",
+          "replace": "    match field { Field::Body => true, Field::Number | Field::Unindexed => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "function": "is_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_operator_cases_index_column": {
+      "defect": "Indexes the scalar grouping column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "find": "    match index { Index::Ordered => Field::Number, Index::Text => Field::Body }\n",
+          "replace": "    match index { Index::Ordered => Field::Unindexed, Index::Text => Field::Body }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "function": "index_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_operator_cases_scalar_group": {
+      "defect": "Groups on an indexed field.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "find": "    Field::Unindexed\n",
+          "replace": "    Field::Number\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "function": "scalar_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_operator_cases_table_modes": {
+      "defect": "Disables expiration for the expiry case.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "find": "    (false, true)\n",
+          "replace": "    (false, false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "function": "table_modes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_operator_cases_page_limit": {
+      "defect": "Requests empty pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "find": "    10\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "function": "page_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_operator_cases_first_expiry": {
+      "defect": "Closes the unbounded expiry range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "find": "    (0, None)\n",
+          "replace": "    (0, Some(0))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "function": "first_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_operator_cases_count_predicate": {
+      "defect": "Excludes the first positive integer from the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "find": "    (index_column(Index::Ordered), 0)\n",
+          "replace": "    (index_column(Index::Ordered), 1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "function": "count_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c15_operator_cases_selection": {
+      "defect": "Reports successful operator selection as a failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "find": "    match selected { Ok(operator) => Some(operator), Err(_) => None }\n",
+          "replace": "    match selected { Ok(_) => None, Err(_) => None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
+          "function": "selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

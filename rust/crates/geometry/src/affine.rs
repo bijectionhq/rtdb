@@ -1,5 +1,10 @@
 //! Exact binary64 affine operands, rounded once per output ordinate. The
 //! resulting value is admitted again in its unchanged coordinate space.
+#[path = "affine_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod affine_step;
+use affine_step as step;
+
 use num_traits::ToPrimitive;
 
 use crate::{
@@ -20,75 +25,74 @@ use crate::{
     Size,
 };
 
+/// Hands each position to `position`, in the order of the heights.
+fn each_position(
+    coords: &mut Coords,
+    mut position: impl FnMut(&mut Pos) -> Result<(), GeometryRefusal>,
+) -> Result<(), GeometryRefusal> {
+    match coords {
+        Coords::Empty => Ok(()),
+        Coords::Point(point) => position(point),
+        Coords::MultiPoint(points) => points.iter_mut().flatten().try_for_each(position),
+        Coords::Points(points) => points.iter_mut().try_for_each(position),
+        Coords::Lines(lines) => lines.iter_mut().flatten().try_for_each(position),
+        Coords::Polygons(polygons) => polygons.iter_mut().flatten().flatten().try_for_each(position),
+        Coords::Collection(_) => Err(crate::invalid("A collection holds no position of its own")),
+    }
+}
+
+/// One row of the matrix applied to a position, rounded once.
+fn ordinate(
+    row: &[Rational; 4],
+    input: &[Rational; 3],
+    work: &mut GeometryWork,
+) -> Result<f64, GeometryRefusal> {
+    work.allocate(bytes(&row[3]))?;
+    let mut sum = row[3].clone();
+    for (coefficient, coordinate) in row[..3].iter().zip(input) {
+        sum = arithmetic(work, &[&sum, coefficient, coordinate], || {
+            &sum + coefficient * coordinate
+        })?;
+        work.allocate(bytes(&sum))?;
+    }
+    let rounded = arithmetic(work, &[&sum], || sum.to_f64())?;
+    step::stored(rounded.map(|value| (value, value.is_finite(), value == 0.0)), 0.0)
+        .ok_or_else(|| crate::invalid("Affine coordinate exceeds finite binary64"))
+}
+
+fn transformed(
+    position: [f64; 3],
+    matrix: &[[Rational; 4]; 3],
+    work: &mut GeometryWork,
+) -> Result<[f64; 3], GeometryRefusal> {
+    work.scoped(|work| {
+        let input = binary64(position, work)?;
+        let mut output = [0.0; 3];
+        for (axis, row) in output.iter_mut().zip(matrix) {
+            *axis = ordinate(row, &input, work)?;
+        }
+        Ok(output)
+    })
+}
+
 fn map(
     value: &mut Geometry,
     matrix: &[[Rational; 4]; 3],
     work: &mut GeometryWork,
 ) -> Result<(), GeometryRefusal> {
     if let Coords::Collection(members) = &mut value.coords {
-        for member in members {
-            map(member, matrix, work)?;
-        }
-        return Ok(());
+        return members.iter_mut().try_for_each(|member| map(member, matrix, work));
     }
     let mut heights = value
         .heights
         .as_mut()
         .ok_or_else(|| crate::unsupported_space("Height operations require declared XYZ geometry"))?
         .iter_mut();
-    let mut position = |point: &mut Pos| -> Result<(), GeometryRefusal> {
+    each_position(&mut value.coords, |point| {
         let height = heights.next().ok_or_else(|| crate::invalid("A position has no height"))?;
-        let output = work.scoped(|work| {
-            let input = binary64([point[0], point[1], *height], work)?;
-            let mut output = [0.0; 3];
-            for (axis, row) in output.iter_mut().zip(matrix) {
-                work.allocate(bytes(&row[3]))?;
-                let mut sum = row[3].clone();
-                for (coefficient, coordinate) in row[..3].iter().zip(&input) {
-                    sum = arithmetic(work, &[&sum, coefficient, coordinate], || {
-                        &sum + coefficient * coordinate
-                    })?;
-                    work.allocate(bytes(&sum))?;
-                }
-                *axis = arithmetic(work, &[&sum], || sum.to_f64())?
-                    .filter(|value| value.is_finite())
-                    .ok_or_else(|| crate::invalid("Affine coordinate exceeds finite binary64"))?;
-                if *axis == 0.0 {
-                    *axis = 0.0;
-                }
-            }
-            Ok(output)
-        })?;
-        *point = [output[0], output[1]];
-        *height = output[2];
+        (*point, *height) = step::parted(transformed(step::joined(*point, *height), matrix, work)?);
         Ok(())
-    };
-    match &mut value.coords {
-        Coords::Empty => {},
-        Coords::Point(point) => position(point)?,
-        Coords::MultiPoint(points) => {
-            for point in points.iter_mut().flatten() {
-                position(point)?;
-            }
-        },
-        Coords::Points(points) => {
-            for point in points {
-                position(point)?;
-            }
-        },
-        Coords::Lines(lines) => {
-            for point in lines.iter_mut().flatten() {
-                position(point)?;
-            }
-        },
-        Coords::Polygons(polygons) => {
-            for point in polygons.iter_mut().flatten().flatten() {
-                position(point)?;
-            }
-        },
-        Coords::Collection(_) => return Err(crate::invalid("A collection holds no position of its own")),
-    }
-    Ok(())
+    })
 }
 
 pub(crate) fn apply(
@@ -103,12 +107,8 @@ pub(crate) fn apply(
             binary64(matrix[2].map(Finite::get), work)?,
         ];
         map(&mut value, &matrix, work)?;
-        work.charge(
-            value
-                .position_count()
-                .saturating_add(value.component_count()),
-        )?;
-        work.allocate(value.retained_bytes().saturating_mul(16))?;
+        work.charge(step::admission_steps(value.position_count(), value.component_count()))?;
+        work.allocate(step::raw_bytes(value.retained_bytes()))?;
         let raw = Gv::from(&value);
         crate::admit_value_with_work(
             &raw,

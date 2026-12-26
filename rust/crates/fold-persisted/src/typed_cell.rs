@@ -9,6 +9,10 @@ use rtdb_value::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
+#[path = "typed_cell_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod typed_cell_step;
+use typed_cell_step as step;
 
 pub const LONGITUDE: &str = "lon";
 pub const LATITUDE: &str = "lat";
@@ -20,13 +24,13 @@ pub fn timestamp(micros: i64) -> Stored { Stored::instant(micros, TimeUnit::Micr
 pub fn end_of(cells: &StructFields<Stored>) -> std::result::Result<Option<i64>, &Stored> {
     match cells.get(EXPIRES) {
         None | Some(Stored::Null | Stored::Undefined) => Ok(None),
-        Some(cell) => micros(cell).map(Some).ok_or(cell),
+        Some(cell) => step::told_end(cell, micros(cell)),
     }
 }
 
 pub fn micros(stored: &Stored) -> Option<i64> {
     match stored {
-        Stored::Timestamp { value, unit, .. } => unit.rescale_ticks(*value, TimeUnit::Microsecond).ok(),
+        Stored::Timestamp { value, unit, .. } => step::ticks(unit.rescale_ticks(*value, TimeUnit::Microsecond)),
         _ => None,
     }
 }

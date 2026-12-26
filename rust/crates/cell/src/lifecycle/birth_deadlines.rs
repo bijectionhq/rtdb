@@ -1,5 +1,10 @@
 //! The deadlines of a database born on another's history: its first slot root and the timers that fire them.
 
+#[path = "birth_deadlines_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod birth_deadlines_step;
+use birth_deadlines_step as step;
+
 use bytes::Bytes;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_cell_due::{due_runner::row_deadlines::{OwedAtBirth, arm_newborn}, due_store::DueStore};
@@ -22,7 +27,10 @@ pub(super) async fn stage_imported(
     storage: &rtdb_writer::DatabaseOpener, cell: &str, child: Db, imported: &ImportedRoot, root: &Bytes,
     inherited: &InheritedDeadlines,
 ) -> Result<RowDeadlineRoots> {
-    let Some(deadlines) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()) };
+    let deadlines = match step::stage(storage.row_deadline_store(), RowDeadlineRoots::default()) {
+        Ok(store) => store,
+        Err(empty) => return Ok(empty),
+    };
     let armings = storage.reader_state(child.0).await?.imported_birth_deadlines(imported).await?;
     let birth = ChildBirth { child, root: logkeeper_contract::root_digest(root), at: imported.birth_version() };
     RowDeadlineIndex::new(deadlines, &storage.settings().memory, cell, child).with_lineage(&storage.lineage_keys(child.0).await?)
@@ -38,8 +46,9 @@ pub(super) async fn arm(
 ) -> Result<()> {
     let memory = &databases.opener().settings().memory;
     let parked = matches!(head.value, Head::Cold(_));
-    if !parked && !matches!(head.value, Head::Hot { .. }) { return Ok(()); }
-    let roots = if parked {
+    let work = step::plan(step::head(parked, matches!(head.value, Head::Hot { .. })));
+    if !step::needs_reader(work) { return Ok(()); }
+    let roots = if step::needs_slots(work) {
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(head).await.map_err(log_error)? else { return Ok(()) };
         roots
     } else {

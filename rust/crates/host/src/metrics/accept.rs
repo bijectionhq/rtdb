@@ -7,34 +7,47 @@ use rtdb_value::error::Result;
 
 use crate::metrics::{MetricRegistration, MetricScope, ObservedSeries, Registry};
 
-/// The counter names, in the order [`totals`] reads them.
-const SERIES: [&str; 7] = [
-    "rtdb.net.accept.accepted",
-    "rtdb.net.accept.refused_permits",
-    "rtdb.net.accept.errors",
-    "rtdb.net.accept.handshake_failures",
-    "rtdb.net.accept.alpn_mismatches",
-    "rtdb.net.accept.silent",
-    "rtdb.net.accept.unread",
-];
+#[path = "accept_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod accept_step;
+use accept_step::Total;
+
+/// The totals in the one order of the names and the values.
+fn listed() -> impl Iterator<Item = Total> { (0..).map_while(accept_step::total_at) }
+
+fn name(total: Total) -> &'static str {
+    match total {
+        Total::Accepted => "rtdb.net.accept.accepted",
+        Total::RefusedPermits => "rtdb.net.accept.refused_permits",
+        Total::Errors => "rtdb.net.accept.errors",
+        Total::HandshakeFailures => "rtdb.net.accept.handshake_failures",
+        Total::AlpnMismatches => "rtdb.net.accept.alpn_mismatches",
+        Total::Silent => "rtdb.net.accept.silent",
+        Total::Unread => "rtdb.net.accept.unread",
+    }
+}
+
+fn counted(accept: &AcceptMetrics, total: Total) -> u64 {
+    match total {
+        Total::Accepted => accept.accepted(),
+        Total::RefusedPermits => accept.refused_permits(),
+        Total::Errors => accept.accept_errors.load(Ordering::Relaxed),
+        Total::HandshakeFailures => accept.handshake_failures(),
+        Total::AlpnMismatches => accept.alpn_mismatches(),
+        Total::Silent => accept.silent(),
+        Total::Unread => accept.unread(),
+    }
+}
 
 fn totals(accept: &AcceptMetrics) -> Vec<u64> {
-    vec![
-        accept.accepted(),
-        accept.refused_permits(),
-        accept.accept_errors.load(Ordering::Relaxed),
-        accept.handshake_failures(),
-        accept.alpn_mismatches(),
-        accept.silent(),
-        accept.unread(),
-    ]
+    listed().map(|total| counted(accept, total)).collect()
 }
 
 impl Registry {
     /// Publishes `accept`'s totals tagged `listener=<listener>` for as long as the returned registration is kept.
     pub(crate) fn register_accept(&self, listener: &str, accept: Arc<AcceptMetrics>) -> Result<MetricRegistration> {
-        let series = SERIES.into_iter()
-            .map(|name| ObservedSeries { name, tags: BTreeMap::from([("listener".to_owned(), listener.to_owned())]) })
+        let series = listed()
+            .map(|total| ObservedSeries { name: name(total), tags: BTreeMap::from([("listener".to_owned(), listener.to_owned())]) })
             .collect();
         self.register_observed_counters(series, Arc::new(move || totals(&accept)), MetricScope::Process)
     }

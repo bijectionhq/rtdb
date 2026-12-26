@@ -1,0 +1,777 @@
+{
+  "summary": "Page assembly, float notation, receipt reporting, root retirement, compartment inputs and held-file checks.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes/assembly.rs",
+    "rust/crates/value/src/float_text.rs",
+    "rust/crates/cell/src/damaged_receipts.rs",
+    "rust/crates/fold-persisted/src/catalog/retirement.rs",
+    "rust/crates/keys/src/compartment.rs",
+    "rust/crates/session/src/serving/held_query_delivery.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::assembly_step::add": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::assembly_step::within_limit": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::assembly_step::opens": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::assembly_step::at_seam": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::assembly_step::group_fits": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::assembly_step::ordered": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::assembly_step::covered": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::assembly_step::can_end": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::assembly_step::retained_cost": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::assembly_step::range_bytes": "rust/crates/typed/src/changes/assembly_step.rs",
+    "proof::float_text_step::minus": "rust/crates/value/src/float_text_step.rs",
+    "proof::float_text_step::digit": "rust/crates/value/src/float_text_step.rs",
+    "proof::float_text_step::leading_zero": "rust/crates/value/src/float_text_step.rs",
+    "proof::float_text_step::trim_zero": "rust/crates/value/src/float_text_step.rs",
+    "proof::float_text_step::exponent": "rust/crates/value/src/float_text_step.rs",
+    "proof::float_text_step::fixed_place": "rust/crates/value/src/float_text_step.rs",
+    "proof::float_text_step::leading_padding": "rust/crates/value/src/float_text_step.rs",
+    "proof::float_text_step::trailing_padding": "rust/crates/value/src/float_text_step.rs",
+    "proof::float_text_step::round_scientific": "rust/crates/value/src/float_text_step.rs",
+    "proof::damaged_receipts_step::receipt_at": "rust/crates/cell/src/damaged_receipts_step.rs",
+    "proof::damaged_receipts_step::first": "rust/crates/cell/src/damaged_receipts_step.rs",
+    "proof::damaged_receipts_step::following": "rust/crates/cell/src/damaged_receipts_step.rs",
+    "proof::damaged_receipts_step::same_name": "rust/crates/cell/src/damaged_receipts_step.rs",
+    "proof::damaged_receipts_step::unknown_format": "rust/crates/cell/src/damaged_receipts_step.rs",
+    "proof::damaged_receipts_step::recovery": "rust/crates/cell/src/damaged_receipts_step.rs",
+    "proof::damaged_receipts_step::removal": "rust/crates/cell/src/damaged_receipts_step.rs",
+    "proof::damaged_receipts_step::advice": "rust/crates/cell/src/damaged_receipts_step.rs",
+    "proof::retirement_step::same_bytes": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+    "proof::retirement_step::same_sequence": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+    "proof::retirement_step::same_name": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+    "proof::retirement_step::same_root": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+    "proof::retirement_step::supersedes": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+    "proof::retirement_step::retired": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+    "proof::retirement_step::top_pages": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+    "proof::retirement_step::identity": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+    "proof::compartment_step::in_domain": "rust/crates/keys/src/compartment_step.rs",
+    "proof::compartment_step::in_lineage": "rust/crates/keys/src/compartment_step.rs",
+    "proof::compartment_step::key_input_byte": "rust/crates/keys/src/compartment_step.rs",
+    "proof::compartment_step::object_input_byte": "rust/crates/keys/src/compartment_step.rs",
+    "proof::compartment_step::id_byte": "rust/crates/keys/src/compartment_step.rs",
+    "proof::compartment_step::key_input": "rust/crates/keys/src/compartment_step.rs",
+    "proof::compartment_step::object_prefix": "rust/crates/keys/src/compartment_step.rs",
+    "proof::compartment_step::keyring": "rust/crates/keys/src/compartment_step.rs",
+    "proof::held_query_delivery_step::inspect": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::held_query_delivery_step::not_held": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::held_query_delivery_step::plan": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::held_query_delivery_step::file_use": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::held_query_delivery_step::lookup_failure": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::held_query_delivery_step::observe": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::held_query_delivery_step::still_used": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::held_query_delivery_step::report": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::laws::cursor_at_opening_needs_tail": "verification/verus/w27_c12_steps/laws.rs",
+    "proof::laws::fixed_places_bound_padding": "verification/verus/w27_c12_steps/laws.rs",
+    "proof::laws::other_kinds_require_restoration": "verification/verus/w27_c12_steps/laws.rs",
+    "proof::laws::changed_digest_retires_root": "verification/verus/w27_c12_steps/laws.rs",
+    "proof::laws::both_inputs_preserve_unit": "verification/verus/w27_c12_steps/laws.rs",
+    "proof::laws::confirmed_or_failed_lookup_is_preserved": "verification/verus/w27_c12_steps/laws.rs",
+    "proof::laws::no_lookup_after_failed_delivery": "verification/verus/w27_c12_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c12_float_text_minus": {
+      "defect": "Prefixes a negative NaN with a minus sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "find": "    negative && !nan\n}",
+          "replace": "    negative\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "function": "minus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_float_text_digit": {
+      "defect": "Drops zero digits instead of the point.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "find": "    byte != b'.'\n}",
+          "replace": "    byte != b'0'\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "function": "digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_float_text_leading_zero": {
+      "defect": "Drops embedded zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "find": "    length == 0 && byte == b'0'\n}",
+          "replace": "    byte == b'0'\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "function": "leading_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_float_text_trim_zero": {
+      "defect": "Trims the only remaining digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "find": "    length > 1 && last == b'0'\n}",
+          "replace": "    last == b'0'\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "function": "trim_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_float_text_exponent": {
+      "defect": "Moves the scientific point one place too far.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "find": "    dot - leading - 1 + power\n}",
+          "replace": "    dot - leading + power\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "function": "exponent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_float_text_fixed_place": {
+      "defect": "Writes the lower fixed boundary in scientific form.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "find": "e >= -3 && e < 7",
+          "replace": "e > -3 && e < 7"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "function": "fixed_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_float_text_leading_padding": {
+      "defect": "Omits the zero before the decimal point at place zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "find": "if place <= 0",
+          "replace": "if place < 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "function": "leading_padding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_float_text_trailing_padding": {
+      "defect": "Omits the decimal suffix on an exact integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "find": "if place >= length",
+          "replace": "if place > length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "function": "trailing_padding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_float_text_round_scientific": {
+      "defect": "Rounds two significant digits again.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "find": "    length == 1\n}",
+          "replace": "    length <= 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_text_step.rs",
+          "function": "round_scientific",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_damaged_receipts_receipt_at": {
+      "defect": "Reports a receipt one past the batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "find": "    if index < count { Some(index) } else { None }\n}",
+          "replace": "    if index <= count { Some(index) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "function": "receipt_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_damaged_receipts_first": {
+      "defect": "Skips the first damaged receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "find": "    receipt_at(0, count)\n}",
+          "replace": "    receipt_at(1, count)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "function": "first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_damaged_receipts_following": {
+      "defect": "Reports the same receipt twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "find": "receipt_at(index + 1, count)",
+          "replace": "receipt_at(index, count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_damaged_receipts_same_name": {
+      "defect": "Recognizes an unrelated anomaly name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "find": "    actual == expected\n}",
+          "replace": "    actual != expected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_damaged_receipts_unknown_format": {
+      "defect": "Accepts an anomaly name with a different kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "find": "    same_name(actual, expected) && kind_matches\n}",
+          "replace": "    same_name(actual, expected)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "function": "unknown_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_damaged_receipts_recovery": {
+      "defect": "Recommends restoration for an unknown format.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "find": "    if format { choices.0 } else { choices.1 }\n}",
+          "replace": "    choices.1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "function": "recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_damaged_receipts_removal": {
+      "defect": "Gives the unneeded-order exception for corrupt bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "find": "    if format { conditions.0 } else { conditions.1 }\n}",
+          "replace": "    conditions.0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "function": "removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_damaged_receipts_advice": {
+      "defect": "Pairs the recovery action with the wrong deletion condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "find": "    (recovery(format, read), removal(format, remove))\n}",
+          "replace": "    (recovery(format, read), removal(!format, remove))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/damaged_receipts_step.rs",
+          "function": "advice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_retirement_same_bytes": {
+      "defect": "Accepts a differing byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "if left[at] != right[at] { return false; }",
+          "replace": "if left[at] != right[at] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "function": "same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_retirement_same_sequence": {
+      "defect": "Treats an earlier sequence as the current allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "    left == right\n}",
+          "replace": "    left <= right\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "function": "same_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_retirement_same_name": {
+      "defect": "Ignores the object space.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "    same_sequence(left.1, right.1) && same_bytes(&left.0, &right.0)\n}",
+          "replace": "    same_sequence(left.1, right.1)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_retirement_same_root": {
+      "defect": "Ignores the digest of a reused name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "    same_name(left, right) && same_bytes(&left.2, &right.2)\n}",
+          "replace": "    same_name(left, right)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "function": "same_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_retirement_supersedes": {
+      "defect": "Retires a root only when it is unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "Some(old) => !same_root(&old, current)",
+          "replace": "Some(old) => same_root(&old, current)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "function": "supersedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_retirement_retired": {
+      "defect": "Retires an unchanged page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "    if changed { previous } else { None }\n}",
+          "replace": "    previous\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "function": "retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_retirement_top_pages": {
+      "defect": "Reverses the retirement decision when pairing the roots.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "    (retired(previous, changed), current)\n}",
+          "replace": "    (retired(previous, !changed), current)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "function": "top_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_retirement_identity": {
+      "defect": "Swaps the allocation namespace and content digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "    (space, sequence, digest)\n}",
+          "replace": "    (digest, sequence, space)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "function": "identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_compartment_in_domain": {
+      "defect": "Extends the domain into the first identity byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "find": "    index < width\n}",
+          "replace": "    index <= width\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "function": "in_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_compartment_in_lineage": {
+      "defect": "Includes the first unit byte in the lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "find": "    index >= 33 && index < 49\n}",
+          "replace": "    index >= 33 && index <= 49\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "function": "in_lineage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_compartment_key_input_byte": {
+      "defect": "Repeats the first lineage byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "find": "else if in_lineage(i) { lineage[i - 33] }",
+          "replace": "else if in_lineage(i) { lineage[0] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "function": "key_input_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_compartment_object_input_byte": {
+      "defect": "Repeats the first unit byte in the object scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "find": "if in_domain(i, 20) { domain[i] } else { unit[i - 20] }",
+          "replace": "if in_domain(i, 20) { domain[i] } else { unit[0] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "function": "object_input_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_compartment_id_byte": {
+      "defect": "Takes the corresponding byte of the second half.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "find": "    digest[i]\n}",
+          "replace": "    digest[i + 16]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "function": "id_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_compartment_key_input": {
+      "defect": "Replaces the framed keyring input with zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "find": "    input\n}",
+          "replace": "    [0u8; 81]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "function": "key_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_compartment_object_prefix": {
+      "defect": "Loses the domain and unit before appending the object key.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "find": "    prefix\n}",
+          "replace": "    [0u8; 52]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "function": "object_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_compartment_keyring": {
+      "defect": "Returns a zero identifier regardless of the digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "find": "    id\n}",
+          "replace": "    [0u8; 16]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/compartment_step.rs",
+          "function": "keyring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_held_query_delivery_inspect": {
+      "defect": "Reports continued use without inspecting the held root.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "    Action::Inspect(attachment, lost)\n}",
+          "replace": "    Action::Report(Finding::Known(Use::Reads))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "inspect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_held_query_delivery_not_held": {
+      "defect": "Attributes a failed delivery to a head lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "    Finding::NotHeld(error)\n}",
+          "replace": "    Finding::LookupFailed(error)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "not_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_held_query_delivery_plan": {
+      "defect": "Treats a lost attachment as evidence of replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "Action::Report(not_held(error))",
+          "replace": "Action::Report(Finding::Known(Use::Replaced))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_held_query_delivery_file_use": {
+      "defect": "Reports a replaced file as still in use.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "    if reads { Use::Reads } else { Use::Replaced }\n}",
+          "replace": "    Use::Reads\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "file_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_held_query_delivery_lookup_failure": {
+      "defect": "Attributes an unreadable root to a failed delivery.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "    Finding::LookupFailed(error)\n}",
+          "replace": "    Finding::NotHeld(error)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "lookup_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_held_query_delivery_observe": {
+      "defect": "Lets a failed lookup certify that the file was replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "Err(error) => lookup_failure(error)",
+          "replace": "Err(error) => Finding::Known(Use::Replaced)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "observe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_held_query_delivery_still_used": {
+      "defect": "Turns replacement into continued use.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "    match usage { Use::Reads => true, Use::Replaced => false }\n}",
+          "replace": "    match usage { Use::Reads => true, Use::Replaced => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "still_used",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c12_held_query_delivery_report": {
+      "defect": "Inverts the confirmed answer at egress.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "Finding::Known(usage) => Ok(still_used(usage))",
+          "replace": "Finding::Known(usage) => Ok(!still_used(usage))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

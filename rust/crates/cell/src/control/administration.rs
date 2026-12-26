@@ -9,8 +9,14 @@ use crate::admin::Request;
 /// The exact typed target, effect and canonical request digest of one Admin request.
 pub(crate) fn operation(request: &Request) -> OperatorOperation {
     let effect = if request.mutates() { OperatorEffect::Write } else { OperatorEffect::Read };
+    let target = target_of(request);
+    OperatorOperation { target, effect, request: digest(request) }
+}
+
+/// What a request acts on, by its own names.
+fn target_of(request: &Request) -> OperatorTarget {
     let database = |name: &str| OperatorTarget::Database { name: name.to_owned() };
-    let target = match request {
+    match request {
         Request::RotateFounderTrust { .. } => OperatorTarget::FounderTrust,
         Request::ReadStaleWorkBound { founder } | Request::RaiseStaleWorkBound { founder, .. } =>
             OperatorTarget::Founder { founder: *founder.0.as_bytes() },
@@ -31,8 +37,7 @@ pub(crate) fn operation(request: &Request) -> OperatorOperation {
         Request::ReadPoolKek { pool } | Request::RotatePoolKek { pool, .. } =>
             OperatorTarget::PoolKek { pool: pool.as_str().to_owned() },
         Request::Extension(payload) => OperatorTarget::Extension { family: payload.family().to_owned() },
-    };
-    OperatorOperation { target, effect, request: digest(request) }
+    }
 }
 
 #[allow(clippy::expect_used, reason = "The variants of a request are strings, numbers and lists, which JSON always takes. A digest of nothing would let one permit pass for another request.")]

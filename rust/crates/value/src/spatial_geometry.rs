@@ -1,5 +1,10 @@
 use crate::error::{Anomaly, Result};
 
+#[path = "spatial_geometry_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_geometry_step;
+use spatial_geometry_step::{Layout, framed};
+
 /// RTDB's single tagged-WKB spatial value encoding.
 ///
 /// Tag `0` holds a WKB geometry; tag `1` holds an observed WKB Point without accuracy;
@@ -16,48 +21,38 @@ impl<'a> SpatialValue<'a> {
         let Some((&tag, payload)) = bytes.split_first() else {
             return Err(invalid("Missing location encoding"));
         };
-        match tag {
-            0 => Ok(Self::Geometry(payload)),
-            1 => Ok(Self::Position { point: payload, accuracy: None }),
-            2 => {
-                let Some((accuracy, wkb)) = payload.split_first_chunk::<8>() else {
-                    return Err(invalid("Missing position accuracy"));
-                };
-                let accuracy = f64::from_le_bytes(*accuracy);
-                if !accuracy.is_finite() || accuracy < 0.0 {
-                    return Err(invalid("Position accuracy must be finite and nonnegative"));
-                }
-                Ok(Self::Position { point: wkb, accuracy: Some(accuracy) })
-            }
-            _ => Err(invalid("Unknown location encoding")),
+        match spatial_geometry_step::layout(tag) {
+            Some(Layout::Geometry) => Ok(Self::Geometry(payload)),
+            Some(Layout::Position) => Ok(Self::Position { point: payload, accuracy: None }),
+            Some(Layout::Measured) => measured(payload),
+            None => Err(invalid("Unknown location encoding")),
         }
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        match *self {
-            Self::Geometry(wkb) => {
-                let mut out = Vec::with_capacity(1 + wkb.len());
-                out.push(0);
-                out.extend_from_slice(wkb);
-                Ok(out)
-            }
-            Self::Position { point, accuracy: None } => {
-                let mut out = Vec::with_capacity(1 + point.len());
-                out.push(1);
-                out.extend_from_slice(point);
-                Ok(out)
-            }
+        Ok(match *self {
+            Self::Geometry(wkb) => framed(Layout::Geometry, &[], wkb),
+            Self::Position { point, accuracy: None } => framed(Layout::Position, &[], point),
             Self::Position { point, accuracy: Some(accuracy) } => {
-                if !accuracy.is_finite() || accuracy < 0.0 {
-                    return Err(invalid("Position accuracy must be finite and nonnegative"));
-                }
-                let mut out = Vec::with_capacity(9 + point.len());
-                out.push(2);
-                out.extend_from_slice(&accuracy.to_le_bytes());
-                out.extend_from_slice(point);
-                Ok(out)
+                framed(Layout::Measured, &admitted(accuracy)?.to_le_bytes(), point)
             }
-        }
+        })
+    }
+}
+
+fn measured(payload: &[u8]) -> Result<SpatialValue<'_>> {
+    let Some((accuracy, point)) = payload.split_first_chunk::<8>() else {
+        return Err(invalid("Missing position accuracy"));
+    };
+    let accuracy = admitted(f64::from_le_bytes(*accuracy))?;
+    Ok(SpatialValue::Position { point, accuracy: Some(accuracy) })
+}
+
+fn admitted(accuracy: f64) -> Result<f64> {
+    if spatial_geometry_step::is_accuracy(accuracy.to_bits()) {
+        Ok(accuracy)
+    } else {
+        Err(invalid("Position accuracy must be finite and nonnegative"))
     }
 }
 

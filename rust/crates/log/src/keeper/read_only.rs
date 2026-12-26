@@ -7,6 +7,10 @@
 //! these two decorators, so no seal, append, fence, repair, trim or drop leaves the process, whichever handle asked for
 //! it.
 
+#[path = "read_only_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_only_step;
+
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -26,11 +30,14 @@ impl ReadPort {
 }
 
 impl KeeperPort for ReadPort {
-    fn key(&self) -> KeyDigest { self.0.key() }
+    fn key(&self) -> KeyDigest { read_only_step::keeper_key(self.0.key()) }
 
-    fn node(&self) -> NodeId { self.0.node() }
+    fn node(&self) -> NodeId { NodeId(read_only_step::keeper_node(self.0.node().0)) }
 
-    fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> { self.0.sign(kind, bytes) }
+    fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
+        let (kind, bytes) = read_only_step::signing_request(kind, bytes);
+        self.0.sign(kind, bytes)
+    }
 
     fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, Result<SegReply, PortError>> {
         if !request.is_read() { return Self::refused(); }
@@ -46,7 +53,10 @@ impl KeeperPort for ReadPort {
 struct ReadHeads(Arc<dyn Objects>);
 
 impl Objects for ReadHeads {
-    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> { self.0.get(key) }
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        let (port, key) = read_only_step::head_read(&self.0, key);
+        port.get(key)
+    }
 
     fn put_if<'a>(&'a self, key: &'a str, _: Bytes, _: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move { Err(RegisterError::Denied { operation: ObjectOperation::Put, object: key.to_owned() }) })
@@ -55,6 +65,7 @@ impl Objects for ReadHeads {
     fn get_if_changed<'a>(
         &'a self, key: &'a str, known: Option<&'a Tag>,
     ) -> BoxFuture<'a, Result<TaggedObject, RegisterError>> {
+        let (key, known) = read_only_step::changed_read(key, known);
         self.0.get_if_changed(key, known)
     }
 }

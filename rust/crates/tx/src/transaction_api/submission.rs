@@ -1,3 +1,7 @@
+#[path = "submission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submission_step;
+
 use rtdb_budget::allocation::allocation_overflow;
 use std::sync::Arc;
 
@@ -12,7 +16,7 @@ impl UserMetadata {
     pub fn new(mut value: Value, memory: &Arc<MemoryBudget>) -> Result<Self> {
         if !matches!(value, Value::Struct(_)) { return Err(Anomaly::from_code(crate::errors::INVALID_USER_METADATA, "Transaction metadata must be a document")); }
         value.admit_object_dates()?;
-        let reservation = memory.reserve(value.retained_bytes()?.checked_add(128).ok_or_else(allocation_overflow)?)?;
+        let reservation = memory.reserve(submission_step::metadata_charge(value.retained_bytes()?).ok_or_else(allocation_overflow)?)?;
         Ok(Self { value: Arc::new(value), _reservation: reservation })
     }
     pub fn value(&self) -> &Value { &self.value }

@@ -1,0 +1,914 @@
+{
+  "summary": "Pure decisions for compacted rows, yearly zone changes, access-token headers and keys, idle rounds, the served-log settler and pages of global changes.",
+  "caller_sources": [
+    "rust/crates/auth/src/oidc/jwt.rs",
+    "rust/crates/history/src/frame_header/idle.rs",
+    "rust/crates/host/src/logkeeper_logs/settling.rs",
+    "rust/crates/maintenance/src/compact/step.rs",
+    "rust/crates/typed/src/submit/global_changes.rs",
+    "rust/crates/value/src/zone/yearly.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::row_step::turn": "rust/crates/maintenance/src/compact/step/row_step.rs",
+    "proof::row_step::plan": "rust/crates/maintenance/src/compact/step/row_step.rs",
+    "proof::row_step::whole_row": "rust/crates/maintenance/src/compact/step/row_step.rs",
+    "proof::row_step::asks_cohort": "rust/crates/maintenance/src/compact/step/row_step.rs",
+    "proof::row_step::cohort_marker": "rust/crates/maintenance/src/compact/step/row_step.rs",
+    "proof::row_step::covered": "rust/crates/maintenance/src/compact/step/row_step.rs",
+    "proof::row_step::uncovered": "rust/crates/maintenance/src/compact/step/row_step.rs",
+    "proof::yearly_step::counts_from_end": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::days_from_end": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::day_before_end": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::month_day": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::is_dated": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::days_since": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::back_to_weekday": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::instant_of": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::goes_on": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::offset_or_initial": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::jwt_step::unreadable_refused": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+    "proof::jwt_step::key_named": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+    "proof::jwt_step::extended": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+    "proof::jwt_step::header_admitted": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+    "proof::jwt_step::agrees": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+    "proof::jwt_step::verifies": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+    "proof::jwt_step::sole_rsa": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+    "proof::jwt_step::key_admitted": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+    "proof::rounds_step::is_own": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+    "proof::rounds_step::is_older": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+    "proof::rounds_step::memberships_named": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+    "proof::rounds_step::is_asked": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+    "proof::rounds_step::is_append": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+    "proof::rounds_step::asked_stands": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+    "proof::rounds_step::digest_follows": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+    "proof::rounds_step::is_whole": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+    "proof::settling::settling_step::is_waiting": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::settling::settling_step::awaits_retry": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::settling::settling_step::hears": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::settling::settling_step::place": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::settling::settling_step::rank": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::settling::settling_step::act": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::settling::settling_step::idle_posture": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::settling::settling_step::posture": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::settling::settling_step::a_place_names_one_source": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::settling::settling_step::a_retry_only_hides_what_is_owed": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+    "proof::page_step::count_valid": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+    "proof::page_step::key_valid": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+    "proof::page_step::selection_valid": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+    "proof::page_step::versions_read": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+    "proof::page_step::refusal": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+    "proof::page_step::tells_positions": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+    "proof::page_step::judged": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+    "proof::page_step::plan": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+    "proof::laws::an_erase_hides_every_later_row": "verification/verus/w27_c02_steps/laws.rs",
+    "proof::laws::only_a_first_erase_is_marked": "verification/verus/w27_c02_steps/laws.rs",
+    "proof::laws::a_named_day_lies_in_its_month": "verification/verus/w27_c02_steps/laws.rs",
+    "proof::laws::the_way_back_reaches_the_weekday": "verification/verus/w27_c02_steps/laws.rs",
+    "proof::laws::silence_never_refuses_a_key": "verification/verus/w27_c02_steps/laws.rs",
+    "proof::laws::an_absent_nonce_is_a_zero_one": "verification/verus/w27_c02_steps/laws.rs",
+    "proof::laws::a_kept_cursor_reads_on": "verification/verus/w27_c02_steps/laws.rs",
+    "proof::laws::a_retired_cursor_stays_retired": "verification/verus/w27_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c02_row_turn": {
+      "defect": "Resolves an erase like any other row.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "find": "        Action::Erase => Turn::Mark,\n        Action::Resolve => Turn::Resolve,\n    }\n}\n\n/// The turn",
+          "replace": "        Action::Erase => Turn::Resolve,\n        Action::Resolve => Turn::Resolve,\n    }\n}\n\n/// The turn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_row_plan": {
+      "defect": "Keeps the calculator of the time before.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "find": "Plan { turn: turn(action), next, reset }",
+          "replace": "Plan { turn: turn(action), next, reset: reset && held.erased }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "function": "plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_row_whole_row": {
+      "defect": "Splits a redacted row.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "find": "stays_whole(positioned, commit_position, merge::redacted(op))",
+          "replace": "stays_whole(positioned, commit_position, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "function": "whole_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_row_asks_cohort": {
+      "defect": "Asks the cohort only of an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "find": "    visit::asks_cohort(merge::erases(op))",
+          "replace": "    !visit::asks_cohort(merge::erases(op))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "function": "asks_cohort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_row_cohort_marker": {
+      "defect": "Leaves out an erase that no other one accompanies.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "find": "    visit::marker(merge::erases(op), cohort_erases)",
+          "replace": "    visit::marker(false, cohort_erases)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "function": "cohort_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_row_covered": {
+      "defect": "Says that a covered erase is no erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "find": "    visit::merged(merge::erases(op), None)",
+          "replace": "    visit::merged(false, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_row_uncovered": {
+      "defect": "Forgets until when the row can be current.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "find": "    visit::merged(merge::erases(op), Some(until))",
+          "replace": "    visit::merged(merge::erases(op), Some(None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/step/row_step.rs",
+          "function": "uncovered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_counts_from_end": {
+      "defect": "Counts the day 0 from the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "    day < 0\n}",
+          "replace": "    day <= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "counts_from_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_days_from_end": {
+      "defect": "Counts every day as the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "    (-(day as i32)) as u32",
+          "replace": "    if day < 0 { 1 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "days_from_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_day_before_end": {
+      "defect": "Takes the first day for one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "    if back < end { end - back } else { 0 }",
+          "replace": "    if back < end { end - back } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "day_before_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_month_day": {
+      "defect": "Takes the last day of the month for every day counted from its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "day_before_end(length, days_from_end(day))",
+          "replace": "day_before_end(length, 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "month_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_is_dated": {
+      "defect": "Reads a rule with a weekday as a date.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "    weekday == 0\n",
+          "replace": "    weekday != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "is_dated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_days_since": {
+      "defect": "Goes back one day too far.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "(on + 259 - weekday as u32) % 7",
+          "replace": "(on + 260 - weekday as u32) % 7"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "days_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_back_to_weekday": {
+      "defect": "Goes forward to the weekday.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "    -(days_since(on, weekday) as i64)",
+          "replace": "    days_since(on, weekday) as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "back_to_weekday",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_instant_of": {
+      "defect": "Reads the clock as one of UTC.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "second as i64 - clock as i64",
+          "replace": "second as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "instant_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_goes_on": {
+      "defect": "Goes on after a zone without yearly changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "    listed != 0 && yearly != 0",
+          "replace": "    listed != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_yearly_offset_or_initial": {
+      "defect": "Forgets the listed change.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "find": "Some(offset) => offset, None => initial }\n}",
+          "replace": "Some(_) => initial, None => initial }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "function": "offset_or_initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_jwt_unreadable_refused": {
+      "defect": "Takes a token with a broken header for an opaque one.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "Some(object) => object, None => false",
+          "replace": "Some(_) => false, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "unreadable_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_jwt_key_named": {
+      "defect": "Admits an empty key name.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "Some(length) => length > 0,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "key_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_jwt_extended": {
+      "defect": "Overlooks a key that the token brings itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "said.certificate_url || said.own_key || said.encrypted",
+          "replace": "said.certificate_url || said.encrypted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "extended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_jwt_header_admitted": {
+      "defect": "Admits a header without a key name.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "    key_named(id) && !extended(said)",
+          "replace": "    !extended(said)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "header_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_jwt_agrees": {
+      "defect": "Admits a key for another use.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "Some(agrees) => agrees, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_jwt_verifies": {
+      "defect": "Admits a key that must not verify.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "agrees(said.purpose) && agrees(said.operations)",
+          "replace": "agrees(said.purpose)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "verifies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_jwt_sole_rsa": {
+      "defect": "Chooses one of two keys with the same name.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "    !another && rsa\n",
+          "replace": "    rsa\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "sole_rsa",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_jwt_key_admitted": {
+      "defect": "Overlooks what the key says of its use.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "    sole_rsa(another, rsa) && verifies(said)",
+          "replace": "    sole_rsa(another, rsa)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "key_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_rounds_is_own": {
+      "defect": "Takes every segment for its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "find": "    segment == own\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "function": "is_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_rounds_is_older": {
+      "defect": "Asks for the header of its own segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "find": "    !is_own(segment, own)",
+          "replace": "    is_own(segment, own)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "function": "is_older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_rounds_memberships_named": {
+      "defect": "Overlooks a header that is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "find": "    is_own(asked, own) && same_headers",
+          "replace": "    is_own(asked, own)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "function": "memberships_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_rounds_is_asked": {
+      "defect": "Takes a zero nonce for a chosen one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "find": "Some(zero) => !zero, None => false",
+          "replace": "Some(_) => true, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "function": "is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_rounds_is_append": {
+      "defect": "Admits an answer to a nonce among the appends.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "find": "    !is_asked(zero)",
+          "replace": "    is_asked(zero) || !is_asked(zero)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "function": "is_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_rounds_asked_stands": {
+      "defect": "Reads an asked round without a nonce.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "find": "    is_own(segment, own) && is_asked(Some(zero))",
+          "replace": "    is_own(segment, own)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "function": "asked_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_rounds_digest_follows": {
+      "defect": "Reads one certificate twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "find": "        None | Some(Ordering::Less) => true,\n        Some(Ordering::Equal | Ordering::Greater) => false,",
+          "replace": "        None | Some(Ordering::Less | Ordering::Equal) => true,\n        Some(Ordering::Greater) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "function": "digest_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_rounds_is_whole": {
+      "defect": "Admits a certificate that no vote names.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "find": "    same_headers && !unused_certificate\n",
+          "replace": "    same_headers\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_settling_is_waiting": {
+      "defect": "Takes a settler that stopped for one that waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        Settling::Waiting { .. } => true,\n        Settling::Pass | Settling::Reading | Settling::Stopped => false,",
+          "replace": "        Settling::Waiting { .. } | Settling::Stopped => true,\n        Settling::Pass | Settling::Reading => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "is_waiting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_settling_awaits_retry": {
+      "defect": "Forgets that the pass failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "Settling::Waiting { retry } => retry,",
+          "replace": "Settling::Waiting { .. } => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "awaits_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_settling_hears": {
+      "defect": "Listens to what is owed right after a failed pass, and spins.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "SettlingSource::Owed => !awaits_retry(state),",
+          "replace": "SettlingSource::Owed => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_settling_place": {
+      "defect": "Puts what is owed before a stop.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        SettlingSource::Stop => 0,\n        SettlingSource::Owed => 1,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#[",
+          "replace": "        SettlingSource::Stop => 1,\n        SettlingSource::Owed => 0,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#["
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_settling_rank": {
+      "defect": "Listens in the middle of a pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "    if hears(state, source) { Some(place(source)) } else { None }",
+          "replace": "    Some(place(source))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_settling_act": {
+      "defect": "Settles again instead of reading the heads.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        Settling::Reading => Some(SettlingAct::ReadHeads),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n",
+          "replace": "        Settling::Reading => Some(SettlingAct::Settle),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_settling_idle_posture": {
+      "defect": "Never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "    if is_waiting(state) { Posture::Resting } else { Posture::Ended }",
+          "replace": "    Posture::Resting"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "idle_posture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_settling_posture": {
+      "defect": "Rests instead of acting.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        Some(act) => Posture::Acting(act),",
+          "replace": "        Some(_) => Posture::Resting,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "posture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_page_count_valid": {
+      "defect": "Admits a selection without a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "find": "    1 <= count && count <= most",
+          "replace": "    count <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "function": "count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_page_key_valid": {
+      "defect": "Admits an empty key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "find": "    length != 0 && length <= most",
+          "replace": "    length <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "function": "key_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_page_selection_valid": {
+      "defect": "Overlooks a key that is not valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "find": "    count_valid(count, most) && every_key",
+          "replace": "    count_valid(count, most)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "function": "selection_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_page_versions_read": {
+      "defect": "Cannot tell a full page from the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "find": "    per_page + 1\n",
+          "replace": "    per_page\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "function": "versions_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_page_refusal": {
+      "defect": "Reads on below the retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "find": "        Resume::Retired => Some(Refusal::Retired),\n        Resume::Ahead => Some(Refusal::Ahead),\n    }\n}",
+          "replace": "        Resume::Retired => None,\n        Resume::Ahead => Some(Refusal::Ahead),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_page_tells_positions": {
+      "defect": "Keeps the floor from a cursor below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "find": "        Refusal::Retired => true,",
+          "replace": "        Refusal::Retired => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "function": "tells_positions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_page_judged": {
+      "defect": "Reads on in another incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "find": "refusal(resume(same_incarnation, after, floor, head))",
+          "replace": "refusal(resume(true, after, floor, head))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_page_plan": {
+      "defect": "Reads a new subscription from the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "find": "    match cursor {\n        None => Plan::Head,\n        Some((same_incarnation, after)) => match judged(",
+          "replace": "    match cursor {\n        None => Plan::Read(floor),\n        Some((same_incarnation, after)) => match judged("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "function": "plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

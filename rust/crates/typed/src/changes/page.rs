@@ -5,6 +5,10 @@ use super::{ChangeCursor, ChangeGroup, ChangeLimits, RangeCompleteness, Receipte
     ChangeTransition, delivery, group_limit, series_event_bytes};
 use rtdb_value::coord::Cut;
 
+#[path = "change_page_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod change_page_step;
+
 pub use super::cursor_order::complete_through;
 pub use super::delivery::{may_name_events, partly_shown, within_limits};
 
@@ -149,7 +153,7 @@ impl Window {
     /// Whole-page clients that have already projected the deliveries to groups.
     pub fn whole(self, after: u64, through: u64, groups: impl Iterator<Item = (u64, usize)>) -> Result<Admitted, InvalidPage> {
         self.admit(after, through, Order::<()>::Whole, groups.map(|(at, count)| {
-            Ok((at, (count > 0).then_some(Ok(None)).into_iter()))
+            Ok((at, change_page_step::whole_entry(count).map(Ok).into_iter()))
         }))
     }
 }
@@ -157,19 +161,20 @@ impl Window {
 /// Native in-process accounting charges the retained image sizes of every
 /// fragment. Wire images are shared and are measured once by their codec.
 pub fn change_bytes(change: &RowChange) -> usize {
-    let address = change.table.schema.len().saturating_add(change.table.name.len())
-        .saturating_add(change.place.len()).saturating_add(change.id.len());
-    let envelope = 48usize + std::mem::size_of::<Option<ChangeTransition>>();
-    let mut bytes = change.before.iter().fold(envelope.saturating_add(address), |bytes, row| {
-        bytes.saturating_add(row.charged_bytes())
+    let table = change_page_step::table_bytes(change.table.schema.len(), change.table.name.len());
+    let address = change_page_step::address_bytes(table, change.place.len(), change.id.len());
+    let envelope = change_page_step::envelope_bytes(std::mem::size_of::<Option<ChangeTransition>>());
+    let base = change_page_step::base_bytes(envelope, address);
+    let retained = change.before.iter().fold(base, |bytes, row| {
+        change_page_step::retain_image(bytes, row.charged_bytes())
     });
-    if let ChangeAction::InstantSeries(edit) = &change.action {
-        bytes = bytes.saturating_add(series_event_bytes(edit));
-    }
-    if let ChangeAction::Put(after) = &change.action {
-        bytes = bytes.saturating_add(after.charged_bytes());
-    }
-    bytes
+    let payload = match &change.action {
+        ChangeAction::InstantSeries(edit) => Some(series_event_bytes(edit)),
+        ChangeAction::Put(after) => Some(after.charged_bytes()),
+        ChangeAction::Touched | ChangeAction::Delete | ChangeAction::Erased
+        | ChangeAction::ErasedAddress | ChangeAction::Schema => None,
+    };
+    change_page_step::finish_change(retained, payload)
 }
 
 /// A producer reserves one whole delivery (all its fragments) or nothing.

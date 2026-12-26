@@ -1,5 +1,9 @@
 //! The passive contract between scans and side-index plug-ins.
 
+#[path = "side_index_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod side_index_step;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -47,10 +51,14 @@ pub enum IndexPopulation {
 
 impl IndexPopulation {
     pub fn may_contain(self, iid: Iid) -> bool {
-        match self {
-            Self::Unfiltered(range) | Self::Residual(range) =>
-                range.is_none_or(|(first, last)| first <= iid && iid <= last),
-        }
+        let range = match self {
+            Self::Unfiltered(range) | Self::Residual(range) => range,
+        };
+        // The numeric order of big-endian words is the lexicographic order of IID bytes.
+        side_index_step::may_contain(
+            range.map(|(first, last)| (u128::from_be_bytes(first.0), u128::from_be_bytes(last.0))),
+            u128::from_be_bytes(iid.0),
+        )
     }
 }
 
@@ -95,4 +103,23 @@ pub struct SideIndexPlugin {
     pub spec: Arc<dyn IndexSpec>,
     pub claims: Arc<dyn ClaimProvider>,
     pub reader: Arc<dyn IndexReader>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Iid, IndexPopulation};
+
+    #[test]
+    fn both_populations_use_closed_lexicographic_bounds() {
+        let first = Iid(255_u128.to_be_bytes());
+        let last = Iid(256_u128.to_be_bytes());
+        for population in [IndexPopulation::Unfiltered, IndexPopulation::Residual] {
+            assert!(population(None).may_contain(first));
+            assert!(population(Some((first, last))).may_contain(first));
+            assert!(population(Some((first, last))).may_contain(last));
+            assert!(!population(Some((last, first))).may_contain(first));
+            assert!(population(Some((last, last))).may_contain(last));
+            assert!(!population(Some((last, last))).may_contain(first));
+        }
+    }
 }

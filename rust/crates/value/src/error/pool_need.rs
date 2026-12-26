@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 
 use super::Anomaly;
 
+#[path = "pool_need_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_need_step;
+
 const POOL_NEED: &str = "pool-need";
 
 /// The kinds of work that only a node of a pool does. While one is left the pool cannot retire.
@@ -31,20 +35,23 @@ pub struct PoolNeed {
 
 impl Anomaly {
     pub fn with_pool_need(self, need: PoolNeed) -> Self {
-        match serde_json::to_value(need) {
-            Ok(need) => self.with_context(POOL_NEED, need),
-            Err(_) => self,
+        match pool_need_step::context_entry(POOL_NEED, serde_json::to_value(need)) {
+            Some((key, value)) => self.with_context(key, value),
+            None => self,
         }
     }
 
     pub fn pool_need(&self) -> Option<PoolNeed> {
-        PoolNeed::deserialize(self.context.get(POOL_NEED)?).ok()
+        pool_need_step::decoded(self.context.get(POOL_NEED).map(PoolNeed::deserialize))
     }
 
     /// The same refusal for a caller that may not learn which database needs the pool.
     pub fn without_pool_database(self) -> Self {
-        match self.pool_need() {
-            Some(need) => self.with_pool_need(PoolNeed { database: None, ..need }),
+        let fields = self.pool_need().map(|need| (need.work, need.database, need.next_at_micros, need.draining));
+        match pool_need_step::redacted(fields) {
+            Some((work, database, next_at_micros, draining)) => {
+                self.with_pool_need(PoolNeed { work, database, next_at_micros, draining })
+            }
             None => self,
         }
     }

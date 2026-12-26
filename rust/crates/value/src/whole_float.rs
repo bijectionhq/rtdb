@@ -19,6 +19,12 @@ use vstd::{
     prelude::*,
 };
 
+#[path = "whole_float_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod whole_float_step;
+
+use whole_float_step::{is_negative, place_of_field, signed_size, with_hidden_bit, without_sign};
+
 /// 2^127, the size of the least signed integer of 128 bits.
 const EDGE: u128 = 170_141_183_460_469_231_731_687_303_715_884_105_728;
 
@@ -81,7 +87,7 @@ proof fn beside(n: int)
         out is None ==> !is_finite(bits) || size_of(bits) >= 340282366920938463463374607431768211456 * one(),
 ))]
 fn split(bits: u64) -> Option<(u128, Order)> {
-    let magnitude = if bits >= 0x8000_0000_0000_0000 { bits - 0x8000_0000_0000_0000 } else { bits };
+    let magnitude = without_sign(bits);
     #[cfg(verus_keep_ghost)]
     proof! { assert(magnitude as nat == magnitude_of(bits)); }
     if magnitude >= 0x7ff0_0000_0000_0000 {
@@ -96,8 +102,8 @@ fn split(bits: u64) -> Option<(u128, Order)> {
         assert(field <= 2046);
     }
     let fraction = magnitude - field * 0x0010_0000_0000_0000;
-    let significand = if field == 0 { fraction } else { fraction + 0x0010_0000_0000_0000 };
-    let place = if field == 0 { 0 } else { field - 1 };
+    let significand = with_hidden_bit(field, fraction);
+    let place = place_of_field(field);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(field as nat == field_of(bits));
@@ -219,7 +225,7 @@ pub fn truncated(bits: u64) -> Option<i128> {
         if whole >= 1 { grows(1, whole as int, one()); }
         assert(whole == 0 ==> whole as int * one() == 0) by (nonlinear_arith);
     }
-    if bits < 0x8000_0000_0000_0000 {
+    if !is_negative(bits) {
         if whole >= EDGE { None } else { Some(whole as i128) }
     } else if whole > EDGE {
         None
@@ -266,13 +272,7 @@ pub fn nearest(bits: u64) -> Option<i128> {
         beside(size as int);
         beside(-(size as int));
     }
-    if size >= EDGE {
-        None
-    } else if bits < 0x8000_0000_0000_0000 {
-        Some(size as i128)
-    } else {
-        Some(-(size as i128))
-    }
+    signed_size(size, is_negative(bits))
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

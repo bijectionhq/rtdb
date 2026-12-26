@@ -1,5 +1,11 @@
 //! The keys that several ranges hold together.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[path = "ranges_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ranges_step;
+use ranges_step as step;
+
 use super::{KeyRange, KeySpan};
 
 /// Ranges in ascending order, each open, with a gap between any two. A read that asks for them holds no key in a gap.
@@ -14,8 +20,8 @@ impl KeyRanges {
         let mut union: Vec<KeyRange> = Vec::new();
         for (lo, hi) in open {
             match union.last_mut() {
-                Some(last) if last.1.is_empty() || *lo <= last.1 => {
-                    if !last.1.is_empty() && (hi.is_empty() || *hi > last.1) { last.1.clone_from(hi); }
+                Some(last) if step::touches(&last.1, lo) => {
+                    if step::ends_later(&last.1, hi) { last.1.clone_from(hi); }
                 }
                 _ => union.push((lo.clone(), hi.clone())),
             }
@@ -25,15 +31,10 @@ impl KeyRanges {
 
     pub fn iter(&self) -> std::slice::Iter<'_, KeyRange> { self.0.iter() }
 
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn is_empty(&self) -> bool { step::holds_none(&self.0) }
 
     /// The one range, where there is no other.
-    pub fn only(&self) -> Option<&KeyRange> {
-        match self.0.as_slice() {
-            [range] => Some(range),
-            _ => None,
-        }
-    }
+    pub fn only(&self) -> Option<&KeyRange> { step::sole(&self.0) }
 }
 
 impl From<&KeyRange> for KeyRanges {

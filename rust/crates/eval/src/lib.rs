@@ -30,6 +30,8 @@ mod run_step;
 mod row_mask;
 pub mod selection;
 pub mod errors;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod walk_step;
 
 pub use fold::fold_unconditional_immutable;
 pub use parameters::{ParameterValues, Parameters};
@@ -48,13 +50,16 @@ pub fn evaluate(
     parameters: &dyn ParameterValues,
     ctx: &rtdb_lang::EvalContext<'_>,
 ) -> rtdb_value::error::Result<rtdb_value::value::Value> {
-    let program = Program::bind_builtin(expr, schema)?;
+    let (program, row) = walk_step::bound_row(Program::bind_builtin(expr, schema), row)?;
     let mut run = ProgramRun::with_builtins(&program, parameters);
     run.eval_row(ExpressionRow::Values(row), ctx)
 }
 
 /// Runs one level of a walk over an expression with a stack to run on, so an expression may be as deep as the parser admits.
-fn nested<T>(walk: impl FnOnce() -> T) -> T { stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, walk) }
+fn nested<T>(walk: impl FnOnce() -> T) -> T {
+    let (red_zone, segment) = walk_step::walk_stack();
+    stacker::maybe_grow(red_zone, segment, walk)
+}
 
 #[cfg(test)]
 mod tests {

@@ -3,6 +3,11 @@
 use super::{EventList, memory_step::{self, PointGrowth}};
 use std::{collections::HashMap, hash::{BuildHasher, RandomState}, sync::Arc};
 
+#[path = "points_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod points_step;
+use points_step as step;
+
 type Bucket = HashMap<Vec<u8>, EventList>;
 
 #[derive(Clone, Default)]
@@ -14,9 +19,7 @@ pub(super) struct Points {
 impl Points {
     fn bucket(&self, key: &[u8]) -> usize {
         let count = self.buckets.len();
-        let width = count.next_power_of_two();
-        let slot = self.hash.hash_one(key) as usize & (width - 1);
-        memory_step::point_bucket(slot, count, width / 2)
+        step::bucket_of(self.hash.hash_one(key) as usize, count, count.next_power_of_two())
     }
 
     pub(super) fn get(&self, key: &[u8]) -> Option<(&Vec<u8>, &EventList)> {
@@ -27,22 +30,27 @@ impl Points {
         match memory_step::point_growth(rows, self.buckets.len()) {
             PointGrowth::First => self.buckets.push_back(Arc::default()),
             PointGrowth::Keep => {}
-            PointGrowth::Split(next) => {
-                // Route the newly opened slot through the old bucket count to find its former owner.
-                let split = memory_step::point_bucket(next, next, (next + 1).next_power_of_two() / 2);
-                self.buckets.push_back(Arc::default());
-                let mut low = Bucket::new();
-                let mut high = Bucket::new();
-                for (key, value) in self.buckets[split].iter() {
-                    let target = if self.bucket(key) == next { &mut high } else { &mut low };
-                    target.insert(key.clone(), value.clone());
-                }
-                self.buckets[split] = Arc::new(low);
-                self.buckets[next] = Arc::new(high);
-            }
+            PointGrowth::Split(next) => self.split(next),
         }
         let slot = self.bucket(&key);
         Arc::make_mut(&mut self.buckets[slot]).insert(key, events);
+    }
+
+    /// Opens bucket `next` and moves its keys out of the bucket that held them.
+    fn split(&mut self, next: usize) {
+        let split = step::split_from(next, (next + 1).next_power_of_two());
+        self.buckets.push_back(Arc::default());
+        let mut low = Bucket::new();
+        let mut high = Bucket::new();
+        for (key, value) in self.buckets[split].iter() {
+            let target = match step::side_of(self.bucket(key), next) {
+                step::Side::Moves => &mut high,
+                step::Side::Stays => &mut low,
+            };
+            target.insert(key.clone(), value.clone());
+        }
+        self.buckets[split] = Arc::new(low);
+        self.buckets[next] = Arc::new(high);
     }
 
     pub(super) fn remove(&mut self, key: &[u8]) {

@@ -1,0 +1,830 @@
+{
+  "summary": "Pure steps for trajectory simplification, feed cursors, hash families, member admission, maintenance walks and interval decoding.",
+  "caller_sources": [
+    "rust/crates/geometry/src/trajectory/simplify.rs",
+    "rust/crates/pool-feed/src/lib.rs",
+    "rust/crates/columnar/src/hash/family.rs",
+    "rust/crates/database/src/serving/family_member.rs",
+    "rust/crates/maintenance/src/walk.rs",
+    "rust/crates/pg-codec/src/interval.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::span_split_step::score_bytes": "rust/crates/geometry/src/trajectory/span_split_step.rs",
+    "proof::span_split_step::candidate_bytes": "rust/crates/geometry/src/trajectory/span_split_step.rs",
+    "proof::span_split_step::initial_span": "rust/crates/geometry/src/trajectory/span_split_step.rs",
+    "proof::span_split_step::interior": "rust/crates/geometry/src/trajectory/span_split_step.rs",
+    "proof::span_split_step::source_index": "rust/crates/geometry/src/trajectory/span_split_step.rs",
+    "proof::span_split_step::subspans": "rust/crates/geometry/src/trajectory/span_split_step.rs",
+    "proof::span_split_step::sort_base": "rust/crates/geometry/src/trajectory/span_split_step.rs",
+    "proof::span_split_step::sort_levels": "rust/crates/geometry/src/trajectory/span_split_step.rs",
+    "proof::cursor_step::position_empty": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::body_complete": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::join_u16": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::join_u32": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::join_u64": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::seal_bound": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::covers_bound": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::recorded_seal": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::family_step::is_key": "rust/crates/columnar/src/hash/family_step.rs",
+    "proof::family_step::is_value": "rust/crates/columnar/src/hash/family_step.rs",
+    "proof::family_step::entry_slot": "rust/crates/columnar/src/hash/family_step.rs",
+    "proof::family_step::unshifted": "rust/crates/columnar/src/hash/family_step.rs",
+    "proof::family_step::singleton": "rust/crates/columnar/src/hash/family_step.rs",
+    "proof::family_step::direct_count": "rust/crates/columnar/src/hash/family_step.rs",
+    "proof::family_step::first_child": "rust/crates/columnar/src/hash/family_step.rs",
+    "proof::family_step::direct_position": "rust/crates/columnar/src/hash/family_step.rs",
+    "proof::family_member_step::same_member": "rust/crates/database/src/serving/family_member_step.rs",
+    "proof::family_member_step::probe_ready": "rust/crates/database/src/serving/family_member_step.rs",
+    "proof::family_member_step::targets_member": "rust/crates/database/src/serving/family_member_step.rs",
+    "proof::family_member_step::binding_allowed": "rust/crates/database/src/serving/family_member_step.rs",
+    "proof::family_member_step::table_allowed": "rust/crates/database/src/serving/family_member_step.rs",
+    "proof::family_member_step::local_mark": "rust/crates/database/src/serving/family_member_step.rs",
+    "proof::family_member_step::issuer_version": "rust/crates/database/src/serving/family_member_step.rs",
+    "proof::family_member_step::applied_version": "rust/crates/database/src/serving/family_member_step.rs",
+    "proof::walk_step::begin": "rust/crates/maintenance/src/walk_step.rs",
+    "proof::walk_step::item_at": "rust/crates/maintenance/src/walk_step.rs",
+    "proof::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs",
+    "proof::walk_step::record_success": "rust/crates/maintenance/src/walk_step.rs",
+    "proof::walk_step::finish_walk": "rust/crates/maintenance/src/walk_step.rs",
+    "proof::walk_step::first_error": "rust/crates/maintenance/src/walk_step.rs",
+    "proof::walk_step::resolve": "rust/crates/maintenance/src/walk_step.rs",
+    "proof::walk_step::all_or_first": "rust/crates/maintenance/src/walk_step.rs",
+    "proof::interval_step::period_value": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::month_count": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::day_count": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::total_nanos": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::total_micros": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::has_component": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::day_seconds": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::add_seconds": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::signed_fraction": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::negated": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::all_digits": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::fraction_fits": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::laws::every_interior_candidate_is_a_child": "verification/verus/w27_c19_steps/laws.rs",
+    "proof::laws::a_split_preserves_the_parent_width": "verification/verus/w27_c19_steps/laws.rs",
+    "proof::laws::the_seal_bound_is_covered_by_both_positions": "verification/verus/w27_c19_steps/laws.rs",
+    "proof::laws::the_local_ledger_uses_the_same_minimum_as_a_seal": "verification/verus/w27_c19_steps/laws.rs",
+    "proof::laws::admitting_the_same_cut_twice_changes_nothing": "verification/verus/w27_c19_steps/laws.rs",
+    "proof::laws::either_answer_consumes_one_turn": "verification/verus/w27_c19_steps/laws.rs",
+    "proof::laws::a_failure_rejects_even_a_complete_prefix": "verification/verus/w27_c19_steps/laws.rs",
+    "proof::laws::a_borrowed_second_preserves_the_negated_duration": "verification/verus/w27_c19_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c19_cursor_position_empty": {
+      "defect": "Discards a pending merge when no cursor is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    live == 0 && pending == 0\n",
+          "replace": "    live == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "function": "position_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_cursor_body_complete": {
+      "defect": "Accepts a trailing byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "function": "body_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_cursor_join_u16": {
+      "defect": "Reverses the two halves of a big-endian u16.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    (high as u16) * 256 + low as u16\n",
+          "replace": "    (low as u16) * 256 + high as u16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "function": "join_u16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_cursor_join_u32": {
+      "defect": "Reverses the two halves of a big-endian u32.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    (high as u32) * 65536 + low as u32\n",
+          "replace": "    (low as u32) * 65536 + high as u32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "function": "join_u32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_cursor_join_u64": {
+      "defect": "Reverses the two halves of a big-endian u64.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    (high as u64) * 4294967296 + low as u64\n",
+          "replace": "    (low as u64) * 4294967296 + high as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "function": "join_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_cursor_seal_bound": {
+      "defect": "Requires the greater of the committed and sealed positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    if commit < last { commit } else { last }\n",
+          "replace": "    if commit < last { last } else { commit }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "function": "seal_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_cursor_covers_bound": {
+      "defect": "Rejects the exact watermark.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    match floor { Some(low) => recorded >= low, None => true }\n",
+          "replace": "    match floor { Some(low) => recorded > low, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "function": "covers_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_cursor_recorded_seal": {
+      "defect": "Treats an absent head as recording the seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    match recorded { None => false, Some(at) => at >= last }\n",
+          "replace": "    match recorded { None => true, Some(at) => at >= last }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "function": "recorded_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_is_key": {
+      "defect": "Reads the value as the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "find": "    index == 0\n",
+          "replace": "    index == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "function": "is_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_is_value": {
+      "defect": "Accepts a third field as the value.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "find": "    index == 1\n",
+          "replace": "    index == 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "function": "is_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_entry_slot": {
+      "defect": "Swaps the key slot for the value slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "find": "    if is_key(index) { Some(0) } else if is_value(index) { Some(1) } else { None }\n",
+          "replace": "    if is_key(index) { Some(1) } else if is_value(index) { Some(1) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "function": "entry_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_unshifted": {
+      "defect": "Ignores the offset of a sliced parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "find": "    first == 0\n",
+          "replace": "    first != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "function": "unshifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_singleton": {
+      "defect": "Counts pairs as singletons.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "find": "    first < end && end - first == 1\n",
+          "replace": "    first < end && end - first == 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "function": "singleton",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_direct_count": {
+      "defect": "Loses all children of an unsliced parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "find": "    if unshifted(first) { Some(end) }\n    else if singleton(first, end) { Some(1) }\n    else { None }\n",
+          "replace": "    if unshifted(first) { Some(0) }\n    else if singleton(first, end) { Some(1) }\n    else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "function": "direct_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_first_child": {
+      "defect": "Uses the second child as the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "find": "    at == 0\n",
+          "replace": "    at == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "function": "first_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_direct_position": {
+      "defect": "Reads a slice\u2019s first child from the origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "find": "    if unshifted(first) { Some(at) }\n    else if first_child(at) { Some(first) }\n    else { None }\n",
+          "replace": "    if unshifted(first) { Some(at) }\n    else if first_child(at) { Some(0) }\n    else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family_step.rs",
+          "function": "direct_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_member_same_member": {
+      "defect": "Accepts a foreign history.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "find": "    database == member\n",
+          "replace": "    database != member\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "function": "same_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_member_probe_ready": {
+      "defect": "Allows an empty binding probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "find": "    same_history && count != 0\n",
+          "replace": "    same_history\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "function": "probe_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_member_targets_member": {
+      "defect": "Accepts an intent without a descendant.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "find": "    match descendant { Some(id) => same_member(id, member), None => false }\n",
+          "replace": "    match descendant { Some(id) => same_member(id, member), None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "function": "targets_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_member_binding_allowed": {
+      "defect": "Lets a writable label authorize a foreign descendant.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "find": "    targets_member(descendant, member) && writable\n",
+          "replace": "    targets_member(descendant, member) || writable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "function": "binding_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_member_table_allowed": {
+      "defect": "Admits an existing table without the place label.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "find": "    match place_label { None => true, Some(place) => place }\n",
+          "replace": "    match place_label { None => true, Some(place) => !place }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "function": "table_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_member_local_mark": {
+      "defect": "Raises a local mark past its ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "find": "    if mark < ceiling { mark } else { ceiling }\n",
+          "replace": "    if mark < ceiling { ceiling } else { mark }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "function": "local_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_member_issuer_version": {
+      "defect": "Replaces a foreign ledger mark with the member ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "find": "    if own { local_mark(mark, ceiling) } else { mark }\n",
+          "replace": "    if own { local_mark(mark, ceiling) } else { ceiling }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "function": "issuer_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_family_member_applied_version": {
+      "defect": "Invents a position for an unread ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "find": "    match mark {\n        None => None,\n        Some(version) => Some(issuer_version(own, version, ceiling)),\n    }\n",
+          "replace": "    match mark {\n        None => Some(0),\n        Some(version) => Some(issuer_version(own, version, ceiling)),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "function": "applied_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_walk_begin": {
+      "defect": "Forgets the input items before the first turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "find": "    (items, Vec::new(), Vec::new())\n",
+          "replace": "    (Vec::new(), Vec::new(), Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_walk_item_at": {
+      "defect": "Repeats the first item on a later turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "find": "    items[at]\n",
+          "replace": "    items[0]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "function": "item_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_walk_tag_answer": {
+      "defect": "Binds every result to the first item.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "find": "    let item = item_at(items, at);\n    match answer {\n        Ok(value) => Ok((item, value)),\n        Err(error) => Err((item, error)),\n    }\n",
+          "replace": "    let item = item_at(items, 0);\n    match answer {\n        Ok(value) => Ok((item, value)),\n        Err(error) => Err((item, error)),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "function": "tag_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_walk_record_success": {
+      "defect": "Drops a successful answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "find": "    let mut answers = done;\n    answers.push((item, found));\n    answers\n",
+          "replace": "    done\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "function": "record_success",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_walk_finish_walk": {
+      "defect": "Discards the failures at completion.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "find": "    (done, failed)\n",
+          "replace": "    (done, Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "function": "finish_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_walk_first_error": {
+      "defect": "Loses the first failure when removing the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "find": "    match first { Some((_, error)) => Some(error), None => None }\n",
+          "replace": "    match first { Some((_, _)) => None, None => None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "function": "first_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_walk_resolve": {
+      "defect": "Returns a partial result on failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "find": "    match error { Some(e) => Err(e), None => Ok(found) }\n",
+          "replace": "    match error { Some(_) => Ok(found), None => Ok(found) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "function": "resolve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_walk_all_or_first": {
+      "defect": "Ignores the first failed item.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "find": "    resolve(found, first_error(first))\n",
+          "replace": "    resolve(found, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk_step.rs",
+          "function": "all_or_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_period_value": {
+      "defect": "Accepts an unrepresentable negated period.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    if !negative { Some(value) } else if value == i32::MIN { None } else { Some(-value) }\n",
+          "replace": "    if !negative { Some(value) } else if value == i32::MIN { Some(0) } else { Some(-value) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "period_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_month_count": {
+      "defect": "Counts ten months per year.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    years as i64 * 12 + months as i64\n",
+          "replace": "    years as i64 * 10 + months as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "month_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_day_count": {
+      "defect": "Allows days to cancel overflow in the week conversion.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    let span = weeks as i64 * 7;\n    let total = span + days as i64;\n    if span < i32::MIN as i64 || span > i32::MAX as i64\n        || total < i32::MIN as i64 || total > i32::MAX as i64 {\n        None\n    } else {\n        Some(total as i32)\n    }\n",
+          "replace": "    let span = weeks as i64 * 7;\n    let total = span + days as i64;\n    if total < i32::MIN as i64 || total > i32::MAX as i64 {\n        None\n    } else {\n        Some(total as i32)\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "day_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_total_nanos": {
+      "defect": "Subtracts the fractional part.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    seconds as i128 * 1_000_000_000 + fraction as i128\n",
+          "replace": "    seconds as i128 * 1_000_000_000 - fraction as i128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "total_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_total_micros": {
+      "defect": "Truncates all subsecond microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    let whole = seconds as i128 * 1_000_000;\n    let total = whole + (fraction / 1000) as i128;\n    if whole < i64::MIN as i128 || total > i64::MAX as i128 { None } else { Some(total as i64) }\n",
+          "replace": "    let whole = seconds as i128 * 1_000_000;\n    let total = whole + (fraction / 1000) as i128;\n    if whole < i64::MIN as i128 || total > i64::MAX as i128 { None } else { Some(whole as i64) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "total_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_has_component": {
+      "defect": "Allows an empty trailing uppercase time section.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    match time {\n        None => date,\n        Some(false) => date && !ends_upper_t,\n        Some(true) => true,\n    }\n",
+          "replace": "    match time {\n        None => date,\n        Some(false) => date,\n        Some(true) => true,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "has_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_day_seconds": {
+      "defect": "Leaves the day component unscaled.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    let seconds = days as i128 * 86_400;\n    if seconds < i64::MIN as i128 || seconds > i64::MAX as i128 { None } else { Some(seconds as i64) }\n",
+          "replace": "    let seconds = days as i128 * 86_400;\n    if seconds < i64::MIN as i128 || seconds > i64::MAX as i128 { None } else { Some(days) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "day_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_add_seconds": {
+      "defect": "Drops the right-hand duration component.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    let sum = left as i128 + right as i128;\n    if sum < i64::MIN as i128 || sum > i64::MAX as i128 { None } else { Some(sum as i64) }\n",
+          "replace": "    let sum = left as i128 + right as i128;\n    if sum < i64::MIN as i128 || sum > i64::MAX as i128 { None } else { Some(left) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "add_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_signed_fraction": {
+      "defect": "Reverses the sign of a seconds fraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    if negative { -magnitude } else { magnitude }\n",
+          "replace": "    if negative { magnitude } else { -magnitude }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "signed_fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_negated": {
+      "defect": "Negates a fractional second without borrowing a second.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    if fraction == 0 { (-(seconds as i128), 0) }\n    else { (-(seconds as i128) - 1, 1_000_000_000 - fraction) }\n",
+          "replace": "    if fraction == 0 { (-(seconds as i128), 0) }\n    else { (-(seconds as i128), 1_000_000_000 - fraction) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "negated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_all_digits": {
+      "defect": "Accepts a non-digit in an interval number.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant at <= bytes@.len(), digits(bytes@, at as int),\n        decreases bytes@.len() - at,\n    ))]\n    while at < bytes.len() {\n        let byte = bytes[at];\n        if byte < 48 || byte > 57 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!digits(bytes@, bytes@.len() as int)); }\n            return false;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|i: int| 0 <= i < at + 1 implies 48 <= #[trigger] bytes@[i] <= 57 by {\n                if i < at { assert(48 <= bytes@[i] <= 57); }\n            }\n        }\n        at += 1;\n    }\n    true\n",
+          "replace": "    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant at <= bytes@.len(), digits(bytes@, at as int),\n        decreases bytes@.len() - at,\n    ))]\n    while at < bytes.len() {\n        let byte = bytes[at];\n        if byte < 48 || byte > 57 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!digits(bytes@, bytes@.len() as int)); }\n            return true;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|i: int| 0 <= i < at + 1 implies 48 <= #[trigger] bytes@[i] <= 57 by {\n                if i < at { assert(48 <= bytes@[i] <= 57); }\n            }\n        }\n        at += 1;\n    }\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "all_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c19_interval_fraction_fits": {
+      "defect": "Rejects a full nine-digit fraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "find": "    len <= 9\n",
+          "replace": "    len < 9\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "function": "fraction_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

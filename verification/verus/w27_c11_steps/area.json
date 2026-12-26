@@ -1,0 +1,932 @@
+{
+  "summary": "Journal rotation, catalog hashing, keeper time, custody stamps, provider diagnostics and retry slot order.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/local/family/journal.rs",
+    "rust/crates/value/src/hash.rs",
+    "rust/crates/cell/src/control/store_admission.rs",
+    "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
+    "rust/crates/host/src/providers.rs",
+    "rust/crates/tx/src/model/slot_order.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::journal_step::alternate_slot": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+    "proof::journal_step::slot_bit": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+    "proof::journal_step::slot_name": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+    "proof::journal_step::checkpoint_label": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+    "proof::journal_step::receipt_label": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+    "proof::journal_step::turn_label": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+    "proof::journal_step::label": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+    "proof::journal_step::needs_compaction": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+    "proof::journal_step::accepts_turn": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+    "proof::hash_step::mix_first": "rust/crates/value/src/hash_step.rs",
+    "proof::hash_step::mix_second": "rust/crates/value/src/hash_step.rs",
+    "proof::hash_step::mix": "rust/crates/value/src/hash_step.rs",
+    "proof::hash_step::initial": "rust/crates/value/src/hash_step.rs",
+    "proof::hash_step::append_byte": "rust/crates/value/src/hash_step.rs",
+    "proof::hash_step::fold_bytes": "rust/crates/value/src/hash_step.rs",
+    "proof::hash_step::with_length": "rust/crates/value/src/hash_step.rs",
+    "proof::hash_step::finish": "rust/crates/value/src/hash_step.rs",
+    "proof::hash_step::catalog_id": "rust/crates/value/src/hash_step.rs",
+    "proof::store_admission_step::needs_round": "rust/crates/cell/src/control/store_admission_step.rs",
+    "proof::store_admission_step::same_edit": "rust/crates/cell/src/control/store_admission_step.rs",
+    "proof::store_admission_step::pool_limit": "rust/crates/cell/src/control/store_admission_step.rs",
+    "proof::store_admission_step::budget_seconds": "rust/crates/cell/src/control/store_admission_step.rs",
+    "proof::store_admission_step::bounded_lag": "rust/crates/cell/src/control/store_admission_step.rs",
+    "proof::store_admission_step::advance": "rust/crates/cell/src/control/store_admission_step.rs",
+    "proof::store_admission_step::hold_until": "rust/crates/cell/src/control/store_admission_step.rs",
+    "proof::store_admission_step::unwitnessed": "rust/crates/cell/src/control/store_admission_step.rs",
+    "proof::stamp_step::has_version": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+    "proof::stamp_step::can_follow": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+    "proof::stamp_step::covers_stamp": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+    "proof::stamp_step::increase": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+    "proof::stamp_step::offer": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+    "proof::stamp_step::against_tip": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+    "proof::stamp_step::first_offer": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+    "proof::stamp_step::classify": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+    "proof::providers_step::node_name": "rust/crates/host/src/providers_step.rs",
+    "proof::providers_step::worker_name": "rust/crates/host/src/providers_step.rs",
+    "proof::providers_step::follower_name": "rust/crates/host/src/providers_step.rs",
+    "proof::providers_step::ingress_name": "rust/crates/host/src/providers_step.rs",
+    "proof::providers_step::control_name": "rust/crates/host/src/providers_step.rs",
+    "proof::providers_step::storage_name": "rust/crates/host/src/providers_step.rs",
+    "proof::providers_step::routing_name": "rust/crates/host/src/providers_step.rs",
+    "proof::providers_step::name": "rust/crates/host/src/providers_step.rs",
+    "proof::slot_order_step::named_bytes": "rust/crates/tx/src/model/slot_order_step.rs",
+    "proof::slot_order_step::same_width": "rust/crates/tx/src/model/slot_order_step.rs",
+    "proof::slot_order_step::same_scope_kind": "rust/crates/tx/src/model/slot_order_step.rs",
+    "proof::slot_order_step::may_match": "rust/crates/tx/src/model/slot_order_step.rs",
+    "proof::slot_order_step::unnamed_left": "rust/crates/tx/src/model/slot_order_step.rs",
+    "proof::slot_order_step::named_left": "rust/crates/tx/src/model/slot_order_step.rs",
+    "proof::slot_order_step::scope_order": "rust/crates/tx/src/model/slot_order_step.rs",
+    "proof::slot_order_step::needs_word": "rust/crates/tx/src/model/slot_order_step.rs",
+    "proof::laws::rotation_flips_the_marker_and_round_trips": "verification/verus/w27_c11_steps/laws.rs",
+    "proof::laws::one_byte_then_length": "verification/verus/w27_c11_steps/laws.rs",
+    "proof::laws::holding_never_moves_the_wall_back": "verification/verus/w27_c11_steps/laws.rs",
+    "proof::laws::a_larger_clock_bound_never_shortens_the_hold": "verification/verus/w27_c11_steps/laws.rs",
+    "proof::laws::a_new_stamp_covers_its_retry": "verification/verus/w27_c11_steps/laws.rs",
+    "proof::laws::a_second_increase_needs_the_birth_path": "verification/verus/w27_c11_steps/laws.rs",
+    "proof::laws::storage_diagnostics_preserve_the_port_role": "verification/verus/w27_c11_steps/laws.rs",
+    "proof::laws::routing_diagnostics_preserve_the_port_role": "verification/verus/w27_c11_steps/laws.rs",
+    "proof::laws::absent_and_named_neither_match_nor_reach_the_word": "verification/verus/w27_c11_steps/laws.rs",
+    "proof::laws::compatible_slots_need_a_name_comparison_or_a_word": "verification/verus/w27_c11_steps/laws.rs"
+  },
+  "controls": {
+    "w27_c11_journal_alternate_slot": {
+      "defect": "Overwrite the selected A slot on rotation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "find": "Slot::A => Slot::B,",
+          "replace": "Slot::A => Slot::A,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "function": "alternate_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_journal_slot_bit": {
+      "defect": "Encode the opposite slot in the marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "find": "matches!(slot, Slot::B)",
+          "replace": "matches!(slot, Slot::A)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "function": "slot_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_journal_slot_name": {
+      "defect": "Open slot A for a B marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "find": "Slot::B => \"family.b\"",
+          "replace": "Slot::B => \"family.a\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "function": "slot_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_journal_checkpoint_label": {
+      "defect": "Use the receipt label for a checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "find": "    \"checkpoint\"\n",
+          "replace": "    \"receipt\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "function": "checkpoint_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_journal_receipt_label": {
+      "defect": "Use the turn label for a receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "find": "    \"receipt\"\n",
+          "replace": "    \"turn\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "function": "receipt_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_journal_turn_label": {
+      "defect": "Use the checkpoint label for a turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "find": "    \"turn\"\n",
+          "replace": "    \"checkpoint\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "function": "turn_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_journal_label": {
+      "defect": "Bind a receipt as a turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "find": "Kind::Receipt => receipt_label(),",
+          "replace": "Kind::Receipt => turn_label(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "function": "label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_journal_needs_compaction": {
+      "defect": "Compact only an empty suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "find": "    committed != checkpoint\n",
+          "replace": "    committed == checkpoint\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "function": "needs_compaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_journal_accepts_turn": {
+      "defect": "Allow a publication after sequence exhaustion.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "find": "sequence == proposed, None => false",
+          "replace": "sequence == proposed, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
+          "function": "accepts_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_hash_mix_first": {
+      "defect": "Use the wrong shift in the first mixing round.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "find": "x >> 30)",
+          "replace": "x >> 29)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "function": "mix_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_hash_mix_second": {
+      "defect": "Use the wrong shift in the second mixing round.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "find": "x >> 27)",
+          "replace": "x >> 26)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "function": "mix_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_hash_mix": {
+      "defect": "Shift by thirty bits in the final avalanche.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "find": "y ^ (y >> 31)",
+          "replace": "y ^ (y >> 30)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "function": "mix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_hash_initial": {
+      "defect": "Change the low bit of the offset basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "find": "2325u64 ^ mix(seed)",
+          "replace": "2324u64 ^ mix(seed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_hash_append_byte": {
+      "defect": "Multiply each byte by a different factor.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "find": "wrapping_mul(0x0000_0100_0000_01b3)",
+          "replace": "wrapping_mul(0x0000_0100_0000_01b1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "function": "append_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_hash_fold_bytes": {
+      "defect": "Discard the accumulated byte state.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "find": "    h\n}",
+          "replace": "    start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "function": "fold_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_hash_with_length": {
+      "defect": "Omit the length from the seed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "find": "    h ^ (length as u64)\n",
+          "replace": "    h\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "function": "with_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_hash_finish": {
+      "defect": "Skip the final avalanche.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "find": "mix(with_length(h, length))",
+          "replace": "with_length(h, length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_hash_catalog_id": {
+      "defect": "Return the same identifier for every folded word.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "find": "    (folded & 0x7fff_ffffu64) as i32\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash_step.rs",
+          "function": "catalog_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_store_admission_needs_round": {
+      "defect": "Skip a round while the floor lags.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "find": "    floor != generation\n",
+          "replace": "    floor == generation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "function": "needs_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_store_admission_same_edit": {
+      "defect": "Accept a later edit as the recorded one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "find": "    recorded == observed\n",
+          "replace": "    recorded <= observed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "function": "same_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_store_admission_pool_limit": {
+      "defect": "Probe a fifth pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "find": "    4\n}",
+          "replace": "    5\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "function": "pool_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_store_admission_budget_seconds": {
+      "defect": "Halve the keeper round budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "find": "    2\n}",
+          "replace": "    1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "function": "budget_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_store_admission_bounded_lag": {
+      "defect": "Treat an unrepresentable bound as no lag.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "find": "{ i64::MAX } else { micros as i64 }",
+          "replace": "{ 0 } else { micros as i64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "function": "bounded_lag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_store_admission_advance": {
+      "defect": "Fail to widen when the latest clock would overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "find": "{ i64::MAX } else { wall + behind }",
+          "replace": "{ wall } else { wall + behind }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_store_admission_hold_until": {
+      "defect": "Ignore the clock policy when holding the witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "find": "advance(wall, bounded_lag(micros))",
+          "replace": "advance(wall, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "function": "hold_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_store_admission_unwitnessed": {
+      "defect": "Report a missing configuration for a failed keeper round.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "find": "    \"No pool of the cell answered with keeper time\"\n",
+          "replace": "    \"No pools configured\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/store_admission_step.rs",
+          "function": "unwitnessed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_stamp_has_version": {
+      "defect": "Treat the absent version as a live cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "find": "    at != 0\n",
+          "replace": "    at == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "function": "has_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_stamp_can_follow": {
+      "defect": "Reject repeat offers at the same cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "find": "at >= last",
+          "replace": "at > last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "function": "can_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_stamp_covers_stamp": {
+      "defect": "Fail to cover a retry of the same stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "find": "held >= stamp",
+          "replace": "held > stamp"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "function": "covers_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_stamp_increase": {
+      "defect": "Accept a second increase at the same version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "find": "    if last == at { Rise::Twice } else { Rise::Higher }\n",
+          "replace": "    Rise::Higher\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "function": "increase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_stamp_offer": {
+      "defect": "Enter a stamp already held.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "find": "{ Rise::Held } else { increase(last, at) }",
+          "replace": "{ Rise::Higher } else { increase(last, at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "function": "offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_stamp_against_tip": {
+      "defect": "Discharge a late stamp as covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "find": "offer(last, held, at, stamp) } else { Rise::Late }",
+          "replace": "offer(last, held, at, stamp) } else { Rise::Held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "function": "against_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_stamp_first_offer": {
+      "defect": "Lose the first stamp of a live line.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "find": "if has_version(at) { Rise::Higher }",
+          "replace": "if has_version(at) { Rise::Held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "function": "first_offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_stamp_classify": {
+      "defect": "Refuse every stamp on an empty line.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "find": "None => first_offer(at),",
+          "replace": "None => Rise::Late,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_providers_node_name": {
+      "defect": "Identify a node as a worker.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "find": "    \"node\"\n",
+          "replace": "    \"worker\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "function": "node_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_providers_worker_name": {
+      "defect": "Identify a worker as a follower.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "find": "    \"worker\"\n",
+          "replace": "    \"follower\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "function": "worker_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_providers_follower_name": {
+      "defect": "Identify a follower as a node.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "find": "    \"follower\"\n",
+          "replace": "    \"node\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "function": "follower_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_providers_ingress_name": {
+      "defect": "Identify ingress as control.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "find": "    \"ingress\"\n",
+          "replace": "    \"control\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "function": "ingress_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_providers_control_name": {
+      "defect": "Identify control as ingress.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "find": "    \"control\"\n",
+          "replace": "    \"ingress\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "function": "control_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_providers_storage_name": {
+      "defect": "Give workers the node diagnostic.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "find": "StorageRole::Worker => worker_name(),",
+          "replace": "StorageRole::Worker => node_name(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "function": "storage_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_providers_routing_name": {
+      "defect": "Give ingress the control diagnostic.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "find": "RoutingRole::Ingress => ingress_name(),",
+          "replace": "RoutingRole::Ingress => control_name(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "function": "routing_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_providers_name": {
+      "defect": "Report routing providers as storage workers.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "find": "Role::Routing(routing) => routing_name(routing),",
+          "replace": "Role::Routing(routing) => worker_name(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/providers_step.rs",
+          "function": "name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_slot_order_named_bytes": {
+      "defect": "Erase a named namespace during projection.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "find": "    name\n}",
+          "replace": "    &[]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "function": "named_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_slot_order_same_width": {
+      "defect": "Treat a shorter ledger word as the same width.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "find": "    a == b\n",
+          "replace": "    a <= b\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "function": "same_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_slot_order_same_scope_kind": {
+      "defect": "Discard pairs in the same kind of namespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "find": "    left == right\n",
+          "replace": "    left != right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "function": "same_scope_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_slot_order_may_match": {
+      "defect": "Permit a match with only one compatible dimension.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "find": " && same_width(a, b)",
+          "replace": " || same_width(a, b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "function": "may_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_slot_order_unnamed_left": {
+      "defect": "Order a missing namespace after a named one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "find": "if right { Ordering::Less }",
+          "replace": "if right { Ordering::Greater }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "function": "unnamed_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_slot_order_named_left": {
+      "defect": "Skip the byte comparison for two names.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "find": "if right { None }",
+          "replace": "if right { Some(Ordering::Equal) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "function": "named_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_slot_order_scope_order": {
+      "defect": "Defer a named versus missing comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "find": "if left { named_left(right) }",
+          "replace": "if left { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "function": "scope_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c11_slot_order_needs_word": {
+      "defect": "Break a strict namespace order with a ledger comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "find": "matches!(order, Ordering::Equal)",
+          "replace": "matches!(order, Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/slot_order_step.rs",
+          "function": "needs_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

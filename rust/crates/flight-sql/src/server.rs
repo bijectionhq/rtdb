@@ -1,4 +1,10 @@
+#[path = "server_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod server_step;
+
 use std::sync::Arc;
+
+use self::server_step::{Event, Shutdown, Turn};
 
 use rtdb_auth::Authenticator;
 use bijection_effects::WallClock;
@@ -55,19 +61,33 @@ impl ServerDriver {
         let service = self.service.clone();
         let mut judge = std::pin::pin!(rtdb_session::judge_in_rounds(self.service.0.node.monotonic(), move || service.held_reads()));
         loop {
-            tokio::select! {
+            let event = tokio::select! {
                 biased;
-                () = cancellation.cancelled() => break,
-                _ = sweep.tick() => self.service.sweep(),
-                () = &mut judge => {}
+                () = cancellation.cancelled() => Event::Cancelled,
+                _ = sweep.tick() => Event::Tick,
+                () = &mut judge => Event::Judged,
+            };
+            match server_step::turn(event) {
+                Turn::Stop => break,
+                Turn::Sweep => self.service.sweep(),
+                Turn::Continue => {}
             }
         }
-        self.service.close();
-        self.service.0.calls.drained().await;
-        // A call that was inside at the first close can have opened a session after it.
-        self.service.close();
-        self.service.0.calls.report_stopped();
+        self.finish().await;
         Ok(())
+    }
+
+    async fn finish(&self) {
+        let mut pending = Some(server_step::begin_shutdown());
+        while let Some(stage) = pending {
+            match stage {
+                // A call already inside at the first close can still open a session.
+                Shutdown::Close | Shutdown::CloseAgain => self.service.close(),
+                Shutdown::Drain => self.service.0.calls.drained().await,
+                Shutdown::Report => self.service.0.calls.report_stopped(),
+            }
+            pending = server_step::next(stage);
+        }
     }
 }
 
