@@ -67,6 +67,7 @@
     "proof::laws::admission_round_trip": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::restricted_reader_learns_nothing": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::lost_writer_is_told_once": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::whole_search_cannot_clear_an_unread_unnamed_row": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::an_unread_object_keeps_the_erase_open": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::only_a_bounded_search_stops_early": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::own_write_is_read": "verification/verus/w14_c02_steps/laws.rs",

@@ -69,6 +69,16 @@ fn a_partial_search_never_caches_a_clean_answer(found: bool, judged: bool) {
     assert((read is Holds) <==> found);
 }
 
+/// A whole-file search includes rows past the local erase bound, even if no subject named them.
+fn whole_search_cannot_clear_an_unread_unnamed_row(before: bool, found: bool) {
+    let owed = content_step::owes_reading(true, before, false);
+    let open = content_step::leave_open(found, !owed);
+    let answer = if open { content_step::Read::Unread } else { content_step::verdict(found) };
+    assert(owed);
+    assert(!(answer is Clean));
+    assert((answer is Unread) <==> !found);
+}
+
 fn an_unread_object_keeps_the_erase_open(holds: bool) {
     let read = content_step::verdict(holds);
     let whole = content_step::joined(read, content_step::Read::Unread);

@@ -55,6 +55,14 @@ theorem link_next_stop (driven : Bool) (start paging : Int) :
 /-- The model's entry has no staging flag: it only names what an undischarged database owes. -/
 def modelEntry (member : Member) : Review.Entry := ⟨member.retired, member.claimed, member.disposed⟩
 
+theorem link_leave_open_spec (found judged : Bool) :
+    leave_open_spec found judged ↔ Review.LeftOpen found judged := by
+  cases found <;> cases judged <;> simp [leave_open_spec, Review.LeftOpen]
+
+theorem link_owes_reading_spec (whole before named : Bool) :
+    owes_reading_spec whole before named ↔ Review.NeedsReading whole before named := by
+  cases whole <;> cases before <;> cases named <;> simp [owes_reading_spec, Review.NeedsReading]
+
 theorem link_claim_ready_spec (loss : Option Bool) (staged : Bool) :
     claim_ready_spec loss staged ↔ Review.ClaimReady loss staged := by
   cases loss with
@@ -90,6 +98,8 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_starts_clean
 #print axioms link_pages
 #print axioms link_next_stop
+#print axioms link_leave_open_spec
+#print axioms link_owes_reading_spec
 #print axioms link_claim_ready_spec
 #print axioms link_dischargeable
 

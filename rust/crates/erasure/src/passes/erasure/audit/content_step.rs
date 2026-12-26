@@ -22,6 +22,16 @@ pub(crate) enum Read {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: erase_review = RTDB.Erase.Review.LeftOpen
+pub(crate) open spec fn leave_open_spec(found: bool, judged: bool) -> bool {
+    !(found || judged)
+}
+
+// lean-link: erase_review = RTDB.Erase.Review.NeedsReading
+pub(crate) open spec fn owes_reading_spec(whole: bool, before: bool, named: bool) -> bool {
+    !named && (whole || before)
+}
+
 pub(crate) open spec fn rank(read: Read) -> int {
     match read {
         Read::Clean => 0,
@@ -69,7 +79,7 @@ pub(crate) fn verdict(holds: bool) -> Read {
 
 /// A positive finding already fails the audit. Otherwise every relevant row needs a judgement.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (found || judged),
+    ensures !out <==> (found || judged), out <==> leave_open_spec(found, judged),
 ))]
 pub(crate) fn leave_open(found: bool, judged: bool) -> bool {
     !found && !judged
@@ -129,7 +139,7 @@ pub(crate) fn out_of_reach(units: bool, reached: bool) -> bool {
 
 /// Whether a row whose units cannot be read keeps the erase open: it can be one of the erase, and no subject names it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (whole || before) && !named,
+    ensures out <==> (whole || before) && !named, out <==> owes_reading_spec(whole, before, named),
 ))]
 pub(crate) fn owes_reading(whole: bool, before: bool, named: bool) -> bool {
     (whole || before) && !named

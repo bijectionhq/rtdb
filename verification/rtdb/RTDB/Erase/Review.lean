@@ -63,6 +63,22 @@ theorem ready_cohort_holds_nothing {Object : Type} {erased : Int} (members : Nat
   obtain ⟨framed, imaged⟩ := ready.2.2.2 db inCohort
   exact ⟨reviewed_frames_are_destroyed (frames db framed), reviewed_images_hold_nothing (images db imaged)⟩
 
+/-- A row with unreadable units may belong to the erase unless its slot is already named. -/
+def NeedsReading (whole before named : Bool) : Prop :=
+  (whole = true ∨ before = true) ∧ named = false
+
+/-- A positive finding fails immediately. Otherwise the search waits for all relevant rows. -/
+def LeftOpen (found judged : Bool) : Prop := found = false ∧ judged = false
+
+theorem an_unread_candidate_prevents_a_clean_answer {whole before named judged : Bool}
+    (candidate : NeedsReading whole before named)
+    (complete : judged = true → ¬ NeedsReading whole before named) :
+    LeftOpen false judged := by
+  refine ⟨rfl, ?_⟩
+  cases h : judged with
+  | false => rfl
+  | true => exact False.elim (complete h candidate)
+
 /-- The pass named by a claim finished without loss and held no staging for this database. -/
 def ClaimReady (loss : Option Bool) (staged : Bool) : Prop :=
   loss = some false ∧ staged = false

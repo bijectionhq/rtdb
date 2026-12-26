@@ -18453,6 +18453,7 @@
         "rtdb_erasure::passes::collector::collector_step::wait_told": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::erasure::asked_step::asked_at": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::bears_value": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "rtdb_erasure::passes::erasure::audit::content_step::leave_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::joined": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::out_of_reach": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::owes_reading": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -19296,6 +19297,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
           "find": "Some(coarse) => !coarse,",
           "replace": "Some(coarse) => coarse,"
+        },
+        "w14_c02_content_step_leave_open": {
+          "function": "rtdb_erasure::passes::erasure::audit::content_step::leave_open",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "    !found && !judged",
+          "replace": "    false"
         },
         "w14_c02_content_step_joined": {
           "function": "rtdb_erasure::passes::erasure::audit::content_step::joined",

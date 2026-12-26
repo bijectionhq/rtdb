@@ -1,5 +1,19 @@
 [
   {
+    "name": "whole_search_ignores_later_rows",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "    !named && (whole || before)",
+    "replace": "    !named && before",
+    "theorem": "link_owes_reading_spec"
+  },
+  {
+    "name": "unread_without_finding_is_clean",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "    !(found || judged)",
+    "replace": "    !found && judged",
+    "theorem": "link_leave_open_spec"
+  },
+  {
     "name": "partial_work_counts_as_complete",
     "file": "rust/crates/erasure/src/receipt/window.rs",
     "find": "Some(incomplete) => !incomplete && !staged,",
