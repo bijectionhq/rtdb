@@ -5889,7 +5889,8 @@ rust/crates/cell/src/head_evidence.rs	routed_binding	shell	covers and name_refus
 rust/crates/cell/src/head_evidence.rs	told_by_name	shell	told maps the records for told_end
 rust/crates/cell/src/head_evidence.rs	unrouted	shell	told decides; the shell reads the name, the loss and the end
 rust/crates/cell/src/keeper_releases.rs	due	shell	waits the configured retry interval before yielding a pass
-rust/crates/cell/src/keeper_releases.rs	pass	shell	handles one page per job or advances the held databases by one step, retaining their original tags
+rust/crates/cell/src/keeper_releases.rs	pass	shell	advances ongoing departures even after failed discovery, retaining their original tags
+rust/crates/cell/src/keeper_releases.rs	discover	shell	fills open slots in order and visits one extra hold with an independent cursor when full
 rust/crates/cell/src/keeper_releases.rs	begin	shell	starts an independent listing walk
 rust/crates/cell/src/keeper_releases.rs	after	shell	asks the walk for the next continuation
 rust/crates/cell/src/keeper_releases.rs	advance	shell	uses ListingWalk to detect cycles across passes
@@ -21733,7 +21734,7 @@ rust/crates/log/src/database_scope/head_acts.rs	retire_unborn	shell	passes the c
 rust/crates/log/src/database_scope/head_acts.rs	seal	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/head_acts.rs	set_annex	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/keeper_release.rs	ask_empty	shell	Passes the exact segment, issue time, evidence clock and timeout to Logkeeper's absence inspection.
-rust/crates/log/src/database_scope/keeper_release.rs	departure_inventory	shell	requires public scope before reading the scoped installation snapshot
+rust/crates/log/src/database_scope/keeper_release.rs	departure_page	shell	requires public scope and obtains one bounded page from the current installation register
 rust/crates/log/src/database_scope/keeper_release.rs	fence_departure	shell	fences delayed registrations before a fresh census of the departing pool
 rust/crates/log/src/database_scope/keeper_release.rs	covers	shell	projects the log cell and two store identities into destruction_covers
 rust/crates/log/src/database_scope/keeper_release.rs	from	shell	copies the genesis database, id, ordered members and issued time from one SegmentRef
@@ -22108,7 +22109,7 @@ rust/crates/log/src/scoped_head/annex_records.rs	told	shell	one store round whos
 rust/crates/log/src/scoped_head/annex_records.rs	update_preparations	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/installed_keepers.rs	cancelled_private	shell	borrows the exact private comparison and public observation for this roster
 rust/crates/log/src/scoped_head/installed_keepers.rs	decode_installed	shell	Decodes the tagged inventory with read_tagged_json and returns it alongside the original comparison tag.
-rust/crates/log/src/scoped_head/installed_keepers.rs	departure_inventory	shell	reads the complete roster once and, for private installations, observes the public Cold version after the move
+rust/crates/log/src/scoped_head/installed_keepers.rs	departure_page	shell	pairs private attempts with a subsequent public Hot or Cold observation in a different pool
 rust/crates/log/src/scoped_head/installed_keepers.rs	empty_genesis	shell	looks up the requested segment and passes only the complete genesis bytes to open
 rust/crates/log/src/scoped_head/installed_keepers.rs	forget	shell	compares each receipt with the current roster via names_the_same and rejects the whole draft on mismatch
 rust/crates/log/src/scoped_head/installed_keepers.rs	hand_over_installed	shell	removes a nonempty receipt batch through one tagged update with a fresh comparison on retry
@@ -22116,13 +22117,13 @@ rust/crates/log/src/scoped_head/installed_keepers.rs	installed_for_handover	shel
 rust/crates/log/src/scoped_head/installed_keepers.rs	installed_keepers	shell	reads the tagged inventory and decodes each segment with keepers
 rust/crates/log/src/scoped_head/installed_keepers.rs	installed_keepers_key	shell	names the annex key of the record
 rust/crates/log/src/scoped_head/installed_keepers.rs	installed_object	shell	Fetches the inventory at installed_keepers_key and maps absence to an unprovisioned register at that key.
-rust/crates/log/src/scoped_head/installed_keepers.rs	is_empty	shell	projects the remaining count of names across all pools
+rust/crates/log/src/scoped_head/installed_keepers.rs	is_cancelled_private	shell	projects the presence of exact private cancellation evidence
 rust/crates/log/src/scoped_head/installed_keepers.rs	keep_empty_predecessor	shell	projects the two positions and identifiers into preserve and requests the full genesis only on its affirmative answer
 rust/crates/log/src/scoped_head/installed_keepers.rs	keepers	shell	Projects a roster directly or opens a saved genesis through InstalledSegment::open before projecting it. The roster rebuilds checked names and requires keepers_step::names_keepers.
 rust/crates/log/src/scoped_head/installed_keepers.rs	nothing	shell	constructs a receipt without a segment
 rust/crates/log/src/scoped_head/installed_keepers.rs	of	shell	copies pool, issue time and member identities from genesis
 rust/crates/log/src/scoped_head/installed_keepers.rs	open	shell	decodes the saved bytes and maps open_genesis on the requested database and segment to the typed corruption refusal
-rust/crates/log/src/scoped_head/installed_keepers.rs	page	shell	consumes a bounded slice of the snapshot and applies keepers_step::abandoned only to exact private attempts in this pool
+rust/crates/log/src/scoped_head/installed_keepers.rs	departure_batch	shell	bounds the scan by the initial number of names and discards the register before checking the head
 rust/crates/log/src/scoped_head/installed_keepers.rs	provision_installed_keepers	shell	one create of the empty record, if it is absent; open callees: provision_if_absent (log/src/scoped_head/annex_records.rs)
 rust/crates/log/src/scoped_head/installed_keepers.rs	read_installed_keepers	shell	Reads the object and maps store errors through read_error and a failed tagged decode to Corrupted.
 rust/crates/log/src/scoped_head/installed_keepers.rs	record	shell	compares the stored roster or full genesis and applies only the update selected by keepers_step::change
@@ -27111,8 +27112,15 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owes_outside_journal
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owing	shell	picks the members whose state is Owed
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	pool	shell	gives the name of the pool
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	pending_pool_page	shell	retains the hold on a matching name or malformed page and follows the continuation
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	first	shell	begins with ordinary and cancelled attempts independently of the retirement journal
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	new	shell	starts departure on one scoped database log
-rust/crates/reclaim-ledger/src/collection/keeper_release.rs	advance	shell	pages the prefix proof and installation snapshot, hands over confirmed receipts and fences the inventory before scanning pending names
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	advance	shell	hands over confirmed receipts per page and defers the retirement prefix until needed before the final fence and pending scan
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	new	shell	begins at the named checkpoint or one possible overflow tail
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	step	shell	reads a predecessor row and advances the exact extent and cycle guard
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	accept	shell	keeps a bounded sorted window of segment and successor identities
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	observe	shell	frontier::holds_barrier guards every copy and the window checks distinct identities
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	finish	shell	requires exact barrier coverage and another complete listing for any remaining name window
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	advance	shell	advances one bounded chain or listing step and refuses an unsettled or competing copy
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	read_release_row	shell	the verified settle_row decides over the row that was read
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	release_of	shell	names the segment and the pool of a parsed key, and refuses another kind
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	release_own_log	shell	hands the installed segments over, then retires the keys

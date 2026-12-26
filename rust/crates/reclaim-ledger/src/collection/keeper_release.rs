@@ -14,7 +14,7 @@ use logkeeper_contract::{
 use rtdb_blob::{CreateOutcome, ListContinuation, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_effects::plan::drive;
 use rtdb_log::{
-    DatabaseLog, KeeperJournaled, database_scope::{DepartureInventory, MemberReleased, RecordedStoreDestruction, SegmentKeepers},
+    DatabaseLog, KeeperJournaled, database_scope::{DepartureCursor, MemberReleased, RecordedStoreDestruction, SegmentKeepers},
 };
 use rtdb_unit_store::collection_kind::{CollectionKind, KeeperWork};
 use rtdb_value::error::{Anomaly, Result};
@@ -26,7 +26,9 @@ pub use super::release::{MemberBytes, MemberEvidence, drops_complete, journal_se
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_step;
+mod parked_prefix;
 use owed_step::{Heard, Held};
+use parked_prefix::ParkedPrefix;
 
 const KEEPER_RELEASE_FORMAT: u8 = 3;
 
@@ -88,19 +90,22 @@ pub struct PoolDeparture {
 }
 
 enum DeparturePhase {
-    Discover,
-    Prefix {
-        inventory: DepartureInventory,
-        checkpoint: Box<logkeeper_contract::Checkpoint>,
-        walk: rtdb_blob::ListingWalk,
-        rows: Vec<(Uuid, SegmentRetirement)>,
-    },
-    Installations {
-        inventory: DepartureInventory,
-        receipts: Vec<KeeperJournaled<SegmentKeepers>>,
-        prefix: Option<rtdb_log_release::RetiredParkedPrefix>,
-    },
+    Installations { after: Option<DepartureCursor>, pass: InstallationPass, blocked: bool },
+    Prefix { checkpoint: Box<logkeeper_contract::Checkpoint>, proof: ParkedPrefix },
     Pending(rtdb_blob::ListingWalk),
+}
+
+/// The first traversal attempts every installation without reading the retirement journal.
+/// A second traversal can use the proof only for the exact checkpoint Logkeeper reopens.
+enum InstallationPass {
+    Independent { needs_prefix: bool },
+    Covered(rtdb_log_release::RetiredParkedPrefix),
+}
+
+impl DeparturePhase {
+    fn first() -> Self {
+        Self::Installations { after: None, pass: InstallationPass::Independent { needs_prefix: false }, blocked: false }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -111,7 +116,7 @@ pub const DEPARTURE_BATCH: usize = 32;
 
 impl PoolDeparture {
     pub fn new(log: DatabaseLog) -> Self {
-        Self { log, phase: DeparturePhase::Discover }
+        Self { log, phase: DeparturePhase::first() }
     }
 
     /// The caller checks the public chain before each pass. The final pending
@@ -120,65 +125,78 @@ impl PoolDeparture {
     pub async fn advance(&mut self, ledger: &CollectionRecords<'_>) -> Result<DepartureProgress> {
         let log = &self.log;
         let database = log.database();
-        // A failed step invalidates its cursor. In particular a failed page
-        // read can never be resumed past a pending name that did not decode.
-        let mut phase = std::mem::replace(&mut self.phase, DeparturePhase::Discover);
-        if matches!(&phase, DeparturePhase::Discover) {
-            let inventory = log.departure_inventory().await.map_err(rtdb_log::log_error)?;
-            let barrier = if inventory.is_empty() { None } else { ledger.parked_barrier(log).await? };
-            phase = match barrier {
-                Some(checkpoint) => DeparturePhase::Prefix {
-                    inventory, checkpoint, walk: rtdb_blob::ListingWalk::begin(), rows: Vec::new(),
-                },
-                None => DeparturePhase::Installations { inventory, receipts: Vec::new(), prefix: None },
-            };
-        }
-        // The frontier requires all copies, including empty links. Accumulate one
-        // bounded page per visit and use the exact same check as live collection.
-        if let DeparturePhase::Prefix { inventory, checkpoint, mut walk, mut rows } = phase {
-            let directory = CollectionKind::SegmentRetirement.of(database)?.into_key();
-            let page = ledger.store.list_page(&directory, walk.asks().flatten(), KEEPER_RELEASES_PER_PASS).await?;
-            walk.advance(page.next, Some(&directory))?;
-            for row in ledger.segment_rows(database, &page.entries).await { rows.push(row?); }
-            if walk.asks().is_some() {
-                self.phase = DeparturePhase::Prefix { inventory, checkpoint, walk, rows };
-                return Ok(DepartureProgress::More);
+        // Every failed read invalidates its cursor. Never resume past a pending name
+        // that did not decode, or past a page whose handover was ambiguous.
+        let mut phase = std::mem::replace(&mut self.phase, DeparturePhase::first());
+        if let DeparturePhase::Prefix { checkpoint, mut proof } = phase {
+            // A wake or a new park makes this proof obsolete. Give the worker
+            // its slot back. Logkeeper checks the checkpoint at admission too.
+            if ledger.parked_barrier(log).await?.as_deref() != Some(checkpoint.as_ref()) {
+                return Ok(DepartureProgress::Waiting);
             }
-            let tip = checkpoint.genesis();
-            let complete = super::journal_tiles_predecessor_prefix(
-                &rows, Uuid::from_u128(tip.id().0), tip.base.0, checkpoint.through.0,
-            );
-            let prefix = complete.then(|| rtdb_log_release::retired_parked_prefix(checkpoint.as_ref().clone()));
-            phase = DeparturePhase::Installations { inventory, receipts: Vec::new(), prefix };
+            match proof.advance(ledger, database).await? {
+                DepartureProgress::More => {
+                    self.phase = DeparturePhase::Prefix { checkpoint, proof };
+                    return Ok(DepartureProgress::More);
+                }
+                DepartureProgress::Waiting => return Ok(DepartureProgress::Waiting),
+                DepartureProgress::Complete => {
+                    let prefix = rtdb_log_release::retired_parked_prefix(*checkpoint);
+                    phase = DeparturePhase::Installations { after: None, pass: InstallationPass::Covered(prefix), blocked: false };
+                }
+            }
         }
-        if let DeparturePhase::Installations { mut inventory, mut receipts, prefix } = phase {
-            let (entries, more) = inventory.page(DEPARTURE_BATCH).map_err(rtdb_log::log_error)?;
-            let mut waiting = false;
+        if let DeparturePhase::Installations { after, mut pass, mut blocked } = phase {
+            let (entries, next) = log.departure_page(after, DEPARTURE_BATCH).await.map_err(rtdb_log::log_error)?;
+            let mut receipts = Vec::new();
             for entry in entries {
                 let segment = entry.roster().segment;
+                let prefix = match &pass {
+                    InstallationPass::Independent { .. } => None,
+                    InstallationPass::Covered(prefix) => Some(prefix),
+                };
                 let receipt = match ledger.journal_keeper_release(entry.roster().clone()).await {
-                    Ok(Some(receipt)) => log.retire_departing_orphan(&entry, &receipt, prefix.as_ref()).await
-                        .map(|confirmation| confirmation.map(|_| receipt)),
+                    Ok(Some(receipt)) => match log.retire_departing_orphan(&entry, &receipt, prefix).await {
+                        Ok(Some(_)) => Ok(Some(receipt)),
+                        Ok(None) => {
+                            if !entry.is_cancelled_private() && let InstallationPass::Independent { needs_prefix } = &mut pass {
+                                *needs_prefix = true;
+                            }
+                            Ok(None)
+                        }
+                        Err(error) => Err(error),
+                    },
                     other => other,
                 };
                 match receipt {
                     Ok(Some(receipt)) => receipts.push(receipt),
-                    Ok(None) => waiting = true,
+                    Ok(None) => blocked = true,
                     Err(error) => {
                         tracing::warn!(%database, ?segment, code = %error.code,
                             "Could not retire a departing pool's segment or register its keeper release");
-                        waiting = true;
+                        blocked = true;
                     }
                 }
             }
-            if more {
-                self.phase = DeparturePhase::Installations { inventory, receipts, prefix };
+            // Keep at most one page of receipts. A later unreadable journal page
+            // cannot strand an already confirmed cancellation or tombstone.
+            log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)?;
+            if next.is_some() {
+                self.phase = DeparturePhase::Installations { after: next, pass, blocked };
                 return Ok(DepartureProgress::More);
             }
-            // One tagged update for the snapshot. An earlier failed attempt
-            // still appears in the fresh, fenced census even after its page.
-            log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)?;
-            if waiting || !log.fence_departure().await.map_err(rtdb_log::log_error)? {
+            if blocked {
+                if matches!(pass, InstallationPass::Independent { needs_prefix: true })
+                    && let Some(checkpoint) = ledger.parked_barrier(log).await?
+                {
+                    let tip = checkpoint.genesis();
+                    let proof = ParkedPrefix::new(tip.id().0, tip.base.0, checkpoint.through.0);
+                    self.phase = DeparturePhase::Prefix { checkpoint, proof };
+                    return Ok(DepartureProgress::More);
+                }
+                return Ok(DepartureProgress::Waiting);
+            }
+            if !log.fence_departure().await.map_err(rtdb_log::log_error)? {
                 return Ok(DepartureProgress::Waiting);
             }
             phase = DeparturePhase::Pending(rtdb_blob::ListingWalk::begin());

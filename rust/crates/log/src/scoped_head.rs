@@ -32,7 +32,7 @@ mod restore_debt;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod revision;
-pub use installed_keepers::{DepartingKeeper, DepartureInventory};
+pub use installed_keepers::{DepartingKeeper, DepartureCursor};
 use installed_keepers::KeepersOnRecord;
 use replaced::{HeadObject, Replaced};
 use restore::PendingRestore;

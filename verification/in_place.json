@@ -91070,6 +91070,7 @@
         "rtdb_reclaim_ledger::collection::frontier::first_base": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::from_journal": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::gap": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+        "rtdb_reclaim_ledger::collection::frontier::holds_barrier": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::key_order": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::link_reader": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::linked_indices": "rust/crates/reclaim-ledger/src/collection/frontier.rs",

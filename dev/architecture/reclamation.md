@@ -187,11 +187,16 @@ Root collection grants keys through the ranking of the [root retention model](..
   After the old pool retires, disposal can remove a restored index for a settled journal entry without a keeper call.
   A departing pool advances the installation counter before its last roster read.
   Each installation reads the register tag before checking the head, so a delayed write must lose the comparison or appear in that inventory.
-  A hold pass tracks up to eight databases by their original hold tags. For each database it examines up to 32 entries from one installation snapshot, counting foreign entries and refusals.
-  The old pool journals each candidate before requesting parked orphan retirement. After the last page it hands over confirmed rosters in one tagged update against the current register.
-  Logkeeper checks the public Cold image and walks the retained chain. If the checkpoint key is gone, RTDB can supply the exact settled prefix from the retirement journal.
+  Up to seven departures keep their progress and original hold tags across passes. The worker fills free slots in listing order.
+  When those slots are full a second cursor visits one more hold per pass, allowing a short departure to finish. Longer work returns through the first cursor.
+  A failed listing leaves ongoing departures eligible to advance.
+  Each database examines up to 32 installation names per pass, counting foreign entries and refusals.
+  The old pool journals each candidate before requesting retirement. Each page hands over its confirmed rosters in one tagged update against the current register.
+  The first traversal attempts every candidate without reading the retirement prefix. Already retired keys and cancelled private attempts can finish even if the prefix cannot be read.
+  For ordinary orphans Logkeeper checks the public Cold image and walks the retained chain. If the checkpoint key is gone and ordinary work remains, RTDB can supply the exact settled prefix on another traversal.
   Logkeeper checks the checkpoint and its regional retirement independently. An incomplete walk cannot justify retirement.
-  A separate case covers a cancelled private restore. The installation records its private turn and expected version. After reading that record, RTDB must observe a public Cold head in another pool with no pending turn and a version at most the recorded expectation.
+  A separate case covers a cancelled private restore. The installation records its private turn and expected version.
+  After reading that record, RTDB must observe a public Cold or Hot head in another pool with no pending turn and a version at most the recorded expectation.
   Exposure would have advanced beyond that expectation. Logkeeper checks the observed head version, pool, basis and exact key envelope before admitting this evidence through Maintenance.
   The release cursor advances independently of hold cleanup. The worker reports unsettled attempts per traversal and their equivalent in full pages.
   Even an answering keeper can still have a checkpoint in flight, so the count gives no deadline for physical deletion.
@@ -206,7 +211,11 @@ Root collection grants keys through the ranking of the [root retention model](..
   A failed head swap can leave such an entry for a segment that never joined the public chain.
   RTDB retains the installation until the journal accepts the exact roster and both regions confirm retirement.
   Hold cleanup checks the live chain, then `installed-keepers`, then `keeper-release`.
-  The prefix proof and final pending scan each read at most one page of 256 names per database per pass. The proof retains its rows until the last page.
+  The [prefix proof](../../rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs) follows up to 256 settled predecessor links per pass from the exact checkpoint, then inspects all copies in pages of 256.
+  Every overlapping copy must be settled, including an empty segment at the same extent.
+  Settled links remain in the journal until disposal. If the listing has more rows than the chain, additional scans check uniqueness in windows of at most 512 segment and successor names.
+  The worker keeps continuation history for cycle detection. It discards each page of rows and receipts before the next pass.
+  The final pending scan reads at most 256 names per database per pass.
   Only a fresh fenced inventory without local installations and a complete pending scan allow deletion against the original hold tag.
   This order catches a duty handed over during cleanup.
   A read error at any step keeps the hold.

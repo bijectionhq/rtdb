@@ -354,8 +354,8 @@
 -- A foreign cell or domain is refused before head or keeper I/O.
 -- A move, split successor or basis outside the database's immutable domain is InvalidBasis.
 -- A move into the authenticated destination pool replaces the observed head by one conditional swap.
--- A Hot move fences the source segment and installs the receiver's writer from the exact fenced cut.
--- A Cold move carries the parked image with no keeper I/O.
+-- Logkeeper supports direct Hot moves. RTDB first fences and parks a Hot source in its own pool.
+-- Only a Cold move can pass the scoped register. It carries the parked image with no keeper I/O.
 -- A signed restore opens to a compact marker and exactly three more big-endian words.
 -- The suffix carries the physical slot, the predecessor version (zero at birth) and the signed commit instant.
 -- An absent cap time takes 40 bytes and a present cap time takes 48, with no trailing bytes.
@@ -404,23 +404,23 @@
 -- An empty annex encodes as no bytes.
 -- An annex that selects a control digest uses the bounded v10 encoding instead, and its pending deadline append and lineage namespaces live in the neutral record it names.
 -- Every annex object (control, neutral, seal preparations, installed keepers) opens with a tag naming its format and version, and a reader refuses any other tag before it decodes the body.
--- The installed keepers v3 object carries a departure counter alongside the segment rosters.
+-- The installed keepers v4 object carries a departure counter and each roster's installation origin.
 -- An attempt to install a hot segment reads the roster tag before comparing the head tag, and repeats both reads on a conflict.
 -- After a move or End, incrementing the departure counter orders the final roster inventory after any earlier successful registration.
 -- A delayed write with the old roster tag loses even if every roster has since been removed.
 -- Each installation binds its segment to a public attempt or to one checked private turn and its expected working version.
 -- Saving an empty predecessor's full genesis preserves this origin. Retrying under a different origin is refused.
--- Each departure inventory reads one snapshot. Each page consumes a bounded number of segment names including foreign pools.
+-- A departure page reads the current register after the last examined name and counts foreign names against the initial traversal budget.
 -- The final fenced census covers the entire installation register.
 -- Only a receipt from the keeper journal authorizes removal of an installed roster.
 -- The receipt binds the database, pool, segment, issue time and ordered membership including every store incarnation.
 -- A tagged update removes a batch of accepted rosters together, comparing every remaining entry again after a conflict.
 -- A mismatch leaves the batch unpublished. A receipt for an already removed entry has no further effect.
--- A parked orphan request carries a journal receipt and targets a segment of the departing pool.
--- Logkeeper reads the public Cold head and admits only a decided losing key outside the protected chain.
+-- A departure request carries a journal receipt and targets a segment of the departing pool.
+-- Ordinary parked admission requires a public Cold head and a decided losing key outside the protected chain.
 -- After reading a private installation RTDB reads the public head without a turn. A pending restore refuses that read.
--- A destination's parked public version at or below the private comparison proves cancellation because exposure must have passed that version.
--- Only this exact installation may use the cancellation evidence. Logkeeper checks the parked version, key identity and expected version independently.
+-- A destination's public Cold or Hot version at or below the private comparison proves cancellation because exposure must have passed that version.
+-- Only this exact installation may use the cancellation evidence. Logkeeper checks the observed head version, protected references, key identity and expected version independently.
 -- RTDB can attest a gap-free settled prefix through the exact local checkpoint when its envelope is gone.
 -- Logkeeper checks that checkpoint against the public head and independently requires its full regional tombstone.
 -- The tag of a control record names its kind.
@@ -1449,7 +1449,7 @@ rule RecordDeclaredLoss {
 }
 
 rule SealTerminalRecord {
-    -- Terminal seals and Hot moves fence the old segment permanently.
+    -- Terminal seals and the source park preceding a move fence the old segment permanently.
     -- A Drop, successor or split End prepared by Cell starts at a checked Cold head and passes its prepared predecessor version and evidence explicitly to the head register CAS.
     -- Without that version the write stays indeterminate, and a newer annex version cannot accept the prepared End.
     when: TerminalRecordSealed(log, seat)

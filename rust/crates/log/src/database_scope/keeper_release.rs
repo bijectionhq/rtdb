@@ -23,7 +23,7 @@ use rtdb_store::register::{Cell, Observed, RegisterKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{DatabaseLog, DepartingKeeper, DepartureInventory, PoolLog, keeper_destruction_family, keeper_release_step as step, release_step};
+use super::{DatabaseLog, DepartingKeeper, DepartureCursor, PoolLog, keeper_destruction_family, keeper_release_step as step, release_step};
 
 /// RTDB's deadline for a read-only absence probe. Logkeeper times each drop and fence itself.
 const ABSENCE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -339,7 +339,8 @@ impl DatabaseLog {
         }
     }
 
-    /// Ask Logkeeper to judge an unused installation while the destination is parked.
+    /// Ask Logkeeper to judge an unused installation. Only a cancelled
+    /// private comparison can use this path after the destination wakes.
     /// A retry first observes whether a retirement with an unknown outcome landed.
     pub async fn retire_departing_orphan(
         &self, departure: &DepartingKeeper, receipt: &crate::KeeperJournaled<SegmentKeepers>,
@@ -365,11 +366,13 @@ impl DatabaseLog {
         self.confirm_tombstoned_segment_drop(entry.segment).await
     }
 
-    /// One immutable snapshot from which the ledger can take bounded pages.
-    pub async fn departure_inventory(&self) -> ReadResult<DepartureInventory> {
+    /// Read one bounded page. A page of foreign entries can have a continuation.
+    pub async fn departure_page(
+        &self, after: Option<DepartureCursor>, limit: usize,
+    ) -> ReadResult<(Vec<DepartingKeeper>, Option<DepartureCursor>)> {
         self.require_public_head()?;
         let heads = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        heads.departure_inventory(&self.db).await
+        heads.departure_page(&self.db, after, limit).await
     }
 
     /// The final census starts from the beginning under a fresh departure

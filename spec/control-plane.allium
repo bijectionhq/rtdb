@@ -2818,6 +2818,9 @@ rule RetirePoolAtTheSettledRouteTip {
     -- A database that moved away leaves its earlier segments on this pool's keepers, and only this pool's nodes may ask for them to be dropped.
     -- The source node records a hold under the pool before it fences the database for the move, while the route still names the pool.
     -- The hold covers every installed-keepers entry naming that pool, including attempts that never reached the public chain.
+    -- Seven departures can retain their original hold tags and scan positions. Every pass refills vacant slots in listing order.
+    -- While full, a separate cursor tries one later hold without advancing the admission cursor. An incomplete visit cannot lift the hold.
+    -- Failure to discover new holds does not cancel already admitted departures.
     -- RTDB records the release in the journal and pending index before removing the installation entry.
     -- Cleanup checks the live chain, then installed-keepers, then the pending index.
     -- It keeps the hold if any read fails or any of the three still names work for this pool.

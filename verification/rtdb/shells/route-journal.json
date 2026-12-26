@@ -631,7 +631,8 @@
         "rust/crates/cell/src/keeper_releases.rs"
       ],
       "require": {
-        "one hold that is not released holds back no other": "for \\(held, mut departure\\) in std::mem::take\\(&mut self\\.page\\) \\{[\\s\\S]*?if !step::inspect_ledger\\(live\\) \\{ continue; \\}\\s*match departure\\.advance\\(&ledger\\)\\.await \\{\\s*Ok\\(DepartureProgress::More\\) => self\\.page\\.push\\(\\(held, departure\\)\\),\\s*Ok\\(DepartureProgress::Waiting\\) => \\{\\}\\s*Ok\\(DepartureProgress::Complete\\) => \\{\\s*if let Err\\(error\\) = releases\\.records\\.release_pool_segments\\(&held\\)\\.await \\{\\s*tracing::warn!"
+        "one hold that is not released holds back no other": "let discovered = self\\.discover\\(\\)\\.await;\\s*let releases = self\\.releases;\\s*let ledger = CollectionRecords::new\\(releases\\.store\\.as_ref\\(\\)\\);\\s*for \\(slot, \\(held, mut departure\\)\\) in std::mem::take\\(&mut self\\.active\\)\\.into_iter\\(\\)\\.enumerate\\(\\) \\{[\\s\\S]*?if !step::inspect_ledger\\(live\\) \\{ continue; \\}\\s*match departure\\.advance\\(&ledger\\)\\.await \\{\\s*Ok\\(DepartureProgress::More\\) if slot < RETAINED_HOLDS => self\\.active\\.push\\(\\(held, departure\\)\\),\\s*(?://[^\\n]*\\n\\s*)*Ok\\(DepartureProgress::More \\| DepartureProgress::Waiting\\) => \\{\\}\\s*Ok\\(DepartureProgress::Complete\\) => \\{\\s*if let Err\\(error\\) = releases\\.records\\.release_pool_segments\\(&held\\)\\.await \\{\\s*tracing::warn!",
+        "a full set of unfinished holds leaves one step for discovery": "let free = RETAINED_HOLDS - self\\.active\\.len\\(\\);\\s*let traversal = if free == 0 \\{ &mut self\\.overflow \\} else \\{ &mut self\\.admission \\};\\s*let \\(held, next\\) = match releases\\.records\\.held_pool_segments\\(pool, traversal\\.after\\(\\), free\\.max\\(1\\)\\)\\.await \\{"
       }
     },
     {

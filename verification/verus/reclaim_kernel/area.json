@@ -33,6 +33,7 @@
     "proof::laws::same_successor": "verification/verus/reclaim_kernel/laws.rs",
     "proof::frontier::clear_barrier": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::frontier::exact_barrier": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::holds_barrier": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::frontier::predecessor_settled": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::laws::earlier_links_end_before": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::prefix_settlements_implied": "verification/verus/reclaim_kernel/laws.rs",
@@ -1396,15 +1397,15 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
-          "find": "row.id == id || row.base <= end || (row.base == base && row.end == end)",
-          "replace": "row.id == id || row.base <= end"
+          "find": "\n    !settled && (row.id == id || row.base <= end || (row.base == base && row.end == end))",
+          "replace": "\n    !settled && (row.id == id || row.base <= end)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
-          "function": "clear_barrier",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "holds_barrier",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -1413,14 +1414,14 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
-          "find": "row.id == id || row.base <= end || (row.base == base && row.end == end)",
-          "replace": "row.id == id || row.base <= end || row.base == base"
+          "find": "\n    !settled && (row.id == id || row.base <= end || (row.base == base && row.end == end))",
+          "replace": "\n    !settled && (row.id == id || row.base <= end || row.base == base)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
-          "function": "clear_barrier",
+          "function": "holds_barrier",
           "category": "postcondition not satisfied"
         }
       ]

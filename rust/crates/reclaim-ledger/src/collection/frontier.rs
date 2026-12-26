@@ -621,6 +621,15 @@ fn exact_barrier(row: Link, id: u128, base: u64, end: u64) -> bool {
     row.id == id && row.base == base && row.end == end
 }
 
+/// Both the in-memory frontier and a paged retirement proof inspect every
+/// overlapping copy, including an equal empty extent at the barrier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!settled && (row.id == id || row.base <= end || (row.base == base && row.end == end))),
+))]
+pub(super) fn holds_barrier(row: Link, settled: bool, id: u128, base: u64, end: u64) -> bool {
+    !settled && (row.id == id || row.base <= end || (row.base == base && row.end == end))
+}
+
 /// Find the precise journal ordinal during the all-copy scan. A missing
 /// or unsettled barrier can refuse before allocating the successor index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -649,7 +658,7 @@ fn clear_barrier<B: Fn(usize) -> Link, R: Fn(usize) -> bool>(
     ))]
     while i < count {
         let row = link_at(i);
-        if !is_settled(i) && (row.id == id || row.base <= end || (row.base == base && row.end == end)) {
+        if holds_barrier(row, is_settled(i), id, base, end) {
             return None;
         }
         if exact_barrier(row, id, base, end) { position = Some(i); }

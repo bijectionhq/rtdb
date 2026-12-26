@@ -550,6 +550,15 @@ async fn a_restore_whose_own_keepers_are_lost_is_given_up_only_under_evidence_of
 
 #[tokio::test(start_paused = true)]
 async fn abandoned_private_rolls_retire_even_above_the_parked_destination_version() {
+    retire_abandoned_private_rolls(false).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn abandoned_private_rolls_retire_after_the_destination_wakes() {
+    retire_abandoned_private_rolls(true).await;
+}
+
+async fn retire_abandoned_private_rolls(wake_destination: bool) {
     let cell = CellId::new("cell").unwrap();
     let source = logkeeper_testkit::test_pool("source");
     let target = logkeeper_testkit::test_pool("target");
@@ -581,7 +590,7 @@ async fn abandoned_private_rolls_retire_even_above_the_parked_destination_versio
     }
     let last = writer.segment().clone();
     drop(writer);
-    assert!(matches!(old.departure_inventory().await, Err(Refusal::Busy)));
+    assert!(matches!(old.departure_page(None, 3).await, Err(Refusal::Busy)));
     silence().await;
     private.fence_restore(&last).await.unwrap().cancel_empty().await.unwrap();
     assert_eq!(old.head().await.unwrap(), cold);
@@ -590,11 +599,10 @@ async fn abandoned_private_rolls_retire_even_above_the_parked_destination_versio
     old.fence_parked_for_move(&old.observe_head().await.unwrap(), id, Bytes::from_static(b"move")).await.unwrap();
     new.adopt_move_at(&old.observe_head().await.unwrap(), id).await.unwrap();
     let parked = new.finish_move(&new.observe_head().await.unwrap(), id, Bytes::new()).await.unwrap();
-    let mut inventory = old.departure_inventory().await.unwrap();
-    let (mut page, more) = inventory.page(3).unwrap();
-    assert_eq!((page.len(), more), (3, true));
-    let (second, more) = inventory.page(3).unwrap();
-    assert_eq!((second.len(), more), (3, false));
+    let (mut page, more) = old.departure_page(None, 3).await.unwrap();
+    assert_eq!((page.len(), more.is_some()), (3, true));
+    let (second, more) = old.departure_page(more, 3).await.unwrap();
+    assert_eq!((second.len(), more.is_some()), (3, false));
     page.extend(second);
     assert!(page.iter().any(|entry| entry.cancelled_private().is_some_and(|(expected, public)| {
         expected.0 > public.0 && public == parked.version && entry.roster().segment != last.id
@@ -602,6 +610,22 @@ async fn abandoned_private_rolls_retire_even_above_the_parked_destination_versio
     assert!(!old.fence_departure().await.unwrap());
     let receipts: Vec<_> = page.iter().map(|entry| rtdb_log_release::keeper_journaled(entry.roster().clone())).collect();
     assert!(old.retire_departing_orphan(&page[0], &receipts[1], None).await.is_err());
+    if wake_destination {
+        let Sealed::Hot { head, writer } = new.seal_hot_decided(&parked).await.unwrap() else { panic!("expected Hot") };
+        let index = page.iter().position(|entry| entry.roster().segment == last.id).unwrap();
+        assert!(old.retire_departing_orphan(&page[index], &receipts[index], None).await.unwrap().is_none());
+        let (fresh, next) = old.departure_page(None, 8).await.unwrap();
+        assert!(next.is_none());
+        let attempt = fresh.iter().find(|entry| entry.roster().segment == last.id).unwrap();
+        assert!(attempt.cancelled_private().is_some_and(|(expected, public)| public == head.version && expected.0 >= public.0));
+        assert!(old.retire_departing_orphan(attempt, &receipts[index], None).await.unwrap().is_some());
+        old.hand_over_installed(&receipts[index..=index]).await.unwrap();
+        let still_held = new.installed_keepers().await.unwrap();
+        assert!(!still_held.iter().any(|entry| entry.segment == last.id));
+        assert!(still_held.iter().any(|entry| entry.segment == writer.segment().id));
+        assert_eq!(new.head().await.unwrap(), head);
+        return;
+    }
     for (entry, receipt) in page.iter().zip(&receipts) {
         assert!(old.retire_departing_orphan(entry, receipt, None).await.unwrap().is_some());
     }
@@ -2769,7 +2793,7 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
     *store.armed.lock().unwrap() = None;
 
     // A public advance closes the failed swap even without installing a Hot successor.
-    let (page, _) = log.departure_inventory().await.unwrap().page(1).unwrap();
+    let (page, _) = log.departure_page(None, 1).await.unwrap();
     assert!(page[0].cancelled_private().is_none());
     let receipt = rtdb_log_release::keeper_journaled(recorded[0].clone());
     assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_none());

@@ -65,6 +65,8 @@ pub struct DepartingKeeper {
 impl DepartingKeeper {
     pub fn roster(&self) -> &SegmentKeepers { &self.roster }
 
+    pub fn is_cancelled_private(&self) -> bool { self.cancelled.is_some() }
+
     pub(crate) fn cancelled_private(&self) -> Option<(HeadVersion, HeadVersion)> { self.cancelled }
 }
 
@@ -75,39 +77,30 @@ enum InstalledSegment {
     Empty(Vec<u8>),
 }
 
-/// One immutable roster snapshot, consumed once without another register read.
-/// The later fenced census decides whether any new or unconfirmed work remains.
-pub struct DepartureInventory {
-    db: DbRef,
-    entries: std::collections::btree_map::IntoIter<Uuid, Installation>,
-    public: Option<HeadVersion>,
+/// Only a position, never authority to release a hold. Bound the number of
+/// names by the first read so a busy destination cannot extend this pass.
+/// A fresh fenced census catches insertions on either side of the cursor.
+#[derive(Clone, Copy, Debug)]
+pub struct DepartureCursor {
+    after: Uuid,
+    remaining: usize,
 }
 
-impl DepartureInventory {
-    /// Includes entries from every pool until the cursor has examined them.
-    pub fn is_empty(&self) -> bool { self.entries.len() == 0 }
-
-    /// Examine at most `limit` names in segment order, including names of
-    /// other pools. A page can yield no local roster and still have a successor.
-    pub fn page(&mut self, limit: usize) -> ReadResult<(Vec<DepartingKeeper>, bool)> {
-        if limit == 0 { return Err(Refusal::InvalidBasis); }
-        let mut selected = Vec::new();
-        for (id, entry) in self.entries.by_ref().take(limit) {
-            let roster = entry.segment.keepers(&self.db, id).ok_or(Refusal::Corrupted)?;
-            if roster.db.pool != self.db.pool { continue; }
-            let private = match entry.origin {
-                Origin::Public => None,
-                Origin::Private { expected, turn } => {
-                    if turn.len() != restore::TURN || expected == 0 { return Err(Refusal::Corrupted); }
-                    Some(HeadVersion(expected))
-                }
-            };
-            let cancelled = private.zip(self.public).filter(|(expected, observed)| {
-                keepers_step::abandoned(expected.0, observed.0)
-            });
-            selected.push(DepartingKeeper { roster, cancelled });
-        }
-        Ok((selected, !self.is_empty()))
+impl InstalledKeepers {
+    /// Discard the register image before awaiting a public head observation.
+    /// Each name consumes one slot, including names from other pools.
+    fn departure_batch(
+        self, after: Option<DepartureCursor>, limit: usize,
+    ) -> (Vec<(Uuid, Installation)>, Option<DepartureCursor>) {
+        let remaining = after.map_or(self.segments.len(), |cursor| cursor.remaining);
+        let mut entries = self.segments.into_iter()
+            .skip_while(|(id, _)| after.is_some_and(|cursor| *id <= cursor.after))
+            .take(remaining).peekable();
+        let batch: Vec<_> = entries.by_ref().take(limit).collect();
+        let next = batch.last().and_then(|(id, _)| entries.peek().map(|_| DepartureCursor {
+            after: *id, remaining: remaining - batch.len(),
+        }));
+        (batch, next)
     }
 }
 
@@ -353,16 +346,34 @@ impl ScopedHeadRegisters {
             .map(|(segment, entry)| entry.segment.keepers(db, segment).ok_or(Refusal::Corrupted)).collect()
     }
 
-    /// The public read follows the roster read. A pending turn refuses it.
-    /// Exposure would have published a version strictly above the expected
-    /// version of every installation on that private chain, including rolls.
-    pub(crate) async fn departure_inventory(&self, db: &DbRef) -> ReadResult<DepartureInventory> {
-        let installed = self.read_installed_keepers(db).await?;
-        let public = if installed.segments.values().any(|entry| matches!(&entry.origin, Origin::Private { .. })) {
+    /// A pending turn refuses the public read. Exposure, even before a move
+    /// and wake, would have passed every expected version on the private chain.
+    pub(crate) async fn departure_page(
+        &self, db: &DbRef, after: Option<DepartureCursor>, limit: usize,
+    ) -> ReadResult<(Vec<DepartingKeeper>, Option<DepartureCursor>)> {
+        if limit == 0 { return Err(Refusal::InvalidBasis); }
+        let (batch, next) = self.read_installed_keepers(db).await?.departure_batch(after, limit);
+        let public = if batch.iter().any(|(_, entry)| matches!(&entry.origin, Origin::Private { .. })) {
             let observed = self.read(db, None).await?.head;
-            (observed.pool != db.pool && matches!(observed.value, Head::Cold(_))).then_some(observed.version)
+            (observed.pool != db.pool && matches!(observed.value, Head::Cold(_) | Head::Hot { .. })).then_some(observed.version)
         } else { None };
-        Ok(DepartureInventory { db: db.clone(), entries: installed.segments.into_iter(), public })
+        let mut selected = Vec::new();
+        for (id, entry) in batch {
+            let roster = entry.segment.keepers(db, id).ok_or(Refusal::Corrupted)?;
+            if roster.db.pool != db.pool { continue; }
+            let private = match entry.origin {
+                Origin::Public => None,
+                Origin::Private { expected, turn } => {
+                    if turn.len() != restore::TURN || expected == 0 { return Err(Refusal::Corrupted); }
+                    Some(HeadVersion(expected))
+                }
+            };
+            let cancelled = private.zip(public).filter(|(expected, observed)| {
+                keepers_step::abandoned(expected.0, observed.0)
+            });
+            selected.push(DepartingKeeper { roster, cancelled });
+        }
+        Ok((selected, next))
     }
 
     /// The full census follows the departure fence. An individual key only needs its own entry.
@@ -461,6 +472,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_departure_has_a_finite_budget_and_the_final_census_still_sees_skipped_names() {
+        let registers = ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
+        let db = db();
+        registers.provision_installed_keepers(&db).await.unwrap();
+        registers.update_installed_keepers(&db, |held| {
+            for id in [2, 4] { held.segments.insert(Uuid::from_u128(id), segment("p1", id)); }
+            Ok(true)
+        }).await.unwrap();
+        let (first, next) = registers.departure_page(&db, None, 1).await.unwrap();
+        assert_eq!(first[0].roster().segment, SegmentId(2));
+        registers.hand_over_installed(&db, &[keeper_journaled(first[0].roster().clone())]).await.unwrap();
+        registers.update_installed_keepers(&db, |held| {
+            for id in [1, 3, 5] { held.segments.insert(Uuid::from_u128(id), segment("p2", id)); }
+            Ok(true)
+        }).await.unwrap();
+        let (foreign, end) = registers.departure_page(&db, next, 32).await.unwrap();
+        assert!(foreign.is_empty() && end.is_none());
+        let fenced = registers.installed_for_handover(&db, None).await.unwrap();
+        assert!(fenced.iter().any(|entry| entry.db == db && entry.segment == SegmentId(4)));
+        let (retry, _) = registers.departure_page(&db, None, 32).await.unwrap();
+        assert_eq!(retry[0].roster().segment, SegmentId(4));
+    }
+
+    #[tokio::test]
     async fn a_batch_removes_only_the_selected_rosters_in_one_tagged_update() {
         let counted = logkeeper_testkit::CountingRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
         let registers = ScopedHeadRegisters::new(counted.clone());
@@ -473,17 +508,14 @@ mod tests {
             Ok(true)
         }).await.unwrap();
         counted.counts.take();
-        let mut inventory = registers.departure_inventory(&db).await.unwrap();
-        assert!(!inventory.is_empty());
-        assert!(inventory.page(0).is_err());
-        let (first, more) = inventory.page(16).unwrap();
-        assert_eq!((first.len(), more), (16, true));
-        let (foreign, more) = inventory.page(1).unwrap();
-        assert!(foreign.is_empty() && more);
-        let (rest, more) = inventory.page(47).unwrap();
-        assert_eq!((rest.len(), more), (47, false));
-        assert!(inventory.is_empty());
-        assert_eq!(counted.counts.take()["get"], 1);
+        assert!(registers.departure_page(&db, None, 0).await.is_err());
+        let (first, more) = registers.departure_page(&db, None, 16).await.unwrap();
+        assert_eq!((first.len(), more.is_some()), (16, true));
+        let (foreign, more) = registers.departure_page(&db, more, 1).await.unwrap();
+        assert!(foreign.is_empty() && more.is_some());
+        let (rest, more) = registers.departure_page(&db, more, 47).await.unwrap();
+        assert_eq!((rest.len(), more.is_some()), (47, false));
+        assert_eq!(counted.counts.take()["get"], 3);
         assert_eq!(rest[0].roster().segment, SegmentId(18));
         assert!(rest.iter().all(|item| item.cancelled_private().is_none()));
         let batch: Vec<_> = registers.installed_keepers(&db).await.unwrap().into_iter()

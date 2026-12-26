@@ -54,7 +54,7 @@ mod release_step;
 mod walk_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod whole_chain;
-pub use crate::scoped_head::{DepartingKeeper, DepartureInventory};
+pub use crate::scoped_head::{DepartingKeeper, DepartureCursor};
 pub use keeper_release::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT, MemberReleased, RecordedStoreDestruction, SegmentKeepers};
 pub(crate) use keeper_release_step::refuting_keeper;
 use keeper_release::OwnKeepers;

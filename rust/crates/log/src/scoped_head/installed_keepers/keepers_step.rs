@@ -33,7 +33,7 @@ pub(super) fn change(requested: Form, held: Option<(Form, bool)>) -> Change {
     }
 }
 
-/// A public Cold read at the destination follows the private roster read.
+/// A public Hot or Cold read at the destination follows the private roster read.
 /// Exposure would have published at least the private install's successor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> 0 < public && public <= expected,

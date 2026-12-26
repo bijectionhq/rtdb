@@ -147,12 +147,17 @@ impl Job for ReleaseRounds<'_> {
     }
 }
 
-/// Carry the observed tags and the progress of at most one page of holds.
-/// A failed database waits for the next traversal without blocking its neighbours.
+/// Reserve one of the eight steps for discovery even when every retained
+/// departure needs another pass. A new step never evicts an unfinished one.
+const RETAINED_HOLDS: usize = KEEPER_RELEASES_PER_PASS / DEPARTURE_BATCH - 1;
+
+/// Admission advances only past holds that have room to keep their progress.
+/// When full, a separate walk can still finish short holds beyond that point.
 pub struct HoldSweep<'a> {
     releases: &'a KeeperReleases,
-    traversal: Traversal,
-    page: Vec<(HeldPoolSegments, PoolDeparture)>,
+    admission: Traversal,
+    overflow: Traversal,
+    active: Vec<(HeldPoolSegments, PoolDeparture)>,
 }
 
 struct HoldRounds<'a> {
@@ -174,32 +179,45 @@ impl Job for HoldRounds<'_> {
 }
 
 impl HoldSweep<'_> {
-    /// Each held database gets one bounded step. The final conditional delete
-    /// uses the tag observed before any work, even over multiple rounds.
-    pub async fn pass(&mut self) -> Result<()> {
+    /// Fill free slots in listing order. A saturated pass looks ahead by one
+    /// hold without advancing admission past work that needs multiple steps.
+    async fn discover(&mut self) -> Result<()> {
         let releases = self.releases;
         let pool = &releases.pool;
-        if self.page.is_empty() {
-            let limit = KEEPER_RELEASES_PER_PASS / DEPARTURE_BATCH;
-            let (held, next) = match releases.records.held_pool_segments(pool, self.traversal.after(), limit).await {
-                Ok(page) => page,
-                Err(error) => {
-                    if self.traversal.failed() {
-                        tracing::error!(target: "rtdb::incident", %pool, "Restarting the failed pool hold listing");
-                    }
-                    return Err(error);
+        let free = RETAINED_HOLDS - self.active.len();
+        let traversal = if free == 0 { &mut self.overflow } else { &mut self.admission };
+        let (held, next) = match releases.records.held_pool_segments(pool, traversal.after(), free.max(1)).await {
+            Ok(page) => page,
+            Err(error) => {
+                if traversal.failed() {
+                    tracing::error!(target: "rtdb::incident", %pool, "Restarting the failed pool hold listing");
                 }
-            };
-            if !self.traversal.advance(next) {
-                tracing::error!(target: "rtdb::incident", %pool, "Restarting a cyclic pool hold listing");
+                return Err(error);
             }
-            self.page = held.into_iter().map(|hold| {
-                let departure = PoolDeparture::new(releases.log.database(hold.database().0));
-                (hold, departure)
-            }).collect();
+        };
+        if !traversal.advance(next) {
+            tracing::error!(target: "rtdb::incident", %pool, "Restarting a cyclic pool hold listing");
         }
+        if free > 0 {
+            // If this page fills all slots, look ahead from its successor.
+            self.overflow = Traversal::begin();
+            self.overflow.advance(self.admission.after().cloned());
+        }
+        for hold in held {
+            if self.active.iter().any(|(active, _)| active.database() == hold.database()) { continue; }
+            let departure = PoolDeparture::new(releases.log.database(hold.database().0));
+            self.active.push((hold, departure));
+        }
+        Ok(())
+    }
+
+    /// Advance each retained database even on a failed listing. Only a
+    /// complete traversal may delete against the originally observed tag.
+    pub async fn pass(&mut self) -> Result<()> {
+        let discovered = self.discover().await;
+        let releases = self.releases;
         let ledger = CollectionRecords::new(releases.store.as_ref());
-        for (held, mut departure) in std::mem::take(&mut self.page) {
+        for (slot, (held, mut departure)) in std::mem::take(&mut self.active).into_iter().enumerate() {
             let database = held.database();
             let live = match releases.log.database(database.0).keeps_segments_in_this_pool().await {
                 Ok(live) => Some(live),
@@ -210,8 +228,10 @@ impl HoldSweep<'_> {
             };
             if !step::inspect_ledger(live) { continue; }
             match departure.advance(&ledger).await {
-                Ok(DepartureProgress::More) => self.page.push((held, departure)),
-                Ok(DepartureProgress::Waiting) => {}
+                Ok(DepartureProgress::More) if slot < RETAINED_HOLDS => self.active.push((held, departure)),
+                // An overflow step can hand over a batch. Admission will
+                // revisit it with a guaranteed slot for the full traversal.
+                Ok(DepartureProgress::More | DepartureProgress::Waiting) => {}
                 Ok(DepartureProgress::Complete) => {
                     if let Err(error) = releases.records.release_pool_segments(&held).await {
                         tracing::warn!(%database, code = %error.code, "Could not release a departing database hold");
@@ -221,7 +241,7 @@ impl HoldSweep<'_> {
                     "Restarting a failed departure scan on the next pool traversal"),
             }
         }
-        Ok(())
+        discovered
     }
 }
 
@@ -282,7 +302,7 @@ impl KeeperReleases {
     }
 
     pub fn holds(&self) -> HoldSweep<'_> {
-        HoldSweep { releases: self, traversal: Traversal::begin(), page: Vec::new() }
+        HoldSweep { releases: self, admission: Traversal::begin(), overflow: Traversal::begin(), active: Vec::new() }
     }
 }
 
@@ -299,6 +319,67 @@ mod tests {
     use rtdb_store::register::RegisterStore;
 
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn short_and_later_long_holds_progress_while_the_first_slots_are_busy() {
+        use rtdb_reclaim_ledger::collection::CollectionKey;
+        use rtdb_store::register::Db;
+
+        let keys = Arc::new(MemorySegmentKeys::new());
+        let keepers = KeeperCell::new(Duration::from_millis(100), keys).unwrap();
+        let (log, heads) = keepers.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+        let log = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope())
+            .with_scoped_heads(heads).with_own_keepers(keepers.own_keepers(1));
+        let cell = Cell::new(log.scope.cell.as_str());
+        let pool = Pool::new(log.scope.pool.name.as_str());
+        let store = Arc::new(rtdb_unit_store::memory::units());
+        let context = rtdb_blob::ReadContextSlot::new(ReadContext::background());
+        let records = ControlRecords::on(RegisterStore::in_memory().with_read_context(ReadContextSource::dynamic(context.clone())));
+        let first = Db(Uuid::from_u128(1));
+        let short = Db(Uuid::from_u128(RETAINED_HOLDS as u128 + 1));
+        let last = Db(Uuid::from_u128(short.0.as_u128() + 1));
+        for id in 1..=last.0.as_u128() {
+            let database = Uuid::from_u128(id);
+            let db = log.database(database);
+            let cold = db.create(Bytes::from_static(b"root")).await.unwrap();
+            let evidence = serde_json::json!({"predecessor": cold.version.0});
+            db.seal_terminal_at(cold.version, rtdb_log::terminal::drop_seal(logkeeper_contract::Lsn(0)),
+                Bytes::from(evidence.to_string())).await.unwrap();
+            records.hold_pool_segments(&pool, Db(database)).await.unwrap();
+            if Db(database) == short { continue; }
+            for index in 0..=2 * KEEPER_RELEASES_PER_PASS {
+                let key = CollectionKey::KeeperRelease {
+                    database, segment: Uuid::from_u128(index as u128), pool: "other".to_owned(),
+                }.encode().unwrap();
+                store.create(&key, Bytes::new()).await.unwrap();
+            }
+        }
+
+        let releases = KeeperReleases::new(cell, pool.clone(), log, store, records.clone());
+        let mut sweep = releases.holds();
+        sweep.pass().await.unwrap();
+        assert_eq!(sweep.active.len(), RETAINED_HOLDS);
+        records.hold_pool_segments(&pool, first).await.unwrap();
+        sweep.pass().await.unwrap();
+        let (held, _) = records.held_pool_segments(&pool, None, RETAINED_HOLDS + 2).await.unwrap();
+        assert!(!held.iter().any(|entry| entry.database() == short));
+        assert_eq!(sweep.active.len(), RETAINED_HOLDS);
+
+        sweep.pass().await.unwrap();
+        let (held, _) = records.held_pool_segments(&pool, None, RETAINED_HOLDS + 2).await.unwrap();
+        assert_eq!(held.iter().map(HeldPoolSegments::database).collect::<Vec<_>>(), vec![first, last]);
+        sweep.pass().await.unwrap();
+        {
+            let expired = Arc::new(ReadLease::new(0, Arc::new(|| 0)));
+            let _guard = context.enter(ReadContext::background().with_lease(Some(expired)));
+            assert!(sweep.pass().await.is_err());
+        }
+        sweep.pass().await.unwrap();
+        let (held, _) = records.held_pool_segments(&pool, None, RETAINED_HOLDS + 2).await.unwrap();
+        assert_eq!(held.iter().map(HeldPoolSegments::database).collect::<Vec<_>>(), vec![first]);
+        for _ in 0..2 { sweep.pass().await.unwrap(); }
+        assert!(!records.pool_holds_segments(&pool).await.unwrap());
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_full_page_of_refusals_still_resumes_at_the_next_installation() {
@@ -324,6 +405,85 @@ mod tests {
         assert_eq!(departure.advance(&ledger).await.unwrap(), DepartureProgress::Waiting);
         assert_eq!(ledger.keeper_release_window(name, None).await.unwrap().1.len(), DEPARTURE_BATCH + 1);
         assert_eq!(log.installed_keepers().await.unwrap().len(), DEPARTURE_BATCH + 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_corrupt_checkpoint_journal_cannot_block_a_cancelled_private_installation() {
+        use logkeeper::{LogConfig, MemoryRegisters};
+        use logkeeper_contract::{CellId, Lsn, Next, NodeId, Scope, Sealed, SegmentKeys};
+        use logkeeper_testkit::MemoryKeepers;
+        use rtdb_log::{ParkedRoot, keeper::{KeeperBoundary, LogTier, Placement}, scoped_head::RecordedCut};
+        use rtdb_reclaim_ledger::collection::CollectionKey;
+        use rtdb_store::register::Db;
+
+        let cell = CellId::new("cell").unwrap();
+        let quiet = Duration::from_secs(1);
+        let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+        let registers = Arc::new(MemoryRegisters::new());
+        let keys = Arc::new(MemorySegmentKeys::new());
+        let open = |node: u8, name: &str| {
+            let pool = logkeeper_testkit::test_pool(name);
+            let port = keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone());
+            let tier = LogTier::new(
+                KeeperBoundary::standard(port.clone(), Placement::Static(keepers.members())),
+                registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(quiet), keepers.identities(),
+                keys.clone(), Arc::new(NoRoots), rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
+            ).unwrap();
+            PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool })
+                .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port)
+        };
+        let database = Uuid::from_u128(917);
+        let source = open(1, "source");
+        let old = source.database(database);
+        let target = open(2, "target").database(database);
+        let cold = old.create(Bytes::from_static(b"root")).await.unwrap();
+        let epoch = old.observe_head().await.unwrap().writer_epoch.0;
+        let heads = source.scoped_heads.as_ref().unwrap();
+        let (_, _, claim) = heads.begin_restore(&old.db, cold.version, [7; 32], epoch).await.unwrap();
+        let private = old.for_restore(&claim).unwrap();
+        let wake = Next::Hot { checkpoint: None, last_allowed: None };
+        let Sealed::Hot { mut writer, .. } = private.seal(cold.version, wake).await.unwrap() else { panic!("private writer") };
+        for _ in 0..8 {
+            writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("{:?}", failed.error));
+        }
+        let abandoned = writer.segment().clone();
+        drop(writer);
+        tokio::time::sleep(2 * quiet).await;
+        private.fence_restore(&abandoned).await.unwrap().cancel_empty().await.unwrap();
+
+        let hot = old.seal_hot_decided(&cold).await.unwrap().into_head();
+        tokio::time::sleep(2 * quiet).await;
+        let segment = hot.value.segment().unwrap();
+        let fence = old.maintenance.fence(&segment).await.unwrap();
+        let (end, chain) = rtdb_log::fenced_end(old.verifier.as_ref(), &segment, fence).unwrap();
+        let root = ParkedRoot::assumed(Bytes::from_static(b"parked"), end, chain, Lsn(0));
+        let pool = Pool::new("source");
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        records.hold_pool_segments(&pool, Db(database)).await.unwrap();
+        let id = Uuid::from_u128(918);
+        old.seal_parked_for_move(hot.version, root, RecordedCut::default(), id, Bytes::from_static(b"move")).await.unwrap();
+        target.adopt_move_at(&old.observe_head().await.unwrap(), id).await.unwrap();
+        let parked = target.finish_move(&target.observe_head().await.unwrap(), id, Bytes::new()).await.unwrap();
+        assert_eq!(parked.value.checkpoint().unwrap().genesis().id(), segment.id);
+        keys.mark_unsettled_retirement(&old.db, segment.id);
+        assert!(keys.follow_retirement(&old.db.pool.domain, old.db.db, segment.id).await.unwrap());
+        assert!(keys.has_live(abandoned.id));
+
+        let store = Arc::new(rtdb_unit_store::memory::units());
+        let ledger = CollectionRecords::new(&store);
+        let corrupt = CollectionKey::SegmentRetirement { database, segment: Uuid::from_u128(segment.id.0) }.encode().unwrap();
+        store.create(&corrupt, Bytes::from_static(b"corrupt")).await.unwrap();
+        assert!(ledger.segment_retirements(database).await.is_err());
+        let releases = KeeperReleases::new(Cell::new(cell.as_str()), pool.clone(), source.clone(), store.clone(), records.clone());
+        releases.holds().pass().await.unwrap();
+        assert!(keys.is_deleted(abandoned.id));
+        assert!(old.installed_keepers().await.unwrap().iter().all(|entry| entry.segment != abandoned.id));
+        let owed = CollectionKey::KeeperRelease {
+            database, segment: Uuid::from_u128(abandoned.id.0), pool: pool.as_str().to_owned(),
+        }.encode().unwrap();
+        assert!(ledger.keeper_release(database, &owed).await.unwrap().is_some());
+        assert!(records.pool_holds_segments(&pool).await.unwrap());
+        assert_eq!(target.head().await.unwrap(), parked);
     }
 
     #[tokio::test]
