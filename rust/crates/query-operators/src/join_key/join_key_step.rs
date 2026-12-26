@@ -152,6 +152,19 @@ pub(super) fn failure_cells(rows: usize, keys: usize) -> Option<usize> {
     rows.checked_mul(keys)
 }
 
+/// Keep the earliest error for the row and mark every failing computed key independently.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    *final(first) == if *old(first) is None { Some(error) } else { *old(first) },
+    final(mask)@ == if index < old(mask)@.len() {
+        old(mask)@.update(index as int, true)
+    } else { old(mask)@ },
+))]
+#[allow(clippy::indexing_slicing, reason = "The key index is checked against this row's mask.")]
+pub(super) fn record_failure<E>(first: &mut Option<E>, mask: &mut [bool], index: usize, error: E) {
+    if first.is_none() { *first = Some(error); }
+    if index < mask.len() { mask[index] = true; }
+}
+
 /// chunks_exact requires a nonzero stride even when the mask is empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out > 0,
@@ -165,6 +178,17 @@ pub(super) fn row_cells(keys: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_later_failed_key_marks_its_own_cell_and_keeps_the_first_error() {
+        let mut first = None;
+        let mut mask = [false; 4];
+        record_failure(&mut first, &mut mask, 1, String::from("first"));
+        record_failure(&mut first, &mut mask, 3, String::from("later"));
+        record_failure(&mut first, &mut mask, usize::MAX, String::from("outside"));
+        assert_eq!(first.as_deref(), Some("first"));
+        assert_eq!(mask, [false, true, false, true]);
+    }
 
     #[test]
     fn existing_keys_do_not_consume_or_require_a_fresh_id() {

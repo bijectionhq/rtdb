@@ -74,6 +74,7 @@
     "proof::join_key_step::key_column": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::failure_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::record_failure": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::initial_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::resolved_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -224,6 +225,16 @@
         "function": "is_fence_answer",
         "category": "postcondition not satisfied"
       }]
+    },
+    "last_key_replaces_first_failure": {
+      "defect": "The last failing key overwrites the error from the first failing key in the row.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "if first.is_none() { *first = Some(error); }", "replace": "*first = Some(error);"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "record_failure", "category": "postcondition not satisfied"}]
+    },
+    "failed_key_looks_null": {
+      "defect": "A failed key leaves its bit clear and can suppress the failure like a genuine NULL.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "mask[index] = true;", "replace": "mask[index] = false;"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "record_failure", "category": "postcondition not satisfied"}]
     },
     "direct_key_spends_an_identifier": {
       "defect": "A direct column consumes a fresh id that a later computed key needs.",

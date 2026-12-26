@@ -239,8 +239,7 @@ impl KeyedBatches {
                     Err(error) if !rtdb_lang::is_of_a_row(&error) => return Err(error),
                     Err(error) => {
                         context.check_cancelled()?;
-                        if failure.is_none() { *failure = Some(error); }
-                        if let Some(failing) = failing.get_mut(index) { *failing = true; }
+                        join_key_step::record_failure(failure, failing, index, error);
                         Value::Null
                     }
                 };
