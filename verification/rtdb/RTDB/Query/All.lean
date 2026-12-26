@@ -17,6 +17,7 @@ import RTDB.Query.IndexBounds
 import RTDB.Query.KeyHash
 import RTDB.Query.LimitOpen
 import RTDB.Query.MemoryAdmission
+import RTDB.Query.Morsels
 import RTDB.Query.Operators
 import RTDB.Query.OuterJoin
 import RTDB.Query.Parameters

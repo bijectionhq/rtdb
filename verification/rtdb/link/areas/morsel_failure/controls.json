@@ -1,0 +1,30 @@
+[
+  {
+    "name": "ignore_an_earlier_failure_after_abort",
+    "file": "rust/crates/query-operators/src/morsel_step.rs",
+    "find": "!(aborted && cancelled)",
+    "replace": "!aborted",
+    "theorem": "link_primary"
+  },
+  {
+    "name": "replace_the_first_payload_on_a_tie",
+    "file": "rust/crates/query-operators/src/morsel_step.rs",
+    "find": "primary(aborted, cancelled) && rank < best.0",
+    "replace": "primary(aborted, cancelled) && rank <= best.0",
+    "theorem": "link_winner_spec"
+  },
+  {
+    "name": "secondary_cancellation_takes_the_slot",
+    "file": "rust/crates/query-operators/src/morsel_step.rs",
+    "find": "primary(aborted, cancelled) && rank < best.0",
+    "replace": "rank < best.0",
+    "theorem": "link_winner_spec"
+  },
+  {
+    "name": "move_the_error_without_its_cause",
+    "file": "rust/crates/query-operators/src/morsel_step.rs",
+    "find": "            Some((rank, error))\n",
+    "replace": "            Some((rank, best.1))\n",
+    "theorem": "link_winner_spec"
+  }
+]

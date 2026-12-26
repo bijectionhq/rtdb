@@ -16,10 +16,12 @@ pub open spec fn worker_count(limit: usize, total: usize) -> usize {
     if limited(limit, total) == 0 { 1 } else { limited(limit, total) }
 }
 
+// lean-link: morsel_failure = RTDB.Query.Morsels.primary
 pub open spec fn primary(aborted: bool, cancelled: bool) -> bool {
     !(aborted && cancelled)
 }
 
+// lean-link: morsel_failure = RTDB.Query.Morsels.winner
 pub open spec fn winner_spec<E>(
     aborted: bool, cancelled: bool, index: Option<usize>, error: E, previous: Option<(usize, E)>,
 ) -> Option<(usize, E)> {

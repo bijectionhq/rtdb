@@ -3572,7 +3572,7 @@ rust/crates/query-operators/src/mark_step.rs	rust/crates/query-operators	kernel	
 rust/crates/query-operators/src/materialized.rs	rust/crates/query-operators	kernel	13	0	0	0	0	0	1	10	0	2	0	0	-
 rust/crates/query-operators/src/morsel.rs	rust/crates/query-operators	kernel+test	17	0	0	1	0	0	1	10	4	1	0	0	-
 rust/crates/query-operators/src/morsel/config.rs	rust/crates/query-operators	kernel	11	11	0	0	0	0	0	0	0	0	11	0	row_tiles
-rust/crates/query-operators/src/morsel_step.rs	rust/crates/query-operators	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w23_c15_steps
+rust/crates/query-operators/src/morsel_step.rs	rust/crates/query-operators	kernel	10	8	2	0	0	0	0	0	0	0	10	0	w23_c15_steps
 rust/crates/query-operators/src/part_merge.rs	rust/crates/query-operators	kernel	2	2	0	0	0	0	0	0	0	0	2	0	part_merge
 rust/crates/query-operators/src/patch.rs	rust/crates/query-operators	kernel	14	0	0	1	0	0	0	13	0	0	0	0	-
 rust/crates/query-operators/src/patch/timeline.rs	rust/crates/query-operators	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	patch_timeline
