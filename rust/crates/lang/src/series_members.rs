@@ -1,4 +1,4 @@
-//! How many members an integer series has, and which they are.
+//! Integer series membership and calendar series progress.
 //!
 //! Verus area `series_members` checks the code.
 
@@ -8,6 +8,69 @@
 use vstd::arithmetic::div_mod::lemma_fundamental_div_mod;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const MAX_ITEMS: usize = i32::MAX as usize;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Direction { Ascending, Descending }
+
+/// Calendar components take precedence over elapsed time when their signs differ.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (months == 0 && days == 0 && nanos == 0),
+    out == Some(Direction::Ascending) <==> (months > 0 || (months == 0 && (days > 0 || (days == 0 && nanos > 0)))),
+    out == Some(Direction::Descending) <==> (months < 0 || (months == 0 && (days < 0 || (days == 0 && nanos < 0)))),
+))]
+pub(crate) fn direction(months: i32, days: i32, nanos: i64) -> Option<Direction> {
+    let first = if months != 0 { months as i64 } else if days != 0 { days as i64 } else { nanos };
+    if first > 0 { Some(Direction::Ascending) } else if first < 0 { Some(Direction::Descending) } else { None }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn before(a: (i64, i64), b: (i64, i64)) -> bool {
+    a.0 < b.0 || (a.0 == b.0 && a.1 < b.1)
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if way is Ascending { before(a, b) } else { before(b, a) }),
+))]
+pub(crate) fn advances(way: Direction, a: (i64, i64), b: (i64, i64)) -> bool {
+    let (left, right) = match way {
+        Direction::Ascending => (a, b),
+        Direction::Descending => (b, a),
+    };
+    if left.0 == right.0 { left.1 < right.1 } else { left.0 < right.0 }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum CalendarStep {
+    Done,
+    TooMany,
+    Emit { count: usize, last: bool },
+}
+
+/// An exhausted series stops before the count check, including at the exact item limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Done <==> (finished || !((inclusive && at == end)
+        || (if way is Ascending { before(at, end) } else { before(end, at) }))),
+    out is TooMany <==> (!(out is Done) && emitted >= 0x7fff_ffff),
+    out matches CalendarStep::Emit { count, last } ==> count == emitted + 1
+        && count <= 0x7fff_ffff && last == (at == end),
+))]
+pub(crate) fn calendar_step(
+    way: Direction, at: (i64, i64), end: (i64, i64), inclusive: bool, emitted: usize, finished: bool,
+) -> CalendarStep {
+    let last = at.0 == end.0 && at.1 == end.1;
+    if finished || !(advances(way, at, end) || (inclusive && last)) { return CalendarStep::Done; }
+    if emitted >= MAX_ITEMS { return CalendarStep::TooMany; }
+    CalendarStep::Emit { count: emitted + 1, last }
+}
 
 /// Why a series has no count.
 #[derive(Clone, Copy)]
@@ -96,6 +159,21 @@ pub fn member_at(start: i64, step: i64, index: u32) -> i64 {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calendar_progress_uses_subseconds_and_stops_before_charging_another_row() {
+        let way = direction(0, -1, 1).unwrap();
+        assert_eq!(direction(0, 0, 0), None);
+        assert_eq!(direction(1, -2, -3), Some(Direction::Ascending));
+        assert!(advances(way, (1, 2), (1, 1)));
+        assert!(!advances(way, (1, 2), (1, 2)));
+        let limit = i32::MAX as usize;
+        let at_end = |inclusive, count, finished| calendar_step(way, (1, 1), (1, 1), inclusive, count, finished);
+        assert_eq!(at_end(true, limit - 1, false), CalendarStep::Emit { count: limit, last: true });
+        assert_eq!(at_end(true, limit, true), CalendarStep::Done);
+        assert_eq!(at_end(false, limit, false), CalendarStep::Done);
+        assert_eq!(at_end(true, limit, false), CalendarStep::TooMany);
+    }
 
     /// (Unrun.)
     #[test]

@@ -7,12 +7,66 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::series_members::direction": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::advances": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::calendar_step": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::member_count": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::member_at": "rust/crates/lang/src/series_members.rs",
     "proof::laws::a_member_lies_between_the_ends": "verification/verus/series_members/laws.rs",
     "proof::laws::the_end_is_the_only_difference": "verification/verus/series_members/laws.rs"
   },
   "controls": {
+    "skip_months": {
+      "defect": "Ignore months when a stride has mixed components.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "if months != 0 { months as i64 }",
+          "replace": "if months != 0 { nanos }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "direction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stalled_series": {
+      "defect": "Treat a repeated timestamp as forward progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "left.1 < right.1",
+          "replace": "left.1 <= right.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_final_row": {
+      "defect": "Emit an inclusive endpoint more than once.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "if finished || !(advances",
+          "replace": "if !(advances"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "calendar_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_series_ends_with_a_number_that_it_does_not_reach": {
       "defect": "GENERATE_SERIES(1, 4, 2) has the member 5.",
       "mutate": [

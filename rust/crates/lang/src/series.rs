@@ -1,6 +1,6 @@
 //! The typed arguments and bounded progression shared by scalar and table series.
 
-use std::{cmp::Ordering, mem::size_of};
+use std::mem::size_of;
 
 use rtdb_budget::allocation::AllocationScope;
 use rtdb_value::{
@@ -11,9 +11,9 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
-use crate::{EvalContext, errors::{self, overflow}, series_members::{Uncounted, member_at, member_count}};
-
-const MAX_ITEMS: usize = i32::MAX as usize;
+use crate::{EvalContext, errors::{self, overflow}, series_members::{
+    CalendarStep, Direction, MAX_ITEMS, Uncounted, advances, calendar_step, direction, member_at, member_count,
+}};
 
 fn mismatch() -> Anomaly {
     Anomaly::from_code(
@@ -221,15 +221,8 @@ pub fn prepare(arguments: &[Value], scope: &AllocationScope) -> Result<Series> {
         }
         _ => return Err(mismatch()),
     };
-    let direction = [
-        i64::from(stride.months),
-        i64::from(stride.days),
-        stride.nanos,
-    ]
-    .into_iter()
-    .find(|&part| part != 0)
-    .ok_or_else(|| Anomaly::from_code(errors::DIVISION_BY_ZERO, "A series stride may not be zero"))?
-    .cmp(&0);
+    let direction = direction(stride.months, stride.days, stride.nanos)
+        .ok_or_else(|| Anomaly::from_code(errors::DIVISION_BY_ZERO, "A series stride may not be zero"))?;
     Ok(Series::Temporal(TemporalSeries {
         position,
         direction,
@@ -298,7 +291,7 @@ enum Position {
 
 pub struct TemporalSeries {
     position: Position,
-    direction: Ordering,
+    direction: Direction,
     inclusive: bool,
     emitted: usize,
     finished: bool,
@@ -307,19 +300,17 @@ pub struct TemporalSeries {
 impl TemporalSeries {
     /// A calendar series must take each calendar step in order.
     pub fn next_value(&mut self, scope: &AllocationScope) -> Result<Option<Value>> {
-        let ordering = match &self.position {
-            Position::Date { current, end, .. } => current.cmp(end),
-            Position::Timestamp { current, end, .. } => current.cmp(end),
+        let (at, end) = match &self.position {
+            Position::Date { current, end, .. } => ((*current, 0), (*end, 0)),
+            Position::Timestamp { current, end, .. } => (*current, *end),
         };
-        if self.finished || ordering == self.direction || (!self.inclusive && ordering.is_eq()) {
-            return Ok(None);
-        }
-        if self.emitted >= MAX_ITEMS {
-            return Err(overflow());
-        }
-        let last = ordering.is_eq();
+        let (count, last) = match calendar_step(self.direction, at, end, self.inclusive, self.emitted, self.finished) {
+            CalendarStep::Done => return Ok(None),
+            CalendarStep::TooMany => return Err(overflow()),
+            CalendarStep::Emit { count, last } => (count, last),
+        };
         self.finished = last;
-        self.emitted += 1;
+        self.emitted = count;
         let result = match &mut self.position {
             Position::Date {
                 current, months, ..
@@ -361,7 +352,7 @@ impl TemporalSeries {
                             .ok_or_else(overflow)?,
                         nano % 1_000_000_000,
                     );
-                    if next.cmp(current) != self.direction {
+                    if !advances(self.direction, *current, next) {
                         return Err(mismatch());
                     }
                     *current = next;

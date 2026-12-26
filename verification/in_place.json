@@ -33428,6 +33428,9 @@
         "rtdb_lang::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::series_members::member_at": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_members::direction": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_members::advances": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_members::calendar_step": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::member_count": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::string_step::binary_like_eligible": "rust/crates/lang/src/string_step.rs",
         "rtdb_lang::string_step::binary_substring_bounds": "rust/crates/lang/src/string_step.rs",
@@ -33570,6 +33573,24 @@
           "file": "rust/crates/lang/src/overload_choice.rs",
           "find": "        Some((held, _)) => Some(held),\n        None => None,",
           "replace": "        Some((held, _)) => Some(held),\n        None => if fits.len() > 0 { Some(0) } else { None },"
+        },
+        "series_members_direction": {
+          "function": "rtdb_lang::series_members::direction",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "if months != 0 { months as i64 }",
+          "replace": "if months != 0 { nanos }"
+        },
+        "series_members_advances": {
+          "function": "rtdb_lang::series_members::advances",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "left.1 < right.1",
+          "replace": "left.1 <= right.1"
+        },
+        "series_members_calendar_step": {
+          "function": "rtdb_lang::series_members::calendar_step",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "if finished || !(advances",
+          "replace": "if !(advances"
         },
         "a_series_past_the_limit_is_told_as_a_shorter_one": {
           "function": "rtdb_lang::series_members::member_count",
