@@ -29,11 +29,26 @@ theorem link_older_spec (position commit : Nat) :
     older_spec position commit ↔ Router.earlier position commit := by
   simp [older_spec, Router.earlier]
 
+theorem link_lifecycle_row_spec (generation whole : Bool) :
+    lifecycle_row_spec generation whole ↔ Router.lifecycle generation whole := by
+  simp [lifecycle_row_spec, Router.lifecycle, and_comm]
+
+theorem link_standing_table_spec (dropped same : Bool) :
+    standing_table_spec dropped same ↔ Router.standing dropped same := by
+  cases dropped <;> cases same <;> simp [standing_table_spec, Router.standing]
+
+theorem link_bounded (now legal : Int) (waiting : Option Int) :
+    bounded now legal waiting = Router.deadline now legal waiting := by
+  cases waiting <;> simp [bounded, Router.deadline, Int.max_def, Int.min_def] <;> grind
+
 #print axioms link_unknown_place_spec
 #print axioms link_includes_place_spec
 #print axioms link_skip_taint_spec
 #print axioms link_taint_time_spec
 #print axioms link_erase_shape_spec
 #print axioms link_older_spec
+#print axioms link_lifecycle_row_spec
+#print axioms link_standing_table_spec
+#print axioms link_bounded
 
 end RTDB.Link.router_erase

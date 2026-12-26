@@ -33,5 +33,19 @@
     "find": "pub open spec fn retained(ordered: bool, active: u64, basis: u64) -> bool {\n    ordered && active <= basis",
     "replace": "pub open spec fn retained(ordered: bool, active: u64, basis: u64) -> bool {\n    active <= basis",
     "theorem": "link_retained"
+  },
+  {
+    "name": "ignore_receipt_fingerprint",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "applied && !metadata && !framed && key && fingerprint && start <= commit",
+    "replace": "applied && !metadata && !framed && key && start <= commit",
+    "theorem": "link_admitted_spec"
+  },
+  {
+    "name": "replace_unattributed_measurement",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "match owner { Some(local) => local, None => true }",
+    "replace": "match owner { Some(local) => local, None => false }",
+    "theorem": "link_already_local_spec"
   }
 ]

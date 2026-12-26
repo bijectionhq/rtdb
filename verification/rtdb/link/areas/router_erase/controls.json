@@ -40,5 +40,26 @@
     "find": "position < commit",
     "replace": "position <= commit",
     "theorem": "link_older_spec"
+  },
+  {
+    "name": "accept_partial_lifecycle_row",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "whole && generation",
+    "replace": "generation",
+    "theorem": "link_lifecycle_row_spec"
+  },
+  {
+    "name": "restrict_obsolete_model_by_place",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "same && !dropped",
+    "replace": "!dropped",
+    "theorem": "link_standing_table_spec"
+  },
+  {
+    "name": "lose_earlier_parent_deadline",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "Some(parent) => if parent < legal { parent } else { legal }",
+    "replace": "Some(parent) => legal",
+    "theorem": "link_bounded"
   }
 ]

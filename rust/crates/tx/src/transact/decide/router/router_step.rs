@@ -63,14 +63,39 @@ pub open spec fn retained(ordered: bool, active: u64, basis: u64) -> bool {
     ordered && active <= basis
 }
 
+// lean-link: router_commit = RTDB.Writer.RouterCommit.admission
+pub open spec fn admitted_spec(key: bool, fingerprint: bool, framed: bool, start: i64, commit: i64, metadata: bool, applied: bool) -> bool {
+    applied && !metadata && !framed && key && fingerprint && start <= commit
+}
+
+// lean-link: router_commit = RTDB.Writer.RouterCommit.protectedCalibration
+pub open spec fn already_local_spec(owner: Option<bool>) -> bool {
+    match owner { Some(local) => local, None => true }
+}
+
+// lean-link: router_erase = RTDB.Erase.Router.lifecycle
+pub open spec fn lifecycle_row_spec(generation: bool, whole: bool) -> bool {
+    whole && generation
+}
+
+// lean-link: router_erase = RTDB.Erase.Router.standing
+pub open spec fn standing_table_spec(dropped: bool, same: bool) -> bool {
+    same && !dropped
+}
+
+// lean-link: router_erase = RTDB.Erase.Router.deadline
 pub open spec fn bounded(now: i64, legal: i64, waiting: Option<i64>) -> i64 {
-    let first = match waiting { Some(at) if at < legal => at, _ => legal };
+    let first: i64 = match waiting {
+        Some(parent) => if parent < legal { parent } else { legal },
+        None => legal,
+    };
     if first < now { now } else { first }
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (key && fingerprint && !framed && admitted_at <= written && !metadata && then_arm),
+    ensures out == admitted_spec(key, fingerprint, framed, admitted_at, written, metadata, then_arm),
+        out == (key && fingerprint && !framed && admitted_at <= written && !metadata && then_arm),
 ))]
 pub(crate) fn admitted(key: bool, fingerprint: bool, framed: bool, admitted_at: i64, written: i64, metadata: bool, then_arm: bool) -> bool {
     key && fingerprint && !framed && admitted_at <= written && !metadata && then_arm
@@ -92,7 +117,7 @@ pub(crate) fn stage_pair(staged: u64, written: u64, model: bool, whole: bool, sa
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (generation && whole),
+    ensures out == lifecycle_row_spec(generation, whole), out == (generation && whole),
 ))]
 pub(crate) fn lifecycle_row(generation: bool, whole: bool) -> bool {
     generation && whole
@@ -143,7 +168,7 @@ pub(crate) fn measurement_retained(ordered: bool, active: u64, basis: u64) -> bo
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (same_owner != Some(false)),
+    ensures out == already_local_spec(same_owner), out == (same_owner != Some(false)),
 ))]
 pub(crate) fn already_local(same_owner: Option<bool>) -> bool {
     match same_owner { Some(same) => same, None => true }
@@ -169,7 +194,7 @@ pub(crate) fn unknown_place(already: bool, found: bool, lacks: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!dropped && same_generation),
+    ensures out == standing_table_spec(dropped, same_generation), out == (!dropped && same_generation),
 ))]
 pub(crate) fn standing_table(dropped: bool, same_generation: bool) -> bool {
     !dropped && same_generation
