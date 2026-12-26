@@ -9346,6 +9346,7 @@ rust/crates/domain/src/principal_revocation.rs	rows	shell	iterates the rows in t
 rust/crates/domain/src/principal_revocation.rs	serialize	shell	writes the bytes as a Uuid
 rust/crates/domain/src/publication.rs	default	shell	staged-publication checks the fixed domain passed to the digest constructor
 rust/crates/domain/src/publication.rs	finish	shell	staged-publication checks the direct conversion of the completed digest
+rust/crates/domain/src/rendezvous.rs	score	shell	domain-rendezvous checks all six digest updates against the original byte strings and their length_prefix results. Ranking remains open.
 rust/crates/domain/src/revision.rs	contains	shell	operator-names checks exact BTreeSet membership with the caller's full input
 rust/crates/domain/src/revision.rs	new	shell	operator-names checks deduplication and the bounded prefix of is_full_commit results passed to revision_set_admits
 rust/crates/domain/src/revision.rs	try_from	shell	operator-names checks conversion only translates failed set admission to the decoding error

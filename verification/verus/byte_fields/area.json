@@ -1,6 +1,7 @@
 {
   "summary": "A fixed-width field is read from untrusted bytes whole or not at all: the reader returns exactly the next bytes, leaves exactly the bytes after them, and leaves the cursor alone where too few are left. A number is written as the bytes that are read as it.",
   "caller_sources": [
+    "rust/crates/domain/src/rendezvous.rs",
     "rust/crates/log/src/head_annex.rs",
     "rust/crates/log/src/head_annex/bounded.rs",
     "rust/crates/log/src/held_votes.rs",
@@ -25,6 +26,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::prefix::length_prefix": "rust/crates/domain/src/rendezvous/prefix.rs",
+    "proof::laws::rendezvous_words": "verification/verus/byte_fields/laws.rs",
     "proof::entry::append": "rust/crates/log/src/held_votes/entry.rs",
     "proof::entry::read": "rust/crates/log/src/held_votes/entry.rs",
     "proof::laws::held_votes_round_trip": "verification/verus/byte_fields/laws.rs",
@@ -56,6 +59,16 @@
     "proof::laws::written_numbers_are_read": "verification/verus/byte_fields/laws.rs"
   },
   "controls": {
+    "an_oversized_rendezvous_field_wraps": {
+      "defect": "The length of a field larger than a word wraps to zero.",
+      "mutate": [{"file":"rust/crates/domain/src/rendezvous/prefix.rs","find":"{ u32::MAX } else { length as u32 };","replace":"{ 0 } else { length as u32 };"}],
+      "expect": [{"file":"rust/crates/domain/src/rendezvous/prefix.rs","function":"length_prefix","category":"postcondition not satisfied"}]
+    },
+    "two_fields_take_the_shorter_length": {
+      "defect": "The longer field repeats the prefix of the shorter field.",
+      "mutate": [{"file":"verification/verus/byte_fields/laws.rs","find":"crate::prefix::length_prefix(long)","replace":"crate::prefix::length_prefix(short)"}],
+      "expect": [{"file":"verification/verus/byte_fields/laws.rs","function":"rendezvous_words","category":"postcondition not satisfied"}]
+    },
     "votes_lose_their_end": {
       "defect": "Write zero in place of the last acknowledged position.",
       "mutate": [{"file": "rust/crates/log/src/held_votes/entry.rs", "find": "field::put(out, &big_endian::encode(last));", "replace": "field::put(out, &big_endian::encode(0));"}],

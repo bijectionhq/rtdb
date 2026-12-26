@@ -9,6 +9,20 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_rendezvous_frames_each_identity_with_its_own_byte_count(self):
+        for original, mutant in (
+            ("length_prefix(domain.len())", "length_prefix(0)"),
+            ("hasher.update(domain);", "hasher.update(key.as_bytes());"),
+            ("length_prefix(key.len())", "length_prefix(key.chars().count())"),
+            ("hasher.update(key.as_bytes());", "hasher.update(worker.as_bytes());"),
+            ("length_prefix(worker.len())", "length_prefix(key.len())"),
+            ("hasher.update(worker.as_bytes());", ""),
+        ):
+            self.check_rejected_replacements(
+                "domain-rendezvous", "the score frames the complete domain, key and worker by byte length in that order",
+                original, (mutant,),
+            )
+
     def test_stored_token_case_and_neighboring_characters(self):
         for law, original, mutant in (
             ("token characters use the ASCII classes and the pinned alphanumeric ranges",

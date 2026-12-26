@@ -1941,6 +1941,8 @@ rust/crates/domain/src/names_step.rs	operator_names	verus	keep	r-w1-core	Operato
 rust/crates/domain/src/names_step.rs	w15_c01_steps	verus	keep	r-w1-core	W15-C01: Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints. (w15_c01_steps)	design	active
 rust/crates/domain/src/principal_revocation.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	inferred	active
 rust/crates/domain/src/principal_revocation/revocation_step.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	design	active
+rust/crates/domain/src/rendezvous.rs	byte_fields	verus	keep	r-w1-core	Domain, key and worker lengths are measured in bytes [rtdb-domain]	design	active
+rust/crates/domain/src/rendezvous/prefix.rs	byte_fields	verus	keep	r-w1-core	Every rendezvous field length occupies a big-endian word saturated at the unsigned maximum [rtdb-domain]	design	active
 rust/crates/domain/src/revision.rs	operator_names	verus	keep	r-w1-core	Revision sets admit one to eight distinct full lowercase commits (operator_names)	inferred	active
 rust/crates/domain/src/tenant.rs	audience_renaming	verus	keep	r-w0-infra	a regional replacement admits exactly the assigned keys and OIDC subjects the lost Cell admitted (RTDB.Cell.FixedAudience.replacement_admits)	design	active
 rust/crates/domain/src/tenant.rs	reply_inputs	verus	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: an audience and every digest of an actor hash one identity by one byte string	design	active
@@ -11850,6 +11852,7 @@ verification/rtdb/shells/dprime-after-cutover-reads-kinded-only.json	-	shell	ret
 verification/rtdb/shells/dprime-birth-copy-is-not-a-terminal.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/dprime-cut-at-v-keeps-coordinator-share.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/dprime-cut-keeps-copy-above-cut.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/domain-rendezvous.json	-	shell	keep	r-w1-core	The complete domain, key and worker bytes each follow their own length word [rtdb-domain]	design	active
 verification/rtdb/shells/drop-deadline.json	-	shell	keep	eg-multi-route	the drop plan records drop evidence and seals via SealPlan::for_drop [rtdb-cell, rtdb-host, rtdb-adapter-server, rtdb-erasure, rtdb-deploy, rtdb-writer, rtdb-tx, rtdb-maintenance, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/due-coordinates.json	-	shell	keep	eg-multi-route	pending dues retain the source index owner and the captured home lineage (R82) [rtdb-cell, rtdb-adapter-server]	design	active
 verification/rtdb/shells/due-inventory.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

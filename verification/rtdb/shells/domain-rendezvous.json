@@ -1,0 +1,10 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/domain/src/rendezvous.rs"],
+      "require": {
+        "the score frames the complete domain, key and worker by byte length in that order": "pub fn score\\(domain: &\\[u8\\], key: &str, worker: &str\\) -> \\[u8; 32\\] \\{\\s*let mut hasher = Sha256::new\\(\\);\\s*hasher\\.update\\(length_prefix\\(domain\\.len\\(\\)\\)\\);\\s*hasher\\.update\\(domain\\);\\s*hasher\\.update\\(length_prefix\\(key\\.len\\(\\)\\)\\);\\s*hasher\\.update\\(key\\.as_bytes\\(\\)\\);\\s*hasher\\.update\\(length_prefix\\(worker\\.len\\(\\)\\)\\);\\s*hasher\\.update\\(worker\\.as_bytes\\(\\)\\);\\s*hasher\\.finalize\\(\\)\\.into\\(\\)\\s*\\}"
+      }
+    }
+  ]
+}

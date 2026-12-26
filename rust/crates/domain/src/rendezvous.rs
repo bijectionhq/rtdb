@@ -3,6 +3,10 @@
 
 use sha2::{Digest, Sha256};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prefix;
+use prefix::length_prefix;
+
 /// Rendezvous score of `worker` for `key` under a caller-owned `domain`; higher is preferred.
 ///
 /// `SHA-256(be32(len domain) || domain || be32(len key) || key || be32(len worker) || worker)`,
@@ -10,18 +14,14 @@ use sha2::{Digest, Sha256};
 /// and caller-owned domains isolate unrelated rings without embedding application names.
 pub fn score(domain: &[u8], key: &str, worker: &str) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    let domain_len = length_prefix(domain);
-    hasher.update(domain_len);
+    hasher.update(length_prefix(domain.len()));
     hasher.update(domain);
-    for identity in [key, worker] {
-        hasher.update(length_prefix(identity.as_bytes()));
-        hasher.update(identity.as_bytes());
-    }
+    hasher.update(length_prefix(key.len()));
+    hasher.update(key.as_bytes());
+    hasher.update(length_prefix(worker.len()));
+    hasher.update(worker.as_bytes());
     hasher.finalize().into()
 }
-
-/// Total: every length from 4 GiB up shares one prefix, so a score never fails.
-fn length_prefix(bytes: &[u8]) -> [u8; 4] { u32::try_from(bytes.len()).unwrap_or(u32::MAX).to_be_bytes() }
 
 /// Every worker, most preferred first. Ties break on the worker identity so the order is total
 /// and deterministic regardless of input order.
@@ -41,6 +41,19 @@ mod tests {
     use super::*;
 
     const TEST_DOMAIN: &[u8] = b"rtdb.test.rendezvous.v1\0";
+
+    #[test]
+    fn length_words_saturate_without_wrapping_and_count_utf8_bytes() {
+        assert_eq!(length_prefix(0), [0; 4]);
+        assert_eq!(length_prefix(0x1234_5678), [0x12, 0x34, 0x56, 0x78]);
+        assert_eq!(length_prefix(u32::MAX as usize - 1), [255, 255, 255, 254]);
+        assert_eq!(length_prefix(u32::MAX as usize), [255; 4]);
+        if let Some(too_long) = (u32::MAX as usize).checked_add(1) {
+            assert_eq!(length_prefix(too_long), [255; 4]);
+        }
+        let expected: [u8; 32] = Sha256::digest(b"\0\0\0\x01d\0\0\0\x02\xc3\xa9\0\0\0\x03abc").into();
+        assert_eq!(score(b"d", "é", "abc"), expected);
+    }
 
     #[test]
     fn domains_and_lengths_keep_scores_distinct() {

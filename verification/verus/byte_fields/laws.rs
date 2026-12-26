@@ -8,6 +8,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Two different lengths have the same prefix precisely when both reach the saturation point.
+fn rendezvous_words(short: usize, long: usize) -> (out: ([u8; 4], [u8; 4]))
+    requires short < long,
+    ensures
+        (out.0@ == out.1@) <==> short >= u32::MAX,
+        short < u32::MAX ==> big_endian::value32(out.0@) < big_endian::value32(out.1@),
+{
+    (crate::prefix::length_prefix(short), crate::prefix::length_prefix(long))
+}
+
 /// M59 for a kept vote entry, including every byte after the entry.
 fn held_votes_round_trip(segment: [u8; 16], last: u64, votes: &[u8], suffix: &[u8])
     -> (out: Option<([u8; 16], u64)>)
