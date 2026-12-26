@@ -6401,6 +6401,36 @@
         "rtdb_cell::residency::visit_step::park_at": "rust/crates/cell/src/residency/visit_step.rs"
       },
       "controls": {
+        "an_unread_ledger_bars_nobody": {
+          "function": "rtdb_cell::lifecycle::drop_judge_step::is_of_ledger",
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "    matches!(unparkable, Some(Unparkable::LostEntry | Unparkable::UnreadEntry))",
+          "replace": "    matches!(unparkable, Some(Unparkable::LostEntry))"
+        },
+        "a_suspension_is_passed_over": {
+          "function": "rtdb_cell::lifecycle::drop_judge_step::takes_no_suspension",
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => !suspended,",
+          "replace": "Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => true,"
+        },
+        "an_earlier_segment_is_forgotten": {
+          "function": "rtdb_cell::lifecycle::drop_judge_step::may_precede_commits",
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "read_holds && !suspended && (tail || rolled)\n}",
+          "replace": "read_holds && !suspended && tail\n}"
+        },
+        "an_unread_receipt_ends_the_database": {
+          "function": "rtdb_cell::lifecycle::drop_judge_step::under_restore",
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "if gives_up { UnderRestore::UnreadReceipt } else { UnderRestore::AskReceipt }",
+          "replace": "UnderRestore::UnreadReceipt"
+        },
+        "a_quarantine_ends_without_its_incident": {
+          "function": "rtdb_cell::lifecycle::drop_judge_step::fits_incident",
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "(Ordered::Quarantine { .. }, Incident::None) => false,",
+          "replace": "(Ordered::Quarantine { .. }, Incident::None) => true,"
+        },
         "a_deleted_receipt_says_never": {
           "function": "rtdb_cell::lifecycle::receipt_step::outsider_step",
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
@@ -13575,6 +13605,18 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "a_tie_of_times_leaves_a_slice_out": {
+          "function": "rtdb_database::feeds::line_point::LinePoint::is_through",
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "    pub(super) fn is_through(self, cut: Self) -> bool {\n        match (self.version, cut.version) { (Some(own), Some(end)) => own <= end, _ => self.time <= cut.time }",
+          "replace": "    pub(super) fn is_through(self, cut: Self) -> bool {\n        match (self.version, cut.version) { (Some(own), Some(end)) => own <= end, _ => self.time < cut.time }"
+        },
+        "a_later_image_tells_of_the_erase": {
+          "function": "rtdb_database::feeds::line_point::LinePoint::is_before",
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "    pub(super) fn is_before(self, cut: Self) -> bool {\n        match (self.version, cut.version) { (Some(own), Some(end)) => own < end,",
+          "replace": "    pub(super) fn is_before(self, cut: Self) -> bool {\n        match (self.version, cut.version) { (Some(own), Some(end)) => own <= end,"
+        },
         "retained_scan_replays_cursor": {
           "function": "rtdb_database::feeds::line_point::LinePoint::in_window",
           "file": "rust/crates/database/src/feeds/line_point.rs",
@@ -32294,6 +32336,54 @@
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs"
       },
       "controls": {
+        "a_lease_runs_at_its_end": {
+          "function": "rtdb_keys::keyrings::lease_step::is_running",
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "find": "until: u128) -> bool { now < until }",
+          "replace": "until: u128) -> bool { now <= until }"
+        },
+        "a_nearly_ended_lease_opens_another": {
+          "function": "rtdb_keys::keyrings::lease_step::opens_another",
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "find": "now < until && until - now > term / 2 }",
+          "replace": "now < until }"
+        },
+        "a_bucket_is_used_at_its_expiry": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::admission",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "} else if now >= expires_at {",
+          "replace": "} else if now > expires_at {"
+        },
+        "a_window_shorter_than_the_width": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::term",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": " || window < width || ",
+          "replace": " || "
+        },
+        "escrow_repeats_the_second_region": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::generation_numbers",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "Some((last - 2, last - 1, last))",
+          "replace": "Some((last - 2, last, last))"
+        },
+        "an_epoch_starts_one_width_late": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::start_of",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "let before = epoch - 1;",
+          "replace": "let before = epoch;"
+        },
+        "an_instant_is_in_the_epoch_before": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::epoch_at",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "    Some(whole + 1)\n",
+          "replace": "    Some(whole)\n"
+        },
+        "a_key_outlives_its_opener": {
+          "function": "rtdb_keys::keyrings::lease_step::ends_by",
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "find": "if opener < own { parent } else { lease }\n}",
+          "replace": "if opener < own { lease } else { lease }\n}"
+        },
         "recovery_schedule_repeats_region": {
           "function": "rtdb_keys::family_head::recovery::bucket_step::schedule_allowed",
           "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
@@ -44744,6 +44834,24 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "a_used_handle_ends": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::lapses",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "{ users == 0 && idle_for_its_limit }",
+          "replace": "{ idle_for_its_limit }"
+        },
+        "an_acquisition_is_not_counted": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::presented",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "{ users.saturating_add(1) }",
+          "replace": "{ users }"
+        },
+        "a_release_without_a_user": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::released",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "{ users.checked_sub(1) }",
+          "replace": "{ Some(users.saturating_sub(1)) }"
+        },
         "attach_recorded_tx_id_ignores_key_open": {
           "function": "rtdb_session::session::state::session_state_step::attach_recorded_tx_id",
           "file": "rust/crates/session/src/session/state/session_state_step.rs",
