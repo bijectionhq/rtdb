@@ -3,6 +3,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A surviving root in any source requires a search until disposal has settled.
+fn a_live_root_keeps_the_relative_in_the_search(live: usize, pending: usize, birth: bool, listed: usize) {
+    let roots = searched_step::roots_remain(live, pending, birth, listed);
+    let gone = searched_step::relative_gone(false, Some(roots));
+    let unknown = searched_step::relative_gone(false, None);
+    assert(!unknown);
+    assert(gone <==> (live == 0 && pending == 0 && !birth && listed == 0));
+}
+
 /// Only a complete search with no misses clears a relative that still reads the issuer's files.
 fn a_shared_search_never_clears_an_unfinished_read(missed: usize, unfinished: bool) {
     let found = searched_step::shared_findings(missed, unfinished);

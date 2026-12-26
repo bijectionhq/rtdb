@@ -91,6 +91,13 @@
     "theorem": "link_roots_remain"
   },
   {
+    "name": "a_held_relative_is_excused_from_search",
+    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "find": "ended_roots matches Some(held) && !held",
+    "replace": "ended_roots matches Some(held) && held",
+    "theorem": "link_relative_gone"
+  },
+  {
     "name": "issuer_finishes_without_a_fence",
     "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "find": "ensures out == (ended && claims_closed && !open_upload && !roots)",

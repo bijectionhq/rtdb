@@ -25147,6 +25147,7 @@
         "rtdb_erasure::passes::erasure::searched_step::issuer_is_over": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::nothing_left": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::read_through": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+        "rtdb_erasure::passes::erasure::searched_step::relative_gone": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::roots_remain": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::search_credit": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::search_owed": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
@@ -25339,6 +25340,12 @@
           "file": "rust/crates/erasure/src/passes/collection/coverage/leftover.rs",
           "find": "if roots[read] > end { return true; }",
           "replace": "if roots[read] > end { return false; }"
+        },
+        "a_final_root_is_ignored": {
+          "function": "rtdb_erasure::passes::erasure::searched_step::relative_gone",
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "settled || matches!(ended_roots, Some(false))",
+          "replace": "settled || ended_roots.is_some()"
         },
         "a_listing_alone_cannot_keep_a_root": {
           "function": "rtdb_erasure::passes::erasure::searched_step::roots_remain",

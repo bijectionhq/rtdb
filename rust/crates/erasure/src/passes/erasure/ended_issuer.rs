@@ -9,7 +9,7 @@
 //! past the last erase. A lost database has none, nor has one that was dropped in quarantine or that no writer could park. The
 //! roots of any ended database can also leave before a pass ran.
 
-use super::{*, searched_step::{Judged, Relative, by_own_entry, by_shared_search, issuer_is_over, nothing_left, roots_remain}};
+use super::{*, searched_step::{Judged, Relative, by_own_entry, by_shared_search, issuer_is_over, nothing_left, relative_gone, roots_remain}};
 use rtdb_unit_store::publication::ending::{EndMark, is_closed};
 use crate::{passes::collection::current_roots_unbounded, progress::{EraseEvidence, EraseProgress, EraseProgressRecords}};
 
@@ -105,7 +105,12 @@ impl Collector {
         let mut judged = Vec::new();
         for database in plan.scope(erased.issuer).await?.into_iter().filter(|database| *database != erased.issuer) {
             let settled = CollectionRecords::new(store).disposal_settled(database).await?.is_some();
-            let relative = if settled || (self.ended(database).await? && !self.roots_left(database).await?) {
+            let ended_roots = if !settled && self.ended(database).await? {
+                Some(self.roots_left(database).await?)
+            } else {
+                None
+            };
+            let relative = if relative_gone(settled, ended_roots) {
                 Relative::Gone
             } else if let Some(at) = erase_ledger::resolution(store, domain, database, erased.issuer, erased.position).await?.last {
                 let own = erase_ledger::entry(store, domain, database, at).await?;

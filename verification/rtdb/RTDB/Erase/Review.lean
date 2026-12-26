@@ -162,6 +162,15 @@ theorem incomplete_search_preserves_findings (missed : Nat) :
 def HasRoot (live pending : Nat) (birth : Bool) (listed : Nat) : Prop :=
   0 < live ∨ 0 < pending ∨ birth = true ∨ 0 < listed
 
+/-- A relative still owes a search until its disposal settles or its final reading rules out every root. -/
+def RelativeGone (settled : Bool) (endedRoots : Option Bool) : Prop :=
+  settled = true ∨ endedRoots = some false
+
+theorem a_relative_with_a_root_needs_a_search {live pending listed : Nat} {birth roots : Bool}
+    (seen : roots = true ↔ HasRoot live pending birth listed)
+    (held : HasRoot live pending birth listed) : ¬ RelativeGone false (some roots) := by
+  simp [RelativeGone, seen.mpr held]
+
 def IssuerOver (ended closed uploading roots : Bool) : Prop :=
   ended = true ∧ closed = true ∧ uploading = false ∧ roots = false
 

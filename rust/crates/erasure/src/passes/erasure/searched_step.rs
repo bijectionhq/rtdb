@@ -78,6 +78,15 @@ pub(crate) enum Relative {
     Unsearched,
 }
 
+/// Only an ended relative has a final root reading. A missing reading cannot stand in for an empty one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (settled || (ended_roots matches Some(held) && !held)),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.RelativeGone
+pub(super) fn relative_gone(settled: bool, ended_roots: Option<bool>) -> bool {
+    settled || matches!(ended_roots, Some(false))
+}
+
 /// A known miss survives budget exhaustion or a later root lacking the erase.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if unfinished && missed == 0 { None } else { Some(missed) }),
@@ -221,6 +230,14 @@ pub(crate) fn nothing_left(over: bool, issuer: u128, judged: &[Judged], again: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_settlement_or_a_final_empty_reading_excuses_the_relative() {
+        assert!(!relative_gone(false, None));
+        assert!(!relative_gone(false, Some(true)));
+        assert!(relative_gone(false, Some(false)));
+        assert!(relative_gone(true, None));
+    }
 
     #[test]
     fn only_a_complete_shared_search_without_misses_clears_the_relative() {

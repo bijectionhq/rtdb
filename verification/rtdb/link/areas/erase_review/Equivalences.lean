@@ -121,6 +121,12 @@ theorem link_roots_remain (live pending : Nat) (birth : Bool) (listed : Nat) :
     roots_remain live pending birth listed ↔ Review.HasRoot live pending birth listed := by
   simp [roots_remain, Review.HasRoot]
 
+theorem link_relative_gone (settled : Bool) (endedRoots : Option Bool) :
+    relative_gone settled endedRoots ↔ Review.RelativeGone settled endedRoots := by
+  cases endedRoots with
+  | none => simp [relative_gone, Review.RelativeGone]
+  | some held => cases held <;> simp [relative_gone, Review.RelativeGone]
+
 theorem link_issuer_is_over (ended closed uploading roots : Bool) :
     issuer_is_over ended closed uploading roots ↔ Review.IssuerOver ended closed uploading roots := by
   cases ended <;> cases closed <;> cases uploading <;> cases roots <;>
@@ -183,6 +189,7 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_search_owed
 #print axioms link_shared_findings
 #print axioms link_roots_remain
+#print axioms link_relative_gone
 #print axioms link_issuer_is_over
 #print axioms link_claim_ready_spec
 #print axioms link_dischargeable

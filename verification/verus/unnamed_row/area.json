@@ -33,6 +33,8 @@
     "proof::laws::an_issuer_that_is_not_over_keeps_the_search_owed": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::a_fork_that_was_born_during_the_search_keeps_it_owed": "verification/verus/unnamed_row/laws.rs",
     "proof::searched_step::issuer_is_over": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::searched_step::relative_gone": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::laws::a_live_root_keeps_the_relative_in_the_search": "verification/verus/unnamed_row/laws.rs",
     "proof::searched_step::roots_remain": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "proof::laws::every_root_source_blocks_the_end": "verification/verus/unnamed_row/laws.rs",
     "proof::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
@@ -41,6 +43,23 @@
     "proof::laws::a_shared_search_never_clears_an_unfinished_read": "verification/verus/unnamed_row/laws.rs"
   },
   "controls": {
+    "an_unread_relative_is_counted_as_gone": {
+      "defect": "A relative whose end was never witnessed is excused from the search.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "settled || matches!(ended_roots, Some(false))",
+          "replace": "settled || !matches!(ended_roots, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "relative_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_failed_audit_reports_its_newest_read": {
       "defect": "A failed audit still credits the newest root it reached.",
       "mutate": [

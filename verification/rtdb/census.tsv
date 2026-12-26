@@ -1365,7 +1365,7 @@ rust/crates/erasure/src/passes/erasure/census_names/census_step.rs	rust/crates/e
 rust/crates/erasure/src/passes/erasure/content.rs	rust/crates/erasure	kernel	7	0	0	1	0	0	0	6	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/deadline.rs	rust/crates/erasure	kernel+test	7	2	2	0	0	0	0	0	3	0	4	0	erase_deadline
 rust/crates/erasure/src/passes/erasure/drops.rs	rust/crates/erasure	kernel	2	1	0	0	0	0	0	0	0	1	1	0	covered_drops
-rust/crates/erasure/src/passes/erasure/ended_issuer.rs	rust/crates/erasure	kernel	6	0	0	0	0	4	0	2	0	0	0	0	-
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	rust/crates/erasure	kernel	6	0	0	0	0	1	0	5	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/erasure_step.rs	rust/crates/erasure	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w9_we_steps
 rust/crates/erasure/src/passes/erasure/extent.rs	rust/crates/erasure	kernel+test	11	4	0	0	0	0	0	0	4	3	4	0	log_extent
 rust/crates/erasure/src/passes/erasure/fold.rs	rust/crates/erasure	kernel+test	45	0	0	2	0	0	0	30	12	1	0	0	-
@@ -1389,7 +1389,7 @@ rust/crates/erasure/src/passes/erasure/plan/search_step.rs	rust/crates/erasure	k
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	rust/crates/erasure	kernel	5	0	0	0	0	2	0	3	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/retained.rs	rust/crates/erasure	kernel+test	9	4	2	0	0	0	0	0	3	0	6	0	final_receipt;retained_images
 rust/crates/erasure/src/passes/erasure/retractions.rs	rust/crates/erasure	kernel	11	0	0	2	0	3	0	6	0	0	0	0	-
-rust/crates/erasure/src/passes/erasure/searched_step.rs	rust/crates/erasure	kernel+test	18	5	7	0	0	0	0	0	5	1	12	0	unnamed_row
+rust/crates/erasure/src/passes/erasure/searched_step.rs	rust/crates/erasure	kernel+test	20	5	8	0	0	0	0	0	6	1	13	0	unnamed_row
 rust/crates/erasure/src/passes/erasure/swap.rs	rust/crates/erasure	kernel+test	62	0	0	2	0	5	0	40	13	2	0	0	-
 rust/crates/erasure/src/passes/erasure/swap/floor.rs	rust/crates/erasure	kernel	3	3	0	0	0	0	0	0	0	0	3	0	swap_floor
 rust/crates/erasure/src/passes/erasure/swap/hold.rs	rust/crates/erasure	kernel+test	7	6	0	0	0	0	0	0	1	0	5	0	swap_hold

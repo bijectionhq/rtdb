@@ -9820,7 +9820,10 @@ rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the
 rust/crates/erasure/src/passes/erasure/content.rs	locate	shell	Forwards the erase subjects to the routed pages read under segment-unit-filter
 rust/crates/erasure/src/passes/erasure/content.rs	pages	shell	passes the call to erased_pages_of; open callees: erased_pages_of (fold-persisted/src/persisted/page_reader.rs)
 rust/crates/erasure/src/passes/erasure/content.rs	shown_versions	shell	Passes the selected physical view and its cap to held_versions_of under page-successors
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	end_searches	shell	Reads each covered entry and records only the relatives returned by the completed search
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	found_unnamed	shell	Reports the positive count from by_shared_search as an audit incident and a typed refusal
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	nothing_left_of	shell	Gathers the final issuer evidence for issuer_is_over and re-reads the scope after the checked walk for nothing_left
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	relatives_searched	shell	Reads end, root and ledger evidence for relative_gone and delegates each remaining judgement to by_own_entry or by_shared_search
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	roots_left	shell	Reads the retained roots and listing for roots_remain and propagates both read failures
 rust/crates/erasure/src/passes/erasure/fold.rs	at	shell	gives back the links that the map holds for a leaf
 rust/crates/erasure/src/passes/erasure/fold.rs	end	shell	gives back the leaf at the end of `path`
