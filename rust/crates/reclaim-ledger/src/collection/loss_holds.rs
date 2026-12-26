@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub use super::loss_step::LossRemains;
-use super::loss_step::{Claimed, Reading, Recorded, Stage, Standing, Verdict, closes_claims, judge, remains};
+use super::loss_step::{Claimed, Recorded, Stage, Standing, Verdict, closes_claims, judge, loss_reading, remains, sealed_empty};
 use super::{COLLECTION_FORMAT, Claim, CollectionKey, CollectionRecords, DisposalEnd, StoredEnding, malformed_retirement};
 
 /// How long a loss waits for its decision before each pass over it raises an incident.
@@ -176,11 +176,10 @@ impl LossHolds {
             LossHoldState::Waiting { .. } => Standing::Waiting,
         };
         let reading = match decision {
-            LossHoldDecision::NoneStands { database, version, basis } => Some(Reading {
-                rests_on_the_end: basis == NoneStandsBasis::ReadToEnd,
-                end_unknown: self.above_end == AboveEnd::Unknown,
-                before_the_successor: database == self.loss.successor && version <= self.loss.end_version,
-            }),
+            LossHoldDecision::NoneStands { database, version, basis } => Some(loss_reading(
+                basis == NoneStandsBasis::ReadToEnd, self.above_end == AboveEnd::Unknown,
+                database == self.loss.successor, version.0, self.loss.end_version.0,
+            )),
             LossHoldDecision::Released { .. } | LossHoldDecision::NoInstallation => None,
         };
         match judge(named == self.loss, standing, reading) {
@@ -284,13 +283,14 @@ impl CollectionRecords<'_> {
     /// The receipt names the lost log's End, which can exceed its durable position, never the successor's version.
     pub async fn custody_question(&self, database: Uuid) -> Result<Option<LossHolds>> {
         let settled = self.disposal_settled(database).await?;
-        let fenced = settled.is_some()
-            && ending::is_closed(self.store, database, EndMark::Writers).await?
-            && ending::is_closed(self.store, database, EndMark::Erases).await?;
+        let writers_closed = settled.is_some()
+            && ending::is_closed(self.store, database, EndMark::Writers).await?;
+        let erases_closed = writers_closed && ending::is_closed(self.store, database, EndMark::Erases).await?;
         let Some(mut held) = self.loss_holds(database).await? else { return Ok(None) };
-        if let Some(receipt) = settled
-            && fenced && receipt.end >= held.end_at && matches!(held.state, LossHoldState::NothingLeft { .. })
-        {
+        if sealed_empty(
+            settled.map(|receipt| receipt.end), held.end_at, writers_closed, erases_closed,
+            matches!(held.state, LossHoldState::NothingLeft { .. }),
+        ) {
             held.state = LossHoldState::SealedEmpty;
         }
         Ok(Some(held))

@@ -20,7 +20,9 @@
     "proof::laws::a_recorded_decision_lasts": "verification/verus/loss_step/laws.rs",
     "proof::laws::a_reading_that_misses_holds_records_nothing": "verification/verus/loss_step/laws.rs",
     "proof::laws::an_undecided_loss_refuses_no_late_writer": "verification/verus/loss_step/laws.rs",
-    "proof::laws::claims_close_only_before_the_last_reading": "verification/verus/loss_step/laws.rs"
+    "proof::laws::claims_close_only_before_the_last_reading": "verification/verus/loss_step/laws.rs",
+    "proof::loss_step::loss_reading": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::sealed_empty": "rust/crates/reclaim-ledger/src/collection/loss_step.rs"
   },
   "controls": {
     "an_open_loss_is_told_as_decided": {
@@ -291,6 +293,74 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
           "function": "closes_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "successor_reads_at_end": {
+      "defect": "A successor reading at the exact end passes the strict boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "before_the_successor: successor && version <= end_version",
+          "replace": "before_the_successor: successor && version < end_version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "loss_reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_refusal_for_unread": {
+      "defect": "A missing acknowledgement history is reported as an early successor reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Some(reading) if reading.rests_on_the_end && reading.end_unknown => Verdict::UnreadAboveEnd,",
+          "replace": "Some(reading) if reading.rests_on_the_end && reading.end_unknown => Verdict::ReadTooEarly,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_fence_skipped": {
+      "defect": "Writers alone can end the custody question.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "end >= lost_end && writers_closed && erases_closed && empty",
+          "replace": "end >= lost_end && writers_closed && empty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "sealed_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_receipt": {
+      "defect": "A receipt short of the lost end is sufficient.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Some(end) => end >= lost_end",
+          "replace": "Some(end) => end > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "sealed_empty",
           "category": "postcondition not satisfied"
         }
       ]

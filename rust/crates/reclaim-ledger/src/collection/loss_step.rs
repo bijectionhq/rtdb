@@ -28,6 +28,19 @@ pub(super) struct Reading {
     pub(super) before_the_successor: bool,
 }
 
+/// A successor reading must be strictly newer than the imported end version.
+/// Its log position is a separate coordinate and cannot certify the reading.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.rests_on_the_end == rests_on_the_end,
+    out.end_unknown == end_unknown,
+    out.before_the_successor <==> (successor && version <= end_version),
+))]
+pub(super) fn loss_reading(
+    rests_on_the_end: bool, end_unknown: bool, successor: bool, version: u64, end_version: u64,
+) -> Reading {
+    Reading { rests_on_the_end, end_unknown, before_the_successor: successor && version <= end_version }
+}
+
 /// What becomes of one decision.
 pub(super) enum Verdict<D> {
     /// The record stays and answers.
@@ -58,7 +71,9 @@ pub(super) open spec fn covers(reading: Reading) -> bool {
         Standing::Other(decided) => out == Verdict::AlreadyDecided(decided),
         Standing::Waiting | Standing::NothingLeft => match reading {
             None => out is Record,
-            Some(reading) => (out is Record <==> covers(reading)) && (out is Record || out is UnreadAboveEnd || out is ReadTooEarly),
+            Some(reading) => (out is Record <==> covers(reading)) && (out is Record || out is UnreadAboveEnd || out is ReadTooEarly)
+                && (out is UnreadAboveEnd <==> (reading.rests_on_the_end && reading.end_unknown))
+                && (out is ReadTooEarly <==> (!(reading.rests_on_the_end && reading.end_unknown) && reading.before_the_successor)),
         },
     }),
 ))]
@@ -184,5 +199,19 @@ pub(super) fn closes_claims(lost: bool, record: Option<Recorded>, last_sweep: bo
         Some(Recorded { stage: Stage::Decided, .. }) => true,
         Some(Recorded { stage: Stage::NothingLeft, .. }) => last_sweep,
         Some(Recorded { stage: Stage::Waiting, .. }) | None => false,
+    }
+}
+
+/// A completion can end the custody question only for an already empty loss.
+/// This projection never supplies a custodian decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (writers_closed && erases_closed && empty && (receipt matches Some(end) && end >= lost_end)),
+))]
+pub(super) fn sealed_empty(
+    receipt: Option<u64>, lost_end: u64, writers_closed: bool, erases_closed: bool, empty: bool,
+) -> bool {
+    match receipt {
+        Some(end) => end >= lost_end && writers_closed && erases_closed && empty,
+        None => false,
     }
 }

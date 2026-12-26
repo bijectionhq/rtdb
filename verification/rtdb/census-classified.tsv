@@ -20475,8 +20475,13 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_listed	she
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_segment	shell	owes the release and then hands the installed segment over; open callees: owe_keeper_release (this file)
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_key	shell	settles before and after the puncture under before_cut and is_gone, forwarding a failed cut to unless_family_gone
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	regions	shell	exhaustively maps each key home answer to its matching Regions variant
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_claims	shell	loads the loss record and applies closes_claims before closing the writer mark
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_empty_loss	shell	reads a tagged loss and persists nothing_left after is_of validates the loss
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	custody_question	shell	reads completion and both marks before the loss record, then projects sealed_empty
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decide_loss_holds	shell	LossHolds::decide decides; its record is written, or its refusal passed on; open callees: decide (this file), replace_loss_holds (this file)
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_holds	shell	takes the record of tagged_loss_holds
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded_loss	shell	reads the stored loss and maps a failed is_of check to malformed retirement
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	replace_loss_holds	shell	skips identical records and maps unsuccessful tagged replacement to busy
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	tagged_loss_holds	shell	one tagged read; LossHolds::decode decides what the bytes hold; open callees: decode (this file)
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	claim_staged_payload	shell	one put of the payload; require_open_claims then reads the mark of a disposal; open callees: require_open_claims (unit-store/src/publication/claims.rs)
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	forget_staged_payload	shell	deletes the one record that its arguments name; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
