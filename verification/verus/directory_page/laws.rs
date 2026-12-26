@@ -1,8 +1,28 @@
 use vstd::prelude::*;
 
 use crate::page_step::{beyond_terminal, history_goes_on, history_opens, resumes, room, sealed_cut, PENDING_CURSOR, PENDING_WATERMARK};
+use crate::page_step::{HistoryQuestion, restored_cuts, unsealable_anchor};
 
 verus! {
+
+/// Only a seal request can carry an instant into its unsealable answer.
+pub(crate) fn a_history_refusal_preserves_the_named_cut(position: u64, time_micros: Option<i64>) {
+    let seals = unsealable_anchor(HistoryQuestion::Seals { through: position, time_micros });
+    let marker = unsealable_anchor(HistoryQuestion::Restores { from_marker: Some(position) });
+    let latest = unsealable_anchor(HistoryQuestion::Restores { from_marker: None });
+    let floors = unsealable_anchor(HistoryQuestion::Floors);
+    assert(seals == Some((position, time_micros)));
+    assert(marker == Some((position, None::<i64>)));
+    assert(latest is None && floors is None);
+    assert((marker == seals) <==> (time_micros is None));
+}
+
+pub(crate) fn the_restore_cap_precedes_the_marker(marker: u64, cap: u64, time: Option<i64>)
+    requires cap < marker,
+{
+    let (restored, previous) = restored_cuts(marker, cap, time);
+    assert(previous.0 < restored.0 && previous.1 == restored.1);
+}
 
 /// A range whose bounds pass asks for no cut above the terminal one, so a read of either bound finds it sealed.
 pub(crate) fn both_bounds_of_a_range_are_sealed(after: u64, through: u64, floor: u64, terminal: u64) {

@@ -353,7 +353,7 @@ impl NodeHeads {
     async fn floors_at(&self, pool: &str, database: AdmittedDatabase, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
         let history = self.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let read = self.access.incarnation_floors(pool, database, history).await
-            .map_err(|error| super::seal_history::chain_refusal(database_id, None, error))?;
+            .map_err(|error| super::seal_history::history_refusal(database_id, super::page_step::HistoryQuestion::Floors, error))?;
         Ok(restorable_floors(database_id, &read))
     }
 }

@@ -4,6 +4,7 @@
     "rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs",
     "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs",
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/footprint.rs",
     "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
     "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
   ],
@@ -18,6 +19,10 @@
     "proof::page_step::room": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::page_step::history_opens": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::page_step::history_goes_on": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::unsealable_anchor": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::restored_cuts": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::laws::a_history_refusal_preserves_the_named_cut": "verification/verus/directory_page/laws.rs",
+    "proof::laws::the_restore_cap_precedes_the_marker": "verification/verus/directory_page/laws.rs",
     "proof::page_step::resumes": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::page_step::token_resumes": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::laws::both_bounds_of_a_range_are_sealed": "verification/verus/directory_page/laws.rs",
@@ -26,6 +31,45 @@
     "proof::laws::a_token_has_one_use": "verification/verus/directory_page/laws.rs"
   },
   "controls": {
+    "history_invents_genesis": {
+      "defect": "Asking for the latest restore or the floors is answered as asking for position zero.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "find": "HistoryQuestion::Restores { from_marker: None } | HistoryQuestion::Floors => None,",
+        "replace": "HistoryQuestion::Restores { from_marker: None } | HistoryQuestion::Floors => Some((0, None)),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "function": "unsealable_anchor",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "history_loses_requested_time": {
+      "defect": "The unsealable seal listing forgets the time of its requested cut.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "find": "Some((through, time_micros)),\n        HistoryQuestion::Restores { from_marker: Some(position) }",
+        "replace": "Some((through, None)),\n        HistoryQuestion::Restores { from_marker: Some(position) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "function": "unsealable_anchor",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "history_reverses_restore": {
+      "defect": "An undone refusal exchanges its restore marker and cap.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "find": "((marker, cap_time), (cap, cap_time))",
+        "replace": "((cap, cap_time), (marker, cap_time))"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "function": "restored_cuts",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_cut_above_the_terminal_answers": {
       "defect": "A sealed database answers a cut that it never reached.",
       "mutate": [

@@ -1,8 +1,9 @@
 use logkeeper_contract::Lsn;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart};
 use rtdb_log::feed_key;
+use rtdb_value::coord::TerminalCut;
 
-use super::{page_step::{history_goes_on, history_opens}, *};
+use super::{page_step::{HistoryQuestion, history_goes_on, history_opens, restored_cuts, unsealable_anchor}, *};
 use crate::protocol::seal_evidence::exact_evidence;
 
 const PAGE_SEALS: usize = 32;
@@ -31,40 +32,23 @@ impl BoundHeads {
         let history = self.heads.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let log = self.heads.access.seal_history_read(&pool, admitted).await.map_err(|error| refusal(&error))?;
 
-        let through = request.through;
+        let TerminalCut { position: through, time_micros } = request.through;
         let start = request.start.map_err(|_| invalid())?;
         if let HistoryStart::After(after) = &start {
             if !history_opens(
-                after.seal.as_ref().map(|seal| seal.last.0), through.position,
+                after.seal.as_ref().map(|seal| seal.last.0), through,
                 after.genesis.db.same_database(log.address()), after.genesis.feed_key.as_bytes() == key.as_slice(),
             ) {
                 return Err(invalid());
             }
         }
-        let result = log.page(history, start, Lsn(through.position), PAGE_SEALS).await;
+        let result = log.page(history, start, Lsn(through), PAGE_SEALS).await;
 
         self.confirmed_capability(id).await?;
-        let database_id = Bytes::copy_from_slice(&request.database.0);
-        let entries = result.map_err(|error| match error {
-            HistoryError::Retired(floor) => Reason::CutRetired(proto::refusal::CutRetired {
-                cut: Some(proto::Cut { database_id, position: Some(floor), time_micros: None }),
-            }),
-            HistoryError::Undone(mark) => {
-                let time_micros = mark.cap_time_micros();
-                Reason::Undone(proto::refusal::Undone {
-                    restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: Some(mark.at), time_micros }),
-                    cap: Some(proto::Cut { database_id, position: Some(mark.position), time_micros }),
-                })
-            }
-            HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
-            HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
-                cut: Some(proto::Cut { database_id, position: Some(through.position), time_micros: through.time_micros }),
-                inherited_through: None,
-            }),
-            HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
-            HistoryError::Read(error) => refusal(&error),
-        })?;
-        let continuation = entries.last().filter(|entry| history_goes_on(entry.witness().seal.as_ref().map(|seal| seal.last.0), through.position))
+        let entries = result.map_err(|error| history_refusal(
+            &Bytes::copy_from_slice(&request.database.0), HistoryQuestion::Seals { through, time_micros }, error,
+        ))?;
+        let continuation = entries.last().filter(|entry| history_goes_on(entry.witness().seal.as_ref().map(|seal| seal.last.0), through))
             .map(|entry| exact_evidence(entry.witness())).transpose().map_err(|error| refusal(&error))?;
         let entries = entries.into_iter().map(|entry| {
             let frames = entry.frames().iter().map(crate::protocol::seal_evidence::frame_evidence)
@@ -91,7 +75,7 @@ impl BoundHeads {
             .restore_chain(&pool, admitted, self.writer_epoch, history, from_marker, PAGE_RESTORES)
             .await;
         self.confirmed_capability(id).await?;
-        let page = page.map_err(|error| chain_refusal(&database_id, from_marker, error))?;
+        let page = page.map_err(|error| history_refusal(&database_id, HistoryQuestion::Restores { from_marker }, error))?;
         let entries = page.entries.iter()
             .map(|entry| crate::protocol::seal_evidence::sealed_restore(&database_id, entry))
             .collect::<std::result::Result<Vec<_>, _>>()
@@ -108,22 +92,25 @@ impl BoundHeads {
     }
 }
 
-/// The refusal a restore chain read meets, `from_marker` the marker it read back from (the newest when absent).
-pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>, error: HistoryError) -> Reason {
+/// Seals, restore chains and retained floors name the same database and restore coordinates.
+pub(super) fn history_refusal(database_id: &Bytes, question: HistoryQuestion, error: HistoryError) -> Reason {
+    let cut = |(position, time_micros)| proto::Cut {
+        database_id: database_id.clone(), position: Some(position), time_micros,
+    };
     match error {
         HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
         HistoryError::Retired(position) => Reason::CutRetired(proto::refusal::CutRetired {
-            cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros: None }),
+            cut: Some(cut((position, None))),
         }),
         HistoryError::Undone(mark) => {
-            let time_micros = mark.cap_time_micros();
+            let (marker, cap) = restored_cuts(mark.at, mark.position, mark.cap_time_micros());
             Reason::Undone(proto::refusal::Undone {
-                restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: Some(mark.at), time_micros }),
-                cap: Some(proto::Cut { database_id: database_id.clone(), position: Some(mark.position), time_micros }),
+                restored_marker: Some(cut(marker)),
+                cap: Some(cut(cap)),
             })
         }
         HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
-            cut: from_marker.map(|position| proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros: None }),
+            cut: unsealable_anchor(question).map(cut),
             inherited_through: None,
         }),
         HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
@@ -133,4 +120,35 @@ pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>
 
 fn invalid() -> Reason {
     Reason::InvalidRequest(Default::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_named_history_cut_is_returned_unsealable() {
+        let database_id = Bytes::from_static(&[5; 16]);
+        let cut = |position, time_micros| proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros };
+        for (question, expected) in [
+            (HistoryQuestion::Seals { through: 0, time_micros: Some(-7) }, Some(cut(0, Some(-7)))),
+            (HistoryQuestion::Restores { from_marker: Some(19) }, Some(cut(19, None))),
+            (HistoryQuestion::Restores { from_marker: None }, None),
+            (HistoryQuestion::Floors, None),
+        ] {
+            assert_eq!(history_refusal(&database_id, question, HistoryError::Unsealable),
+                Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: expected, inherited_through: None }));
+        }
+    }
+
+    #[test]
+    fn both_restore_coordinates_carry_the_cap_instant_even_when_absent() {
+        let database_id = Bytes::from_static(&[7; 16]);
+        for (position, time_micros) in [(0, None), (3, Some(99))] {
+            let mark = rtdb_history::lineage::RestoreMark { position, at: 9, cap: Timestamp(99) };
+            let cut = |at| proto::Cut { database_id: database_id.clone(), position: Some(at), time_micros };
+            assert_eq!(history_refusal(&database_id, HistoryQuestion::Floors, HistoryError::Undone(mark)),
+                Reason::Undone(proto::refusal::Undone { restored_marker: Some(cut(9)), cap: Some(cut(position)) }));
+        }
+    }
 }

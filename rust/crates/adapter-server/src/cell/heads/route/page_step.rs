@@ -92,6 +92,43 @@ pub(super) fn history_goes_on(seal: Option<u64>, through: u64) -> bool {
     }
 }
 
+/// Only a seal listing supplies a timestamp. A restore listing may start at an unnamed latest marker.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum HistoryQuestion {
+    Seals { through: u64, time_micros: Option<i64> },
+    Restores { from_marker: Option<u64> },
+    Floors,
+}
+
+/// An unsealable refusal names exactly the cut the request supplied.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match question {
+        HistoryQuestion::Seals { through, time_micros } => Some((through, time_micros)),
+        HistoryQuestion::Restores { from_marker } => match from_marker {
+            Some(marker) => Some((marker, None::<i64>)),
+            None => None,
+        },
+        HistoryQuestion::Floors => None,
+    },
+))]
+pub(super) fn unsealable_anchor(question: HistoryQuestion) -> Option<(u64, Option<i64>)> {
+    match question {
+        HistoryQuestion::Seals { through, time_micros } => Some((through, time_micros)),
+        HistoryQuestion::Restores { from_marker: Some(position) } => Some((position, None)),
+        HistoryQuestion::Restores { from_marker: None } | HistoryQuestion::Floors => None,
+    }
+}
+
+/// The marker and its cap name distinct positions but carry the same optional cap instant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == (marker, cap_time),
+    out.1 == (cap, cap_time),
+))]
+pub(super) fn restored_cuts(marker: u64, cap: u64, cap_time: Option<i64>) -> ((u64, Option<i64>), (u64, Option<i64>)) {
+    ((marker, cap_time), (cap, cap_time))
+}
+
 /// The first byte of a sealed token of pending deadlines says which of the two it is.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const PENDING_CURSOR: u8 = 1;
