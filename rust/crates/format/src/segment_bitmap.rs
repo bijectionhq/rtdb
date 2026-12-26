@@ -25,6 +25,9 @@ use wire::{FILL, LITERAL, Malformed, SINGLE};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod chunks;
+#[path = "segment_bitmap_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod segment_bitmap_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod wire;
 
@@ -159,11 +162,7 @@ fn corrupt(message: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    #[path = "segment_bitmap_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod segment_bitmap_step;
-
-use std::collections::BTreeSet;
+    use std::collections::BTreeSet;
 
     use super::*;
 

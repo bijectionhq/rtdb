@@ -705,6 +705,7 @@ impl<L> Node<L> {
         let created = Created {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window,
+            custody: rtdb_history::disposal::Custody::Standalone,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
             access: rtdb_database::attached::TenantAccess::for_local(
