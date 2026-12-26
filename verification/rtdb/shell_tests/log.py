@@ -1537,6 +1537,19 @@ class LogShellTests(ShellCase):
             "terminal-disposal", "terminal memo version and field lengths are fixed", version, ("", "#[codec(tag = 2)]"),
         )
 
+    def test_terminal_memo_decoding_preserves_both_identifiers(self):
+        self.check_rejected_replacements(
+            "terminal-disposal", "terminal memo decode checks the version and length before splitting the fields",
+            "successor: Uuid::from_bytes(successor), capture_digest",
+            ("successor: Uuid::nil(), capture_digest", "successor: Uuid::from_bytes(successor), capture_digest: [0; 32]"),
+        )
+
+    def test_a_terminal_record_projects_both_database_names(self):
+        self.check_rejected_replacements(
+            "terminal-disposal", "a memo and a split are shown as a decision, and only an own head counts",
+            "last.map(named), checkpoint.map(named)", ("None, checkpoint.map(named)", "last.map(named), None"),
+        )
+
     def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):
         decided = "drop_read::terminal(memo.len(), cut)"
         self.check_rejected_replacements(

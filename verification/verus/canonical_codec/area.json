@@ -1,6 +1,7 @@
 {
   "summary": "A record whose codec is derived has one form: what was written reads back field by field, no two values share their bytes, and every other byte string is refused, one with an unknown tag, an earlier version, a missing byte or a byte too many included. The trait, the forms of the fields and the packing of any number of fields are proved once, and the derive expands to proofs that the verifier checks for each record.",
   "caller_sources": [
+    "rust/crates/log/src/terminal_memo.rs",
     "rust/crates/format/src/vector_index_spec.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs",
     "rust/crates/typed-memory/src/durable/writer.rs",
@@ -83,6 +84,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::terminal_memo_layout": "verification/verus/canonical_codec/laws.rs",
+    "proof::laws::terminal_memo_round_trip": "verification/verus/canonical_codec/laws.rs",
     "proof::vector_declaration::valid": "rust/crates/format/src/vector_index_spec/stored.rs",
     "proof::vector_declaration::write_checked": "rust/crates/format/src/vector_index_spec/stored.rs",
     "proof::vector_declaration::read_checked": "rust/crates/format/src/vector_index_spec/stored.rs",
@@ -113,6 +116,25 @@
     "proof::laws::a_restored_arming_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "terminal_decision_version_changes": {
+      "defect": "The reader and writer agree on the wrong terminal memo version.",
+      "mutate": [{"file": "rust/crates/log/src/terminal_memo/stored.rs", "find": "#[codec(tag = 1)]", "replace": "#[codec(tag = 2)]"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "terminal_memo_layout", "category": "assertion failed"}]
+    },
+    "terminal_decision_fields_swapped": {
+      "defect": "The derived codec moves the capture digest ahead of the successor.",
+      "mutate": [{
+        "file": "rust/crates/log/src/terminal_memo/stored.rs",
+        "find": "    pub successor: [u8; 16],\n    pub capture_digest: [u8; 32],",
+        "replace": "    pub capture_digest: [u8; 32],\n    pub successor: [u8; 16],"
+      }],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "terminal_memo_layout", "category": "assertion failed"}]
+    },
+    "terminal_register_substitutes_another_memo": {
+      "defect": "A reader compares the admitted bytes with the requested memo without checking either field.",
+      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "let rewritten = image(&value);", "replace": "let rewritten = image(memo);"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "terminal_memo_round_trip", "category": "assertion failed"}]
+    },
     "vector_zero_dimensions": {
       "defect": "The catalog permits zero dimensions.",
       "mutate": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "find": "value.dimensions != 0 && value.recall_bits != 0", "replace": "value.recall_bits != 0"}],

@@ -20237,9 +20237,11 @@ rust/crates/log/src/deadline.rs	settled_roots	shell	head reads and writes around
 rust/crates/log/src/deadline.rs	step_over	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/ended.rs	checked	shell	Converts the witness to its head and optional record, then forwards the verdict from drop_read::judged.
 rust/crates/log/src/ended.rs	dropped	shell	Copies the judged cut and retention into a drop with no tail certification and maps any refusal to not_ended.
+rust/crates/log/src/ended.rs	names_no_other	shell	projects the terminal predecessor and checkpoint database ids into drop_read::names_only
 rust/crates/log/src/ended.rs	not_ended	shell	Attaches the database identifier to the existing not-ended anomaly.
 rust/crates/log/src/ended.rs	read	shell	Drives the drop_read plan using the requested terminal register as its port.
 rust/crates/log/src/ended.rs	recorded	shell	Projects the decision's head match and the recorded deadline for the drop judge.
+rust/crates/log/src/ended.rs	shown	shell	the terminal-disposal rule binds the head kind and both cut positions and passes the actual memo length to drop_read::terminal
 rust/crates/log/src/ended_node.rs	claims	shell	constructs Revocations with the served head, its read port and the kept evidence verifier
 rust/crates/log/src/ended_node.rs	database	shell	projects the served or probe address of the ended node
 rust/crates/log/src/ended_node.rs	end_probe	shell	reads the probe head version and sends its empty seal
@@ -20923,6 +20925,8 @@ rust/crates/log/src/signed_time.rs	unfolded_under	shell	folded_under decides
 rust/crates/log/src/signed_time.rs	wire_bounds	shell	pairs the stored upper with the durable floor through signed_time_step
 rust/crates/log/src/signed_time.rs	witnessed	shell	joins durable and raw evidence under the state lock
 rust/crates/log/src/signed_time.rs	witnessed_lower	shell	wraps the durable lower bound
+rust/crates/log/src/terminal_memo.rs	decode	shell	read_image consumes a whole canonical memo and the shell converts only the successor bytes to a UUID
+rust/crates/log/src/terminal_memo.rs	encode	shell	projects the UUID bytes and capture digest into the tagged Memo checked by terminal_memo_layout
 rust/crates/log/src/terminal_register.rs	cas	shell	passes the call to cas_at with the format of the register
 rust/crates/log/src/terminal_register.rs	cas_at	shell	one compare-and-set of the encoded value
 rust/crates/log/src/terminal_register.rs	check_retention	shell	maps the deadline check to the register anomaly

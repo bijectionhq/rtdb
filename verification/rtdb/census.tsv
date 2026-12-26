@@ -2978,7 +2978,7 @@ rust/crates/log/src/deadline/append_step.rs	rust/crates/log	kernel	9	7	0	0	0	0	0
 rust/crates/log/src/deadline/pending.rs	rust/crates/log	kernel	8	5	0	0	0	0	0	0	0	3	5	0	pending_deadline_roots
 rust/crates/log/src/deadline/step.rs	rust/crates/log	kernel	6	5	0	0	0	0	0	0	0	1	5	0	deadline_step
 rust/crates/log/src/end_order.rs	rust/crates/log	kernel+test	8	0	0	0	0	2	0	0	3	3	0	0	-
-rust/crates/log/src/ended.rs	rust/crates/log	kernel+test	31	0	0	8	0	7	0	5	9	2	0	0	-
+rust/crates/log/src/ended.rs	rust/crates/log	kernel+test	31	0	0	8	0	5	0	7	9	2	0	0	-
 rust/crates/log/src/ended/drop_read.rs	rust/crates/log	kernel	9	6	0	0	0	0	0	0	0	3	5	0	drop_read;segment_account;uncovered_extent;uncovered_walk
 rust/crates/log/src/ended/tail_step.rs	rust/crates/log	kernel	4	4	0	0	0	0	0	0	0	0	4	0	held_tail
 rust/crates/log/src/ended_node.rs	rust/crates/log	kernel	13	0	0	0	0	4	0	6	0	3	0	0	-
@@ -3122,7 +3122,7 @@ rust/crates/log/src/signed_time/signed_time_step.rs	rust/crates/log	kernel	10	10
 rust/crates/log/src/signed_time/witness_step.rs	rust/crates/log	kernel+test	24	14	2	0	0	0	0	0	6	2	16	0	witness_floor
 rust/crates/log/src/staged.rs	rust/crates/log	kernel+test	7	5	0	1	0	0	0	0	1	0	5	0	staged_over
 rust/crates/log/src/terminal.rs	rust/crates/log	kernel+test	5	0	0	2	0	0	0	0	3	0	0	0	-
-rust/crates/log/src/terminal_memo.rs	rust/crates/log	kernel	4	0	0	2	0	2	0	0	0	0	0	0	-
+rust/crates/log/src/terminal_memo.rs	rust/crates/log	kernel	4	0	0	2	0	0	0	2	0	0	0	0	-
 rust/crates/log/src/terminal_register.rs	rust/crates/log	kernel+test	38	0	0	7	0	0	0	19	9	3	0	0	-
 rust/crates/log/src/terminal_register_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c16_steps
 rust/crates/log/src/time.rs	rust/crates/log	kernel+test	79	0	0	15	0	1	1	36	24	2	0	0	-
