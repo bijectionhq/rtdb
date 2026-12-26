@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use rtdb_blob::{error::Error, key::ObjectKey, ListingWalk};
-use rtdb_keys::{keyrings::KeyringRegions, names::{LineageId, UnitSeal}};
+use rtdb_keys::names::{LineageId, UnitSeal};
 
 use rtdb_value::{
     codec::{ImageError, image, read_image},
@@ -8,7 +8,11 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{CollectionKey, CollectionRecords, LeaseScope, bad_key};
+use super::{
+    CollectionKey, CollectionRecords, LeaseScope, bad_key,
+    late_key::{BeforeCut, Cut, before_cut, is_gone},
+    late_writes::regions,
+};
 use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok, publication::ending::{WriterKind, require_open}};
 
 mod stored;
@@ -97,15 +101,15 @@ impl CollectionRecords<'_> {
         let object = ObjectKey::new(payload.address.to_string())?;
         let unavailable = || Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(),
             "The staged payload key has not settled in both regions");
-        match self.store.keys().settle(ring).await? {
-            KeyringRegions::Retired => {}
-            KeyringRegions::Live => {
+        match before_cut(regions(self.store.keys().settle(ring).await?)) {
+            BeforeCut::Done => {}
+            BeforeCut::Puncture => {
                 self.store.puncture_object(&object, payload.seal).await?;
-                if !matches!(self.store.keys().settle(ring).await?, KeyringRegions::Live | KeyringRegions::Retired) {
+                if !is_gone(Cut::Object, regions(self.store.keys().settle(ring).await?)) {
                     return Err(unavailable());
                 }
             }
-            KeyringRegions::Absent | KeyringRegions::Behind => return Err(unavailable()),
+            BeforeCut::Retry => return Err(unavailable()),
         }
         let key = CollectionKey::StagedPayload { database, address: payload.address }.encode()?;
         self.witness_retirement(database, &[LeaseScope::Unbounded], time).await?;
@@ -123,6 +127,21 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+
+    #[test]
+    fn custody_needs_a_tombstone_or_a_puncture_confirmed_in_both_regions() {
+        use rtdb_keys::keyrings::KeyringRegions::{Absent, Behind, Live, Retired};
+
+        for (observation, first, after_puncture) in [
+            (Live, BeforeCut::Puncture, true),
+            (Retired, BeforeCut::Done, true),
+            (Behind, BeforeCut::Retry, false),
+            (Absent, BeforeCut::Retry, false),
+        ] {
+            assert_eq!(before_cut(regions(observation)), first);
+            assert_eq!(is_gone(Cut::Object, regions(observation)), after_puncture);
+        }
+    }
 
     #[test]
     fn staged_payload_custody_is_bound_to_its_canonical_collection_address() {

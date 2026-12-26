@@ -1,7 +1,8 @@
 {
   "summary": "When the key of something that a cut-off writer stored after the disposal of its database counts as destroyed. Then no region opens the object, and nothing that the writer does later changes that. A name with no keyring never counts, because the writer can still create it.",
   "caller_sources": [
-    "rust/crates/reclaim-ledger/src/collection/late_writes.rs"
+    "rust/crates/reclaim-ledger/src/collection/late_writes.rs",
+    "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
   ],
   "flags": [
     "--no-external-by-default"

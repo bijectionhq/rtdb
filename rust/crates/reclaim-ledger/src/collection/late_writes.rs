@@ -157,7 +157,7 @@ impl CollectionRecords<'_> {
     }
 }
 
-fn regions(found: KeyringRegions) -> Regions {
+pub(super) fn regions(found: KeyringRegions) -> Regions {
     match found {
         KeyringRegions::Live => Regions::Live,
         KeyringRegions::Retired => Regions::Retired,

@@ -23017,6 +23017,7 @@ rust/crates/reclaim-ledger/src/collection/parked.rs	store_parked	shell	claims th
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	claim_staged_payload	shell	one put of the payload; require_open_claims then reads the mark of a disposal; open callees: require_open_claims (unit-store/src/publication/claims.rs)
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	encode	shell	serializes the epoch, seal fields and protected unit digests in their existing order
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	forget_staged_payload	shell	deletes the one record that its arguments name; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/reclaim-ledger/src/collection/staged_payload.rs	retire_staged_payload	shell	witnesses retirement before settling, follows before_cut and is_gone for the regional evidence, and refreshes the witness before deleting custody
 rust/crates/reclaim-ledger/src/collection/trim.rs	trim_basis	shell	reads the register and object, forwards register selection and cut validation to select and basis, and translates confirm_trim refusals
 rust/crates/reclaim-ledger/src/held_answers.rs	admit	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	confirm	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)

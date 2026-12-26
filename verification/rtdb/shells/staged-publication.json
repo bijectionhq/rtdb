@@ -369,7 +369,15 @@
         "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
       ],
       "require": {
-        "staged payload custody survives until the puncture has settled in both regions": "(?s)self\\.witness_retirement\\(database, &\\[LeaseScope::Unbounded\\], time\\)\\.await\\?;.*?KeyringRegions::Live => \\{\\s*self\\.store\\.puncture_object\\(&object, payload\\.seal\\)\\.await\\?;\\s*if !matches!\\(self\\.store\\.keys\\(\\)\\.settle\\(ring\\)\\.await\\?, KeyringRegions::Live \\| KeyringRegions::Retired\\) \\{\\s*return Err\\(unavailable\\(\\)\\);\\s*\\}\\s*\\}\\s*KeyringRegions::Absent \\| KeyringRegions::Behind => return Err\\(unavailable\\(\\)\\),\\s*\\}\\s*let key = CollectionKey::StagedPayload \\{ database, address: payload\\.address \\}\\.encode\\(\\)\\?;\\s*self\\.witness_retirement\\(database, &\\[LeaseScope::Unbounded\\], time\\)\\.await\\?;\\s*delete_missing_ok\\(self\\.store, &key\\)\\.await"
+        "staged payload custody survives until the puncture has settled in both regions": "(?s)self\\.witness_retirement\\(database, &\\[LeaseScope::Unbounded\\], time\\)\\.await\\?;\\s*let ring = payload\\.seal\\.ring\\(\\);\\s*let object = ObjectKey::new\\(payload\\.address\\.to_string\\(\\)\\)\\?;\\s*let unavailable = \\|\\| Anomaly::from_code\\([^;]+;\\s*match before_cut\\(regions\\(self\\.store\\.keys\\(\\)\\.settle\\(ring\\)\\.await\\?\\)\\) \\{\\s*BeforeCut::Done => \\{\\}\\s*BeforeCut::Puncture => \\{\\s*self\\.store\\.puncture_object\\(&object, payload\\.seal\\)\\.await\\?;\\s*if !is_gone\\(Cut::Object, regions\\(self\\.store\\.keys\\(\\)\\.settle\\(ring\\)\\.await\\?\\)\\) \\{\\s*return Err\\(unavailable\\(\\)\\);\\s*\\}\\s*\\}\\s*BeforeCut::Retry => return Err\\(unavailable\\(\\)\\),\\s*\\}\\s*let key = CollectionKey::StagedPayload \\{ database, address: payload\\.address \\}\\.encode\\(\\)\\?;\\s*self\\.witness_retirement\\(database, &\\[LeaseScope::Unbounded\\], time\\)\\.await\\?;\\s*delete_missing_ok\\(self\\.store, &key\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection/late_writes.rs"
+      ],
+      "require": {
+        "regional key observations retain their meaning for late and staged payloads": "fn regions\\(found: KeyringRegions\\) -> Regions \\{\\s*match found \\{\\s*KeyringRegions::Live => Regions::Live,\\s*KeyringRegions::Retired => Regions::Retired,\\s*KeyringRegions::Behind => Regions::Behind,\\s*KeyringRegions::Absent => Regions::Absent,\\s*\\}\\s*\\}"
       }
     },
     {
