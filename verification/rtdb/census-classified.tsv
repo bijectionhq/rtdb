@@ -21416,6 +21416,7 @@ rust/crates/log/src/segment_log.rs	whole	shell	thin log engine shell
 rust/crates/log/src/segment_log.rs	word	shell	refusal::said decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	write_error	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/segment_log/commitment.rs	accepted_row	shell	pairs the selected dense row with its packet
+rust/crates/log/src/segment_log/commitment.rs	acknowledged_frame	shell	maps keeper refusals into asks_again, drives the bounded retry and returns opening errors unchanged under seal-evidence
 rust/crates/log/src/segment_log/commitment.rs	anomaly	shell	maps a keeper refusal or returns the opening error
 rust/crates/log/src/segment_log/commitment.rs	birth_evidence	shell	reads the birth batch selected by birth_read or walks to the predecessor
 rust/crates/log/src/segment_log/commitment.rs	bound_segment	shell	checks the record family before decoding the bound segment
@@ -21432,6 +21433,7 @@ rust/crates/log/src/segment_log/commitment.rs	from	shell	maps packet and opening
 rust/crates/log/src/segment_log/commitment.rs	invalid	shell	constructs the typed opening error
 rust/crates/log/src/segment_log/commitment.rs	max_overhead	shell	selects the format limit from the header variant
 rust/crates/log/src/segment_log/commitment.rs	observed_frame	shell	opens the pinned frame under the observed seal guard
+rust/crates/log/src/segment_log/commitment.rs	open_frame_batch	shell	authenticates the genesis and drives packet::within_fence, first_page, next, page and append before validating the signed packet under standing
 rust/crates/log/src/segment_log/commitment.rs	open_frame_point	shell	opens one committed page and verifies its signed frame
 rust/crates/log/src/segment_log/commitment.rs	opened	shell	unpacks accepted bytes and decodes the opening
 rust/crates/log/src/segment_log/commitment.rs	opening	shell	dispatches the selected representation to its decoder

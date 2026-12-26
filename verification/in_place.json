@@ -63746,6 +63746,8 @@
         "rtdb_log::segment_log::landing::settle": "rust/crates/log/src/segment_log/landing.rs",
         "rtdb_log::segment_log::nomination_step::told": "rust/crates/log/src/segment_log/nomination_step.rs",
         "rtdb_log::segment_log::packet::append": "rust/crates/log/src/segment_log/packet.rs",
+        "rtdb_log::segment_log::packet::first_page": "rust/crates/log/src/segment_log/packet.rs",
+        "rtdb_log::segment_log::packet::within_fence": "rust/crates/log/src/segment_log/packet.rs",
         "rtdb_log::segment_log::packet::next": "rust/crates/log/src/segment_log/packet.rs",
         "rtdb_log::segment_log::packet::page": "rust/crates/log/src/segment_log/packet.rs",
         "rtdb_log::segment_log::packet::row": "rust/crates/log/src/segment_log/packet.rs",
@@ -64597,6 +64599,18 @@
           "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
           "find": "    position == requested && same_db",
           "replace": "    position == requested || same_db"
+        },
+        "log_packet_declines_exact_fence": {
+          "function": "rtdb_log::segment_log::packet::within_fence",
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "Some(through) => through >= last",
+          "replace": "Some(through) => through > last"
+        },
+        "log_packet_reuses_predecessor": {
+          "function": "rtdb_log::segment_log::packet::first_page",
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "if previous.checked_add(1) == Some(at)",
+          "replace": "if previous == at"
         },
         "w13_c02_sealed_frame_step_point_index": {
           "function": "rtdb_log::sealed_frame::sealed_frame_step::point_index",

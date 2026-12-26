@@ -16,6 +16,21 @@ spec fn dense<T>(records: Seq<(u64, T)>) -> bool {
     forall |i: int| 0 <= i < records.len() ==> (#[trigger] records[i]).0 == records[0].0 + i
 }
 
+/// Reusing a point read supplies exactly the first bounded request, including at the terminal ordinal.
+fn packet_first_page<T>(previous: u64, last: u64, count: usize, at: u64, end: Option<u64>, page: T) {
+    let fits = packet::within_fence(last, end);
+    let ghost original = page;
+    let held = packet::first_page(previous, at, page);
+    let Ok(Some(request)) = packet::next(previous, last, count, 0) else { return };
+    assert(held == if request.from == at { Some(original) } else { None });
+    if fits {
+        assert(0 < request.from <= last);
+        if let Some(through) = end {
+            assert(request.from + request.limit - 1 <= through);
+        }
+    }
+}
+
 /// A point read can rely only on a singleton at the selected ordinal.
 /// A page from a weaker quorum has priority even over invalid shape.
 fn packet_point<T>(at: u64, last: u64, head: u64, records: &[(u64, T)])

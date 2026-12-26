@@ -19,6 +19,22 @@ pub(super) enum Issue {
     Malformed,
 }
 
+/// A point and a whole packet both require the complete signed extent to fit under the fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match end { Some(through) => last <= through, None => true },
+))]
+pub(super) fn within_fence(last: u64, end: Option<u64>) -> bool {
+    match end { Some(through) => through >= last, None => true }
+}
+
+/// Reuse the point page only when the point starts the packet.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if previous + 1 == at { Some(page) } else { None },
+))]
+pub(super) fn first_page<T>(previous: u64, at: u64, page: T) -> Option<T> {
+    if previous.checked_add(1) == Some(at) { Some(page) } else { None }
+}
+
 /// Where a dense page of `count` rows from `from` holds the row at `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> from <= at < from + count,

@@ -493,7 +493,7 @@ impl crate::DatabaseLog {
         let page = self.committed_page(segment, at, 1).await?;
         let (record, batch) = accepted_row(&page, segment, at).ok_or_else(invalid)?;
         let seal = batch.seal();
-        if end.is_some_and(|end| seal.last > end) { return Err(invalid().into()); }
+        if !packet::within_fence(seal.last.0, end.map(|end| end.0)) { return Err(invalid().into()); }
         packet::page(packet::Request { from: at.0, limit: 1 }, seal.last.0, page.committed.0, page.from.0, page.records.len())?;
         let replication = self.verifier.now().replication();
         let (_, verified, path) = verify_stored_frame(segment, at, record, batch, replication)?;
@@ -531,9 +531,9 @@ impl crate::DatabaseLog {
         let page = self.committed_page(segment, at, 1).await?;
         let batch = page.packet(at).ok_or_else(invalid)?.clone();
         let seal = batch.seal();
-        if end.is_some_and(|end| seal.last > end) { return Err(invalid().into()); }
+        if !packet::within_fence(seal.last.0, end.map(|end| end.0)) { return Err(invalid().into()); }
         let count = batch.commits().len();
-        let mut held = Some(page).filter(|_| at.0 - 1 == seal.previous_last.0);
+        let mut held = packet::first_page(seal.previous_last.0, at.0, page);
         let mut openings = Vec::with_capacity(count);
         while let Some(request) = packet::next(seal.previous_last.0, seal.last.0, count, openings.len())? {
             let page = match held.take() {
@@ -562,6 +562,18 @@ mod tests {
         coord::{Cut, DatabaseId, TimedCut, Version},
         timestamp::Timestamp,
     };
+
+    #[test]
+    fn only_a_packet_start_can_supply_the_first_page_under_a_covering_fence() {
+        let last = u64::MAX;
+        assert!(packet::within_fence(last, None));
+        assert!(packet::within_fence(last, Some(last)));
+        assert!(!packet::within_fence(last, Some(last - 1)));
+        assert_eq!(packet::first_page(last - 1, last, 42), Some(42));
+        assert_eq!(packet::first_page(last - 2, last, 42), None);
+        assert_eq!(packet::first_page(last, 0, 42), None);
+        assert_eq!(packet::first_page(0, 0, 42), None);
+    }
 
     #[test]
     fn packet_page_keeps_short_prefixes_and_refuses_missing_or_surplus_rows() {

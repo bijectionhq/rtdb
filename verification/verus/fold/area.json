@@ -32,6 +32,9 @@
   "required_functions": {
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::journal_checkpoint::resume_cursor": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::packet::first_page": "rust/crates/log/src/segment_log/packet.rs",
+    "proof::packet::within_fence": "rust/crates/log/src/segment_log/packet.rs",
+    "proof::journal_checkpoint::packet_first_page": "verification/verus/fold/journal_checkpoint.rs",
     "proof::packet::row": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::next": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::page": "rust/crates/log/src/segment_log/packet.rs",
@@ -700,6 +703,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "packet_accepts_a_short_fence": {
+      "defect": "A point within a sealed packet is accepted when the fence omits the packet suffix.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/packet.rs", "find": "Some(through) => through >= last", "replace": "Some(through) => through > 0"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/packet.rs", "function": "within_fence", "category": "postcondition not satisfied"}]
+    },
+    "packet_reuses_an_interior_page": {
+      "defect": "A page starting after the first packet member is kept as the initial page.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/packet.rs", "find": "if previous.checked_add(1) == Some(at)", "replace": "if previous < at"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/packet.rs", "function": "first_page", "category": "postcondition not satisfied"}]
+    },
+    "packet_reuse_uses_the_signed_end": {
+      "defect": "A previously fetched page is tested against the packet end instead of its predecessor.",
+      "mutate": [{"file": "verification/verus/fold/journal_checkpoint.rs", "find": "let held = packet::first_page(previous, at, page);", "replace": "let held = packet::first_page(last, at, page);"}],
+      "expect": [{"file": "verification/verus/fold/journal_checkpoint.rs", "function": "packet_first_page", "category": "assertion failed"}]
     },
     "packet_final_request": {
       "defect": "Require a successor after the last packet member.",
