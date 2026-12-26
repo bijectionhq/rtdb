@@ -10,6 +10,19 @@ use vstd::prelude::*;
 verus! {
 pub open spec fn same_head(seen: u64, expected: u64) -> bool { seen == expected }
 
+// lean-link: parked_step = RTDB.Cell.Standing.terminalVersion
+pub open spec fn witnessed_spec(translated: Option<u64>, expected: u64) -> bool {
+    match translated {
+        Some(version) => version == expected,
+        None => false,
+    }
+}
+
+// lean-link: parked_step = RTDB.Cell.Standing.parkedRevision
+pub open spec fn parked_revision_spec(cold: bool, seen: u64, expected: u64) -> bool {
+    cold && seen == expected
+}
+
 pub open spec fn fits(count: int) -> bool { count <= u64::MAX }
 
 pub open spec fn reported(count: int) -> int {
@@ -36,6 +49,25 @@ pub(crate) fn reason_or<T>(message: Option<T>, empty: T) -> T {
 ))]
 pub(crate) fn head_matches(seen: u64, expected: u64) -> bool {
     seen == expected
+}
+
+/// A physical position that the frame cannot translate supplies no terminal time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == witnessed_spec(translated, expected),
+))]
+pub(crate) fn witnessed(translated: Option<u64>, expected: u64) -> bool {
+    match translated {
+        Some(version) => head_matches(version, expected),
+        None => false,
+    }
+}
+
+/// The parked head has its own register revision, independent of the logical cut version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == parked_revision_spec(cold, seen, expected),
+))]
+pub(crate) fn parked_revision(cold: bool, seen: u64, expected: u64) -> bool {
+    cold && head_matches(seen, expected)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

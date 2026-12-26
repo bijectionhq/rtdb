@@ -20,7 +20,8 @@ use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, fo
 use rtdb_cell_records::records::TerminalSealEvidenceRecord;
 
 fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected: Version) -> Option<RecordedCut> {
-    line.version(observed.head.value.recorded()).is_ok_and(|version| version == expected).then_some(observed.cut)
+    let translated = line.version(observed.head.value.recorded()).ok().map(|version| version.0);
+    terminal_step::witnessed(translated, expected.0).then_some(observed.cut)
 }
 
 /// Whether a later read of the owner counters can still answer. It can not where the failure says that the history is lost or
@@ -61,7 +62,7 @@ impl Seats {
     pub(in crate::lifecycle) async fn require_parked_home_history(&self, db: Db, version: u64) -> Result<()> {
         let log = self.log(db);
         let head = log.head().await.map_err(log_error)?;
-        if head.version.0 != version || !matches!(&head.value, Head::Cold(_)) {
+        if !terminal_step::parked_revision(matches!(&head.value, Head::Cold(_)), head.version.0, version) {
             return Err(head_moved(db, "the terminal seal's parked head changed"));
         }
         let reader = self.databases.opener().recorded_reader_at_head(log, head).await?;
@@ -213,6 +214,16 @@ impl Seats {
 mod tests {
     use super::*;
     use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, HeadVersion, Lsn, RootBasis, Versioned};
+
+    #[test]
+    fn a_parked_revision_cannot_substitute_for_a_translated_version() {
+        assert!(terminal_step::parked_revision(true, 7, 7));
+        assert!(!terminal_step::parked_revision(false, 7, 7));
+        assert!(!terminal_step::parked_revision(true, 7, 9));
+        assert!(!terminal_step::witnessed(None, 0));
+        assert!(!terminal_step::witnessed(Some(9), 7));
+        assert!(terminal_step::witnessed(Some(9), 9));
+    }
 
     #[test]
     fn a_drop_loses_its_counters_unasked_only_where_their_history_is_lost_or_damaged() {

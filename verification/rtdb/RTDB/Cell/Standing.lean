@@ -44,6 +44,23 @@ structure Expected where
   version : Nat
   deriving DecidableEq
 
+/-- Only the logical version obtained from the observed frame can witness the time of a terminal cut. -/
+def terminalVersion (translated : Option Nat) (expected : Nat) : Prop :=
+  translated = some expected
+
+/-- Opening the parked history also needs the exact revision of the Cold register. -/
+def parkedRevision (cold : Bool) (seen expected : Nat) : Prop :=
+  cold = true ∧ seen = expected
+
+theorem terminal_observations_are_unique (cold : Bool) (seen first second : Nat)
+    (translated : Option Nat) (one two : Nat)
+    (a : parkedRevision cold seen first) (b : parkedRevision cold seen second)
+    (x : terminalVersion translated one) (y : terminalVersion translated two) :
+    first = second ∧ one = two := by
+  unfold parkedRevision at a b
+  unfold terminalVersion at x y
+  exact ⟨a.2.symm.trans b.2, Option.some.inj (x.symm.trans y)⟩
+
 /-- `ResumeSelection`, as `step` reads it: the parked cut that it resumes from and the epoch chosen for its writer. -/
 structure Selected where
   cut : Cut

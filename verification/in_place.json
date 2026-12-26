@@ -9149,6 +9149,8 @@
         "rtdb_cell::lifecycle::seats::terminal::terminal_step::counter_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_step::exact_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_step::fits_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+        "rtdb_cell::lifecycle::seats::terminal::terminal_step::witnessed": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+        "rtdb_cell::lifecycle::seats::terminal::terminal_step::parked_revision": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_step::head_at": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_step::head_matches": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_step::reason_or": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
@@ -12965,6 +12967,18 @@
           "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
           "find": "    count <= u64::MAX as u128\n",
           "replace": "    count < u64::MAX as u128\n"
+        },
+        "w22_c19_terminal_no_frame": {
+          "function": "rtdb_cell::lifecycle::seats::terminal::terminal_step::witnessed",
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "Some(version) => head_matches(version, expected),\n        None => false,",
+          "replace": "Some(version) => head_matches(version, expected),\n        None => expected == 0,"
+        },
+        "w22_c19_terminal_parked_revision": {
+          "function": "rtdb_cell::lifecycle::seats::terminal::terminal_step::parked_revision",
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "cold && head_matches(seen, expected)",
+          "replace": "cold && seen <= expected"
         },
         "w22_c19_terminal_head_at": {
           "function": "rtdb_cell::lifecycle::seats::terminal::terminal_step::head_at",

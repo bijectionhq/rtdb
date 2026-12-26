@@ -856,8 +856,8 @@ rust/crates/cell/src/lifecycle/seats/roll_run.rs	rust/crates/cell	kernel	10	4	0	
 rust/crates/cell/src/lifecycle/seats/seat_run.rs	rust/crates/cell	kernel	11	5	0	0	0	0	0	0	0	6	4	0	seat_run
 rust/crates/cell/src/lifecycle/seats/seats_step.rs	rust/crates/cell	kernel	19	14	0	0	0	0	0	0	0	5	14	0	w11_cchb_steps
 rust/crates/cell/src/lifecycle/seats/staging_tests.rs	rust/crates/cell	test	16	0	0	0	0	0	0	0	16	0	0	0	-
-rust/crates/cell/src/lifecycle/seats/terminal.rs	rust/crates/cell	kernel+test	10	0	0	0	0	3	0	4	3	0	0	0	-
-rust/crates/cell/src/lifecycle/seats/terminal_step.rs	rust/crates/cell	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c19_steps
+rust/crates/cell/src/lifecycle/seats/terminal.rs	rust/crates/cell	kernel+test	11	0	0	0	0	1	0	6	4	0	0	0	-
+rust/crates/cell/src/lifecycle/seats/terminal_step.rs	rust/crates/cell	kernel	10	8	2	0	0	0	0	0	0	0	10	0	w22_c19_steps
 rust/crates/cell/src/lifecycle/seats/wake.rs	rust/crates/cell	kernel+test	26	0	0	0	0	1	1	22	2	0	0	0	-
 rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs	rust/crates/cell	kernel	10	7	0	0	0	0	0	0	0	3	7	0	w18_c09_steps
 rust/crates/cell/src/lifecycle/started.rs	rust/crates/cell	kernel+test	18	0	0	0	0	9	4	1	4	0	0	0	-

@@ -5180,8 +5180,11 @@ class ControlPlaneShellTests(ShellCase):
     def test_terminal_time_uses_the_checked_recorded_position(self):
         for law, original, mutant in (
             ("a terminal timestamp is available only at the observed physical position",
-             "line.version(observed.head.value.recorded()).is_ok_and(|version| version == expected)",
-             "(observed.head.value.recorded().0 == expected.0)"),
+             "line.version(observed.head.value.recorded()).ok().map(|version| version.0)",
+             "Some(observed.head.value.recorded().0)"),
+            ("a terminal timestamp is available only at the observed physical position",
+             "terminal_step::witnessed(translated, expected.0)",
+             "terminal_step::witnessed(Some(expected.0), expected.0)"),
             ("terminal uses the recorded time carried with the checked position",
              "recorded_cut.time_micros", "Some(head.0 as i64)"),
             ("cell's cut time takes a logical version",

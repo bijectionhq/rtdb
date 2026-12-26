@@ -6007,6 +6007,8 @@ rust/crates/cell/src/lifecycle/seats/terminal.rs	can_pass	shell	Passes FailedRea
 rust/crates/cell/src/lifecycle/seats/terminal.rs	counters_pending	shell	Constructs the typed outstanding counter refusal.
 rust/crates/cell/src/lifecycle/seats/terminal.rs	counters_unread	shell	Retains the original refusal and adds the abandonment instructions.
 rust/crates/cell/src/lifecycle/seats/terminal.rs	owed_counters	shell	Reads the exact checked head and hands the frontier result to counter_answer.
+rust/crates/cell/src/lifecycle/seats/terminal.rs	require_parked_home_history	shell	Opens only the Cold head admitted by parked_revision and reports the reader's full-history answer.
+rust/crates/cell/src/lifecycle/seats/terminal.rs	terminal_cut_at	shell	Translates the observed frame position and passes the cut only when witnessed admits the logical version.
 rust/crates/cell/src/lifecycle/seats/wake.rs	arm_next_writer	shell	arms_next of the verified seating_step decides; a due that is not armed is logged
 rust/crates/cell/src/lifecycle/seats/wake.rs	continues_parked	shell	continues_end of the verified seating_step decides
 rust/crates/cell/src/lifecycle/seats/wake.rs	failed_over	shell	Won::failover decides; a refusal is reported and passed on; open callees: report_damaged_root (this file)

@@ -9,6 +9,14 @@ namespace RTDB.Link.parked_step
 
 open RTDB.Cell
 
+theorem link_witnessed_spec (translated : Option Nat) (expected : Nat) :
+    witnessed_spec translated expected ↔ Standing.terminalVersion translated expected := by
+  cases translated <;> simp [witnessed_spec, Standing.terminalVersion]
+
+theorem link_parked_revision_spec (cold : Bool) (seen expected : Nat) :
+    parked_revision_spec cold seen expected ↔ Standing.parkedRevision cold seen expected := by
+  cases cold <;> simp [parked_revision_spec, Standing.parkedRevision]
+
 def headOf (cut : Standing.Cut) : ParkedHead := ⟨cut.position, cut.version⟩
 
 def seenOf (expected : Standing.Expected) : ParkedHead := ⟨expected.position, expected.version⟩

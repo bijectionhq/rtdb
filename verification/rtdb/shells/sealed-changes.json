@@ -29,7 +29,7 @@
         "rust/crates/cell/src/lifecycle/seats/terminal.rs"
       ],
       "require": {
-        "terminal certification checks the exact Cold head and refuses any outside history": "if head\\.version\\.0 != version \\|\\| !matches!\\(&head\\.value, Head::Cold\\(_\\)\\) \\{\\s*return Err\\(head_moved\\(db, [^\\n]+\\)\\);\\s*\\}\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head\\(log, head\\)\\.await\\?;\\s*let folded = reader\\.applied_frontier\\(\\)\\.await\\?;\\s*if !folded\\.holds_full_history \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_database::errors::BASIS_UNRETAINED,"
+        "terminal certification checks the exact Cold head and refuses any outside history": "if !terminal_step::parked_revision\\(matches!\\(&head\\.value, Head::Cold\\(_\\)\\), head\\.version\\.0, version\\) \\{\\s*return Err\\(head_moved\\(db, [^\\n]+\\)\\);\\s*\\}\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head\\(log, head\\)\\.await\\?;\\s*let folded = reader\\.applied_frontier\\(\\)\\.await\\?;\\s*if !folded\\.holds_full_history \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_database::errors::BASIS_UNRETAINED,"
       }
     },
     {

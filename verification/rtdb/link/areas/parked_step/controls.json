@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_moved_terminal_cut_keeps_its_time",
+    "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "find": "        Some(version) => version == expected,",
+    "replace": "        Some(version) => version <= expected,",
+    "theorem": "link_witnessed_spec"
+  },
+  {
+    "name": "a_hot_head_supplies_parked_history",
+    "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "find": "    cold && seen == expected",
+    "replace": "    cold || seen == expected",
+    "theorem": "link_parked_revision_spec"
+  },
+  {
     "name": "a_non_erase_lets_the_prefix_advance",
     "file": "rust/crates/cell-records/src/standing/parked_step.rs",
     "find": "                Some(_) => held.verified,\n",

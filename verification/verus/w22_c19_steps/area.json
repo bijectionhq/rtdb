@@ -47,6 +47,8 @@
     "proof::terminal_step::can_retry": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::reason_or": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::head_matches": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::terminal_step::witnessed": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::terminal_step::parked_revision": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::head_at": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::fits_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "proof::terminal_step::exact_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
@@ -578,6 +580,40 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
           "function": "head_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_no_frame": {
+      "defect": "A failed frame translation is treated as the initial version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "Some(version) => head_matches(version, expected),\n        None => false,",
+          "replace": "Some(version) => head_matches(version, expected),\n        None => expected == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "witnessed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_parked_revision": {
+      "defect": "The reader opens an older parked revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "cold && head_matches(seen, expected)",
+          "replace": "cold && seen <= expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "parked_revision",
           "category": "postcondition not satisfied"
         }
       ]
