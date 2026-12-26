@@ -4,7 +4,7 @@ use arrow_array::{Array, RecordBatch, StructArray, cast::AsArray};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_columnar::{ColumnReader, documents::{ArrowDocuments, DocumentBuilder, Documents}};
+use rtdb_columnar::{ColumnReader, FundedBatch, documents::{ArrowDocuments, DocumentBuilder, Documents}};
 use rtdb_tx::{SqlArguments, SqlBinding, resolution::ReturnedRows, values::BoundArgumentRow};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
@@ -23,6 +23,9 @@ fn assert_failed(message: String) -> Anomaly {
 }
 
 mod sql_argument_table;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_sql_step;
+use transaction_sql_step::{ArgumentCount, CellState, NamedIndex, RecordNulls};
 
 /// A statement and what its session bound it by.
 #[derive(Clone, Copy)]
@@ -36,6 +39,66 @@ impl<'s> BoundSql<'s> {
         let binding = binding.ok_or_else(|| Anomaly::from_code(crate::errors::UNBOUND_SQL, "A SQL statement has no session's binding"))?;
         Ok(Self { text, binding })
     }
+}
+
+/// What one kind of index says of its own statements.
+struct IndexKind {
+    kind: &'static str,
+    foreign_table: &'static str,
+    unknown: &'static str,
+    /// Whether a statement without IF NOT EXISTS is refused here for an index of its name.
+    refuses_existing: bool,
+}
+
+const SEARCH_INDEX: IndexKind = IndexKind {
+    kind: "search",
+    foreign_table: "A search index cannot cover another database's table",
+    unknown: "No search side-index spec codec is registered",
+    refuses_existing: false,
+};
+const ORDERED_INDEX: IndexKind = IndexKind {
+    kind: "ordered-index",
+    foreign_table: "An ordered index must cover a table in this database",
+    unknown: "No ordered-index spec codec is registered",
+    refuses_existing: true,
+};
+const VECTOR_INDEX: IndexKind = IndexKind {
+    kind: "vector",
+    foreign_table: "A vector index must cover a table in this database",
+    unknown: "No vector side-index spec codec is registered",
+    refuses_existing: true,
+};
+
+/// An index that a statement declares.
+struct NewIndex {
+    of: &'static IndexKind,
+    table: rtdb_plan::QualifiedTable,
+    name: String,
+    columns: Vec<String>,
+    partition: Vec<String>,
+    options: BTreeMap<String, Value>,
+    if_not_exists: bool,
+    prepare: Option<rtdb_plan::PrepareIndexLease>,
+}
+
+impl NewIndex {
+    fn new(
+        of: &'static IndexKind, table: rtdb_plan::QualifiedTable, name: String, columns: Vec<String>, options: BTreeMap<String, Value>,
+    ) -> Self {
+        Self { of, table, name, columns, partition: Vec::new(), options, if_not_exists: false, prepare: None }
+    }
+}
+
+fn search_options(analyzer: &str, history: bool) -> BTreeMap<String, Value> {
+    BTreeMap::from([("analyzer".into(), Value::Utf8(analyzer.into())), ("history".into(), Value::Bool(history))])
+}
+
+fn vector_options(dimensions: i64, method: &str, recall: f64) -> BTreeMap<String, Value> {
+    BTreeMap::from([
+        ("dimensions".into(), Value::I64(dimensions)),
+        ("method".into(), Value::Utf8(method.to_ascii_lowercase())),
+        ("recall".into(), Value::F64(recall)),
+    ])
 }
 
 pub(super) struct TransactionSql<'t, 'a> {
@@ -98,7 +161,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         self.reads.context.check_cancelled()?;
         let StatementRun { names, planned } = run;
         // A statement whose plan reads and names no table can't see the transaction's own writes, so it skips extending the snapshot with them.
-        let own = (!planned.as_ref().is_some_and(|planned| !planned.reads && !planned.lookups.names_tables())).then_some(&*self.writes);
+        let own = transaction_sql_step::extends_snapshot(planned.as_ref().map(|planned| (planned.reads, planned.lookups.names_tables())))
+            .then_some(&*self.writes);
         let BoundSql { text: sql, binding } = sql;
         let asker = rtdb_query::Asker::new(self.reads.options.user.as_deref(), &binding.search_path);
         let context = self.reads.context_with(own, self.decision_time, &binding.timezone, asker, Arc::clone(&self.reads.context.side_indexes)).await?;
@@ -107,40 +171,34 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             return Err(Anomaly::from_code(crate::errors::NAMES_MOVED,
                 "A name of this write reaches another table than when the write was prepared: prepare it again").with_context("sql", sql.into()));
         }
-        let parameter_types = match arguments {
-            Some(BoundArgumentRow::Values { types: Some(types), .. } | BoundArgumentRow::Arrow { types, .. }) =>
-                types.iter().map(rtdb_columnar::execution_type).enumerate().collect(),
-            Some(BoundArgumentRow::Values { values, .. }) =>
-                values.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(),
-            None => Default::default(),
-        };
         let options = rtdb_sql::PrepareOptions {
-            search_path: binding.search_path.clone(), parameter_types, default_timezone: binding.timezone.clone(),
+            search_path: binding.search_path.clone(), parameter_types: parameter_types(arguments), default_timezone: binding.timezone.clone(),
             generate_series_end_exclusive: context.options.generate_series_end_exclusive,
         };
-        let with_sql = |error: Anomaly| error.with_context("sql", sql.into());
-        let catalog = names.over(&context.catalog);
-        if planned.is_none() && let Some(plans) = &self.plans { *planned = plans.get(sql); }
-        let reused = match planned.as_ref().filter(|planned| planned.options == options) {
-            Some(planned) if planned.lookups.replay(&catalog).map_err(with_sql)? => Some((planned.lowered.clone(), planned.query.clone())),
-            _ => None,
-        };
-        let (lowered, query) = match reused {
-            Some(reused) => reused,
-            None => {
-                let recording = rtdb_plan::RecordingCatalog::new(&catalog);
-                // Planning into its own scope shows whether the plan retains any memory, which would keep it to this transaction.
-                let planning = context.memory.scope();
-                let lowered = rtdb_sql::prepare_in(sql, &recording, &options, &planning)
-                    .and_then(|prepared| dml::statement(prepared.statement)).map_err(with_sql)?;
-                let retained_bytes = planning.used_bytes();
-                *planned = recording.finish().map(|lookups| PlannedStatement { options, lookups, reads: reads_tables(&lowered), lowered: lowered.clone(), query: None });
-                if let (Some(plans), Some(planned)) = (&self.plans, planned.as_ref()) { plans.remember(sql, planned, retained_bytes); }
-                (lowered, None)
-            }
-        };
+        let (lowered, query) = self.lowered(sql, options, planned, &names.over(&context.catalog), &context.memory)
+            .map_err(|error| error.with_context("sql", sql.into()))?;
         names.apply();
         Ok((lowered, query, context))
+    }
+
+    /// The lowered statement of `sql`: the one planned before while `catalog` answers its lookups the same, else a new one.
+    fn lowered(
+        &self, sql: &str, options: rtdb_sql::PrepareOptions, planned: &mut Option<PlannedStatement>, catalog: &dyn rtdb_plan::Catalog,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(Lowered, Option<PreparedQuery>)> {
+        if planned.is_none() && let Some(plans) = &self.plans { *planned = plans.get(sql); }
+        if let Some(planned) = planned.as_ref().filter(|planned| planned.options == options) && planned.lookups.replay(catalog)? {
+            return Ok((planned.lowered.clone(), planned.query.clone()));
+        }
+        let recording = rtdb_plan::RecordingCatalog::new(catalog);
+        // Planning into its own scope shows whether the plan retains any memory, which would keep it to this transaction.
+        let planning = memory.scope();
+        let lowered = rtdb_sql::prepare_in(sql, &recording, &options, &planning)
+            .and_then(|prepared| dml::statement(prepared.statement))?;
+        let retained_bytes = planning.used_bytes();
+        *planned = recording.finish().map(|lookups| PlannedStatement { options, lookups, reads: reads_tables(&lowered), lowered: lowered.clone(), query: None });
+        if let (Some(plans), Some(planned)) = (&self.plans, planned.as_ref()) { plans.remember(sql, planned, retained_bytes); }
+        Ok((lowered, None))
     }
 
     /// `query` is the lowered statement's input already prepared, where its planning prepared one.
@@ -148,32 +206,45 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         &mut self, lowered: Lowered, query: Option<PreparedQuery>, context: Arc<QueryContext>,
         arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>, returned: Option<&mut ReturnedRows>,
     ) -> Result<()> {
-        let RowWrite { table, input, kind, returning } = match lowered {
-            Lowered::Rows(rows) => rows,
+        match lowered {
+            Lowered::Rows(rows) => self.write_rows(rows, query, context, arguments, syntax, returned).await,
             Lowered::Assert { input, message } => {
                 let mut cursor = execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?;
                 while let Some(batch) = cursor.next_batch().await? {
                     if batch.num_rows() > 0 { return Ok(()); }
                 }
-                return Err(assert_failed(message.unwrap_or_else(|| "Assert failed".into())));
+                Err(assert_failed(message.unwrap_or_else(|| "Assert failed".into())))
             }
             Lowered::Catalog(ddl) => {
                 if let Some(reads) = &self.reads.claim_reads { reads.record_database(); }
-                return self.declare(ddl);
+                self.declare(ddl)
             }
-        };
+        }
+    }
+
+    /// The column of a put's input that holds the place each row was read at.
+    fn read_position(input: &rtdb_plan::Relation, kind: &RowKind) -> Result<Option<usize>> {
+        match *kind {
+            RowKind::Put { read_at } => read_at.map(|read_at| input.schema().fields().iter().position(|field| field.id == read_at)
+                .ok_or_else(|| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, "An update's put has no field its rows were read at"))).transpose(),
+            _ => Ok(None),
+        }
+    }
+
+    /// Runs a row statement's input and stages what each of its rows writes.
+    async fn write_rows(
+        &mut self, rows: RowWrite, query: Option<PreparedQuery>, context: Arc<QueryContext>,
+        arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>, returned: Option<&mut ReturnedRows>,
+    ) -> Result<()> {
+        let RowWrite { table, input, kind, returning } = rows;
         if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
         check_table(&table.table)?;
-        let read_at = match kind {
-            RowKind::Put { read_at } => read_at.map(|read_at| input.schema().fields().iter().position(|field| field.id == read_at)
-                .ok_or_else(|| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, "An update's put has no field its rows were read at"))).transpose()?,
-            _ => None,
-        };
+        let read_at = Self::read_position(&input, &kind)?;
         let split = returning.map(|output| {
             let at = input.schema().len() - output.len();
             ((0..at).collect::<Vec<_>>(), (at..input.schema().len()).collect::<Vec<_>>())
         });
-        let mut cursor = match query {
+        let cursor = match query {
             Some(query) => execute_prepared(&input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
             None => execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
         };
@@ -184,21 +255,18 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             RowKind::Delete => Some(Tombstone::Delete),
             RowKind::Erase => Some(Tombstone::Erase),
         };
-        let memory = &self.reads.context.memory;
-        let mut returned = returned;
+        self.stage_batches(&table, cursor, split, read_at, tombstone, returned).await
+    }
+
+    /// Stages each batch that `cursor` yields, and returns the columns after the ones that a mutation takes.
+    async fn stage_batches(
+        &mut self, table: &rtdb_plan::QualifiedTable, mut cursor: QueryCursor, split: Option<(Vec<usize>, Vec<usize>)>,
+        read_at: Option<usize>, tombstone: Option<Tombstone>, mut returned: Option<&mut ReturnedRows>,
+    ) -> Result<()> {
         while let Some(batch) = cursor.next_batch().await? {
             let projected = split.as_ref().map(|(columns, _)| batch.project(columns)).transpose()?;
             let mutation = projected.as_ref().unwrap_or(&batch);
-            match tombstone {
-                None => {
-                    self.writes.room.take(rtdb_tx::transact::least_put_bytes(&table.table, mutation.as_record_batch()))?;
-                    let rows = self.writes.row_iids(&table.table);
-                    mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, mutation, read_at, memory)?;
-                }
-                Some(tombstone) => {
-                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, mutation.as_record_batch(), tombstone, memory)?;
-                }
-            }
+            self.stage_mutation(table, mutation, read_at, tombstone)?;
             if let Some((_, columns)) = &split
                 && let Some(returned) = returned.as_deref_mut()
                 && batch.num_rows() != 0
@@ -209,139 +277,90 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         Ok(())
     }
 
+    /// Stages one batch as puts, or as tombstones of the kind given.
+    fn stage_mutation(
+        &mut self, table: &rtdb_plan::QualifiedTable, mutation: &FundedBatch, read_at: Option<usize>, tombstone: Option<Tombstone>,
+    ) -> Result<()> {
+        let memory = &self.reads.context.memory;
+        match tombstone {
+            None => {
+                self.writes.room.take(rtdb_tx::transact::least_put_bytes(&table.table, mutation.as_record_batch()))?;
+                let rows = self.writes.row_iids(&table.table);
+                mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, mutation, read_at, memory)?;
+            }
+            Some(tombstone) => {
+                mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, mutation.as_record_batch(), tombstone, memory)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Stages a catalog statement in the transaction, which its later statements read.
     fn declare(&mut self, ddl: Ddl) -> Result<()> {
         match ddl {
             Ddl::CreateTable { table, columns, placement } => {
                 let table = table.table;
-                for (name, _) in &columns {
-                    rtdb_value::unit_digest::require_application_column(name)?;
-                }
+                for (name, _) in &columns { rtdb_value::unit_digest::require_application_column(name)?; }
                 self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
-                return self.writes.buffer.create_sql_table(&table, &columns, placement);
-            },
-            Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists, prepare } => {
-                if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A search index cannot cover another database's table")); }
-                check_table(&table.table)?;
-                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
-                if if_not_exists && self.writes.buffer.index_declaration_by_name(&name).is_some() { return Ok(()); }
-                let kind = rtdb_format::derived::KindId::literal("search");
-                let options = std::collections::BTreeMap::from([
-                    ("analyzer".into(), Value::Utf8(analyzer.name().into())),
-                    ("history".into(), Value::Bool(history)),
-                ]);
-                let codec = self.reads.context.side_indexes.spec(&kind).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::UNKNOWN_KIND, "No search side-index spec codec is registered")
-                })?;
-                let spec = codec.validate(&table.table, &name, &columns, &[], &options)?;
-                let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
-                let declaration = rtdb_format::derived::IndexDeclaration {
-                    table: table.table,
-                    name,
-                    kind,
-                    columns,
-                    partition_columns: Vec::new(),
-                    generation,
-                    spec,
-                };
-                return match prepare {
-                    Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::side_index_stage::SideIndexStage::new(
-                        declaration, lease.owner, lease.expires_at_micros,
-                    )),
-                    None => self.writes.buffer.declare_index(declaration),
-                };
+                self.writes.buffer.create_sql_table(&table, &columns, placement)
             }
-            Ddl::DropSearchIndex { name } => {
-                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
-                let kind = rtdb_format::derived::KindId::literal("search");
-                let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
-                    .filter(|decl| decl.kind == kind)
-                else {
-                    return Err(Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")));
-                };
-                return self.writes.buffer.drop_index(existing.table, name);
-            }
-            Ddl::CreateOrderedIndex { name, table, columns, if_not_exists } => {
-                if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("An ordered index must cover a table in this database")); }
-                check_table(&table.table)?;
-                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
-                if self.writes.buffer.index_declaration_by_name(&name).is_some() {
-                    if if_not_exists { return Ok(()); }
-                    return Err(Anomaly::from_code(crate::errors::INDEX_ALREADY_EXISTS, format!("Index {name} already exists")));
-                }
-                let kind = rtdb_format::derived::KindId::literal("ordered-index");
-                let codec = self.reads.context.side_indexes.spec(&kind).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::UNKNOWN_KIND, "No ordered-index spec codec is registered")
-                })?;
-                let spec = codec.validate(&table.table, &name, &columns, &[], &std::collections::BTreeMap::new())?;
-                let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
-                return self.writes.buffer.declare_index(rtdb_format::derived::IndexDeclaration {
-                    table: table.table,
-                    name,
-                    kind,
-                    columns,
-                    partition_columns: Vec::new(),
-                    generation,
-                    spec,
-                });
-            }
-            Ddl::DropOrderedIndex { name } => {
-                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
-                let kind = rtdb_format::derived::KindId::literal("ordered-index");
-                let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
-                    .filter(|decl| decl.kind == kind)
-                else {
-                    return Err(Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")));
-                };
-                return self.writes.buffer.drop_index(existing.table, name);
-            }
+            Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists, prepare } => self.create_index(
+                NewIndex { if_not_exists, prepare, ..NewIndex::new(&SEARCH_INDEX, table, name, columns, search_options(analyzer.name(), history)) }),
+            Ddl::CreateOrderedIndex { name, table, columns, if_not_exists } => self.create_index(
+                NewIndex { if_not_exists, ..NewIndex::new(&ORDERED_INDEX, table, name, columns, BTreeMap::new()) }),
             Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists, prepare } => {
-                if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A vector index must cover a table in this database")); }
-                check_table(&table.table)?;
-                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
-                if self.writes.buffer.index_declaration_by_name(&name).is_some() {
-                    if if_not_exists { return Ok(()); }
-                    return Err(Anomaly::from_code(crate::errors::INDEX_ALREADY_EXISTS, format!("Index {name} already exists")));
-                }
-                let kind = rtdb_format::derived::KindId::literal("vector");
-                let columns = vec![column];
-                let options = std::collections::BTreeMap::from([
-                    ("dimensions".into(), Value::I64(dimensions)),
-                    ("method".into(), Value::Utf8(method.to_ascii_lowercase())),
-                    ("recall".into(), Value::F64(recall)),
-                ]);
-                let codec = self.reads.context.side_indexes.spec(&kind).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::UNKNOWN_KIND, "No vector side-index spec codec is registered")
-                })?;
-                let spec = codec.validate(&table.table, &name, &columns, &partition, &options)?;
-                let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
-                let declaration = rtdb_format::derived::IndexDeclaration {
-                    table: table.table,
-                    name,
-                    kind,
-                    columns,
-                    partition_columns: partition,
-                    generation,
-                    spec,
-                };
-                return match prepare {
-                    Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::side_index_stage::SideIndexStage::new(
-                        declaration, lease.owner, lease.expires_at_micros,
-                    )),
-                    None => self.writes.buffer.declare_index(declaration),
-                };
+                let options = vector_options(dimensions, &method, recall);
+                self.create_index(NewIndex { partition, if_not_exists, prepare, ..NewIndex::new(&VECTOR_INDEX, table, name, vec![column], options) })
             }
-            Ddl::DropVectorIndex { name } => {
-                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
-                let kind = rtdb_format::derived::KindId::literal("vector");
-                let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
-                    .filter(|decl| decl.kind == kind)
-                else {
-                    return Err(Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")));
-                };
-                return self.writes.buffer.drop_index(existing.table, name);
-            }
+            Ddl::DropSearchIndex { name } => self.drop_index(&SEARCH_INDEX, name),
+            Ddl::DropOrderedIndex { name } => self.drop_index(&ORDERED_INDEX, name),
+            Ddl::DropVectorIndex { name } => self.drop_index(&VECTOR_INDEX, name),
         }
+    }
+
+    fn create_index(&mut self, index: NewIndex) -> Result<()> {
+        if index.table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found(index.of.foreign_table)); }
+        check_table(&index.table.table)?;
+        rtdb_format::derived::IndexDeclaration::validate_name(&index.name)?;
+        if !self.index_is_new(&index)? { return Ok(()); }
+        let (prepare, declaration) = self.index_declaration(index)?;
+        match prepare {
+            Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::side_index_stage::SideIndexStage::new(
+                declaration, lease.owner, lease.expires_at_micros,
+            )),
+            None => self.writes.buffer.declare_index(declaration),
+        }
+    }
+
+    /// Whether `index` is to be declared, or stays as it is. The buffer judges a search index that already exists.
+    fn index_is_new(&self, index: &NewIndex) -> Result<bool> {
+        let exists = self.writes.buffer.index_declaration_by_name(&index.name).is_some();
+        match transaction_sql_step::named_index(exists, index.if_not_exists) {
+            NamedIndex::Keep => Ok(false),
+            NamedIndex::Refuse if index.of.refuses_existing =>
+                Err(Anomaly::from_code(crate::errors::INDEX_ALREADY_EXISTS, format!("Index {} already exists", index.name))),
+            NamedIndex::Refuse | NamedIndex::Declare => Ok(true),
+        }
+    }
+
+    fn index_declaration(&self, index: NewIndex) -> Result<(Option<rtdb_plan::PrepareIndexLease>, rtdb_format::derived::IndexDeclaration)> {
+        let NewIndex { of, table, name, columns, partition, options, prepare, if_not_exists: _ } = index;
+        let kind = rtdb_format::derived::KindId::literal(of.kind);
+        let codec = self.reads.context.side_indexes.spec(&kind)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_KIND, of.unknown))?;
+        let spec = codec.validate(&table.table, &name, &columns, &partition, &options)?;
+        let generation = transaction_sql_step::index_generation(self.writes.tx_key().tx_id.0);
+        Ok((prepare, rtdb_format::derived::IndexDeclaration {
+            table: table.table, name, kind, columns, partition_columns: partition, generation, spec,
+        }))
+    }
+
+    fn drop_index(&mut self, of: &IndexKind, name: String) -> Result<()> {
+        rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
+        let kind = rtdb_format::derived::KindId::literal(of.kind);
+        let existing = self.writes.buffer.index_declaration_by_name(&name).filter(|decl| decl.kind == kind)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")))?;
+        self.writes.buffer.drop_index(existing.table, name)
     }
 
     /// Patches the documents a SQL PATCH's input yields over the valid time it evaluated, as a document patch does.
@@ -394,10 +413,11 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     /// Patches one round of [`patch_rounds`] in one query.
     async fn patch_round(&mut self, table: &TableRef, documents: &ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
         use rtdb_plan::{Binder, Expr, NamedExpr, Relation, RelationNode, Schema};
-        let valid = interval(from.unwrap_or(self.writes.tx_key().system_time), to.unwrap_or(Timestamp::MAX))?;
+        let (from, to) = transaction_sql_step::patch_bounds(from, to, self.writes.tx_key().system_time, Timestamp::MAX);
+        let valid = interval(from, to)?;
         if documents.array().is_empty() { return Ok(()); }
         let memory = &self.reads.context.memory;
-        let _iids = memory.reserve(documents.array().len().checked_mul(std::mem::size_of::<Iid>() + 64).ok_or_else(overflow)?)?;
+        let _iids = memory.reserve(transaction_sql_step::id_bytes(documents.array().len(), std::mem::size_of::<Iid>() + 64).ok_or_else(overflow)?)?;
         let reader = documents.id_reader()?;
         // A patch of a placed table names the locality value of each row it patches, which keys the row (SHARD-v1 §7).
         let rows = self.writes.row_iids(table);
@@ -449,6 +469,25 @@ const PATCH_FIELD_SETS: usize = 256;
 /// a round starts from the row as it was before the patch.
 fn patch_rounds(documents: &Documents, locality: Option<&str>, memory: &Arc<MemoryBudget>) -> Result<Vec<ArrowDocuments>> {
     let rows = documents.rows();
+    let (labels, count) = row_labels(rows, locality);
+    let bytes = rows.iter().try_fold(0usize, |bytes, row| bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow))?;
+    let _merged = if count < rows.len() { Some(memory.reserve(bytes)?) } else { None };
+    let entities = grouped(&labels, count).into_iter().filter_map(|group| merged_document(rows, group)).collect::<Vec<_>>();
+    let (labels, sets) = field_set_labels(&entities);
+    if !transaction_sql_step::field_sets_fit(sets, PATCH_FIELD_SETS) {
+        return Err(Anomaly::from_code(crate::errors::PATCH_FIELD_SETS, format!(
+            "The records of one PATCH name {sets} different sets of fields, and at most {PATCH_FIELD_SETS} are allowed: use several statements")));
+    }
+    if transaction_sql_step::one_round(sets, entities.len(), rows.len()) { return Ok(vec![ArrowDocuments::from_rows(documents, memory)?]); }
+    let _copies = memory.reserve(bytes)?;
+    grouped(&labels, sets).into_iter().map(|round| {
+        let round = round.into_iter().filter_map(|at| entities.get(at)).map(|document| (**document).clone()).collect();
+        ArrowDocuments::from_rows(&Documents::new(round, memory)?, memory)
+    }).collect()
+}
+
+/// For each document the number of its row, counted in the order the rows first come, and how many rows there are.
+fn row_labels(rows: &[StructFields<Value>], locality: Option<&str>) -> (Vec<usize>, usize) {
     let mut keys = BTreeMap::new();
     let mut count = 0;
     let labels = rows.iter().map(|row| {
@@ -456,34 +495,41 @@ fn patch_rounds(documents: &Documents, locality: Option<&str>, memory: &Arc<Memo
         let id = row.get("_id").and_then(|id| id.entity_id().ok());
         let placed = locality.and_then(|column| row.get(column)?.entity_id().ok());
         let label = id.map_or(count, |id| *keys.entry((id, placed)).or_insert(count));
-        if label == count { count += 1; }
+        count = transaction_sql_step::groups_after(label, count);
         label
-    }).collect::<Vec<_>>();
-    let bytes = rows.iter().try_fold(0usize, |bytes, row| bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow))?;
-    let _merged = if count < rows.len() { Some(memory.reserve(bytes)?) } else { None };
-    let entities = grouped(&labels, count).into_iter().filter_map(|group| {
-        let mut documents = group.into_iter().filter_map(|at| rows.get(at));
-        let first = documents.next()?;
-        Some(documents.fold(Cow::Borrowed(first), |mut merged, document| {
-            for (name, value) in document { merged.to_mut().insert(name.clone(), value.clone()); }
-            merged
-        }))
-    }).collect::<Vec<_>>();
+    }).collect();
+    (labels, count)
+}
+
+/// The documents of `rows` at `group` as one, each over the ones before it.
+fn merged_document(rows: &[StructFields<Value>], group: Vec<usize>) -> Option<Cow<'_, StructFields<Value>>> {
+    let mut documents = group.into_iter().filter_map(|at| rows.get(at));
+    let first = documents.next()?;
+    Some(documents.fold(Cow::Borrowed(first), |mut merged, document| {
+        for (name, value) in document { merged.to_mut().insert(name.clone(), value.clone()); }
+        merged
+    }))
+}
+
+/// For each of `entities` the number of its set of fields, and how many different sets there are.
+fn field_set_labels(entities: &[Cow<'_, StructFields<Value>>]) -> (Vec<usize>, usize) {
     let mut sets = BTreeMap::<BTreeSet<&str>, usize>::new();
     let labels = entities.iter().map(|document| {
         let next = sets.len();
         *sets.entry(document.keys().map(String::as_str).collect()).or_insert(next)
-    }).collect::<Vec<_>>();
-    if sets.len() > PATCH_FIELD_SETS {
-        return Err(Anomaly::from_code(crate::errors::PATCH_FIELD_SETS, format!(
-            "The records of one PATCH name {} different sets of fields, and at most {PATCH_FIELD_SETS} are allowed: use several statements", sets.len())));
+    }).collect();
+    (labels, sets.len())
+}
+
+/// The types under which a statement is planned for its argument row.
+fn parameter_types(arguments: Option<BoundArgumentRow<'_>>) -> BTreeMap<usize, LogicalType> {
+    match arguments {
+        Some(BoundArgumentRow::Values { types: Some(types), .. } | BoundArgumentRow::Arrow { types, .. }) =>
+            types.iter().map(rtdb_columnar::execution_type).enumerate().collect(),
+        Some(BoundArgumentRow::Values { values, .. }) =>
+            values.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(),
+        None => BTreeMap::new(),
     }
-    if sets.len() < 2 && entities.len() == rows.len() { return Ok(vec![ArrowDocuments::from_rows(documents, memory)?]); }
-    let _copies = memory.reserve(bytes)?;
-    grouped(&labels, sets.len()).into_iter().map(|round| {
-        let round = round.into_iter().filter_map(|at| entities.get(at)).map(|document| (**document).clone()).collect();
-        ArrowDocuments::from_rows(&Documents::new(round, memory)?, memory)
-    }).collect()
 }
 
 /// The fields that `record` names under `arguments`.
@@ -506,27 +552,18 @@ fn named_fields<'a>(record: &'a RecordFields, arguments: Option<BoundArgumentRow
 /// record does not name the field, or `stored`, it names it as null.
 const RECORD_NULLS: &str = "rtdb.record_nulls";
 
-#[derive(Clone, Copy)]
-enum RecordNulls { Absent, Stored, Unstated }
-
-impl RecordNulls {
-    /// A page of one record holds a column only for a field that its record names. In a longer page a null also stands for
-    /// a field that only another record names.
-    fn unmarked(records: usize) -> Self { if records > 1 { Self::Unstated } else { Self::Stored } }
-
-    fn of(page: &RecordBatch) -> Result<Self> {
-        match page.schema_ref().metadata().get(RECORD_NULLS).map(String::as_str) {
-            None => Ok(Self::unmarked(page.num_rows())),
-            Some("absent") => Ok(Self::Absent),
-            Some("stored") => Ok(Self::Stored),
-            Some(other) => Err(Anomaly::from_code(crate::errors::PATCH_NULL, format!(
-                "The argument schema states {RECORD_NULLS} = {other}, and only absent and stored are known"))),
-        }
+fn record_nulls(page: &RecordBatch) -> Result<RecordNulls> {
+    match page.schema_ref().metadata().get(RECORD_NULLS).map(String::as_str) {
+        None => Ok(transaction_sql_step::unmarked_nulls(page.num_rows())),
+        Some("absent") => Ok(RecordNulls::Absent),
+        Some("stored") => Ok(RecordNulls::Stored),
+        Some(other) => Err(Anomaly::from_code(crate::errors::PATCH_NULL, format!(
+            "The argument schema states {RECORD_NULLS} = {other}, and only absent and stored are known"))),
     }
 }
 
 fn argument_fields(page: &RecordBatch, index: usize, row: usize) -> Result<BTreeSet<String>> {
-    let nulls = RecordNulls::of(page)?;
+    let nulls = record_nulls(page)?;
     match page.columns().get(index).and_then(|column| mutation_encoding::mutation_document(column.as_ref(), row)) {
         Some((document, row)) => document_fields(document, row, nulls),
         None => Ok(BTreeSet::new()),
@@ -541,7 +578,7 @@ pub(super) fn named_documents(documents: &ArrowDocuments, memory: &Arc<MemoryBud
         bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow)
     })?)?;
     let rows = rows.rows().iter().enumerate().map(|(at, row)| {
-        let names = document_fields(array, at, RecordNulls::unmarked(array.len()))?;
+        let names = document_fields(array, at, transaction_sql_step::unmarked_nulls(array.len()))?;
         Ok(row.iter().filter(|(name, _)| names.contains(*name)).map(|(name, value)| (name.clone(), value.clone())).collect())
     }).collect::<Result<Vec<_>>>()?;
     Documents::new(rows, memory)
@@ -552,23 +589,17 @@ pub(super) fn named_documents(documents: &ArrowDocuments, memory: &Arc<MemoryBud
 fn document_fields(document: &StructArray, row: usize, nulls: RecordNulls) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
     for (field, column) in document.fields().iter().zip(document.columns()) {
-        match cell_state(field, column.as_ref(), row) {
-            CellState::Undefined => {}
-            CellState::Null => match nulls {
-                RecordNulls::Absent => {}
-                RecordNulls::Stored => { names.insert(field.name().clone()); }
-                RecordNulls::Unstated => return Err(Anomaly::from_code(crate::errors::PATCH_NULL, format!(
-                    "Field {} of a PATCH record is null in a batch of several rows, which does not say whether the record names it: \
-                     leave the column out, send the record in a batch of its own, or state {RECORD_NULLS} in the metadata of an argument schema",
-                    field.name()))),
-            },
-            CellState::Value => { names.insert(field.name().clone()); }
+        match transaction_sql_step::field_named(cell_state(field, column.as_ref(), row), nulls) {
+            Some(true) => { names.insert(field.name().clone()); }
+            Some(false) => {}
+            None => return Err(Anomaly::from_code(crate::errors::PATCH_NULL, format!(
+                "Field {} of a PATCH record is null in a batch of several rows, which does not say whether the record names it: \
+                 leave the column out, send the record in a batch of its own, or state {RECORD_NULLS} in the metadata of an argument schema",
+                field.name()))),
         }
     }
     Ok(names)
 }
-
-enum CellState { Undefined, Null, Value }
 
 fn cell_state(field: &arrow_schema::Field, column: &dyn Array, row: usize) -> CellState {
     if let (Some(union), arrow_schema::DataType::Union(legs, _)) = (column.as_union_opt(), field.data_type()) {
@@ -577,10 +608,10 @@ fn cell_state(field: &arrow_schema::Field, column: &dyn Array, row: usize) -> Ce
             .map_or(CellState::Null, |(_, leg)| cell_state(leg, union.child(tag).as_ref(), union.value_offset(row)));
     }
     if field.data_type() == &arrow_schema::DataType::Null {
-        return if field.is_nullable() { CellState::Null } else { CellState::Undefined };
+        return transaction_sql_step::empty_cell(field.is_nullable());
     }
     // An encoded column holds its nulls in its values.
-    if column.logical_nulls().is_some_and(|nulls| nulls.is_null(row)) { CellState::Null } else { CellState::Value }
+    transaction_sql_step::stored_cell(column.logical_nulls().is_some_and(|nulls| nulls.is_null(row)))
 }
 
 /// One operation on its way through its argument rows.
@@ -641,10 +672,11 @@ async fn execute_prepared(
 
 fn check_argument_count(input: &rtdb_plan::Relation, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
     let count = input.parameter_count();
-    if arguments.is_none() && count != 0 { return Err(Anomaly::from_code(crate::errors::MISSING_SQL_ARGS, "Arguments list was expected but not provided").with_context("param-count", count.into())); }
-    let width = arguments.map_or(0, BoundArgumentRow::width);
-    if width != count { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, format!("Parameter error: {width} provided, {count} expected")).with_context("param-count", count.into()).with_context("arg-count", width.into())); }
-    Ok(())
+    match transaction_sql_step::argument_count(count, arguments.map(BoundArgumentRow::width)) {
+        ArgumentCount::Exact => Ok(()),
+        ArgumentCount::Missing => Err(Anomaly::from_code(crate::errors::MISSING_SQL_ARGS, "Arguments list was expected but not provided").with_context("param-count", count.into())),
+        ArgumentCount::Other(width) => Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, format!("Parameter error: {width} provided, {count} expected")).with_context("param-count", count.into()).with_context("arg-count", width.into())),
+    }
 }
 async fn run_prepared(
     query: PreparedQuery,

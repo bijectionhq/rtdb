@@ -1,5 +1,5 @@
 use rtdb_database::feeds::{ChangePage, Changes};
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use {
     rtdb_budget::memory::MemoryBudget,
@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{AnswerRelease, Authorized, DatabaseTarget, LabelCoverage, Principal, Right, RightSet, WritePath, WriteUse};
 use rtdb_database::serving::AttachmentAccess;
-use rtdb_value::{labels::ReaderScope};
+use rtdb_value::labels::{LabelScope, ReaderScope};
 use rtdb_domain::{names::{CellName, PoolName}};
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
@@ -28,6 +28,8 @@ pub struct Admitted<'a> {
     coordinates: ReadCoordinates,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
 mod authority;
 pub(crate) use authority::DatabaseAdmission;
 
@@ -82,6 +84,19 @@ enum ReadCoordinates {
     Projected(ServingScope),
 }
 
+impl ReadCoordinates {
+    fn of(coverage: &LabelCoverage, reader: &ReaderScope, receipt_namespace: [u8; 32]) -> Self {
+        match coverage {
+            LabelCoverage::All => Self::Main { receipt_namespace },
+            LabelCoverage::Only(labels) => {
+                let LabelScope { read, write } = labels.clone();
+                let read = admission_step::visible_reads(*reader == ReaderScope::PublicOnly, read, BTreeSet::new());
+                Self::Projected(ServingScope { labels: LabelScope { read, write }, receipt_namespace, hold: None })
+            }
+        }
+    }
+}
+
 /// Passive admission gate installed once across gRPC services (Pass N §2, §3.3).
 /// Maps `(principal, right, database)` to an admitted database attachment using live access checks.
 #[derive(Clone)]
@@ -119,16 +134,7 @@ impl ServiceAdmission {
         let authority = authorize_principal(principal, database, right, node.now())?;
         let coverage = principal.labels_on(database.name());
         let receipt_namespace = principal.receipt_namespace().into_bytes();
-        let coordinates = match coverage {
-            LabelCoverage::All => ReadCoordinates::Main { receipt_namespace },
-            LabelCoverage::Only(labels) => {
-                let mut labels = labels.clone();
-                if *authority.reader_scope() == ReaderScope::PublicOnly {
-                    labels.read.clear();
-                }
-                ReadCoordinates::Projected(ServingScope { labels, receipt_namespace, hold: None })
-            }
-        };
+        let coordinates = ReadCoordinates::of(coverage, authority.reader_scope(), receipt_namespace);
         let admitted = Admitted { ports: Ports { database, node, principal, cancellation }, authority, coordinates };
         admitted.check_still_attached()?;
         Ok(admitted)
@@ -166,8 +172,8 @@ impl ServiceAdmission {
         right: Right,
         cancellation: &CancellationToken,
     ) -> Result<Arc<Database>> {
-        self.node.ensure_open()?;
-        if cancellation.is_cancelled() { return Err(interrupted()); }
+        admission_step::lookup_gate(self.node.ensure_open(), cancellation.is_cancelled())
+            .map_err(|refused| refused.unwrap_or_else(interrupted))?;
         let now = self.node.clock().now();
         authorize_database_request(principal, database_name, right, Timestamp(now.as_micros()))?;
         let database = self.node.catalog().database(database_name).map_err(|_| catalog_not_admitted())?;
@@ -185,15 +191,16 @@ pub fn catalog_not_admitted() -> Anomaly {
 pub(crate) fn authorize_database_request(principal: &Principal, name: &str, needed: impl Into<RightSet>, now: Timestamp) -> Result<()> {
     let needed = needed.into();
     let result = if let Some(capability) = principal.capability() {
-        capability.check(WallTime::from_micros(now.0)).and_then(|()| {
-            // A birth-gated right is decided at the exact birth ([`authorize_principal`]).
-            if needed.is_subset_of(capability.held_rights()) { Ok(()) } else { Err(catalog_not_admitted()) }
-        })
+        // A birth-gated right is decided at the exact birth ([`authorize_principal`]).
+        admission_step::request_answer(
+            capability.check(WallTime::from_micros(now.0)), needed.is_subset_of(capability.held_rights()),
+        )
     } else {
-        principal.authorize_scoped(name, needed).map(|_| ())
+        principal.authorize_scoped(name, needed).map(|_| ()).map_err(Some)
     };
-    result.map_err(|error| {
-        if error.code == rtdb_auth::errors::READ_ONLY_GRANT { error } else { catalog_not_admitted() }
+    result.map_err(|refused| {
+        let read_only = refused.as_ref().is_some_and(|refused| refused.code == rtdb_auth::errors::READ_ONLY_GRANT);
+        admission_step::told_refusal(refused, read_only).unwrap_or_else(catalog_not_admitted)
     })
 }
 
@@ -260,9 +267,9 @@ impl Admitted<'_> {
     /// `permit`, advanced to the principal's current capability on this exact attachment.
     fn advanced(&self, permit: &Authorized<DatabaseTarget>) -> Result<Authorized<DatabaseTarget>> {
         let ports = &self.ports;
-        let capability = ports.principal.capability().ok_or_else(catalog_not_admitted)?;
         let attachment = ports.database.serving().placed();
-        let (pool, birth_key) = attachment.capability_scope().ok_or_else(catalog_not_admitted)?;
+        let (capability, (pool, birth_key)) = admission_step::attached_scope(ports.principal.capability(), attachment.capability_scope())
+            .ok_or_else(catalog_not_admitted)?;
         permit.advance(capability, pool, ports.database.database_id(), birth_key, WallTime::from_micros(ports.node.now().0))
     }
 
@@ -309,10 +316,8 @@ impl Admitted<'_> {
                 feed.changes_with_delivery(change, context, self.reader_scope(), cancellation).await?
             }
             ReadCoordinates::Projected(scope) => {
-                cancellation
-                    .run_until_cancelled(ports.principal.revalidate(ports.node.now()))
-                    .await
-                    .ok_or_else(interrupted)??;
+                let current = cancellation.run_until_cancelled(ports.principal.revalidate(ports.node.now())).await;
+                admission_step::uncancelled(current).map_err(|refused| refused.unwrap_or_else(interrupted))?;
                 self.check_still_attached()?;
                 let now = ports.node.now();
                 let ScopedChangePage { page, inflight } = feed.changes_scoped(change, scope, cancellation).await?;

@@ -30,8 +30,12 @@ pub use rtdb_seal::LeaseStopped as LeaseEnded;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod locator;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unit_step;
 
+use crate::digest_step::digest_is;
 use locator::{LOCATOR_BYTES, Located};
+use unit_step as step;
 
 pub const FIXED_BYTES: usize = LOCATOR_BYTES + rtdb_seal::FIXED_HEADER_BYTES;
 const MAX_PAGES: u64 = 1 << PAGE_BITS;
@@ -75,14 +79,14 @@ fn split_locator<'a>(object: &ObjectKey, bytes: &'a [u8]) -> Result<(&'a [u8; LO
     let (locator, frame) = bytes.split_first_chunk::<LOCATOR_BYTES>()
         .ok_or_else(|| corrupt(object, "The unit key locator is truncated"))?;
     let pages = frame_page_count(frame).map_err(|error| corrupt_frame(object, error))?;
-    if u64::from(pages) > MAX_PAGES {
+    if !step::pages_fit(u64::from(pages), MAX_PAGES) {
         return Err(corrupt(object, "A unit's pages exceed its keyring's leaves"));
     }
     Ok((locator, frame))
 }
 
 fn with_locator_length(object: &ObjectKey, frame_length: u64) -> Result<u64> {
-    frame_length.checked_add(LOCATOR_BYTES as u64)
+    step::stored_end(frame_length, LOCATOR_BYTES as u64)
         .ok_or_else(|| corrupt(object, "The stored unit length overflows"))
 }
 
@@ -141,7 +145,7 @@ impl UnitHeader {
     }
 
     pub fn pages_covering(&self, object: &ObjectKey, ranges: &[Range<u64>]) -> Result<BTreeSet<u32>> {
-        if let Some(invalid) = ranges.iter().find(|range| range.start > range.end || range.end > self.plaintext_length()) {
+        if let Some(invalid) = ranges.iter().find(|range| !step::range_within(range.start, range.end, self.plaintext_length())) {
             return Err(self.invalid_range(object, invalid));
         }
         self.frame.pages_covering(ranges).map_err(|error| corrupt_frame(object, error))
@@ -150,7 +154,8 @@ impl UnitHeader {
     /// The range of sealed bytes holding `chunks`, measured from the beginning of the unit.
     pub fn physical(&self, chunks: &Range<usize>) -> Range<u64> {
         let position = self.frame.physical(chunks);
-        position.start + LOCATOR_BYTES as u64..position.end + LOCATOR_BYTES as u64
+        let (start, end) = step::unit_range(position.start, position.end, LOCATOR_BYTES as u64);
+        start..end
     }
 }
 
@@ -193,9 +198,9 @@ impl SealSource for &[u8] {
 
 impl<T: AsRef<[u8]>> SealSource for std::io::Cursor<T> {
     fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
-        let pos = usize::try_from(self.position()).unwrap_or(usize::MAX);
         let slice = self.get_ref().as_ref();
-        Ok(digest(slice.get(pos..).unwrap_or(&[])))
+        let (_, left) = slice.split_at(step::cursor_start(self.position(), slice.len()));
+        Ok(digest(left))
     }
 }
 
@@ -287,7 +292,7 @@ impl FrameKeyProvider<UnitFrameKey> for UnitKeys<'_> {
 }
 
 fn check_layout(object: &ObjectKey, layout: &PageLayout) -> Result<()> {
-    if layout.page_count() as u64 > MAX_PAGES {
+    if !step::pages_fit(layout.page_count() as u64, MAX_PAGES) {
         return Err(Error::Unsent(format!("Unit {object} exceeds its keyring's {MAX_PAGES} pages")));
     }
     Ok(())
@@ -328,10 +333,10 @@ fn seal_to(
 pub fn seal(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, plaintext: &[u8],
 ) -> Result<std::result::Result<Bytes, LeaseStopped>> {
-    if layout.length() != plaintext.len() as u64 {
+    if !step::layout_tiles(layout.length(), plaintext.len() as u64) {
         return Err(Error::Unsent(format!("The page layout of unit {object} does not tile its plaintext")));
     }
-    let mut bytes = Vec::with_capacity(plaintext.len() + LOCATOR_BYTES + 128);
+    let mut bytes = Vec::with_capacity(step::seal_capacity(plaintext.len(), LOCATOR_BYTES, 128));
     Ok(seal_to(keyring, seal, object, layout, &mut &plaintext[..], &mut bytes)?.map(|_| Bytes::from(bytes)))
 }
 
@@ -353,8 +358,8 @@ pub fn seal_stream(
         Ok(keyed) => keyed,
         Err(stopped) => return Ok(Err(stopped)),
     };
-    let plaintext_digest = source.digest.finalize().into();
-    if plaintext_digest != keyed.digest {
+    let plaintext_digest: [u8; 32] = source.digest.finalize().into();
+    if !digest_is(&keyed.digest, &plaintext_digest) {
         return Err(Error::Unsent(format!("The plaintext of unit {object} changed while it was sealed")));
     }
     Ok(Ok(StreamSeal { sealed_digest: sink.digest.finalize().into(), sealed_length: keyed.sealed_length, plaintext_digest }))
@@ -410,7 +415,7 @@ pub fn open(keyring: &impl SealingKeyring, object: &ObjectKey, sealed: &[u8]) ->
 
 pub(crate) fn open_with_header(keyring: Opening<'_>, object: &ObjectKey, header: &UnitHeader, sealed: &[u8]) -> Result<Bytes> {
     let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: header.seal, page0: std::cell::OnceCell::new() };
-    let chunks = sealed.get(LOCATOR_BYTES + header.frame.header_bytes()..)
+    let chunks = step::body_start(LOCATOR_BYTES, header.frame.header_bytes()).and_then(|start| sealed.get(start..))
         .ok_or_else(|| corrupt(object, "The framed ciphertext is truncated"))?;
     let bytes = Frames::open_body(&keys, &binding(object, &encode_locator(header.seal)), &header.frame, chunks)
         .map_err(|error| open_error(object, error))?;
@@ -425,7 +430,11 @@ impl UnitHeader {
     pub(crate) fn transfer(&self, start: usize, target: u64) -> Range<usize> {
         let from = self.physical(&(start..start)).start;
         let mut end = start + 1;
-        while end < self.chunk_count() && self.physical(&(end..end + 1)).end - from <= target { end += 1; }
+        while let Some(next) = step::chunk_after(end, self.chunk_count())
+            && step::chunk_joins(from, self.physical(&(end..next)).end, target)
+        {
+            end = next;
+        }
         start..end
     }
 

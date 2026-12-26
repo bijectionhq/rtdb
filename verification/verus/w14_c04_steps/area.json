@@ -1,0 +1,968 @@
+{
+  "summary": "W14-C04: chart, buffer and boundary rules of the geometry generators, query boxes, undone intervals of a hold, configuration bounds, row deadline copies and append shapes (w14_c04_steps)",
+  "caller_sources": [
+    "rust/crates/geometry/src/generator.rs",
+    "rust/crates/writer/src/pipeline/erasure/hold.rs",
+    "rust/crates/host/src/config/bounded.rs",
+    "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
+    "rust/crates/geometry/src/predicates.rs",
+    "rust/crates/adapter-api/src/typed/append.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::generator_step::zone_valid": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::face_valid": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::face_axis": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::foreign_hemisphere": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::rescales": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::chart_route": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::chartless": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::boundary_kind": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::joined_dimensions": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::own_dimensions": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::union_sides": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::buffer_side": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::holds_side": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::may_share": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::nothing_between": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::generator_step::boundary_vanished": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::hold_step::page_source": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "proof::hold_step::missed": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "proof::hold_step::went_back_over": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "proof::hold_step::follows_marker": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "proof::hold_step::undone": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "proof::bounded_step::environment_bound": "rust/crates/host/src/config/bounded/bounded_step.rs",
+    "proof::bounded_step::text_bound": "rust/crates/host/src/config/bounded/bounded_step.rs",
+    "proof::bounded_step::tag_bound": "rust/crates/host/src/config/bounded/bounded_step.rs",
+    "proof::bounded_step::document_bound": "rust/crates/host/src/config/bounded/bounded_step.rs",
+    "proof::bounded_step::count_tags": "rust/crates/host/src/config/bounded/bounded_step.rs",
+    "proof::bounded_step::tag_directive": "rust/crates/host/src/config/bounded/bounded_step.rs",
+    "proof::bounded_step::longer_prefix": "rust/crates/host/src/config/bounded/bounded_step.rs",
+    "proof::row_deadlines_step::names_nothing": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::all_gone": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::layout_behind": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+    "proof::predicates_step::one_meridian": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::goes_round": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::box_shape": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::band": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::unbounded": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::same_place": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::may_be_cut": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::valid_measure": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::beyond_turns": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::tier_holds": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::draws_points": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::draws_area": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::append_step::permit_digest": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::event_named": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::deadline_address": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::both": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::names_unit": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::intent_compatible": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::counted_within": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::units_fit": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::operation_fits": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::laws::a_chart_that_leads_there_leads_back": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::a_rounded_buffer_holds_the_side_it_was_built_for": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::the_antimeridian_alone_is_no_band": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::a_place_is_its_own_whatever_its_longitude": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::nothing_that_a_restore_undid_is_at_its_ends": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::successive_restores_undo_no_version_twice": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::a_further_byte_never_lowers_the_tags": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::a_later_layout_serves_every_earlier_question": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::an_attach_is_no_other_intent": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::sixteen_zero_bytes_name_no_event": "verification/verus/w14_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w14_c04_generator_zone_valid": {
+      "defect": "Admits UTM zone 61.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    zone != 0 && zone <= 60",
+          "replace": "    zone != 0 && zone <= 61"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "zone_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_face_valid": {
+      "defect": "Refuses the last cube face.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    face <= 5",
+          "replace": "    face < 5"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "face_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_face_axis": {
+      "defect": "Reads the fourth cube face as looking along its axis.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    ((face % 3) as usize, face < 3)",
+          "replace": "    ((face % 3) as usize, face <= 3)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "face_axis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_foreign_hemisphere": {
+      "defect": "Refuses the equator in the southern or northern polar chart.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    north != chart_north && !equator",
+          "replace": "    north != chart_north"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "foreign_hemisphere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_rescales": {
+      "defect": "Rescales the positions of a chart that does not answer in metres.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    projected && metric_end",
+          "replace": "    projected || metric_end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "rescales",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_chart_route": {
+      "defect": "Recasts into a geographic frame by the forward chart.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "        (false, false, true) => Some(false),",
+          "replace": "        (false, false, true) => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "chart_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_chartless": {
+      "defect": "Moves the vertices of a value between two geographic frames.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    } else if both_geographic {\n        Chartless::Reread",
+          "replace": "    } else if both_geographic {\n        Chartless::Reexpress"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "chartless",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_boundary_kind": {
+      "defect": "Takes the boundary of points with lines and drops the points.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    } else if points || (lines && areas) {",
+          "replace": "    } else if lines && areas {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "boundary_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_joined_dimensions": {
+      "defect": "Forgets the areas of a collection when another member has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    (a.0 || b.0, a.1 || b.1, a.2 || b.2)",
+          "replace": "    (a.0 || b.0, a.1 || b.1, a.2 && b.2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "joined_dimensions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_own_dimensions": {
+      "defect": "Gives a value without a position the dimension of its kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    if positions == 0 { (false, false, false) }",
+          "replace": "    if positions == 0 { (point, line, area) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "own_dimensions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_union_sides": {
+      "defect": "Claims the inner side of a union when only one operand holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    (a.0 && b.0, a.1 && b.1)",
+          "replace": "    (a.0 && b.0, a.1 || b.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "union_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_buffer_side": {
+      "defect": "Claims both sides of a buffer whose arcs were rounded.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    held && (!curved || asked)",
+          "replace": "    held && (true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "buffer_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_holds_side": {
+      "defect": "Answers that a rounded value holds the inner side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    (!asks_outer || outer) && (!asks_inner || inner)",
+          "replace": "    (!asks_outer || outer) && (true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "holds_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_may_share": {
+      "defect": "Reads a boundary as the whole set when only one operand is one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    !a_boundary && !b_boundary",
+          "replace": "    !a_boundary || !b_boundary"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "may_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_nothing_between": {
+      "defect": "Measures a separation from an empty operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    a == 0 || b == 0",
+          "replace": "    a == 0 && b == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "nothing_between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_generator_boundary_vanished": {
+      "defect": "Refuses a boundary of which only one piece collapsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "    chains == 0 && collapsed",
+          "replace": "    collapsed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "boundary_vanished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_hold_page_source": {
+      "defect": "Fences a capture whose next restore stands on the older page.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "    } else if older > 0 {\n        PageSource::Older",
+          "replace": "    } else if older > 0 {\n        PageSource::Missing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "page_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_hold_missed": {
+      "defect": "Fences a capture for a root that the collector took below the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "    } else if below_floor {\n        Missed::Collected",
+          "replace": "    } else if below_floor {\n        Missed::Fenced"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_hold_went_back_over": {
+      "defect": "Reads the undone interval from a root that already holds the restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "pub(super) fn went_back_over(same_through: bool, same_root: bool, frontier: u64, at: u64) -> bool {\n    same_through && same_root && frontier < at",
+          "replace": "pub(super) fn went_back_over(same_through: bool, same_root: bool, frontier: u64, at: u64) -> bool {\n    same_through && same_root && frontier <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "went_back_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_hold_follows_marker": {
+      "defect": "Follows a restore whose predecessor the root does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "        (None, None) => true,\n        _ => false,",
+          "replace": "        (None, None) => true,\n        _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "follows_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_hold_undone": {
+      "defect": "Captures the version at the rewind cut, which survived.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "    restored < version && version < at",
+          "replace": "    restored <= version && version < at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "undone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_bounded_environment_bound": {
+      "defect": "Reserves less than the parser of an environment value takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "find": "pub(super) fn environment_bound(length: usize) -> Option<usize> {\n    match length.checked_mul(64) {\n        Some(bytes) => bytes.checked_add(4096),",
+          "replace": "pub(super) fn environment_bound(length: usize) -> Option<usize> {\n    match length.checked_mul(64) {\n        Some(bytes) => bytes.checked_add(4095),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "function": "environment_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_bounded_text_bound": {
+      "defect": "Reserves half of what a scalar takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "find": "    length.checked_mul(32)",
+          "replace": "    length.checked_mul(16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "function": "text_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_bounded_tag_bound": {
+      "defect": "Reserves nothing for the tag itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "find": "pub(super) fn tag_bound(length: usize) -> Option<usize> {\n    match length.checked_mul(32) {\n        Some(bytes) => bytes.checked_add(4096),",
+          "replace": "pub(super) fn tag_bound(length: usize) -> Option<usize> {\n    match length.checked_mul(32) {\n        Some(bytes) => bytes.checked_add(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "function": "tag_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_bounded_document_bound": {
+      "defect": "Reserves less than the parser of a document takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "find": "        Some(bytes) => bytes.checked_add(65536),",
+          "replace": "        Some(bytes) => bytes.checked_add(65535),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "function": "document_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_bounded_count_tags": {
+      "defect": "Counts no tag, so no expansion is reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "find": "    count\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "function": "count_tags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_bounded_tag_directive": {
+      "defect": "Reads any directive that starts with TA as a tag prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "find": "pub(super) fn tag_directive(line: &[u8]) -> bool {\n    line.len() >= 4 && line[0] == 37 && line[1] == 84 && line[2] == 65 && line[3] == 71",
+          "replace": "pub(super) fn tag_directive(line: &[u8]) -> bool {\n    line.len() >= 4 && line[0] == 37 && line[1] == 84 && line[2] == 65 && true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "function": "tag_directive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_bounded_longer_prefix": {
+      "defect": "Keeps a shorter prefix than the longest one declared.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "find": "    if directive && length > longest { length }",
+          "replace": "    if directive && length > longest { longest }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
+          "function": "longer_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_row_deadlines_names_nothing": {
+      "defect": "Drops the entries of pending fires when nothing is armed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "find": "    armed == 0 && pending == 0",
+          "replace": "    armed == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "function": "names_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_row_deadlines_all_gone": {
+      "defect": "Forgets that an earlier copy stayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "find": "    before && cleared",
+          "replace": "    cleared"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "function": "all_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_row_deadlines_layout_behind": {
+      "defect": "Supersedes the conversion of the layout that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "find": "pub(super) fn layout_behind(layout: Option<u64>, asked: u64) -> bool {\n    match layout {\n        None => true,\n        Some(generation) => generation < asked,",
+          "replace": "pub(super) fn layout_behind(layout: Option<u64>, asked: u64) -> bool {\n    match layout {\n        None => true,\n        Some(generation) => generation <= asked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "function": "layout_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_one_meridian": {
+      "defect": "Reads the box from 180 to -180 as a region with width.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "pub(crate) fn one_meridian(equal: bool, from_east_end: bool, to_west_end: bool) -> bool {\n    equal || (from_east_end && to_west_end)",
+          "replace": "pub(crate) fn one_meridian(equal: bool, from_east_end: bool, to_west_end: bool) -> bool {\n    equal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "one_meridian",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_goes_round": {
+      "defect": "Reads a box that only starts at -180 as one around every longitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    from_west_end && to_east_end",
+          "replace": "    from_west_end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "goes_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_box_shape": {
+      "defect": "Writes a box without width as an area.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    } else if narrow {\n        BoxShape::Meridian",
+          "replace": "    } else if narrow {\n        BoxShape::Area"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "box_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_band": {
+      "defect": "Cuts holes at both poles out of the whole world.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "        (false, false) => Band::Everything,",
+          "replace": "        (false, false) => Band::Between,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "band",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_unbounded": {
+      "defect": "Holds every position in a box that its meridians bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    !south && !north && !meridians",
+          "replace": "    !south && !north"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "unbounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_same_place": {
+      "defect": "Measures a distance between longitudes a whole turn apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "pub(crate) fn same_place(equal: bool, one_latitude: bool, polar: bool, whole_turn: bool) -> bool {\n    equal || (one_latitude && (polar || whole_turn))",
+          "replace": "pub(crate) fn same_place(equal: bool, one_latitude: bool, polar: bool, whole_turn: bool) -> bool {\n    equal || (one_latitude && polar)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "same_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_may_be_cut": {
+      "defect": "Reads a line along the antimeridian as a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    geographic && area",
+          "replace": "    geographic"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "may_be_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_valid_measure": {
+      "defect": "Admits a negative radius.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    finite && !negative",
+          "replace": "    finite"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "valid_measure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_beyond_turns": {
+      "defect": "Holds Cartesian coordinates to the range of longitudes.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    geographic && !held",
+          "replace": "    !held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "beyond_turns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_tier_holds": {
+      "defect": "Refuses a request that fills its tier exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    positions <= limit",
+          "replace": "    positions < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "tier_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_draws_points": {
+      "defect": "Draws no segment for a multipoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    point || points",
+          "replace": "    point"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "draws_points",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_draws_area": {
+      "defect": "Reads a multipolygon as no area.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    polygon || polygons",
+          "replace": "    polygon"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "draws_area",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_permit_digest": {
+      "defect": "Admits a permit digest of more than 32 bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    length == 32",
+          "replace": "    length >= 32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "permit_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_event_named": {
+      "defect": "Takes bytes of any other length for an event.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    if bytes.len() != 16 {\n        return false;",
+          "replace": "    if bytes.len() != 16 {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "event_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_deadline_address": {
+      "defect": "Admits a row deadline without a valid purpose.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    length <= limit && valid_role",
+          "replace": "    length <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "deadline_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_both": {
+      "defect": "Takes a value of which one half is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    left && right",
+          "replace": "    left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_names_unit": {
+      "defect": "Refuses an erase that names units of one generation only.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    units > 0 || generation_units > 0",
+          "replace": "    units > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "names_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_intent_compatible": {
+      "defect": "Admits an attach that names no descendant.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    !((must_exist && descendant) || (attach_only && !descendant) || (must_exist && attach_only))",
+          "replace": "    !((must_exist && descendant) || (must_exist && attach_only))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "intent_compatible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_counted_within": {
+      "defect": "Admits an empty name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    count > 0 && count <= limit",
+          "replace": "    count <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "counted_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_units_fit": {
+      "defect": "Refuses a counter that names as many units as a row can.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    units <= limit",
+          "replace": "    units < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "units_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_operation_fits": {
+      "defect": "Refuses an operation that fills its bound exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    bytes <= limit",
+          "replace": "    bytes < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "operation_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

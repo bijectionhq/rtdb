@@ -1,0 +1,144 @@
+//! Pure decisions for spatial predicates: the shape of a query box, its bounding sides, and what a kind draws.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The value that a query box is written as.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum BoxShape {
+    Point,
+    Parallel,
+    Meridian,
+    Area,
+}
+
+/// A box around every longitude, by the poles it reaches.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Band {
+    Between,
+    ToTheNorthPole,
+    ToTheSouthPole,
+    Everything,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn no_width(equal: bool, from_east_end: bool, to_west_end: bool) -> bool {
+    equal || (from_east_end && to_west_end)
+}
+pub(crate) open spec fn turns_round(from_west_end: bool, to_east_end: bool) -> bool { from_west_end && to_east_end }
+pub(crate) open spec fn one_place(equal: bool, one_latitude: bool, polar: bool, whole_turn: bool) -> bool {
+    equal || (one_latitude && (polar || whole_turn))
+}
+}
+
+/// Whether the west and the east side of a box are one meridian. A box from 180 to -180 names it twice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == no_width(equal, from_east_end, to_west_end),
+))]
+pub(crate) fn one_meridian(equal: bool, from_east_end: bool, to_west_end: bool) -> bool {
+    equal || (from_east_end && to_west_end)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == turns_round(from_west_end, to_east_end),
+))]
+pub(crate) fn goes_round(from_west_end: bool, to_east_end: bool) -> bool {
+    from_west_end && to_east_end
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Point <==> (flat && narrow),
+        out is Parallel <==> (flat && !narrow),
+        out is Meridian <==> (!flat && narrow),
+        out is Area <==> (!flat && !narrow),
+))]
+pub(crate) fn box_shape(flat: bool, narrow: bool) -> BoxShape {
+    if flat {
+        if narrow { BoxShape::Point } else { BoxShape::Parallel }
+    } else if narrow {
+        BoxShape::Meridian
+    } else {
+        BoxShape::Area
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Between <==> (southern_side && northern_side),
+        out is ToTheNorthPole <==> (southern_side && !northern_side),
+        out is ToTheSouthPole <==> (!southern_side && northern_side),
+        out is Everything <==> (!southern_side && !northern_side),
+))]
+pub(crate) fn band(southern_side: bool, northern_side: bool) -> Band {
+    match (southern_side, northern_side) {
+        (true, true) => Band::Between,
+        (true, false) => Band::ToTheNorthPole,
+        (false, true) => Band::ToTheSouthPole,
+        (false, false) => Band::Everything,
+    }
+}
+
+/// Whether a box has no side that bounds it, so it holds every position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(south || north || meridians),
+))]
+pub(crate) fn unbounded(south: bool, north: bool, meridians: bool) -> bool {
+    !south && !north && !meridians
+}
+
+/// Whether two positions name one place: every longitude at a pole does, and longitudes a whole turn apart.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == one_place(equal, one_latitude, polar, whole_turn),
+))]
+pub(crate) fn same_place(equal: bool, one_latitude: bool, polar: bool, whole_turn: bool) -> bool {
+    equal || (one_latitude && (polar || whole_turn))
+}
+
+/// Whether an edge along the antimeridian can be a cut and not a side.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (geographic && area),
+))]
+pub(crate) fn may_be_cut(geographic: bool, area: bool) -> bool {
+    geographic && area
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (finite && !negative),
+))]
+pub(crate) fn valid_measure(finite: bool, negative: bool) -> bool {
+    finite && !negative
+}
+
+/// Whether a longitude lies past the turns next to the first. Only a geographic frame has turns.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (geographic && !held),
+))]
+pub(crate) fn beyond_turns(geographic: bool, held: bool) -> bool {
+    geographic && !held
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (positions <= limit),
+))]
+pub(crate) fn tier_holds(positions: usize, limit: usize) -> bool {
+    positions <= limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (point || points),
+))]
+pub(crate) fn draws_points(point: bool, points: bool) -> bool {
+    point || points
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (polygon || polygons),
+))]
+pub(crate) fn draws_area(polygon: bool, polygons: bool) -> bool {
+    polygon || polygons
+}

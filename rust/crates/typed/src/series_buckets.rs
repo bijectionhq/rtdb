@@ -36,6 +36,10 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::mem::{size_of, size_of_val};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bucket_step;
+const _: () = assert!(bucket_step::DECIMAL_DIGITS == MAX_DECIMAL_PRECISION);
+
 /// The most panes one range spans. The fold holds one measure vector per non-empty pane, so this also bounds its
 /// state.
 pub const MAX_SERIES_BUCKETS: usize = crate::series_axis::MAX_PANES;
@@ -118,7 +122,7 @@ impl Panes {
 
     /// Windows of `span` consecutive panes, one starting at each pane that has `span - 1` panes after it.
     pub fn rolling(self, span: usize) -> Result<Self> {
-        if span == 0 || span > self.count().max(1) {
+        if !bucket_step::span_fits(span, self.count()) {
             return Err(incorrect("A rolling series window spans between one pane and every pane of its range"));
         }
         Ok(Self { span, ..self })
@@ -128,7 +132,7 @@ impl Panes {
     pub fn count(&self) -> usize { self.cut.count() }
 
     /// The windows the range holds whole, empty ones included.
-    pub fn windows(&self) -> usize { (self.count() + 1).saturating_sub(self.span) }
+    pub fn windows(&self) -> usize { bucket_step::window_count(self.count(), self.span) }
 
     /// The range the panes cover, or `None` without a pane.
     pub fn range(&self) -> Option<(i64, i64)> {
@@ -160,8 +164,7 @@ impl Number {
             Some(Value::Float64(F64(x))) => Ok(Some(Self::Float(*x))),
             Some(Value::Int64(n)) => Ok(Some(Self::Integer(*n))),
             Some(Value::Decimal { scale, unscaled })
-                if *scale <= MAX_DECIMAL_PRECISION
-                    && unscaled.unsigned_abs() < 10_u128.pow(u32::from(MAX_DECIMAL_PRECISION)) =>
+                if bucket_step::decimal_fits(*scale, unscaled.unsigned_abs()) =>
             {
                 Ok(Some(Self::Decimal { scale: *scale, unscaled: *unscaled }))
             },
@@ -188,6 +191,11 @@ impl Number {
         Direction::ASC_NULLS_LAST.compare_key(&self.order_key(), &other.order_key())
     }
 
+    /// Whether this number takes the place of the extremum `best`, where `beyond` is the side that the extremum is on.
+    fn takes(self, best: Option<Self>, beyond: Ordering) -> bool {
+        bucket_step::takes_extremum(best.map(|best| self.compare(best) == beyond))
+    }
+
     fn order_key(self) -> OrderKey<'static> {
         match self {
             Self::Integer(n) => OrderKey::Int(i128::from(n)),
@@ -211,6 +219,52 @@ impl Number {
 enum SumTerm {
     Linear(LinearSum),
     Decimal(Box<DecimalSum>),
+}
+
+impl SumTerm {
+    fn push(&mut self, number: Number) {
+        match (self, number) {
+            (Self::Linear(sum), Number::Integer(n)) => sum.add_integer(n, 1),
+            (Self::Linear(sum), Number::Float(x)) => sum.add_float(x, 1),
+            (Self::Decimal(dec), Number::Decimal { scale, unscaled }) => dec.add_decimal(unscaled, scale),
+            (Self::Decimal(_), Number::Integer(_) | Number::Float(_)) => {
+                #[allow(clippy::unreachable, reason = "`fold` refuses a field that mixes the two before it pushes a number.")]
+                unreachable!("decimal and binary numbers are rejected before push")
+            },
+            (sum, Number::Decimal { scale, unscaled }) => {
+                let mut dec = Box::new(DecimalSum::default());
+                dec.add_decimal(unscaled, scale);
+                *sum = Self::Decimal(dec);
+            },
+        }
+    }
+
+    /// The sum's value, or its text where the measure is `exact`. An integer or decimal sum outside its domain finishes null
+    /// beside a non-zero `Present`; the caller refuses it as an overflow, as it does for every typed sum.
+    fn finish(self, exact: bool) -> Value {
+        match (self, exact) {
+            (Self::Linear(sum), true) => sum.exact_text().map_or(Value::Null, Value::Utf8),
+            (Self::Decimal(dec), true) => dec.exact_text().map_or(Value::Null, Value::Utf8),
+            (Self::Linear(sum), false) => crate::query::fresh_sum(sum.total()),
+            (Self::Decimal(dec), false) => dec.to_decimal_128()
+                .map_or(Value::Null, |(unscaled, scale)| Value::Decimal { scale, unscaled }),
+        }
+    }
+
+    /// Add the sum of a later part. A part without a decimal is still linear, and holds nothing where another part has one.
+    fn merge(&mut self, later: &Self) {
+        match (self, later) {
+            (Self::Linear(sum), Self::Linear(more)) => sum.merge(more),
+            (Self::Decimal(sum), Self::Decimal(more)) => sum.merge(more),
+            (Self::Decimal(_), Self::Linear(_)) => {},
+            (sum, Self::Decimal(more)) => *sum = Self::Decimal(more.clone()),
+        }
+    }
+}
+
+/// Puts `number` in the place of the extremum `best`, where it lies `beyond` it.
+fn improve(best: &mut Option<Number>, number: Option<Number>, beyond: Ordering) {
+    if let Some(number) = number && number.takes(*best, beyond) { *best = Some(number); }
 }
 
 #[derive(Clone, Debug)]
@@ -239,54 +293,31 @@ impl Term {
         }
     }
 
+    /// Fold one sample, whose field holds `number`. A sample without the field counts for `Count` alone.
     fn push(&mut self, number: Option<Number>) {
-        match (self, number) {
-            (Self::Count(count), _) => *count += 1,
-            (_, None) => {},
-            (Self::Present(count), Some(_)) => *count += 1,
-            (Self::Sum(SumTerm::Linear(sum)), Some(Number::Integer(n))) => sum.add_integer(n, 1),
-            (Self::Sum(SumTerm::Linear(sum)), Some(Number::Float(x))) => sum.add_float(x, 1),
-            (Self::Sum(sum), Some(Number::Decimal { scale, unscaled })) => match sum {
-                SumTerm::Decimal(dec) => dec.add_decimal(unscaled, scale),
-                SumTerm::Linear(_) => {
-                    let mut dec = Box::new(DecimalSum::default());
-                    dec.add_decimal(unscaled, scale);
-                    *sum = SumTerm::Decimal(dec);
-                },
-            },
-            (Self::Sum(SumTerm::Decimal(_)), Some(Number::Integer(_) | Number::Float(_))) => {
-                #[allow(clippy::unreachable, reason = "`fold` refuses a field that mixes the two before it pushes a number.")]
-                unreachable!("decimal and binary numbers are rejected before push")
-            },
-            (Self::Squares(sum), Some(number)) => {
-                let x = number.as_f64();
-                sum.add_float(x * x, 1);
-            },
-            (Self::Min(best), Some(number)) => {
-                if best.is_none_or(|best| number.compare(best) == Ordering::Less) { *best = Some(number); }
-            },
-            (Self::Max(best), Some(number)) => {
-                if best.is_none_or(|best| number.compare(best) == Ordering::Greater) { *best = Some(number); }
-            },
-            (Self::First(first), Some(number)) => { first.get_or_insert(number); },
-            (Self::Last(last), Some(number)) => *last = Some(number),
+        match number {
+            Some(number) => self.push_number(number),
+            None => if let Self::Count(count) = self { *count += 1; },
+        }
+    }
+
+    fn push_number(&mut self, number: Number) {
+        match self {
+            Self::Count(count) | Self::Present(count) => *count += 1,
+            Self::Sum(sum) => sum.push(number),
+            Self::Squares(sum) => { let x = number.as_f64(); sum.add_float(x * x, 1); },
+            Self::Min(best) => improve(best, Some(number), Ordering::Less),
+            Self::Max(best) => improve(best, Some(number), Ordering::Greater),
+            Self::First(first) => { first.get_or_insert(number); },
+            Self::Last(last) => *last = Some(number),
         }
     }
 
     fn finish(self, measure: &SeriesMeasure) -> Value {
         match self {
-            Self::Sum(SumTerm::Linear(sum)) | Self::Squares(sum) if measure.is_exact() => {
-                sum.exact_text().map_or(Value::Null, Value::Utf8)
-            },
-            Self::Sum(SumTerm::Decimal(dec)) if measure.is_exact() => {
-                dec.exact_text().map_or(Value::Null, Value::Utf8)
-            },
             Self::Count(count) | Self::Present(count) => i64::try_from(count).map_or(Value::Null, Value::Int64),
-            // An integer or decimal sum outside its domain finishes null beside a non-zero `Present`;
-            // the caller refuses it as an overflow, as it does for every typed sum.
-            Self::Sum(SumTerm::Linear(sum)) | Self::Squares(sum) => crate::query::fresh_sum(sum.total()),
-            Self::Sum(SumTerm::Decimal(dec)) => dec.to_decimal_128()
-                .map_or(Value::Null, |(unscaled, scale)| Value::Decimal { scale, unscaled }),
+            Self::Sum(sum) => sum.finish(measure.is_exact()),
+            Self::Squares(sum) => SumTerm::Linear(sum).finish(measure.is_exact()),
             Self::Min(number) | Self::Max(number) | Self::First(number) | Self::Last(number) =>
                 number.map_or(Value::Null, Number::value),
         }
@@ -296,20 +327,12 @@ impl Term {
     fn merge(&mut self, later: &Self) {
         match (self, later) {
             (Self::Count(count), Self::Count(more)) | (Self::Present(count), Self::Present(more)) => *count += more,
-            (Self::Sum(SumTerm::Linear(sum)), Self::Sum(SumTerm::Linear(more))) | (Self::Squares(sum), Self::Squares(more)) => sum.merge(more),
-            (Self::Sum(SumTerm::Decimal(sum)), Self::Sum(SumTerm::Decimal(more))) => sum.merge(more),
-            (Self::Sum(sum @ SumTerm::Linear(_)), Self::Sum(SumTerm::Decimal(more))) => *sum = SumTerm::Decimal(more.clone()),
-            (Self::Sum(SumTerm::Decimal(_)), Self::Sum(SumTerm::Linear(_))) => {},
-            (Self::Min(best), Self::Min(Some(number))) => {
-                if best.is_none_or(|best| number.compare(best) == Ordering::Less) { *best = Some(*number); }
-            },
-            (Self::Max(best), Self::Max(Some(number))) => {
-                if best.is_none_or(|best| number.compare(best) == Ordering::Greater) { *best = Some(*number); }
-            },
-            (Self::First(first), Self::First(Some(number))) => { first.get_or_insert(*number); },
-            (Self::Last(last), Self::Last(Some(number))) => *last = Some(*number),
-            (Self::Min(_), Self::Min(None)) | (Self::Max(_), Self::Max(None)) | (Self::First(_), Self::First(None))
-            | (Self::Last(_), Self::Last(None)) => {},
+            (Self::Sum(sum), Self::Sum(more)) => sum.merge(more),
+            (Self::Squares(sum), Self::Squares(more)) => sum.merge(more),
+            (Self::Min(best), Self::Min(number)) => improve(best, *number, Ordering::Less),
+            (Self::Max(best), Self::Max(number)) => improve(best, *number, Ordering::Greater),
+            (Self::First(first), Self::First(number)) => *first = first.or(*number),
+            (Self::Last(last), Self::Last(number)) => *last = number.or(*last),
             #[allow(clippy::unreachable, reason = "Every pane of one fold starts from the same measures.")]
             _ => unreachable!("two parts of one window hold the same measures in the same order"),
         }
@@ -327,8 +350,9 @@ impl Term {
     /// Heap bytes that pushing `number` allocates.
     fn growth(&self, number: Option<Number>) -> usize {
         match (self, number) {
-            (Self::Sum(SumTerm::Linear(_)), Some(Number::Float(_))) | (Self::Squares(_), Some(_)) if self.held() == 0 => size_of::<ExactSum>(),
-            (Self::Sum(SumTerm::Linear(_)), Some(Number::Decimal { .. })) if self.held() == 0 => size_of::<DecimalSum>(),
+            (Self::Sum(SumTerm::Linear(_)), Some(Number::Float(_))) | (Self::Squares(_), Some(_)) =>
+                bucket_step::first_bytes(self.held(), size_of::<ExactSum>()),
+            (Self::Sum(SumTerm::Linear(_)), Some(Number::Decimal { .. })) => bucket_step::first_bytes(self.held(), size_of::<DecimalSum>()),
             _ => 0,
         }
     }
@@ -348,7 +372,7 @@ fn copied(state: &[Term], memory: &mut impl Admission) -> Result<State> {
 
 /// Merge the `later` part of a window into its `earlier` part.
 fn absorb(earlier: &mut [Term], later: &[Term], memory: &mut impl Admission) -> Result<()> {
-    let growth = earlier.iter().zip(later).filter(|(earlier, _)| earlier.held() == 0).map(|(_, later)| later.held()).sum::<usize>();
+    let growth = earlier.iter().zip(later).map(|(earlier, later)| bucket_step::first_bytes(earlier.held(), later.held())).sum::<usize>();
     memory.charge(growth as u64)?;
     for (earlier, later) in earlier.iter_mut().zip(later) {
         earlier.merge(later);
@@ -402,28 +426,15 @@ impl<'a> BucketFold<'a> {
         &mut self, at: i64, number: impl Fn(&str) -> Result<Option<Number>>, memory: &mut impl Admission,
     ) -> Result<()> {
         let index = self.panes.pane(at).ok_or_else(|| incorrect("A series sample lies outside its window"))?;
-        if self.latest.is_some_and(|latest| at <= latest) {
+        if !bucket_step::follows(self.latest, at) {
             return Err(incorrect("A series bucket fold takes each instant once, ascending"));
         }
         let numbers = self.measures.iter()
             .map(|measure| measure.field().map_or(Ok(None), &number))
             .collect::<Result<Vec<_>>>()?;
-        for (seen, number) in self.seen_decimal.iter().zip(&numbers) {
-            if let (Some(was_decimal), Some(num)) = (*seen, *number)
-                && was_decimal != num.is_decimal()
-            {
-                return Err(incorrect("A series bucket does not mix decimal and binary numbers in one field"));
-            }
-        }
-        if self.folded.last().is_none_or(|pane| pane.index != index) {
-            let empty = self.measures.iter().map(Term::empty);
-            let growth = empty.clone().zip(&numbers).map(|(term, number)| term.growth(*number)).sum::<usize>();
-            memory.charge(PANE_BYTES + (self.measures.len() * size_of::<Term>() + growth) as u64)?;
-            self.folded.push(Pane { index, state: empty.collect() });
-        } else if let Some(Pane { state, .. }) = self.folded.last() {
-            memory.charge(state.iter().zip(&numbers).map(|(term, number)| term.growth(*number)).sum::<usize>() as u64)?;
-        }
-        #[allow(clippy::expect_used, reason = "The branch above pushed the pane if there was none.")]
+        self.require_unmixed(&numbers)?;
+        self.charge_sample(index, &numbers, memory)?;
+        #[allow(clippy::expect_used, reason = "`charge_sample` pushed the pane if there was none.")]
         let pane = self.folded.last_mut().expect("the sample's pane was just ensured");
         for ((term, seen), number) in pane.state.iter_mut().zip(&mut self.seen_decimal).zip(numbers) {
             if let Some(num) = number {
@@ -436,63 +447,127 @@ impl<'a> BucketFold<'a> {
         Ok(())
     }
 
+    /// Refuses a sample that puts decimal and binary numbers in one field.
+    fn require_unmixed(&self, numbers: &[Option<Number>]) -> Result<()> {
+        for (seen, number) in self.seen_decimal.iter().zip(numbers) {
+            if bucket_step::mixes(*seen, number.map(Number::is_decimal)) {
+                return Err(incorrect("A series bucket does not mix decimal and binary numbers in one field"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Charges what the sample's `numbers` add to pane `index`, and begins that pane if they are its first.
+    fn charge_sample(&mut self, index: usize, numbers: &[Option<Number>], memory: &mut impl Admission) -> Result<()> {
+        if bucket_step::opens_pane(self.folded.last().map(|pane| pane.index), index) {
+            let empty = self.measures.iter().map(Term::empty);
+            let growth = empty.clone().zip(numbers).map(|(term, number)| term.growth(*number)).sum::<usize>();
+            memory.charge(bucket_step::pane_charge(PANE_BYTES, self.measures.len(), size_of::<Term>(), growth))?;
+            self.folded.push(Pane { index, state: empty.collect() });
+        } else if let Some(Pane { state, .. }) = self.folded.last() {
+            memory.charge(state.iter().zip(numbers).map(|(term, number)| term.growth(*number)).sum::<usize>() as u64)?;
+        }
+        Ok(())
+    }
+
     /// The samples folded so far: the work the fold did, whatever the number of windows.
     pub fn samples(&self) -> u64 { self.samples }
 
     /// The non-empty windows, ascending by start. The fold's own state is released; the answer stays charged.
     pub fn finish(self, memory: &mut impl Admission) -> Result<Vec<Bucket>> {
+        if self.panes.span == 1 { self.finish_tumbling(memory) } else { self.finish_rolling(memory) }
+    }
+
+    /// The windows of one pane each.
+    fn finish_tumbling(self, memory: &mut impl Admission) -> Result<Vec<Bucket>> {
         let Self { panes, measures, folded, .. } = self;
         let mut answer = Vec::new();
-        if panes.span == 1 {
-            for Pane { index, state } in folded {
-                push_answer(&mut answer, panes.edge(index), state, measures, memory)?;
-                memory.release(PANE_BYTES);
-            }
-            return Ok(answer);
+        for Pane { index, state } in folded {
+            push_answer(&mut answer, panes.edge(index), state, measures, memory)?;
+            memory.release(PANE_BYTES);
         }
+        Ok(answer)
+    }
 
-        // A queue of two stacks. `older` holds, oldest pane last, each pane merged with every later pane of the stack;
-        // `newer` is the merge of the panes that entered since. A window is the oldest entry merged with `newer`, so
-        // each pane is merged a bounded number of times whatever the span, and none is ever taken back out of a sum.
-        let scratch = 2 * folded.len() as u64 * PANE_BYTES;
+    /// The windows of several panes each.
+    fn finish_rolling(self, memory: &mut impl Admission) -> Result<Vec<Bucket>> {
+        let Self { panes, measures, folded, .. } = self;
+        let mut answer = Vec::new();
+        let scratch = bucket_step::stacks_charge(folded.len(), PANE_BYTES);
         memory.charge(scratch)?;
-        let mut older: Vec<Pane> = Vec::with_capacity(folded.len());
-        let mut entered: Vec<Pane> = Vec::with_capacity(folded.len());
-        let mut newer: Option<State> = None;
+        let mut window = Rolling { older: Vec::with_capacity(folded.len()), entered: Vec::with_capacity(folded.len()), newer: None };
         let mut waiting = folded.into_iter().peekable();
         for start in 0..panes.windows() {
-            while let Some(pane) = waiting.next_if(|pane| pane.index < start + panes.span) {
-                match &mut newer {
-                    Some(newer) => absorb(newer, &pane.state, memory)?,
-                    None => newer = Some(copied(&pane.state, memory)?),
-                }
-                entered.push(pane);
+            while let Some(pane) = waiting.next_if(|pane| bucket_step::enters(pane.index, start, panes.span)) {
+                window.enter(pane, memory)?;
             }
-            while older.last().or(entered.first()).is_some_and(|oldest| oldest.index < start) {
-                if older.is_empty() {
-                    for mut pane in entered.drain(..).rev() {
-                        if let Some(next) = older.last() { absorb(&mut pane.state, &next.state, memory)?; }
-                        older.push(pane);
-                    }
-                    if let Some(merged) = newer.take() { memory.release(state_bytes(&merged)); }
-                }
-                if let Some(left) = older.pop() { memory.release(PANE_BYTES + state_bytes(&left.state)); }
+            window.leave(start, memory)?;
+            if let Some(state) = window.merged(memory)? {
+                push_answer(&mut answer, panes.edge(start), state, measures, memory)?;
             }
-            let state = match (older.last(), &newer) {
-                (None, None) => continue,
-                (Some(older), None) => copied(&older.state, memory)?,
-                (None, Some(newer)) => copied(newer, memory)?,
-                (Some(older), Some(newer)) => {
-                    let mut state = copied(&older.state, memory)?;
-                    absorb(&mut state, newer, memory)?;
-                    state
-                },
-            };
-            push_answer(&mut answer, panes.edge(start), state, measures, memory)?;
         }
-        let kept = older.iter().chain(&entered).map(|pane| PANE_BYTES + state_bytes(&pane.state)).sum::<u64>();
-        memory.release(scratch + kept + newer.as_deref().map_or(0, state_bytes));
+        memory.release(scratch + window.held());
         Ok(answer)
+    }
+}
+
+/// The non-empty panes of one rolling window, as a queue of two stacks. `older` holds, oldest pane last, each pane merged with
+/// every later pane of the stack; `newer` is the merge of the panes in `entered`, which came since. A window is the oldest entry
+/// merged with `newer`, so each pane is merged a bounded number of times whatever the span, and none is ever taken back out of a
+/// sum.
+struct Rolling {
+    older: Vec<Pane>,
+    entered: Vec<Pane>,
+    newer: Option<State>,
+}
+
+impl Rolling {
+    fn enter(&mut self, pane: Pane, memory: &mut impl Admission) -> Result<()> {
+        match &mut self.newer {
+            Some(newer) => absorb(newer, &pane.state, memory)?,
+            None => self.newer = Some(copied(&pane.state, memory)?),
+        }
+        self.entered.push(pane);
+        Ok(())
+    }
+
+    /// Drops the panes before the window that starts at `start`.
+    fn leave(&mut self, start: usize, memory: &mut impl Admission) -> Result<()> {
+        while bucket_step::left_behind(self.older.last().or(self.entered.first()).map(|oldest| oldest.index), start) {
+            if self.older.is_empty() { self.turn(memory)?; }
+            if let Some(left) = self.older.pop() { memory.release(PANE_BYTES + state_bytes(&left.state)); }
+        }
+        Ok(())
+    }
+
+    /// Moves the panes that entered to the empty stack of the older ones.
+    fn turn(&mut self, memory: &mut impl Admission) -> Result<()> {
+        for mut pane in self.entered.drain(..).rev() {
+            if let Some(next) = self.older.last() { absorb(&mut pane.state, &next.state, memory)?; }
+            self.older.push(pane);
+        }
+        if let Some(merged) = self.newer.take() { memory.release(state_bytes(&merged)); }
+        Ok(())
+    }
+
+    /// The state of the whole window, or `None` where it holds no sample.
+    fn merged(&self, memory: &mut impl Admission) -> Result<Option<State>> {
+        match (self.older.last(), &self.newer) {
+            (None, None) => Ok(None),
+            (Some(older), None) => copied(&older.state, memory).map(Some),
+            (None, Some(newer)) => copied(newer, memory).map(Some),
+            (Some(older), Some(newer)) => {
+                let mut state = copied(&older.state, memory)?;
+                absorb(&mut state, newer, memory)?;
+                Ok(Some(state))
+            },
+        }
+    }
+
+    /// The bytes still charged for the panes and their states.
+    fn held(&self) -> u64 {
+        let panes = self.older.iter().chain(&self.entered).map(|pane| PANE_BYTES + state_bytes(&pane.state)).sum::<u64>();
+        panes + self.newer.as_deref().map_or(0, state_bytes)
     }
 }
 
@@ -504,12 +579,12 @@ fn push_answer(
 ) -> Result<()> {
     // An exact sum's text is charged at its bound before it is built, and the excess is returned.
     let texts = measures.iter().filter(|measure| measure.is_exact()).count() * EXACT_TEXT_BYTES;
-    memory.charge((size_of::<Bucket>() + state.len() * size_of::<Value>() + texts) as u64)?;
+    memory.charge(bucket_step::answer_charge(size_of::<Bucket>(), state.len(), size_of::<Value>(), texts))?;
     let held = state_bytes(&state);
     let measures: Vec<Value> = state.into_iter().zip(measures).map(|(term, measure)| term.finish(measure)).collect();
     let written = measures.iter().map(|value| if let Value::Utf8(text) = value { text.len() } else { 0 }).sum::<usize>();
     answer.push(Bucket { start, measures });
-    memory.release(held + (texts - written) as u64);
+    memory.release(bucket_step::answer_release(held, texts, written));
     Ok(())
 }
 

@@ -1,4 +1,4 @@
-use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, net::SocketAddr, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, net::SocketAddr, sync::Arc, time::Duration};
 
 use futures::{StreamExt, channel::mpsc, stream::FuturesUnordered};
 use rtdb_identity::{NodeIdentity, Standing};
@@ -16,6 +16,11 @@ use crate::seat::SeatKind;
 
 use super::{NodePresence, asked_passes::{AskedPasses, Begun, PASS_ANSWERED_WITHIN, due_kind}, key_watch::QUESTIONS_AT_ONCE, pass_step::{Fires, Left, fires, left_when}, residency::{InUse, NodeServing, WakeKind, not_held}};
 
+#[path = "mover_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mover_step;
+use mover_step as step;
+
 pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 /// How long a move waits for one target while another can still be asked.
 const TARGET_WITHIN: Duration = Duration::from_secs(10);
@@ -31,7 +36,7 @@ const FOLLOWER_DIAL_WITHIN: Duration = Duration::from_secs(2);
 const FOLLOWER_TRIES: usize = 2;
 
 fn follower_candidates(width: usize, ticket: u64) -> (usize, u64) {
-    if width == 1 { (FOLLOWER_TRIES, 0) } else { (width, ticket) }
+    step::follower_window(width, ticket, FOLLOWER_TRIES)
 }
 
 #[test]
@@ -83,7 +88,7 @@ impl Mover {
             followers: Dialer::new(network.clone(), identity.clone(), FOLLOWER_DIAL_WITHIN, Arc::clone(&wall))?,
             dialer: Dialer::new(network, identity, TAKEOVER_WITHIN, Arc::clone(&wall))?,
             wall,
-            pace: Duration::from_secs(1) / drain_per_second.max(1),
+            pace: Duration::from_secs(1) / step::drain_rate(drain_per_second),
         })
     }
 
@@ -261,22 +266,30 @@ impl Mover {
                 Begun::Failed(error) => return Err(error),
                 Begun::Pass(_pass) => self.residency.maintain_held(hold, work).await?,
             },
-            (Verdict::Redirect { to: Some(NodeRef { node, .. }) }, None) => {
-                let Some(candidate) = self.remote_peer(db, budget).await?
-                    .filter(|candidate| candidate.node().as_str() == node.as_str())
-                else { return Ok(FireOutcome::Rerouted) };
-                let request = Request::Maintain { db, work: work.clone() };
-                match self.dialer.request_writer_peer(&candidate, &request, budget).await? {
-                    Answer::Maintenance { progress } => progress,
-                    Answer::Refused(error) => return Err(error),
-                    _ => return Err(not_held()),
-                }
+            (Verdict::Redirect { to: Some(writer) }, None) => {
+                let Some(progress) = self.maintain_at(db, &writer, work, budget).await? else { return Ok(FireOutcome::Rerouted) };
+                progress
             }
             _ => return Ok(FireOutcome::Rerouted),
         };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        let delay = u32::try_from(self.residency.maintenance_retry().as_millis()).unwrap_or(u32::MAX);
+        let delay = step::retry_millis(self.residency.maintenance_retry().as_millis());
         Ok(maintenance_fire_outcome(work, progress, now, delay))
+    }
+
+    /// Asks the redirected writer for the maintenance. `None` where the registers name another writer by now.
+    async fn maintain_at(
+        &self, db: Db, NodeRef { node, .. }: &NodeRef, work: &rtdb_cell_due::due_runner::MaintenanceWork, budget: &DispatchBudget,
+    ) -> Result<Option<MaintenanceProgress>> {
+        let Some(candidate) = self.remote_peer(db, budget).await?
+            .filter(|candidate| candidate.node().as_str() == node.as_str())
+        else { return Ok(None) };
+        let request = Request::Maintain { db, work: work.clone() };
+        match self.dialer.request_writer_peer(&candidate, &request, budget).await? {
+            Answer::Maintenance { progress } => Ok(Some(progress)),
+            Answer::Refused(error) => Err(error),
+            _ => Err(not_held()),
+        }
     }
 
     pub(crate) async fn scope_job_at_home(
@@ -433,7 +446,7 @@ impl Mover {
         let mut refused = None;
         for (at, candidate) in candidates.iter().enumerate() {
             if budget.expired() { break; }
-            let last = at + 1 == candidates.len();
+            let last = step::last_candidate(at, candidates.len());
             let turn = if last { budget.clone() } else { budget.capped(TARGET_WITHIN) };
             let error = match self.dialer.request_writer_peer(candidate, &request, &turn).await {
                 Ok(Answer::Verdict(Verdict::Accept { .. })) => return Ok(HandedOver::Taken),
@@ -497,7 +510,7 @@ impl Mover {
             loop {
                 tokio::select! {
                     Some(()) = running.next(), if !running.is_empty() => {}
-                    next = again.next(), if running.len() < QUESTIONS_AT_ONCE => match next {
+                    next = again.next(), if step::has_room(running.len(), QUESTIONS_AT_ONCE) => match next {
                         Some((db_id, refused)) => running.push(self.move_stayed(db_id, refused)),
                         None => break,
                     },
@@ -522,13 +535,12 @@ impl Mover {
     }
 
     fn left_behind(&self, db_id: DatabaseId, error: &Anomaly) {
-        if error.is(&Kind::Conflict(ConflictKind::Quarantined)) {
-            tracing::error!(%db_id, "A drain found this database quarantined; no node serves it until its quarantine is cleared");
-        } else if self.residency.seats().held(Db(db_id.uuid())).is_some() {
-            tracing::error!(%db_id, code = %error.code.name,
-                "A drain could not move this database; this node serves it until it stops, and then the next request moves it");
-        } else {
-            tracing::warn!(%db_id, code = %error.code.name, "No node confirmed before the drain ended that it took a database which this node fenced to move it; if none did, the first request after this node has left wakes it");
+        let quarantined = error.is(&Kind::Conflict(ConflictKind::Quarantined));
+        match step::left_why(quarantined, self.residency.seats().held(Db(db_id.uuid())).is_some()) {
+            0 => tracing::error!(%db_id, "A drain found this database quarantined; no node serves it until its quarantine is cleared"),
+            1 => tracing::error!(%db_id, code = %error.code.name,
+                "A drain could not move this database; this node serves it until it stops, and then the next request moves it"),
+            _ => tracing::warn!(%db_id, code = %error.code.name, "No node confirmed before the drain ended that it took a database which this node fenced to move it; if none did, the first request after this node has left wakes it"),
         }
     }
 
@@ -586,7 +598,7 @@ async fn in_groups<T, R, F: Future<Output = Option<R>>>(
         running.push(async move {
             let (mut waiting, mut started, mut given) = (group.into_iter(), FuturesUnordered::new(), Vec::new());
             loop {
-                while started.len() < at_once && let Some(item) = waiting.next() { started.push(act(item)); }
+                while step::has_room(started.len(), at_once) && let Some(item) = waiting.next() { started.push(act(item)); }
                 match started.next().await {
                     Some(one) => given.extend(one),
                     None => return given,
@@ -647,7 +659,10 @@ impl From<Left> for MaintenanceProgress {
 
 /// The databases with the most bytes to flush move first.
 fn largest_first(held: &mut [(DatabaseId, u64)]) {
-    held.sort_unstable_by_key(|&(id, bytes)| (Reverse(bytes), id));
+    let before = |left: &(DatabaseId, u64), right: &(DatabaseId, u64)| {
+        step::moves_before(left.1, u128::from_be_bytes(left.0.0), right.1, u128::from_be_bytes(right.0.0))
+    };
+    held.sort_unstable_by(|left, right| before(right, left).cmp(&before(left, right)));
 }
 
 /// Follows the certificate standing that gates residency admission.

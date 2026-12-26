@@ -1,0 +1,323 @@
+//! What a JSON log template admits, and which form each of its fields takes.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Where the text of a template comes from.
+#[derive(Clone, Copy)]
+pub(crate) enum Source {
+    Bundled,
+    /// An `rtdb:` name that no bundled template has.
+    Unknown,
+    File,
+    Refused,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum EpochUnit {
+    Nanos,
+    Millis,
+    Secs,
+    MillisNanos,
+    SecsNanos,
+}
+
+/// How an epoch is written: its whole units, those with their fraction, or the nanoseconds past the last whole one.
+#[derive(Clone, Copy)]
+pub(crate) enum EpochForm {
+    Whole,
+    Fraction,
+    Rest,
+}
+
+/// How an offset from UTC is written.
+#[derive(Clone, Copy)]
+pub(crate) enum ZoneForm {
+    Utc,
+    Hours,
+    Colon,
+    Compact,
+}
+
+/// What the digits of a fixed offset name.
+#[derive(Clone, Copy)]
+pub(crate) enum OffsetShape {
+    Hours,
+    HoursMinutes,
+    Refused,
+}
+
+/// What a character inside quotes does.
+#[derive(Clone, Copy)]
+pub(crate) enum Quoted {
+    /// It stands for itself.
+    Literal,
+    /// The first of two quotes, which together stand for one.
+    Doubled,
+    End,
+}
+
+/// What a character of a `PatternLayout` pattern does.
+#[derive(Clone, Copy)]
+pub(crate) enum PatternChar {
+    Close,
+    Literal,
+    /// The first of two `%`, which together stand for one.
+    Percent,
+    Converter,
+}
+
+/// What a character of a whole-value expression does.
+#[derive(Clone, Copy)]
+pub(crate) enum RegexChar {
+    Escape,
+    Refused,
+    Literal,
+}
+
+/// How one field of a timestamp format is written.
+#[derive(Clone, Copy)]
+pub(crate) enum DateForm {
+    CenturyYear,
+    Year,
+    ShortMonth,
+    LongMonth,
+    Month,
+    ShortDay,
+    LongDay,
+    Day,
+    Hour,
+    HalfDayHour,
+    HalfDay,
+    Minute,
+    Second,
+    Fraction,
+    Offset,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn seconds_east(east: bool, hours: i32, minutes: i32) -> int {
+    let seconds = hours * 3600 + minutes * 60;
+    if east { seconds } else { -seconds }
+}
+
+pub(crate) open spec fn distance(offset: i32) -> int { if offset < 0 { -offset } else { offset as int } }
+
+pub(crate) open spec fn most_letters(letter: char) -> int {
+    if letter == 'S' { 9 }
+    else if letter == 'Z' || letter == 'X' || letter == 'x' { 3 }
+    else if letter == 'y' || letter == 'u' || letter == 'd' || letter == 'H' || letter == 'h' || letter == 'm'
+        || letter == 's' || letter == 'a' || letter == 'M' || letter == 'E' { 4 }
+    else { -1 }
+}
+
+/// The characters that mean more than themselves in a regular expression, without the escape.
+pub(crate) open spec fn special(character: char) -> bool {
+    character == '.' || character == '*' || character == '+' || character == '?' || character == '('
+        || character == ')' || character == '[' || character == ']' || character == '{' || character == '}'
+        || character == '|' || character == '^' || character == '$'
+}
+}
+
+/// The seconds east of UTC of a fixed offset. None lies beyond the hours that `java.time` admits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 <= hours && hours <= 18 && 0 <= minutes && minutes < 60,
+    out matches Some(seconds) ==> seconds == seconds_east(east, hours, minutes),
+))]
+pub(crate) fn offset_seconds(east: bool, hours: i32, minutes: i32) -> Option<i32> {
+    if hours < 0 || hours > 18 || minutes < 0 || minutes >= 60 { return None; }
+    let seconds = hours * 3600 + minutes * 60;
+    Some(if east { seconds } else { -seconds })
+}
+
+/// Whether an offset lies west of UTC, and its whole hours and minutes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> offset < 0,
+    out.1 == distance(offset) / 3600,
+    out.2 == distance(offset) % 3600 / 60,
+    out.2 < 60,
+))]
+pub(crate) fn offset_clock(offset: i32) -> (bool, u32, u32) {
+    let seconds = if offset < 0 { (0 - offset as i64) as u32 } else { offset as u32 };
+    (offset < 0, seconds / 3600, seconds % 3600 / 60)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Utc <==> letter == 'X' && offset == 0,
+    out is Hours <==> !(out is Utc) && (letter == 'X' || letter == 'x') && count == 1 && minutes == 0,
+    out is Colon <==> !(out is Utc) && (letter == 'X' || letter == 'x') && count == 3,
+))]
+pub(crate) fn zone_form(letter: char, count: usize, offset: i32, minutes: u32) -> ZoneForm {
+    if letter == 'X' && offset == 0 {
+        ZoneForm::Utc
+    } else if letter != 'X' && letter != 'x' {
+        ZoneForm::Compact
+    } else if count == 1 && minutes == 0 {
+        ZoneForm::Hours
+    } else if count == 3 {
+        ZoneForm::Colon
+    } else {
+        ZoneForm::Compact
+    }
+}
+
+/// Whether a timestamp format may repeat `letter` so many times.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count <= most_letters(letter)))]
+pub(crate) fn field_supported(letter: char, count: usize) -> bool {
+    match letter {
+        'y' | 'u' | 'd' | 'H' | 'h' | 'm' | 's' | 'a' | 'M' | 'E' => count <= 4,
+        'S' => count <= 9,
+        'Z' | 'X' | 'x' => count <= 3,
+        _ => false,
+    }
+}
+
+/// How a field is written. None is written for a letter that no format holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    most_letters(letter) >= 0 <==> out is Some,
+    letter == 'y' || letter == 'u' ==> out == Some(if count == 2 { DateForm::CenturyYear } else { DateForm::Year }),
+    letter == 'M' ==> out == Some(if count == 3 { DateForm::ShortMonth }
+        else if count == 4 { DateForm::LongMonth } else { DateForm::Month }),
+    letter == 'E' ==> out == Some(if count == 4 { DateForm::LongDay } else { DateForm::ShortDay }),
+    letter == 'd' ==> out == Some(DateForm::Day),
+    letter == 'H' ==> out == Some(DateForm::Hour),
+    letter == 'h' ==> out == Some(DateForm::HalfDayHour),
+    letter == 'a' ==> out == Some(DateForm::HalfDay),
+    letter == 'm' ==> out == Some(DateForm::Minute),
+    letter == 's' ==> out == Some(DateForm::Second),
+    letter == 'S' ==> out == Some(DateForm::Fraction),
+    letter == 'Z' || letter == 'X' || letter == 'x' ==> out == Some(DateForm::Offset),
+))]
+pub(crate) fn date_form(letter: char, count: usize) -> Option<DateForm> {
+    match letter {
+        'y' | 'u' => Some(if count == 2 { DateForm::CenturyYear } else { DateForm::Year }),
+        'M' => Some(if count == 3 { DateForm::ShortMonth } else if count == 4 { DateForm::LongMonth } else { DateForm::Month }),
+        'E' => Some(if count == 4 { DateForm::LongDay } else { DateForm::ShortDay }),
+        'd' => Some(DateForm::Day),
+        'H' => Some(DateForm::Hour),
+        'h' => Some(DateForm::HalfDayHour),
+        'a' => Some(DateForm::HalfDay),
+        'm' => Some(DateForm::Minute),
+        's' => Some(DateForm::Second),
+        'S' => Some(DateForm::Fraction),
+        'Z' | 'X' | 'x' => Some(DateForm::Offset),
+        _ => None,
+    }
+}
+
+/// The syslog severity of a level, as log4j's `Severity.getSeverity` has it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    error ==> out == 3,
+    !error && warn ==> out == 4,
+    !error && !warn && info ==> out == 6,
+    !error && !warn && !info ==> out == 7,
+))]
+pub(crate) fn severity_code(error: bool, warn: bool, info: bool) -> u8 {
+    if error { 3 } else if warn { 4 } else if info { 6 } else { 7 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Bundled <==> bundled,
+    out is Unknown <==> !bundled && own_scheme,
+    out is File <==> !bundled && !own_scheme && file_scheme,
+))]
+pub(crate) fn template_source(bundled: bool, own_scheme: bool, file_scheme: bool) -> Source {
+    if bundled { Source::Bundled }
+    else if own_scheme { Source::Unknown }
+    else if file_scheme { Source::File }
+    else { Source::Refused }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (length <= most)))]
+pub(crate) fn template_fits(length: u64, most: u64) -> bool {
+    length <= most
+}
+
+/// The nanoseconds of the unit that an epoch counts, or that its rest lies past.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out > 0,
+    unit is Nanos <==> out == 1,
+    unit is Millis || unit is MillisNanos <==> out == 1_000_000,
+    unit is Secs || unit is SecsNanos <==> out == 1_000_000_000,
+))]
+pub(crate) fn epoch_divisor(unit: EpochUnit) -> i64 {
+    match unit {
+        EpochUnit::Nanos => 1,
+        EpochUnit::Millis | EpochUnit::MillisNanos => 1_000_000,
+        EpochUnit::Secs | EpochUnit::SecsNanos => 1_000_000_000,
+    }
+}
+
+/// Only whole milliseconds and seconds differ from their unrounded value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Rest <==> unit is MillisNanos || unit is SecsNanos,
+    out is Fraction <==> !rounded && (unit is Millis || unit is Secs),
+))]
+pub(crate) fn epoch_form(unit: EpochUnit, rounded: bool) -> EpochForm {
+    match unit {
+        EpochUnit::Nanos => EpochForm::Whole,
+        EpochUnit::Millis | EpochUnit::Secs => if rounded { EpochForm::Whole } else { EpochForm::Fraction },
+        EpochUnit::MillisNanos | EpochUnit::SecsNanos => EpochForm::Rest,
+    }
+}
+
+/// The value of a counter that started at `start`, which every count keeps without overflow.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == start + counter))]
+pub(crate) fn counted(start: i64, counter: u64) -> i128 {
+    start as i128 + counter as i128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Hours <==> length == 1 || length == 2,
+    out is HoursMinutes <==> length == 4,
+))]
+pub(crate) fn offset_shape(length: usize) -> OffsetShape {
+    match length {
+        1 | 2 => OffsetShape::Hours,
+        4 => OffsetShape::HoursMinutes,
+        _ => OffsetShape::Refused,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Doubled <==> quote && another,
+    out is End <==> quote && !another,
+))]
+pub(crate) fn quoted(quote: bool, another: bool) -> Quoted {
+    match (quote, another) {
+        (true, true) => Quoted::Doubled,
+        (true, false) => Quoted::End,
+        (false, _) => Quoted::Literal,
+    }
+}
+
+/// `another` says that a `%` follows. Only a nested pattern ends at its brace.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Close <==> nested && character == '}',
+    out is Percent <==> character == '%' && another,
+    out is Converter <==> character == '%' && !another,
+))]
+pub(crate) fn pattern_char(nested: bool, character: char, another: bool) -> PatternChar {
+    if nested && character == '}' { PatternChar::Close }
+    else if character != '%' { PatternChar::Literal }
+    else if another { PatternChar::Percent }
+    else { PatternChar::Converter }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Escape <==> character == '\\',
+    out is Refused <==> special(character),
+))]
+pub(crate) fn regex_char(character: char) -> RegexChar {
+    match character {
+        '\\' => RegexChar::Escape,
+        '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '^' | '$' => RegexChar::Refused,
+        _ => RegexChar::Literal,
+    }
+}

@@ -11,6 +11,8 @@ mod lasting;
 pub(in crate::pipeline) mod space;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod machine;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recovery_step;
 pub(in crate::pipeline) use cursor::Serving;
 
 use logkeeper_contract::{BatchSeal, Refusal, Unknown, UnknownCause, WriteError};
@@ -23,6 +25,7 @@ use failure::{AttemptFailureKind, LocalResetContext, RecoveryDispositionKind, Re
 use lasting::{Attempt, Failing};
 use rtdb_value::outcome::OutcomeEffect;
 use machine::{RollOutcome, SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutcome};
+use recovery_step::{self as step, Advice, Hears};
 
 /// The two seals of a refusal that shows two histories, or the refusal as it was.
 fn equivocation(error: WriteError) -> std::result::Result<(Option<BatchSeal>, BatchSeal), WriteError> {
@@ -84,7 +87,7 @@ pub(in crate::pipeline) fn opened_from(
 pub(in crate::pipeline) async fn claim_head(
     log: &rtdb_log::segment_log::SegmentLog, epoch: rtdb_value::coord::WriterEpoch,
 ) -> Result<Option<cursor::Claim>> {
-    let fenced = log.seat().ok_or_else(no_writer)?.stand().segment.genesis.base.0.saturating_sub(1);
+    let fenced = step::sealed_end(log.seat().ok_or_else(no_writer)?.stand().segment.genesis.base.0);
     let held = log.fresh_head().await.and_then(|head| head.held()).map_err(super::super::segment_log_error)?;
     Ok(cursor::claimed(epoch, held, fenced))
 }
@@ -119,7 +122,7 @@ struct Watched {
 impl Watched {
     fn at(&mut self, now: logkeeper_contract::effects::Tick) -> u64 {
         let origin = *self.origin.get_or_insert(now);
-        u64::try_from(now.saturating_duration_since(origin).as_nanos()).unwrap_or(u64::MAX)
+        step::clock_nanos(now.saturating_duration_since(origin).as_nanos())
     }
 }
 
@@ -129,7 +132,7 @@ impl RecoveryWatch {
     /// What stops a recovery that an operator was told of. `None` once the writer serves again.
     pub(in crate::pipeline) fn told(&self) -> Option<Anomaly> {
         let watched = self.watched();
-        watched.failing.filter(|failing| failing.serves.is_none())?.told?;
+        watched.failing.filter(|failing| step::operator_knows(failing.serves, failing.told))?;
         Some(watched.refused.clone().unwrap_or_else(unanswered))
     }
 
@@ -155,12 +158,11 @@ impl RecoveryWatch {
 /// What the caller of a write hears that was `refused`, where `stopped` keeps the writer of this database from recovering or
 /// `stuck` keeps its log from giving space back. What the refusal leaves unknown stays unknown.
 pub(in crate::pipeline) fn told_why(refused: Anomaly, stopped: Option<Anomaly>, stuck: Option<Anomaly>) -> Anomaly {
-    let (cannot, cause) = if lasting::hears_why(stopped.is_some(), &refused.kind) {
-        ("recover", stopped)
-    } else if lasting::hears_of_space(stuck.is_some(), &refused.kind) {
-        ("free space in its log, which is full", stuck)
-    } else {
-        return refused;
+    let hears = step::hears(lasting::hears_why(stopped.is_some(), &refused.kind), lasting::hears_of_space(stuck.is_some(), &refused.kind));
+    let (cannot, cause) = match hears {
+        Hears::Recovery => ("recover", stopped),
+        Hears::Space => ("free space in its log, which is full", stuck),
+        Hears::Refusal => return refused,
     };
     let Some(cause) = cause else { return refused };
     let told = Anomaly::from_code(crate::errors::WRITES_STOPPED,
@@ -186,14 +188,12 @@ fn may_pass(refused: &Anomaly) -> bool { lasting::passes(&refused.kind, moved(re
 
 /// What an operator does about a refusal of the writer. `waiting` stands for one that may pass by itself.
 fn advice(refused: &Anomaly, waiting: &'static str) -> &'static str {
-    if may_pass(refused) {
-        waiting
-    } else if refused.code == rtdb_log::errors::REPLICATION_DIFFERS {
-        "Another replication policy than the one of this node wrote the log of this database. Nothing is damaged. Open the \
-            database on a deployment with the policy that wrote it: a restart of this one changes nothing"
-    } else {
-        "The writer tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the \
-            disks of its keepers as they are, and contact the developers with this line"
+    match step::advised(may_pass(refused), refused.code == rtdb_log::errors::REPLICATION_DIFFERS) {
+        Advice::Wait => waiting,
+        Advice::OtherPolicy => "Another replication policy than the one of this node wrote the log of this database. Nothing is damaged. Open the \
+            database on a deployment with the policy that wrote it: a restart of this one changes nothing",
+        Advice::KeepAndReport => "The writer tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the \
+            disks of its keepers as they are, and contact the developers with this line",
     }
 }
 
@@ -244,7 +244,7 @@ impl RecoveryWatcher {
     }
 
     fn ask(&self) {
-        let failing = self.watch.watched().failing.filter(|failing| failing.serves.is_none());
+        let failing = self.watch.watched().failing.filter(|failing| step::still_fails(failing.serves));
         if let Some(failing) = failing { self.judge(Attempt::Unfinished { epoch: failing.epoch, passes: true }, None); }
         self.ask_space(self.watch.elapsed(self.clock.now()));
     }
@@ -258,7 +258,7 @@ impl RecoveryWatcher {
             watched.failing = after.failing;
             if let Some(refused) = refused { watched.refused = Some(refused.clone()); }
             let Some(failing) = after.failing.filter(|_| after.tell) else { return };
-            (at.saturating_sub(failing.since), watched.refused.clone().unwrap_or_else(unanswered))
+            (step::lasted(at, failing.since), watched.refused.clone().unwrap_or_else(unanswered))
         };
         self.tell(&stopped, lasted);
     }
@@ -269,7 +269,7 @@ impl RecoveryWatcher {
             let due = {
                 let mut watched = self.watch.watched();
                 let origin = *watched.origin.get_or_insert(self.clock.now());
-                let recovery = watched.failing.filter(|failing| failing.serves.is_none()).map(lasting::judged_next);
+                let recovery = watched.failing.filter(|failing| step::still_fails(failing.serves)).map(lasting::judged_next);
                 recovery.into_iter().chain(self.space.judged_next()).min()
                     .map(|due| origin.saturating_add(std::time::Duration::from_nanos(due)))
             };
@@ -291,7 +291,7 @@ impl RecoveryWatcher {
             format!("{}. The writer of this database has not recovered for {} seconds, or fails again within a minute of each \
                 recovery. The database takes no write until a recovery holds. What was acknowledged stays committed, and \
                 the callers of the last writes were told that their outcome is unknown. Do not reset or drop the database, and do not declare a loss. {advice}",
-                stopped.code.name, lasted_ns / 1_000_000_000),
+                stopped.code.name, step::whole_seconds(lasted_ns)),
         ).with_database(self.database.to_string()));
         tracing::warn!(metric = crate::incidents::RECOVERY_REFUSED_TOTAL, database = %self.database, code = %stopped.code.name,
             "The writer can not finish its recovery");
@@ -346,6 +346,14 @@ impl RefusalKind {
     }
 }
 
+/// What the caller of a failed write hears.
+fn told_as(effect: OutcomeEffect, anomaly: Anomaly) -> Anomaly {
+    match effect {
+        OutcomeEffect::NotApplied => anomaly,
+        OutcomeEffect::MayHaveApplied => interrupted(anomaly),
+    }
+}
+
 impl Writes<'_> {
     /// All claims after the acknowledged prefix have drained with definite refusals.
     /// Logkeeper breaks the capability on WallAhead, so renew it before sealing fresh frames.
@@ -393,6 +401,27 @@ impl Writes<'_> {
             self.withdraw_writer();
         }
         let anomaly = error.into_anomaly();
+        let disposition = failure_kind.disposition(RefusalKind::of(&anomaly.kind), self.reset_context());
+        if disposition.kind == RecoveryDispositionKind::WithdrawQuarantined {
+            self.withdraw_writer();
+            return anomaly;
+        }
+        if disposition.note_flush_pressure {
+            self.note_flush_pressure();
+        }
+        if self.database.seat.phase.writer().is_some() {
+            let resumed = self.resume_in_place(disposition.kind == RecoveryDispositionKind::LocalReset, &anomaly);
+            if let Some(cause) = failure_kind.cause_after_resume(resumed.is_some()) {
+                self.database.seat.phase.recover(cause);
+                self.database.note_recovery_began(Some(&anomaly));
+            }
+            self.discard_carried_above(resumed);
+        }
+        told_as(disposition.write.effect(), anomaly)
+    }
+
+    /// What the seat and the prefix say of a reset without a recovery.
+    fn reset_context(&self) -> LocalResetContext {
         let (has_seat, fence_seen, unknown_seen) = self
             .database
             .db_log
@@ -404,49 +433,38 @@ impl Writes<'_> {
         let prefix = self.database.seat.phase.prefix();
         let serving_at_prefix = prefix.is_some_and(|state| {
             self.database.seat.phase.serving().is_some_and(|writer| {
-                writer.acknowledged == state.head && writer.writer_epoch.epoch >= state.epoch
+                step::serves_at_prefix(writer.acknowledged.0, state.head.0, writer.writer_epoch.epoch.0, state.epoch.0)
             })
         });
-        let ctx = LocalResetContext {
+        LocalResetContext {
             has_prefix: prefix.is_some(),
             has_seat,
             fence_seen,
             unknown_seen,
             serving_at_prefix,
             has_quota: self.database.db_log.quota_bytes().is_some(),
-        };
-        let disposition = failure_kind.disposition(RefusalKind::of(&anomaly.kind), ctx);
-        if disposition.kind == RecoveryDispositionKind::WithdrawQuarantined {
-            self.withdraw_writer();
-            return anomaly;
         }
-        if disposition.note_flush_pressure {
-            self.note_flush_pressure();
-        }
-        let stream = (disposition.kind == RecoveryDispositionKind::LocalReset)
-            .then(|| self.database.seat.phase.prefix().map(|state| state.stream))
-            .flatten();
-        if let Some(writer) = self.database.seat.phase.writer_mut() {
-            tracing::debug!(database = %self.database.options.database, epoch = ?writer.writer_epoch.epoch,
-                refusal = %anomaly.code.name, "Recovering the log writer after an interrupted write");
-            writer.pipeline.withdraw();
-            let resumed = stream.and_then(|stream| {
-                let (decided, next_lsn) = resume_position(stream, writer.acknowledged, Version(writer.pipeline.decided_through())).ok()?;
-                writer.sequencer.resume(decided);
-                writer.next = next_lsn;
-                Some(writer.acknowledged)
-            });
-            if let Some(cause) = failure_kind.cause_after_resume(resumed.is_some()) {
-                self.database.seat.phase.recover(cause);
-                self.database.note_recovery_began(Some(&anomaly));
-            }
-            if let Some(acknowledged) = resumed && let Some(seat) = self.database.db_log.seat() {
-                seat.witnessed.discard_carried_above(acknowledged);
-            }
-        }
-        match disposition.write.effect() {
-            OutcomeEffect::NotApplied => anomaly,
-            OutcomeEffect::MayHaveApplied => interrupted(anomaly),
+    }
+
+    /// Withdraws what the writer decided. Where it `resets` without a recovery, it goes on right after what it acknowledged,
+    /// which is returned.
+    fn resume_in_place(&mut self, resets: bool, refusal: &Anomaly) -> Option<Lsn> {
+        let stream = resets.then(|| self.database.seat.phase.prefix().map(|state| state.stream)).flatten();
+        let database = self.database.options.database;
+        let writer = self.database.seat.phase.writer_mut()?;
+        tracing::debug!(%database, epoch = ?writer.writer_epoch.epoch, refusal = %refusal.code.name,
+            "Recovering the log writer after an interrupted write");
+        writer.pipeline.withdraw();
+        let stream = stream?;
+        let (decided, next_lsn) = resume_position(stream, writer.acknowledged, Version(writer.pipeline.decided_through())).ok()?;
+        writer.sequencer.resume(decided);
+        writer.next = next_lsn;
+        Some(writer.acknowledged)
+    }
+
+    fn discard_carried_above(&self, resumed: Option<Lsn>) {
+        if let Some(acknowledged) = resumed && let Some(seat) = self.database.db_log.seat() {
+            seat.witnessed.discard_carried_above(acknowledged);
         }
     }
 
@@ -552,7 +570,7 @@ impl Writes<'_> {
                         return Err(no_writer());
                     }
                     let unfenced = seat.writer.unfenced(seat.log.segments.as_ref()).await == Ok(true);
-                    let fence_seen = !unfenced && seat.stand().fence_seen();
+                    let fence_seen = step::is_fenced(unfenced, seat.stand().fence_seen());
                     step = machine.advance(StepOutcome::Unfenced { unfenced, fence_seen });
                 }
                 SeatRecoveryStep::RollSegment => {

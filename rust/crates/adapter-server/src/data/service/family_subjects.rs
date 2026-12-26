@@ -49,7 +49,10 @@ use super::{RelayAnswer, from_wire_witness, relay_witness, REQUIRE_HEADER, autho
 mod cursor;
 mod descendant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_subjects_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
+use family_subjects_step::{self as step, Failure, RootNamed, Told};
 use member_step::{ActorKey, ClientClaim, Next, Reply, Seat, Stands, Work, admits_client, admits_delegate, answers, completes, position_fits, reads_at, stands, work};
 use cursor::{Cursor, MAX_MEMBERS, Progress};
 use super::FamilyRelay;
@@ -57,6 +60,7 @@ use crate::data::{adapter::right_of, writer_step::read_needs};
 
 pub(super) const FEATURE: &str = "typed.family-subject-hits";
 pub(super) const MAX_TIME: Duration = Duration::from_secs(30);
+const MAX_TIME_NANOS: u64 = MAX_TIME.as_nanos() as u64;
 const DEFAULT_SKEW_CEIL: Duration = Duration::from_secs(5);
 
 fn invalid_cursor() -> Status {
@@ -72,6 +76,18 @@ pub(super) fn require_hit_support(metadata: &MetadataMap) -> Result<(), Status> 
         return Err(unsupported_status(FEATURE, "Family reads require a client that accepts binding hits"));
     }
     Ok(())
+}
+
+/// What `request` names beside its family query.
+fn scoped(request: &proto::ReadRequest, query: &proto::Query) -> step::Scoped {
+    step::Scoped {
+        selector: request.selector.is_some(),
+        writer_epoch: request.writer_epoch.is_some(),
+        cut_evidence: request.require_cut_evidence,
+        signed_cut: request.signed_cut.is_some(),
+        staged: query.staged.is_some(),
+        section: query.section_after.is_some(),
+    }
 }
 
 pub(super) struct Selection {
@@ -93,13 +109,7 @@ impl Selection {
                 "This read does not select family subjects",
             ));
         };
-        if request.selector.is_some()
-            || request.writer_epoch.is_some()
-            || request.require_cut_evidence
-            || request.signed_cut.is_some()
-            || query.staged.is_some()
-            || query.section_after.is_some()
-        {
+        if !step::unscoped_head(scoped(request, query)) {
             return Err(invalid_request_status(
                 "A family subject scan requires an unscoped head Read",
             ));
@@ -115,7 +125,7 @@ impl Selection {
             .as_ref()
             .try_into()
             .map_err(|_| invalid_request_status("A binding subject is 32 bytes"))?;
-        let work = scan.work_budget.as_ref().filter(|work| work.member_visits > 0 && work.rows_scanned > 0)
+        let work = scan.work_budget.as_ref().filter(|work| step::work_positive(work.member_visits, work.rows_scanned))
             .cloned().ok_or_else(|| invalid_request_status("A family subject scan requires positive work limits"))?;
         Ok((
             Self {
@@ -224,6 +234,16 @@ fn delegating_actor(admitted: &Admitted, capability: &AdmittedCapability) -> rtd
     rtdb_wire::admission::proved_actor(capability.cell(), member)
 }
 
+/// How the root that a routed query names stands against `root`, the one of its route.
+fn root_named(query: Option<&proto::ReadRequest>, root: DatabaseId) -> RootNamed {
+    match query.map(|query| proto::read_request::Identity::told(query.identity.as_ref())) {
+        None | Some(Ok(None)) => RootNamed::Nowhere,
+        Some(Ok(Some(id))) if id.as_ref() == root.0.as_slice() => RootNamed::Route,
+        Some(Ok(Some(_))) => RootNamed::Another,
+        Some(Err(_)) => RootNamed::Unreadable,
+    }
+}
+
 struct OwnerGrant<'a> {
     authority: MemberAuthority<'a>,
     routing: &'a dyn FamilyMemberRouting,
@@ -312,25 +332,32 @@ pub(super) struct MemberPage<R = proto::FamilyMemberPageReply> {
     pub(super) delivery: Delivery,
 }
 
+fn failure(kind: &Kind) -> Failure {
+    match kind {
+        Kind::NotFound(NotFoundKind::CutRetired) => Failure::CutRetired,
+        Kind::NotFound(_) => Failure::NotFound,
+        Kind::Forbidden(_) => Failure::Forbidden,
+        // No later try on this node reads the member.
+        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => Failure::ReplicationDiffers,
+        Kind::Unavailable(_) => Failure::Unavailable,
+        Kind::Route(_) => Failure::Route,
+        _ => Failure::Other,
+    }
+}
+
 fn member_error(error: Anomaly) -> Status {
     use crate::protocol::status::reason_for_anomaly;
-    let reason = match error.kind {
-        Kind::NotFound(NotFoundKind::CutRetired) => {
-            Reason::BasisRetired(proto::refusal::BasisRetired {
-                cause: proto::refusal::RetiredCause::Floor.into(),
-                floor: error.context.get("floor").and_then(|floor| floor.as_u64()),
-                guard_index: None,
-            })
-        }
-        Kind::Forbidden(_) => Reason::ProtectedRowUnreadable(proto::Empty {}),
-        // No later try on this node reads the member.
-        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => reason_for_anomaly(&error),
-        Kind::NotFound(_) | Kind::Route(_) | Kind::Unavailable(_) => {
-            Reason::Busy(proto::refusal::Busy {
-                code: rtdb_database::errors::incomplete_family_member("A family member is incomplete").code.name.to_owned(),
-            })
-        }
-        _ => reason_for_anomaly(&error),
+    let reason = match step::told(failure(&error.kind)) {
+        Told::BasisRetired => Reason::BasisRetired(proto::refusal::BasisRetired {
+            cause: proto::refusal::RetiredCause::Floor.into(),
+            floor: error.context.get("floor").and_then(|floor| floor.as_u64()),
+            guard_index: None,
+        }),
+        Told::Protected => Reason::ProtectedRowUnreadable(proto::Empty {}),
+        Told::Busy => Reason::Busy(proto::refusal::Busy {
+            code: rtdb_database::errors::incomplete_family_member("A family member is incomplete").code.name.to_owned(),
+        }),
+        Told::Own => reason_for_anomaly(&error),
     };
     status_from_refusal(
         settled_refusal(reason),
@@ -348,7 +375,8 @@ pub(super) fn incomplete() -> Status {
 
 /// The time left for the member reads of a call: at most [`MAX_TIME`], and none past the deadline of the call.
 pub(super) fn time_left(monotonic: &dyn Monotonic, deadline: Option<Tick>) -> Duration {
-    deadline.map_or(MAX_TIME, |cutoff| cutoff.checked_duration_since(monotonic.now()).unwrap_or(Duration::ZERO).min(MAX_TIME))
+    let left = deadline.map(|cutoff| cutoff.checked_duration_since(monotonic.now()).map_or(0, |left| left.as_nanos()));
+    Duration::from_nanos(step::read_nanos(left, MAX_TIME_NANOS))
 }
 
 /// Coordinates family discovery and member reads on the calling task.
@@ -500,8 +528,8 @@ impl FamilySubjects {
         };
 
         let mut selected = None;
-        let mut visits = selection.work.member_visits.min(256);
-        let mut rows = selection.work.rows_scanned.min(rtdb_typed::read::SECTION_PAGE_WORK as u32);
+        let mut visits = step::page_budget(selection.work.member_visits, 256);
+        let mut rows = step::page_budget(selection.work.rows_scanned, rtdb_typed::read::SECTION_PAGE_WORK as u32);
         let mut progress = if after.is_empty() {
             Progress::Discover(FamilyRoster::new(root))
         } else {
@@ -530,7 +558,7 @@ impl FamilySubjects {
                     let page = run_member(member, Some(ceiling), rows, position.clone()).await?;
                     selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
                     observe_wire_edep(report, page.reply.admitted_edep())?;
-                    rows -= page.reply.rows_scanned;
+                    rows = step::rows_left(rows, page.reply.rows_scanned).ok_or_else(incomplete)?;
                     cursor.advance(page.reply.next.clone());
                     if !page.reply.hits.is_empty() {
                         selected = Some(page);
@@ -642,11 +670,7 @@ impl FamilySubjects {
             proves_key: origin.proof.key() == Some(capability.subject_key()),
             through_peer: origin.relayed,
             home_admitted: origin.authorized_pool.as_ref() == Some(&home),
-            one_root: match query.map(|query| proto::read_request::Identity::told(query.identity.as_ref())) {
-                None | Some(Ok(None)) => true,
-                Some(Ok(Some(id))) => id.as_ref() == root.0.as_slice(),
-                Some(Err(_)) => false,
-            },
+            one_root: step::root_agrees(root_named(query, root)),
         };
         if !admits_client(claim) {
             return Err(protected());
@@ -694,13 +718,8 @@ impl FamilySubjects {
                 let request = Request::from_parts(metadata, Default::default(), request);
                 let anchor = RelayAnchor::sample(&self.monotonic);
                 let response = peer.family_member_page(request).await.map_err(|error| {
-                    if error.code() == tonic::Code::Unavailable
-                        || error.code() == tonic::Code::Unknown
-                    {
-                        incomplete()
-                    } else {
-                        error
-                    }
+                    let code = error.code();
+                    if step::peer_lost(code == tonic::Code::Unavailable, code == tonic::Code::Unknown) { incomplete() } else { error }
                 })?;
                 let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;
                 let reply = response.into_inner();
@@ -715,7 +734,7 @@ impl FamilySubjects {
                 hold: _hold,
             }) => {
                 let attachment = self.catalog.serving(&catalog).map_err(|_| incomplete())?;
-                if attachment.placed().database_id() != member.0 {
+                if !step::member_served(&attachment.placed().database_id(), &member.0) {
                     return Err(protected());
                 }
                 let page = self
@@ -739,7 +758,7 @@ impl FamilySubjects {
                 Ok(page)
             }
             FamilyMemberTarget::Dormant { database, hold: _view } => {
-                if database.database_id() != member.0 {
+                if !step::member_served(&database.database_id(), &member.0) {
                     return Err(protected());
                 }
                 let page = self
@@ -783,7 +802,7 @@ impl FamilySubjects {
         let skew_ceil_micros = if matches!(&authority, MemberAuthority::Delegated { .. }) {
             routing.admit_family_member(member, authority.tenant_member(), authority.capability().coverage()).await.map_err(member_error)?;
             let skew_ceil = routing.member_read_skew(member).await.map_err(member_error)?.unwrap_or(DEFAULT_SKEW_CEIL);
-            i64::try_from(skew_ceil.as_micros()).map_err(|_| incomplete())?
+            step::skew_micros(skew_ceil.as_micros()).ok_or_else(incomplete)?
         } else {
             0
         };

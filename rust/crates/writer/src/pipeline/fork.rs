@@ -40,9 +40,13 @@ mod import;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_step;
 mod projection;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sealed_step;
 
+use fork_step::{self as step, CutRequest};
 use projection::{Projection, Selection};
 
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
@@ -260,7 +264,7 @@ impl Forks<'_> {
         // times they hold keep the versions of the parent, all at or below it.
         let birth_version = fork.frontier;
         let (units, tag) = self.birth_uploads(child, staging);
-        let last_cap = head.meta.fork_caps().iter().map(|cap| cap.at).max().unwrap_or(0);
+        let own_through = step::materialized_through(head.meta.fork_caps().iter().map(|cap| cap.at).max(), birth_version.0);
         let mut attempts = 0..super::flush::DROP_ATTEMPTS;
         let root = loop {
             if attempts.next().is_none() {
@@ -270,7 +274,7 @@ impl Forks<'_> {
             let read = self.database.erasure_reader.require_reading()?;
             let head = self.database.erasure().masked(&head)?;
             let memory = &self.database.catalogs.memory;
-            let meta = head.meta.materialized_through(last_cap.max(birth_version.0));
+            let meta = head.meta.materialized_through(own_through);
             let closed = head.snapshot().lineage_erasures().closed_units()
                 .map(rtdb_value::unit_digest::UnitDigest).collect();
             let mut series = meta.instant_series().rewrite_excluding(&closed)?;
@@ -347,7 +351,7 @@ impl Forks<'_> {
         let (through, root) = state.root_history.newest_covered(at.map(|lsn| lsn.0)).ok_or_else(basis_retired)?;
         let registered = self.registered_root(RootLsn(through), root).await?;
         let publish = match state.newest_root().map(|entry| &entry.root_publish) {
-            Some(publish) if (publish.through.0, publish.root) == (through, root) => publish.clone(),
+            Some(publish) if step::is_publication_of(publish.through.0, &publish.root, through, &root) => publish.clone(),
             _ => registered.image(self.database.store.as_ref()).await?.1.root_publish,
         };
         Ok((registered, publish))
@@ -386,7 +390,7 @@ impl Forks<'_> {
         Box::pin(async move {
             let (publish, cap) = self.local_fork_point(time).await?;
             let meta = &self.database.require_prefix()?.transactions.head().meta;
-            Ok(PinnedRoot { at: publish.through.0, frontier: publish.frontier, root: publish.root, cap, depth: meta.fork_depth().saturating_add(1), window: meta.readable_window() })
+            Ok(PinnedRoot { at: publish.through.0, frontier: publish.frontier, root: publish.root, cap, depth: step::reported_depth(meta.fork_depth()), window: meta.readable_window() })
         }).await
     }
 
@@ -507,6 +511,15 @@ impl Forks<'_> {
                 }
                 (from, _) => from,
             };
+            self.fork_reaching(child, from, valid_time, admitted).await
+        }).await
+    }
+
+    /// The basis of `child` over the root on which its birth was `admitted`, else over one that reaches the head.
+    async fn fork_reaching(
+        &mut self, child: Uuid, from: ForkFrom, valid_time: Option<Timestamp>, admitted: Option<RegisteredRetainedRoot>,
+    ) -> Result<ChildBasis> {
+        Box::pin(async move {
             let depth = child_depth(&self.database.require_prefix()?.transactions.head().meta)?;
             let state = self.database.require_prefix()?;
             let frontier = state.stream.version(state.head)?;
@@ -551,6 +564,15 @@ impl Forks<'_> {
         Ok((self.shared_birth(child, &basis, window, None, terms).await?, basis.basis()))
     }
 
+    /// The root object that the checkpoint of the lost database names.
+    async fn lost_image(&self, durable: &Checkpoint) -> Result<ColdImage> {
+        let image = rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through, rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&durable.reference())).await?;
+        if root_digest(&image.root) != durable.root || image.chain() != durable.chain || image.last_masking != durable.last_masking {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
+        }
+        Ok(image)
+    }
+
     /// Inherits the lost database's newest authenticated checkpoint at its durable cut. It opens an edge to `child`, which
     /// the caller closes once the child has its head, and for which it armed a due item first. Where an earlier attempt had the
     /// birth admitted on another root of the same version, the successor inherits that one. A root of another version is no
@@ -560,13 +582,10 @@ impl Forks<'_> {
         terms: BirthTerms,
     ) -> Result<(ColdImage, RootBasis)> {
         Box::pin(async move {
-            if Uuid::from_u128(durable.db.db.0) != self.database.options.database || lost.database() != self.database.options.database {
+            if !step::is_lost_parent(durable.db.db.0, lost.database().as_u128(), self.database.options.database.as_u128()) {
                 return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
-            let image = rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through, rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&durable.reference())).await?;
-            if root_digest(&image.root) != durable.root || image.chain() != durable.chain || image.last_masking != durable.last_masking {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
-            }
+            let image = self.lost_image(durable).await?;
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let (mut image, mut durable) = (image, durable.clone());
             let mut registered = RegisteredRetainedRoot::require_published(
@@ -622,7 +641,7 @@ impl Forks<'_> {
     ) -> Result<(PinnedRoot, PinnedFork)> {
         let registered = registered.at_checkpoint(image.basis.checkpoint().ok_or_else(unrooted)?)?;
         let root = registered.bind(image)?;
-        let depth = root.depth.checked_add(1)
+        let depth = step::child_depth(root.depth)
             .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
         let pinned = self.open_pinned_fork(registered, child, from, None).await?;
@@ -656,20 +675,14 @@ impl Forks<'_> {
     async fn fork_cut(
         &self, registered: RegisteredRetainedRoot, from: ForkFrom, ceiling: Option<Version>,
     ) -> Result<ForkSelection> {
-        let (request, asserted_time) = match from {
-            ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. } => (BasisRequest::Head, None),
-            ForkFrom::AsOf(time) | ForkFrom::Bitemporal { system_time: Some(time), position: None, .. } => (BasisRequest::AsOf(time), None),
-            ForkFrom::Position(position) => (BasisRequest::Exact(Version(position)), None),
-            ForkFrom::Exact { position, time } => (BasisRequest::Exact(Version(position)), Some(time)),
-            ForkFrom::Bitemporal { position: Some(position), system_time, .. } => (BasisRequest::Exact(Version(position)), system_time),
-        };
+        let (request, asserted_time) = basis_request(from);
         let database = registered.database();
         let (head, publication, opened) = rtdb_fold_persisted::catalog::roots::open_fork_basis(
             registered, request, ceiling, &self.database.catalogs,
         ).await?;
         let version = opened.cut().version();
         let time = opened.recorded_time().unwrap_or(Timestamp::MIN);
-        if asserted_time.is_some_and(|asserted| time != asserted) {
+        if !step::time_agrees(asserted_time.map(|asserted| asserted.0), time.0) {
             return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "The exact fork cut disagrees with its recorded time"));
         }
         rtdb_lineage::lineage::require_fork_cut(self.database.store.as_ref(), database, version.0).await?;
@@ -681,6 +694,30 @@ impl Forks<'_> {
             cap: opened.effective_cap(), exact, window: head.meta.readable_window(),
             witnessed_floor: head.meta.witnessed_lo(),
         })
+    }
+}
+
+/// The basis that a fork reads its parent at, and the time that the caller says the basis has.
+fn basis_request(from: ForkFrom) -> (BasisRequest, Option<Timestamp>) {
+    match from {
+        ForkFrom::Head => (BasisRequest::Head, None),
+        ForkFrom::AsOf(time) => (BasisRequest::AsOf(time), None),
+        ForkFrom::Position(position) => (BasisRequest::Exact(Version(position)), None),
+        ForkFrom::Exact { position, time } => (BasisRequest::Exact(Version(position)), Some(time)),
+        ForkFrom::Bitemporal { system_time, position, .. } => {
+            let (cut, asserted) = step::bitemporal_cut(system_time.map(|time| time.0), position);
+            (cut.into(), asserted.map(Timestamp))
+        }
+    }
+}
+
+impl From<CutRequest> for BasisRequest {
+    fn from(cut: CutRequest) -> Self {
+        match cut {
+            CutRequest::Head => Self::Head,
+            CutRequest::AsOf(time) => Self::AsOf(Timestamp(time)),
+            CutRequest::Exact(version) => Self::Exact(Version(version)),
+        }
     }
 }
 
@@ -716,7 +753,7 @@ fn a_filtered_fork_uses_its_selected_version_above_the_catalog_lsn() {
 
 /// How many forks deep a child of a database whose fold is `meta` is.
 fn child_depth(meta: &rtdb_fold_persisted::history::DbHead) -> Result<u32> {
-    meta.fork_depth().checked_add(1)
+    step::child_depth(meta.fork_depth())
         .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)
 }
 

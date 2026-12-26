@@ -10,6 +10,11 @@ use rtdb_value::{error::Result, id::{Iid, TableRef}, time::Interval, timestamp::
 use serde::{Deserialize, Serialize};
 
 use super::{Aggregate, Contribution, CountedChange, CountedPut, RowSize, RowTimeline, held, register_mismatch};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[path = "fold_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fold_step;
+use fold_step as step;
 
 pub(crate) type RowId = (Iid, Iid);
 
@@ -33,6 +38,12 @@ impl Row {
     }
 
     fn next_change(&self) -> Option<Timestamp> { self.timeline.next_change() }
+
+    /// Whether both rows hold the same versions in the same group.
+    fn same_but_for_moments(&self, other: &Self) -> bool {
+        step::same_group(self.bucket, &self.counter_slots, other.bucket, &other.counter_slots)
+            && self.timeline.same_versions(&other.timeline)
+    }
 }
 
 impl Deref for Row {
@@ -95,11 +106,11 @@ impl CensusFold {
         let mut totals = Aggregate::empty(self.aggregate.register().clone());
         let mut due = OrdSet::new();
         for (&id, row) in &rows {
-            if !row.counter_slots.is_sorted_by(|left, right| left < right) {
+            if !step::slots_ascend(&row.counter_slots) {
                 return Err(register_mismatch());
             }
             totals.replace_in(row.bucket, &row.counter_slots, None, row.timeline.contribution(), Timestamp(0))?;
-            if row.next_change().is_some_and(|time| time <= self.time) { return Err(register_mismatch()); }
+            if step::change_due(row.next_change().map(|time| time.0), self.time.0) { return Err(register_mismatch()); }
             held::schedule(&mut due, id, row.next_change());
         }
         if !totals.same_values(&self.aggregate) { return Err(register_mismatch()); }
@@ -139,14 +150,14 @@ impl CensusFold {
     }
 
     pub fn advance(&mut self, at: Timestamp) -> Result<()> {
-        self.advance_at(at, self.moment_time.max(at))
+        self.advance_at(at, Timestamp(step::later(at.0, self.moment_time.0)))
     }
 
     pub fn advance_at(&mut self, at: Timestamp, moment_time: Timestamp) -> Result<()> {
-        if at < self.time {
+        if step::regresses(at.0, self.time.0) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CUT_REGRESSED, "The census fold lies above the requested cut"));
         }
-        if moment_time < self.moment_time {
+        if step::regresses(moment_time.0, self.moment_time.0) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MOMENT_REGRESSED, "The census fold lies above the requested commit time"));
         }
         self.moment_time = moment_time;
@@ -154,18 +165,18 @@ impl CensusFold {
     }
 
     pub fn advance_moment_time(&mut self, moment_time: Timestamp) {
-        self.moment_time = self.moment_time.max(moment_time);
+        self.moment_time = Timestamp(step::later(moment_time.0, self.moment_time.0));
     }
 
     fn advance_timeline(&mut self, at: Timestamp) -> Result<()> {
-        if at < self.time {
+        if step::regresses(at.0, self.time.0) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CUT_REGRESSED, "The census fold lies above the requested cut"));
         }
         if !self.due.is_empty() {
             let moment_time = self.moment_time;
             loop {
                 let first = self.due.iter().next().copied();
-                let Some((_, id)) = first.filter(|&(time, _)| time <= at) else { break; };
+                let Some((_, id)) = first.filter(|&(time, _)| step::change_due(Some(time.0), at.0)) else { break; };
                 let row = self.rows.get(&id).cloned().ok_or_else(register_mismatch)?;
                 let mut next = row.clone();
                 next.make_mut().timeline.advance(at)?;
@@ -187,9 +198,10 @@ impl CensusFold {
         let CountedPut { bucket, counter_slots, counter, size } = put;
         let contribution = Contribution { size, counter, system_from: mark.time, version: mark.version, ordinal: mark.ordinal };
         let old = self.rows.get(&id).cloned();
+        let held_group = old.as_ref().map(|row| step::same_group(row.bucket, &row.counter_slots, bucket, &counter_slots));
+        if !step::admits_put(held_group) { return Err(register_mismatch()); }
         let mut next = match &old {
-            Some(row) if row.bucket == bucket && row.counter_slots == counter_slots => row.clone(),
-            Some(_) => return Err(register_mismatch()),
+            Some(row) => row.clone(),
             None => Row::new(bucket, counter_slots, RowTimeline::empty(self.time)),
         };
         next.make_mut().timeline.write_version(self.time, valid, Some(contribution))?;
@@ -259,7 +271,7 @@ impl CensusFold {
         &mut self, at: Timestamp, keys: &rtdb_keys::lineage::LineageKeys, tables: impl Iterator<Item = &'a TableRef>,
         erasures: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<()> {
-        self.moment_time = self.moment_time.max(at);
+        self.advance_moment_time(at);
         for table in tables {
             let Some(erased) = erasures.table(table) else { continue; };
             let table_id = super::table_id(keys, table);
@@ -305,10 +317,10 @@ impl CensusFold {
     pub(crate) fn end_earlier_tables(&mut self, generations: impl IntoIterator<Item = (Iid, u64)>) -> Result<bool> {
         let mut counted = false;
         for (table, generation) in generations {
-            let earlier = |row: Contribution| row.version > 0 && super::predates_generation(generation, Some(row.version));
+            let earlier = |row: Contribution| step::earlier_table(row.version, super::predates_generation(generation, Some(row.version)));
             let rows: Vec<Iid> = self.rows.range((table, Iid::MIN)..=(table, Iid::MAX))
                 .filter(|(_, row)| row.timeline.holds(earlier)).map(|((_, iid), _)| *iid).collect();
-            counted |= !rows.is_empty();
+            counted = step::counts_any(counted, rows.len());
             for iid in rows { self.mask_row((table, iid), earlier)?; }
         }
         Ok(counted)
@@ -318,12 +330,11 @@ impl CensusFold {
     /// counters of these tables and of the ungrouped rows. `tables` gives the census id of each.
     pub(crate) fn same_but_for_moments_of(&self, other: &Self, tables: &BTreeMap<&TableRef, Iid>) -> bool {
         let ids: BTreeSet<_> = tables.values().copied().collect();
-        self.time == other.time && self.moment_time == other.moment_time
-            && self.aggregate.same_but_for_moments_of(&other.aggregate, |table| tables.contains_key(table))
-            && self.rows.len() == other.rows.len()
+        step::same_heads(
+            (self.time.0, other.time.0), (self.moment_time.0, other.moment_time.0), (self.rows.len(), other.rows.len()),
+        ) && self.aggregate.same_but_for_moments_of(&other.aggregate, |table| tables.contains_key(table))
             && self.rows.iter().zip(&other.rows).all(|((id, row), (other_id, other))| {
-                id == other_id && (row == other || ids.contains(&id.0) && row.bucket == other.bucket
-                    && row.counter_slots == other.counter_slots && row.timeline.same_versions(&other.timeline))
+                id == other_id && (row == other || ids.contains(&id.0) && row.same_but_for_moments(other))
             })
     }
 
@@ -346,7 +357,7 @@ impl CensusFold {
     }
 
     pub fn restore_moments(&mut self, before: &Self, at: Timestamp) -> Result<()> {
-        if at < before.moment_time {
+        if step::regresses(at.0, before.moment_time.0) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MOMENT_REGRESSED, "The restore marker lies below the predecessor's census moment"));
         }
         if self.aggregate.register() != before.aggregate.register() {

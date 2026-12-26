@@ -12,6 +12,8 @@ mod opened;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pairs;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod value_step;
 
 use opened::Flattened;
 
@@ -43,9 +45,8 @@ pub enum Value {
 }
 
 fn float_bound(len: usize, nulls: usize, present: &Value) -> Result<usize> {
-    let absent = nulls.checked_mul(Value::Null.text_allocation_bound()?);
-    let present = (len - nulls).checked_mul(present.text_allocation_bound()?);
-    absent.zip(present).and_then(|(absent, present)| absent.checked_add(present)).ok_or_else(text_size_overflow)
+    let (absent, present) = (Value::Null.text_allocation_bound()?, present.text_allocation_bound()?);
+    value_step::packed_bound(len, nulls, absent, present).ok_or_else(text_size_overflow)
 }
 
 /// A stored or received timestamp passes the same judge as a computed one.
@@ -136,7 +137,7 @@ impl Value {
     /// Returns epoch days for calendar objects and physical date cells.
     /// A millisecond value resolves to the UTC calendar day containing it.
     pub fn date_days(&self) -> Option<i64> {
-        match self { Self::Date(value) => Some(value.date().epoch_day()), Self::DateDay(days) => Some(i64::from(*days)), Self::DateMilli(millis) => Some(millis.div_euclid(crate::calendar::MILLIS_PER_DAY)), _ => None }
+        match self { Self::Date(value) => Some(value.date().epoch_day()), Self::DateDay(days) => Some(i64::from(*days)), Self::DateMilli(millis) => Some(value_step::utc_day(*millis)), _ => None }
     }
 
     /// Admits calendar objects in a completed expression result, recursively and without allocation.
@@ -144,15 +145,17 @@ impl Value {
     pub fn admit_expression_dates(&mut self) -> Result<()> {
         match self {
             Self::Date(value) => *self = value.expression_value()?,
-            Self::List(values) | Self::FixedSizeList(values) => if let Some(values) = values.values_mut() {
-                for value in values { value.admit_expression_dates()?; }
-            },
+            Self::List(values) | Self::FixedSizeList(values) => return Self::admit_list_expression_dates(values),
             Self::Set(values) => for value in values { value.admit_expression_dates()?; },
             Self::Struct(fields) => for value in fields.values_mut() { value.admit_expression_dates()?; },
             Self::Map { entries, .. } => for (key, value) in entries { key.admit_expression_dates()?; value.admit_expression_dates()?; },
             _ => (),
         }
         Ok(())
+    }
+
+    fn admit_list_expression_dates(values: &mut ListValue) -> Result<()> {
+        values.values_mut().map_or(Ok(()), |values| values.iter_mut().try_for_each(Self::admit_expression_dates))
     }
 
     /// Checks physical date ranges recursively at a vector object-writer boundary.
@@ -174,12 +177,20 @@ impl Value {
     pub fn has_calendar_object(&self) -> bool {
         match self {
             Self::Date(_) => true,
-            Self::List(values) | Self::FixedSizeList(values) => matches!(values.view(), ListView::Values(values) if values.iter().any(Self::has_calendar_object)),
+            Self::List(values) | Self::FixedSizeList(values) => Self::list_has_calendar_object(values),
             Self::Set(values) => values.iter().any(Self::has_calendar_object),
             Self::Struct(fields) => fields.values().any(Self::has_calendar_object),
-            Self::Map { entries, .. } => entries.iter().any(|(key,value)| key.has_calendar_object() || value.has_calendar_object()),
+            Self::Map { entries, .. } => entries.iter().any(Self::entry_has_calendar_object),
             _ => false,
         }
+    }
+
+    fn list_has_calendar_object(values: &ListValue) -> bool {
+        matches!(values.view(), ListView::Values(values) if values.iter().any(Self::has_calendar_object))
+    }
+
+    fn entry_has_calendar_object((key, value): &(Self, Self)) -> bool {
+        key.has_calendar_object() || value.has_calendar_object()
     }
 
     /// Charges owned payload capacities plus a conservative allowance for each B-tree node.
@@ -190,62 +201,74 @@ impl Value {
 
     /// Bounds scratch and output for text rendering.
     pub fn text_allocation_bound(&self) -> Result<usize> {
-        let base = self.retained_bytes()?.checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(text_size_overflow)?;
+        let base = value_step::text_base(self.retained_bytes()?).ok_or_else(text_size_overflow)?;
         let extra = match self {
             Value::Uri(text) => crate::uri::UriParts::parse(text)?.ascii_allocation_bound()?,
             Value::Struct(fields) => fields.values().try_fold(0usize, |bytes, value| {
-                bytes.checked_add(value.text_allocation_bound()?).ok_or_else(text_size_overflow)
+                value_step::member_bytes(bytes, value.text_allocation_bound()?).ok_or_else(text_size_overflow)
             })?,
-            Value::Map { entries, .. } => entries.iter().try_fold(0usize, |bytes, (key, value)| {
-                bytes.checked_add(key.text_allocation_bound()?)
-                    .and_then(|bytes| bytes.checked_add(value.text_allocation_bound().ok()?))
-                    .ok_or_else(text_size_overflow)
-            })?,
-            _ => match self.list_view() {
-                None => 0,
-                Some(ListView::F32(values)) => float_bound(values.len(), values.null_count(), &Value::F32(0.0))?,
-                Some(ListView::F64(values)) => float_bound(values.len(), values.null_count(), &Value::F64(0.0))?,
-                Some(values @ (ListView::Union(_) | ListView::Numeric(_))) => {
-                    (0..values.len()).try_fold(0usize, |bytes, index| {
-                        let extra = match values.numeric_component(index) {
-                            NumericCell::Decimal(_, params) => usize::from(params.bit_width / 8),
-                            _ => 0,
-                        };
-                        bytes.checked_add(4096 + 64 * (std::mem::size_of::<Value>() + extra)).ok_or_else(text_size_overflow)
-                    })?
-                }
-                Some(values) => values.iter().try_fold(0usize, |bytes, value| {
-                    bytes.checked_add(value.as_ref().text_allocation_bound()?).ok_or_else(text_size_overflow)
-                })?,
-            },
+            Value::Map { entries, .. } => entries.iter().try_fold(0usize, |bytes, entry| Self::entry_text_bound(bytes, entry))?,
+            _ => self.list_view().map_or(Ok(0), Self::list_text_bound)?,
         };
-        base.checked_add(extra).ok_or_else(text_size_overflow)
+        value_step::member_bytes(base, extra).ok_or_else(text_size_overflow)
+    }
+
+    /// `bytes` and the text of one more map entry. A value without a bound is refused as one that is too large.
+    fn entry_text_bound(bytes: usize, (key, value): &(Self, Self)) -> Result<usize> {
+        let key = key.text_allocation_bound()?;
+        value.text_allocation_bound().ok().and_then(|value| value_step::pair_bytes(bytes, key, value)).ok_or_else(text_size_overflow)
+    }
+
+    fn list_text_bound(values: ListView<'_>) -> Result<usize> {
+        match values {
+            ListView::F32(values) => float_bound(values.len(), values.null_count(), &Value::F32(0.0)),
+            ListView::F64(values) => float_bound(values.len(), values.null_count(), &Value::F64(0.0)),
+            ListView::Union(_) | ListView::Numeric(_) => (0..values.len())
+                .try_fold(0usize, |bytes, index| Self::numeric_text_bound(bytes, values.numeric_component(index))),
+            values => values.iter().try_fold(0usize, |bytes, value| {
+                value_step::member_bytes(bytes, value.as_ref().text_allocation_bound()?).ok_or_else(text_size_overflow)
+            }),
+        }
+    }
+
+    fn numeric_text_bound(bytes: usize, cell: NumericCell) -> Result<usize> {
+        let bits = match cell {
+            NumericCell::Decimal(_, params) => Some(params.bit_width),
+            _ => None,
+        };
+        value_step::numeric_text_bytes(bytes, std::mem::size_of::<Self>(), bits).ok_or_else(text_size_overflow)
     }
 
     pub(crate) fn heap_bytes(&self) -> Result<usize> {
-        let total = match self {
+        match self {
+            Self::List(values) | Self::FixedSizeList(values) => values.retained_payload_bytes(),
+            Self::Set(values) => {
+                let inline = value_step::inline_bytes(values.capacity(), std::mem::size_of::<Self>()).ok_or_else(size_overflow)?;
+                values.iter().try_fold(inline, |bytes, value| {
+                    value_step::member_bytes(bytes, value.heap_bytes()?).ok_or_else(size_overflow)
+                })
+            }
+            Self::Map { entries, .. } => {
+                let inline = value_step::inline_bytes(entries.capacity(), std::mem::size_of::<(Self, Self)>()).ok_or_else(size_overflow)?;
+                entries.iter().try_fold(inline, |bytes, (key, value)| {
+                    value_step::pair_bytes(bytes, key.heap_bytes()?, value.heap_bytes()?).ok_or_else(size_overflow)
+                })
+            }
+            Self::Struct(fields) => Self::document_retained_bytes(fields),
+            _ => Ok(self.payload_bytes()),
+        }
+    }
+
+    /// The heap bytes of a value that holds no other.
+    fn payload_bytes(&self) -> usize {
+        match self {
             Self::Utf8(value) | Self::Uri(value) => value.capacity(),
             Self::Keyword(value) => value.retained_bytes(),
             Self::Binary(value) | Self::FixedSizeBinary(value) => value.capacity(),
             Self::Decimal(value) => value.unscaled.capacity(),
             Self::Timestamp { timezone, .. } => timezone.as_ref().map_or(0, String::capacity),
-            Self::List(values) | Self::FixedSizeList(values) => values.retained_payload_bytes()?,
-            Self::Set(values) => {
-                let inline = values.capacity().checked_mul(std::mem::size_of::<Self>()).ok_or_else(size_overflow)?;
-                values.iter().try_fold(inline, |bytes, value| bytes.checked_add(value.heap_bytes()?).ok_or_else(size_overflow))?
-            }
-            Self::Map { entries, .. } => {
-                let inline = entries.capacity().checked_mul(std::mem::size_of::<(Self, Self)>()).ok_or_else(size_overflow)?;
-                entries.iter().try_fold(inline, |bytes, (key, value)| {
-                    let key_heap = key.heap_bytes()?;
-                    let value_heap = value.heap_bytes()?;
-                    bytes.checked_add(key_heap).and_then(|bytes| bytes.checked_add(value_heap)).ok_or_else(size_overflow)
-                })?
-            }
-            Self::Struct(fields) => Self::document_retained_bytes(fields)?,
             _ => 0,
-        };
-        Ok(total)
+        }
     }
 
     pub fn document_retained_bytes(fields: &StructFields<Self>) -> Result<usize> {
@@ -255,10 +278,9 @@ impl Value {
     /// Bound a projected copy before allocation. The source table bounds the smaller map,
     /// while only selected names and values contribute heap payload.
     pub fn projected_document_retained_bytes(fields: &StructFields<Self>, keep: impl Fn(&str) -> bool) -> Result<usize> {
-        let table = fields.table_bytes_bound().and_then(|bytes| bytes.checked_add(std::mem::size_of::<StructFields<Self>>())).ok_or_else(size_overflow)?;
+        let table = value_step::table_bytes(fields.table_bytes_bound(), std::mem::size_of::<StructFields<Self>>()).ok_or_else(size_overflow)?;
         fields.iter().filter(|(name, _)| keep(name)).try_fold(table, |bytes, (name, value)| {
-            let heap = value.heap_bytes()?;
-            bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(heap)).ok_or_else(size_overflow)
+            value_step::pair_bytes(bytes, name.capacity(), value.heap_bytes()?).ok_or_else(size_overflow)
         })
     }
 
@@ -266,14 +288,21 @@ impl Value {
         match self {
             Self::Utf8(value) => Ok(EntityId::String(value.clone())),
             Self::Keyword(value) => Ok(EntityId::Keyword(value.clone())),
-            Self::I8(value) => Ok(EntityId::Integer(i64::from(*value))),
-            Self::I16(value) => Ok(EntityId::Integer(i64::from(*value))),
-            Self::I32(value) => Ok(EntityId::Integer(i64::from(*value))),
-            Self::I64(value) => Ok(EntityId::Integer(*value)),
             Self::Uuid(value) => Ok(EntityId::Uuid(*value)),
             Self::Date(_) | Self::DateDay(_) | Self::DateMilli(_) => Err(Anomaly::invalid_entity_id("Invalid ID type: date")
                 .with_context("type", "date".into())),
-            _ => Err(Anomaly::invalid_entity_id("An ID must be a string, keyword, signed integer, or UUID")),
+            _ => self.signed_integer().map(EntityId::Integer)
+                .ok_or_else(|| Anomaly::invalid_entity_id("An ID must be a string, keyword, signed integer, or UUID")),
+        }
+    }
+
+    fn signed_integer(&self) -> Option<i64> {
+        match self {
+            Self::I8(value) => Some(i64::from(*value)),
+            Self::I16(value) => Some(i64::from(*value)),
+            Self::I32(value) => Some(i64::from(*value)),
+            Self::I64(value) => Some(*value),
+            _ => None,
         }
     }
 
@@ -294,7 +323,7 @@ impl Value {
             Self::U8(_) => S::U8, Self::U16(_) => S::U16, Self::U32(_) => S::U32, Self::U64(_) => S::U64,
             Self::F16(_) => S::F16, Self::F32(_) => S::F32, Self::F64(_) => S::F64,
             Self::Utf8(_) => S::Utf8, Self::Binary(_) => S::Binary,
-            Self::FixedSizeBinary(bytes) => S::FixedSizeBinary(i32::try_from(bytes.len()).unwrap_or(i32::MAX)),
+            Self::FixedSizeBinary(bytes) => S::FixedSizeBinary(value_step::fixed_width(bytes.len())),
             Self::Decimal(decimal) => S::Decimal { precision: decimal.precision, scale: decimal.scale, bit_width: decimal.bit_width },
             Self::Date(value) => match value.unit() { DateUnit::Day => S::DateDay, DateUnit::Millisecond => S::DateMilli },
             Self::DateDay(_) => S::DateDay, Self::DateMilli(_) => S::DateMilli,
@@ -309,7 +338,7 @@ impl Value {
             Self::Oid(_) => S::Oid, Self::RegClass(_) => S::RegClass, Self::RegProc(_) => S::RegProc,
             Self::List(values) | Self::FixedSizeList(values) => return LogicalType::List {
                 kind: match self {
-                    Self::FixedSizeList(_) => ListKind::FixedSizeList(i32::try_from(values.len()).unwrap_or(i32::MAX)),
+                    Self::FixedSizeList(_) => ListKind::FixedSizeList(value_step::fixed_width(values.len())),
                     _ => ListKind::List,
                 },
                 element: Box::new(values.element_type()),

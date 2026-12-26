@@ -27,6 +27,10 @@ use sha2::{Digest, Sha256};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cell_step;
+use cell_step as step;
+
 const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v5\0";
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -69,10 +73,10 @@ impl DatabaseCut {
     pub fn check_live(&self, live: &LiveBucket, now: Timestamp) -> Result<()> {
         check_live_bucket(&self.bucket, &live.bucket, live.window, now)?;
         self.bucket.check(live.window, self.bucket_time)?;
-        if self.covered_time > self.bucket_time || self.bucket_time > now {
+        if !step::cut_settled(self.covered_time.0, self.bucket_time.0, now.0) {
             return Err(fault("The Cell certificate covers a future cut"));
         }
-        if Version(self.covered_version) < live.restorable_floor {
+        if !step::cut_retained(self.covered_version, live.restorable_floor.0) {
             return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "A certified Cell cut is retired"));
         }
         Ok(())
@@ -121,10 +125,8 @@ impl CellManifest {
 
     /// The time of the census that certified the cut of `database`, if it has one.
     pub fn census_of(&self, database: Uuid) -> Option<Timestamp> {
-        match self.behind.get(&database) {
-            Some(kept) => *kept,
-            None => self.cut_of(database).map(|_| self.census),
-        }
+        let behind = self.behind.get(&database).map(|kept| kept.map(|census| census.0));
+        step::census_time(behind, self.cut_of(database).is_some(), self.census.0).map(Timestamp)
     }
 
     /// The cuts that this pass certified. The others are kept from an earlier one.
@@ -137,33 +139,45 @@ impl CellManifest {
         if self.prefix.split('/').count() < 2 || !literal_prefix(&self.prefix) {
             return Err(fault("A Cell recovery prefix must be a literal regional grant prefix"));
         }
-        if self.cell.is_empty()
-            || self.source_region.is_empty()
-            || self.partner_region.is_empty()
-            || self.source_region == self.partner_region
-            || !self.databases.is_sorted_by(|a, b| a.bucket.database < b.bucket.database)
-            || self.behind.iter().any(|(database, kept)| kept.is_some() != self.cut_of(*database).is_some())
-        {
-            return Err(fault("Invalid Cell recovery manifest coordinates"));
-        }
+        self.check_coordinates()?;
         let mut scopes = BTreeSet::new();
         for database in &self.databases {
-            let scope_key = database.object_prefix()?;
-            let locator = ObjectKey::new(database.certificate_locator.as_str())
-                .map_err(|_| fault("Invalid database recovery certificate locator"))?;
-            let regions = database.bucket.regional_keys.each_ref().map(|key| key.region.as_str());
-            if !scope_key.is_under(&prefix)
-                || scope_key == prefix
-                || !locator.is_under(&scope_key)
-                || !regions.contains(&self.source_region.as_str())
-                || !regions.contains(&self.partner_region.as_str())
-                || !scopes.insert(scope_key)
-            {
-                return Err(fault("Database recovery certificate leaves its admitted Cell scope"));
+            if !scopes.insert(self.checked_scope(&prefix, database)?) {
+                return Err(outside_scope());
             }
         }
         Ok(())
     }
+
+    fn check_coordinates(&self) -> Result<()> {
+        let named = step::coordinates_named(
+            !self.cell.is_empty(), !self.source_region.is_empty(), !self.partner_region.is_empty(),
+            self.source_region == self.partner_region,
+        );
+        let ordered = self.databases.is_sorted_by(|a, b| a.bucket.database < b.bucket.database);
+        let kept = self.behind.iter().all(|(database, kept)| kept.is_some() == self.cut_of(*database).is_some());
+        if named && ordered && kept { Ok(()) } else { Err(fault("Invalid Cell recovery manifest coordinates")) }
+    }
+
+    /// The prefix of the certificate of `database`, which lies under the one of this Cell and is served by both regions.
+    fn checked_scope(&self, prefix: &ObjectKey, database: &DatabaseCut) -> Result<ObjectKey> {
+        let scope = database.object_prefix()?;
+        let locator = ObjectKey::new(database.certificate_locator.as_str())
+            .map_err(|_| fault("Invalid database recovery certificate locator"))?;
+        let regions = database.bucket.regional_keys.each_ref().map(|key| key.region.as_str());
+        let place = step::Place {
+            under: scope.is_under(prefix),
+            whole: scope == *prefix,
+            locator_under: locator.is_under(&scope),
+            source_served: regions.contains(&self.source_region.as_str()),
+            partner_served: regions.contains(&self.partner_region.as_str()),
+        };
+        if step::place_admitted(place) { Ok(scope) } else { Err(outside_scope()) }
+    }
+}
+
+fn outside_scope() -> Anomaly {
+    fault("Database recovery certificate leaves its admitted Cell scope")
 }
 
 /// A witness reservation of one pass. The witness stores the complete database census at this barrier before any shipper can
@@ -195,49 +209,42 @@ impl CellBarrier {
     /// The time that selects the bucket of a new image of `at`. The commit alone would select the bucket of its own time, and that
     /// of a database without a later commit expires.
     pub fn bucket_time(&self, at: &BarrierDatabase) -> Timestamp {
-        self.census.max(at.recorded_time)
+        Timestamp(step::bucket_time(self.census.0, at.recorded_time.0))
     }
 
     pub fn admits_database(&self, at: &BarrierDatabase, cut: &DatabaseCut) -> bool {
-        BarrierDatabase::from(cut) == *at && match self.parked.get(&at.database) {
-            Some(parked) => cut == parked && under_prefix(cut, &self.park_prefix()),
-            None => cut.bucket_time == self.bucket_time(at) && under_prefix(cut, &self.shipment_prefix()),
-        }
+        let parked = self.parked.get(&at.database);
+        let prefix = if parked.is_some() { self.park_prefix() } else { self.shipment_prefix() };
+        step::image_admitted(
+            BarrierDatabase::from(cut) == *at, parked.map(|parked| cut == parked), cut.bucket_time == self.bucket_time(at),
+            under_prefix(cut, &prefix),
+        )
     }
 
     /// Whether `cut` certifies `at` in this pass: a new image of it, its parked one, or the one that `previous` has for exactly it.
     fn certifies(&self, at: &BarrierDatabase, cut: &DatabaseCut, previous: Option<&CellManifest>) -> bool {
-        self.admits_database(at, cut)
-            || !self.parked.contains_key(&at.database) && previous.and_then(|point| point.holding(at)) == Some(cut)
+        step::cut_certified(
+            self.admits_database(at, cut), self.parked.contains_key(&at.database),
+            previous.and_then(|point| point.holding(at)) == Some(cut),
+        )
     }
 
     /// The point of a pass that certified `certified` over the point `previous`: every other database of the census keeps the
     /// cut it had there, or is named as having none. So one database takes no cut from another, and none loses its own.
     pub(super) fn point(&self, certified: Vec<DatabaseCut>, previous: Option<&CellManifest>) -> Result<CellManifest> {
-        let mut held = BTreeMap::new();
-        for cut in certified {
-            let database = cut.bucket.database;
-            let at = self.databases.binary_search_by_key(&database, |at| at.database).ok().and_then(|at| self.databases.get(at));
-            if !at.is_some_and(|at| self.certifies(at, &cut, previous)) || held.insert(database, cut).is_some() {
-                return Err(fault("A regional shipment disagrees with the witnessed Cell barrier"));
-            }
-        }
+        let mut held = self.certified_cuts(certified, previous)?;
         let census: BTreeSet<Uuid> = self.databases.iter().map(|at| at.database).chain(self.unread.iter().copied()).collect();
-        if held.is_empty() && !census.is_empty() {
+        if step::pass_empty(held.len(), census.len()) {
             return Err(Anomaly::from_code(
                 Kind::Busy(BusyKind::UncertifiedCoverage).code(), "The recovery pass certified no database of its Cell",
             ));
         }
         let mut behind = BTreeMap::new();
-        for database in census {
-            if held.contains_key(&database) {
-                continue;
-            }
+        let missed: Vec<Uuid> = census.into_iter().filter(|database| !held.contains_key(database)).collect();
+        for database in missed {
             let kept = previous.and_then(|point| point.census_of(database).zip(point.cut_of(database)));
             behind.insert(database, kept.map(|(census, _)| census));
-            if let Some((_, cut)) = kept {
-                held.insert(database, cut.clone());
-            }
+            held.extend(kept.map(|(_, cut)| (database, cut.clone())));
         }
         Ok(CellManifest {
             cell: self.cell.clone(),
@@ -250,6 +257,23 @@ impl CellBarrier {
             behind,
         })
     }
+
+    /// `certified` by database, each of them the cut that this pass asks for and none of them twice.
+    fn certified_cuts(&self, certified: Vec<DatabaseCut>, previous: Option<&CellManifest>) -> Result<BTreeMap<Uuid, DatabaseCut>> {
+        let mut held = BTreeMap::new();
+        for cut in certified {
+            let admitted = self.asked(cut.bucket.database).is_some_and(|at| self.certifies(at, &cut, previous));
+            if !admitted || held.insert(cut.bucket.database, cut).is_some() {
+                return Err(fault("A regional shipment disagrees with the witnessed Cell barrier"));
+            }
+        }
+        Ok(held)
+    }
+
+    fn asked(&self, database: Uuid) -> Option<&BarrierDatabase> {
+        let index = self.databases.binary_search_by_key(&database, |at| at.database).ok()?;
+        self.databases.get(index)
+    }
 }
 
 pub fn park_prefix(cell_prefix: &str) -> String {
@@ -257,7 +281,7 @@ pub fn park_prefix(cell_prefix: &str) -> String {
 }
 
 fn literal_prefix(prefix: &str) -> bool {
-    prefix.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'_' | b'~' | b'-'))
+    prefix.bytes().all(step::prefix_byte)
 }
 
 fn under_prefix(cut: &DatabaseCut, prefix: &str) -> bool {
@@ -420,16 +444,15 @@ pub struct ReaderGrant {
 
 impl RegionLoss {
     pub fn check(&self, cut: &VerifiedCellCut<'_>) -> Result<()> {
-        if self.operation.is_nil()
-            || self.source_cell != cut.manifest().cell
-            || self.replacement_cell.is_empty()
-            || self.replacement_cell == self.source_cell
-            || self.partner_region != cut.manifest().partner_region
-            || self.manifest_digest != cut.digest()
-        {
-            return Err(fault("The declared regional loss disagrees with its certified Cell cut"));
-        }
-        Ok(())
+        let loss = step::Declared {
+            unnamed: self.operation.is_nil(),
+            of_source: self.source_cell == cut.manifest().cell,
+            unplaced: self.replacement_cell.is_empty(),
+            in_place: self.replacement_cell == self.source_cell,
+            to_partner: self.partner_region == cut.manifest().partner_region,
+            of_cut: self.manifest_digest == cut.digest(),
+        };
+        if step::loss_declared(loss) { Ok(()) } else { Err(fault("The declared regional loss disagrees with its certified Cell cut")) }
     }
 }
 
@@ -561,10 +584,21 @@ pub enum WriterGeneration {
 
 impl WriterGeneration {
     pub fn admit(&self, expected: NonZeroU64) -> Result<()> {
-        match self {
-            Self::Serving { generation, .. } if *generation == expected => Ok(()),
-            Self::Serving { .. } | Self::Retired(_) => Err(writer_fenced()),
-        }
+        let serving = match self {
+            Self::Serving { generation, .. } => Some(generation.get()),
+            Self::Retired(_) => None,
+        };
+        if step::writer_serves(serving, expected.get()) { Ok(()) } else { Err(writer_fenced()) }
+    }
+
+    /// Whether `admitted` is still to be recorded here: no loss is, or the same one with an earlier end of its grant.
+    fn lacks(&self, admitted: &AdmittedLoss) -> bool {
+        let recorded = match self {
+            Self::Serving { admitted_loss, .. } =>
+                admitted_loss.as_ref().map(|recorded| (recorded.loss == admitted.loss, recorded.reader_expires_at.0)),
+            Self::Retired(grant) => Some((grant.fence.loss == admitted.loss, grant.expires_at.0)),
+        };
+        step::loss_unrecorded(recorded, admitted.reader_expires_at.0)
     }
 
     fn select_fence(&self, loss: &RegionLoss) -> Result<ReaderGrant> {
@@ -624,14 +658,7 @@ impl WriterAuthority for JournalWriterAuthority {
     async fn fence(&self, admitted: &AdmittedLoss) -> Result<ReaderGrant> {
         let loss = &admitted.loss;
         // Admit the loss, or renew its reader grant to a later expiry.
-        let unrecorded = |current: &WriterGeneration| match current {
-            WriterGeneration::Serving { admitted_loss: None, .. } => true,
-            WriterGeneration::Serving { admitted_loss: Some(recorded), .. } => {
-                recorded.loss == *loss && recorded.reader_expires_at < admitted.reader_expires_at
-            }
-            WriterGeneration::Retired(grant) =>
-                grant.fence.loss == *loss && grant.expires_at < admitted.reader_expires_at,
-        };
+        let unrecorded = |current: &WriterGeneration| current.lacks(admitted);
         let mut current = self.journal.read_generation(&loss.source_cell).await?;
         let sent = unrecorded(&current);
         if sent {
@@ -651,9 +678,15 @@ impl WriterAuthority for JournalWriterAuthority {
         if matches!(current, WriterGeneration::Retired(_)) {
             return Ok(selected);
         }
+        self.retire(&loss.source_cell, selected).await
+    }
+}
+
+impl JournalWriterAuthority {
+    /// Retires `source_cell` under `selected` and returns the receipt that the journal then holds.
+    async fn retire(&self, source_cell: &str, selected: ReaderGrant) -> Result<ReaderGrant> {
         let compare = self.journal.compare_and_retire(&selected).await;
-        let observed =
-            self.journal.read_generation(&loss.source_cell).await.map_err(Anomaly::with_prior_use_unknown)?;
+        let observed = self.journal.read_generation(source_cell).await.map_err(Anomaly::with_prior_use_unknown)?;
         if let WriterGeneration::Retired(receipt) = observed
             && receipt.fence == selected.fence
         {
@@ -693,11 +726,14 @@ impl BirthBinding {
     pub fn check(&self, cut: &VerifiedCellCut<'_>) -> Result<()> {
         self.fence.loss.check(cut)?;
         let database = cut.database(self.source_database)?;
+        let birth = step::Birth {
+            unnamed: self.replacement_database.is_nil(),
+            known: cut.manifest().names(self.replacement_database),
+            blank: step::digest_blank(&self.replacement_birth_digest),
+        };
         if !database.is_taken_over_at(self.covered_position, self.covered_version)
             || self.database_certificate_digest != database.certificate_digest
-            || self.replacement_database.is_nil()
-            || cut.manifest().names(self.replacement_database)
-            || self.replacement_birth_digest == [0; 32]
+            || !step::birth_certified(birth)
         {
             return Err(fault("Replacement birth disagrees with the certified source database"));
         }
@@ -733,10 +769,12 @@ impl DeclaredLossBirth {
         replacement_birth_digest: [u8; 32],
         key: &PublicKey,
     ) -> Result<()> {
-        if self.binding.fence.loss.replacement_cell != replacement_cell
-            || self.binding.replacement_database != replacement_database
-            || self.binding.replacement_birth_digest != replacement_birth_digest
-        {
+        let bound = step::installation_bound(
+            self.binding.fence.loss.replacement_cell == replacement_cell,
+            self.binding.replacement_database == replacement_database,
+            self.binding.replacement_birth_digest == replacement_birth_digest,
+        );
+        if !bound {
             return Err(fault("Replacement birth installation coordinates do not check"));
         }
         Signed::<BirthBinding>::attach(&self.binding, &self.signature)

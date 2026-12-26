@@ -7,7 +7,12 @@
 use chrono::{DateTime, Datelike, FixedOffset, Offset, TimeZone, Timelike, Utc};
 use rtdb_value::error::{Anomaly, Result};
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use tracing::Level;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod template_step;
+use template_step::{self as step, DateForm, EpochForm, EpochUnit, OffsetShape, PatternChar, Quoted, RegexChar, Source, ZoneForm};
 
 const BUNDLED: [(&str, &str); 1] = [
     (DEFAULT_TEMPLATE_URI, include_str!("templates/AwsCloudWatchLayout.json")),
@@ -49,11 +54,8 @@ enum Node {
 enum Resolver {
     Timestamp(Timestamp),
     Level(LevelField),
-    Logger,
-    Message,
-    Thread,
+    Event(EventField),
     Mdc { key: Option<String>, flatten: Option<String> },
-    Source(SourceField),
     Counter { start: i64, stringified: bool },
     Pattern(Vec<Part>),
     /// A resolver over something `tracing` events never carry: an exception, a marker.
@@ -64,8 +66,9 @@ enum Resolver {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LevelField { Name, SeverityKeyword, SeverityCode }
 
+/// What an event says of itself in one value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SourceField { File, Line, Class }
+enum EventField { Logger, Message, Thread, File, Line, Class }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Timestamp {
@@ -76,24 +79,17 @@ enum Timestamp {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Zone { Local, Fixed(i32) }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EpochUnit { Nanos, Millis, Secs, MillisNanos, SecsNanos }
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum DatePart { Literal(String), Field(char, usize) }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Part {
     Literal(String),
-    Message,
     Newline,
     Level(Vec<(String, String)>),
-    Logger,
-    Thread,
-    Class,
+    Event(EventField),
+    /// `tracing` records no function name, which log4j writes as empty, as for an unknown location.
     Method,
-    File,
-    Line,
     /// `%replace{pattern}{^literal$}{replacement}`: only a whole-value literal match.
     Replace { inner: Vec<Part>, whole: String, replacement: String },
 }
@@ -102,17 +98,17 @@ impl JsonTemplate {
     /// Reads the template named by `uri`.
     /// - Errors: a URI that is neither a bundled `rtdb:` template nor a readable `file:`, malformed JSON, or a resolver RTDB cannot honour.
     pub(crate) fn load(uri: &str) -> Result<Self> {
-        let text = if let Some((_, text)) = BUNDLED.iter().find(|(bundled, _)| *bundled == uri) {
-            (*text).to_owned()
-        } else if uri.starts_with("rtdb:") {
-            let known = BUNDLED.iter().map(|(uri, _)| *uri).collect::<Vec<_>>().join(", ");
-            return Err(refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}; the bundled templates are {known}, and any other template is read from a file: URI")));
-        } else if let Some(path) = uri.strip_prefix("file:") {
-            read_file(&file_path(path).ok_or_else(|| refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}, which is not an absolute file: URI")))?)?
-        } else {
-            return Err(refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}, which is neither a bundled rtdb: template nor a file: URI")));
-        };
-        Self::parse(uri, &text)
+        let bundled = BUNDLED.iter().find(|(name, _)| *name == uri).map(|(_, text)| *text);
+        let source = step::template_source(bundled.is_some(), uri.starts_with("rtdb:"), uri.starts_with("file:"));
+        match (source, bundled) {
+            (Source::Bundled, Some(text)) => Self::parse(uri, text),
+            (Source::File, _) => Self::parse(uri, &read_file(&named_file(uri)?)?),
+            (Source::Unknown, _) => {
+                let known = BUNDLED.iter().map(|(uri, _)| *uri).collect::<Vec<_>>().join(", ");
+                Err(refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}; the bundled templates are {known}, and any other template is read from a file: URI")))
+            }
+            (Source::Refused | Source::Bundled, _) => Err(refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}, which is neither a bundled rtdb: template nor a file: URI"))),
+        }
     }
 
     fn parse(uri: &str, text: &str) -> Result<Self> {
@@ -130,36 +126,42 @@ impl JsonTemplate {
     }
 }
 
+fn named_file(uri: &str) -> Result<std::path::PathBuf> {
+    uri.strip_prefix("file:").and_then(file_path)
+        .ok_or_else(|| refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}, which is not an absolute file: URI")))
+}
+
 fn read_file(path: &std::path::Path) -> Result<String> {
     use std::io::Read;
     let mut text = String::new();
     std::fs::File::open(path)
         .and_then(|file| file.take(MAX_TEMPLATE_BYTES + 1).read_to_string(&mut text))
         .map_err(|error| refused(format!("The JSON template {} cannot be read: {error}", path.display())))?;
-    if text.len() as u64 > MAX_TEMPLATE_BYTES { return Err(refused(format!("The JSON template {} is over 1 MiB", path.display()))); }
+    if !step::template_fits(text.len() as u64, MAX_TEMPLATE_BYTES) { return Err(refused(format!("The JSON template {} is over 1 MiB", path.display()))); }
     Ok(text)
 }
 
 /// `file:///path`, `file://localhost/path` or `file:/path`, percent-decoded.
 fn file_path(rest: &str) -> Option<std::path::PathBuf> {
     let path = match rest.strip_prefix("//") {
-        Some(rest) => {
-            let (authority, path) = rest.split_at(rest.find('/')?);
-            if !matches!(authority, "" | "localhost") { return None; }
-            path
-        }
+        Some(rest) => rest.strip_prefix("localhost").unwrap_or(rest),
         None => rest,
     };
     if !path.starts_with('/') { return None; }
-    let mut decoded = Vec::with_capacity(path.len());
-    let mut bytes = path.bytes();
+    percent_decoded(path).map(std::path::PathBuf::from)
+}
+
+fn percent_decoded(text: &str) -> Option<String> {
+    let mut decoded = Vec::with_capacity(text.len());
+    let mut bytes = text.bytes();
     while let Some(byte) = bytes.next() {
-        if byte == b'%' {
-            let hex = [bytes.next()?, bytes.next()?];
-            decoded.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
-        } else { decoded.push(byte); }
+        decoded.push(if byte == b'%' { hex_pair([bytes.next()?, bytes.next()?])? } else { byte });
     }
-    String::from_utf8(decoded).ok().map(std::path::PathBuf::from)
+    String::from_utf8(decoded).ok()
+}
+
+fn hex_pair(digits: [u8; 2]) -> Option<u8> {
+    u8::from_str_radix(std::str::from_utf8(&digits).ok()?, 16).ok()
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { refused(message) }
@@ -189,94 +191,146 @@ fn boolean(fields: &Map<String, Value>, key: &str) -> Result<bool> {
     }
 }
 
+fn unsupported(name: &str, what: &str) -> Anomaly { invalid(format!("the {name} resolver's {what} is not supported")) }
+
 fn resolver(fields: &Map<String, Value>) -> Result<Resolver> {
-    let name = string(fields, "$resolver")?.unwrap_or_default();
+    let name = string(fields, "$resolver")?;
     let field = string(fields, "field")?;
-    let unsupported = |what: &str| invalid(format!("the {name} resolver's {what} is not supported"));
-    Ok(match name {
-        "timestamp" => Resolver::Timestamp(timestamp(fields)?),
-        "level" => Resolver::Level(match field {
-            Some("name") => LevelField::Name,
-            Some("severity") => {
-                let severity = fields.get("severity").and_then(Value::as_object);
-                match severity.map(|severity| string(severity, "field")).transpose()?.flatten() {
-                    Some("keyword") => LevelField::SeverityKeyword,
-                    Some("code") => LevelField::SeverityCode,
-                    _ => return Err(unsupported("severity field")),
-                }
-            }
-            _ => return Err(unsupported("field")),
-        }),
-        "logger" => match field { Some("name") => Resolver::Logger, _ => return Err(unsupported("field")) },
-        "thread" => match field { Some("name") => Resolver::Thread, _ => return Err(unsupported("field")) },
-        "message" => {
-            if fields.contains_key("pattern") { return Err(unsupported("pattern")); }
-            Resolver::Message
-        }
-        "mdc" => {
-            if fields.contains_key("pattern") || fields.contains_key("replacement") { return Err(unsupported("pattern")); }
-            let flatten = match fields.get("flatten") {
-                None | Some(Value::Bool(false)) => None,
-                Some(Value::Bool(true)) => Some(String::new()),
-                Some(Value::Object(flatten)) => Some(string(flatten, "prefix")?.unwrap_or_default().to_owned()),
-                Some(_) => return Err(unsupported("flatten")),
-            };
-            Resolver::Mdc { key: string(fields, "key")?.map(str::to_owned), flatten }
-        }
-        "source" => Resolver::Source(match field {
-            Some("fileName") => SourceField::File,
-            Some("lineNumber") => SourceField::Line,
-            Some("className") => SourceField::Class,
-            Some("methodName") => return Ok(Resolver::Absent),
-            _ => return Err(unsupported("field")),
-        }),
-        "counter" => Resolver::Counter {
-            start: match fields.get("start") { None => 0, Some(value) => value.as_i64().ok_or_else(|| unsupported("start"))? },
-            stringified: boolean(fields, "stringified")?,
-        },
-        "pattern" => Resolver::Pattern(pattern(string(fields, "pattern")?.ok_or_else(|| invalid("the pattern resolver needs a pattern"))?)?),
-        "exception" | "exceptionRootCause" | "marker" => Resolver::Absent,
-        "endOfBatch" => Resolver::Constant(Value::Bool(false)),
-        other => return Err(invalid(format!("the {other:?} resolver is not supported"))),
+    match name {
+        Some("timestamp") => timestamp(fields).map(Resolver::Timestamp),
+        Some("level") => level_field(fields, field).map(Resolver::Level),
+        Some("mdc") => mdc(fields),
+        Some("source") => source_resolver(field),
+        Some("counter") => counter(fields),
+        Some("pattern") => pattern_resolver(fields),
+        Some(name) => plain_resolver(name, field, fields),
+        None => plain_resolver("", field, fields),
+    }
+}
+
+/// A resolver whose only option is the field that it names.
+fn plain_resolver(name: &str, field: Option<&str>, fields: &Map<String, Value>) -> Result<Resolver> {
+    match name {
+        "logger" => named(name, field, EventField::Logger),
+        "thread" => named(name, field, EventField::Thread),
+        "message" if fields.contains_key("pattern") => Err(unsupported(name, "pattern")),
+        "message" => Ok(Resolver::Event(EventField::Message)),
+        "exception" | "exceptionRootCause" | "marker" => Ok(Resolver::Absent),
+        "endOfBatch" => Ok(Resolver::Constant(Value::Bool(false))),
+        other => Err(invalid(format!("the {other:?} resolver is not supported"))),
+    }
+}
+
+/// The resolver `name`, which gives nothing but the name of `read`.
+fn named(name: &str, field: Option<&str>, read: EventField) -> Result<Resolver> {
+    if field == Some("name") { Ok(Resolver::Event(read)) } else { Err(unsupported(name, "field")) }
+}
+
+fn level_field(fields: &Map<String, Value>, field: Option<&str>) -> Result<LevelField> {
+    match field {
+        Some("name") => Ok(LevelField::Name),
+        Some("severity") => severity_field(fields.get("severity").and_then(Value::as_object)),
+        _ => Err(unsupported("level", "field")),
+    }
+}
+
+fn severity_field(severity: Option<&Map<String, Value>>) -> Result<LevelField> {
+    match severity.map(|severity| string(severity, "field")).transpose()?.flatten() {
+        Some("keyword") => Ok(LevelField::SeverityKeyword),
+        Some("code") => Ok(LevelField::SeverityCode),
+        _ => Err(unsupported("level", "severity field")),
+    }
+}
+
+fn mdc(fields: &Map<String, Value>) -> Result<Resolver> {
+    if fields.contains_key("pattern") || fields.contains_key("replacement") { return Err(unsupported("mdc", "pattern")); }
+    let flatten = match fields.get("flatten") {
+        None | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(String::new()),
+        Some(Value::Object(flatten)) => Some(string(flatten, "prefix")?.map_or_else(String::new, str::to_owned)),
+        Some(_) => return Err(unsupported("mdc", "flatten")),
+    };
+    Ok(Resolver::Mdc { key: string(fields, "key")?.map(str::to_owned), flatten })
+}
+
+fn source_resolver(field: Option<&str>) -> Result<Resolver> {
+    Ok(match field {
+        Some("fileName") => Resolver::Event(EventField::File),
+        Some("lineNumber") => Resolver::Event(EventField::Line),
+        Some("className") => Resolver::Event(EventField::Class),
+        Some("methodName") => Resolver::Absent,
+        _ => return Err(unsupported("source", "field")),
     })
 }
 
+fn counter(fields: &Map<String, Value>) -> Result<Resolver> {
+    let start = fields.get("start").map_or(Some(0), Value::as_i64).ok_or_else(|| unsupported("counter", "start"))?;
+    Ok(Resolver::Counter { start, stringified: boolean(fields, "stringified")? })
+}
+
+fn pattern_resolver(fields: &Map<String, Value>) -> Result<Resolver> {
+    let text = string(fields, "pattern")?.ok_or_else(|| invalid("the pattern resolver needs a pattern"))?;
+    pattern(text).map(Resolver::Pattern)
+}
+
 fn timestamp(fields: &Map<String, Value>) -> Result<Timestamp> {
-    if let Some(epoch) = fields.get("epoch") {
-        let epoch = epoch.as_object().ok_or_else(|| invalid("the timestamp epoch must be an object"))?;
-        let unit = match string(epoch, "unit")?.unwrap_or("secs") {
-            "nanos" => EpochUnit::Nanos, "millis" => EpochUnit::Millis, "secs" => EpochUnit::Secs,
-            "millis.nanos" => EpochUnit::MillisNanos, "secs.nanos" => EpochUnit::SecsNanos,
-            other => return Err(invalid(format!("the timestamp epoch unit {other:?} is not supported"))),
-        };
-        return Ok(Timestamp::Epoch { unit, rounded: boolean(epoch, "rounded")? });
-    }
-    let pattern = match fields.get("pattern") { None => Map::new(), Some(Value::Object(pattern)) => pattern.clone(), Some(_) => return Err(invalid("the timestamp pattern must be an object")) };
-    let format = date_format(string(&pattern, "format")?.unwrap_or("yyyy-MM-dd'T'HH:mm:ss.SSSZZZ"))?;
-    let zone = match string(&pattern, "timeZone")? {
-        None => Zone::Local,
-        Some("UTC" | "GMT" | "Z" | "Etc/UTC" | "Etc/GMT" | "UT") => Zone::Fixed(0),
-        Some(offset) => Zone::Fixed(fixed_offset(offset).ok_or_else(|| invalid(format!("the time zone {offset:?} is not supported; use UTC or a fixed offset such as +01:00")))?),
+    if let Some(epoch) = fields.get("epoch") { return epoch_timestamp(epoch); }
+    let none = Map::new();
+    let pattern = match fields.get("pattern") {
+        None => &none,
+        Some(Value::Object(pattern)) => pattern,
+        Some(_) => return Err(invalid("the timestamp pattern must be an object")),
     };
+    let format = date_format(string(pattern, "format")?.unwrap_or("yyyy-MM-dd'T'HH:mm:ss.SSSZZZ"))?;
+    let zone = string(pattern, "timeZone")?.map_or(Ok(Zone::Local), fixed_zone)?;
     Ok(Timestamp::Pattern { format, zone })
+}
+
+fn epoch_timestamp(epoch: &Value) -> Result<Timestamp> {
+    let epoch = epoch.as_object().ok_or_else(|| invalid("the timestamp epoch must be an object"))?;
+    let unit = match string(epoch, "unit")? {
+        Some("nanos") => EpochUnit::Nanos,
+        Some("millis") => EpochUnit::Millis,
+        None | Some("secs") => EpochUnit::Secs,
+        Some("millis.nanos") => EpochUnit::MillisNanos,
+        Some("secs.nanos") => EpochUnit::SecsNanos,
+        Some(other) => return Err(invalid(format!("the timestamp epoch unit {other:?} is not supported"))),
+    };
+    Ok(Timestamp::Epoch { unit, rounded: boolean(epoch, "rounded")? })
+}
+
+fn fixed_zone(name: &str) -> Result<Zone> {
+    if matches!(name, "UTC" | "GMT" | "Z" | "Etc/UTC" | "Etc/GMT" | "UT") { return Ok(Zone::Fixed(0)); }
+    fixed_offset(name).map(Zone::Fixed)
+        .ok_or_else(|| invalid(format!("the time zone {name:?} is not supported; use UTC or a fixed offset such as +01:00")))
 }
 
 /// `+01:00`, `-0530`, `+01`, optionally after `UTC` or `GMT`, in seconds east of UTC.
 fn fixed_offset(text: &str) -> Option<i32> {
     let text = text.strip_prefix("UTC").or_else(|| text.strip_prefix("GMT")).unwrap_or(text);
-    let (sign, digits) = match text.strip_prefix('+') {
-        Some(digits) => (1, digits),
-        None => (-1, text.strip_prefix('-')?),
-    };
-    let digits = digits.replace(':', "");
-    if !digits.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
-    let (hours, minutes) = match digits.len() {
-        1 | 2 => (digits.parse::<i32>().ok()?, 0),
-        4 => { let (hours, minutes) = digits.split_at(2); (hours.parse().ok()?, minutes.parse().ok()?) }
-        _ => return None,
-    };
-    (hours <= 18 && minutes < 60).then_some(sign * (hours * 3600 + minutes * 60))
+    let digits = text.strip_prefix(['+', '-'])?.replace(':', "");
+    let (hours, minutes) = offset_digits(&digits)?;
+    step::offset_seconds(text.starts_with('+'), hours, minutes)
 }
+
+/// The hours and minutes that the digits of a fixed offset name.
+fn offset_digits(digits: &str) -> Option<(i32, i32)> {
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
+    match step::offset_shape(digits.len()) {
+        OffsetShape::Hours => Some((number(digits)?, 0)),
+        OffsetShape::HoursMinutes => {
+            let (hours, minutes) = digits.split_at(2);
+            Some((number(hours)?, number(minutes)?))
+        }
+        OffsetShape::Refused => None,
+    }
+}
+
+fn number(digits: &str) -> Option<i32> {
+    digits.parse().ok()
+}
+
+type Characters<'a> = std::iter::Peekable<std::str::Chars<'a>>;
 
 /// A `DateTimeFormatter` pattern, over the letters a log line's timestamp uses.
 fn date_format(format: &str) -> Result<Vec<DatePart>> {
@@ -285,77 +339,98 @@ fn date_format(format: &str) -> Result<Vec<DatePart>> {
     let mut characters = format.chars().peekable();
     while let Some(character) = characters.next() {
         if character == '\'' {
-            if characters.peek() == Some(&'\'') { characters.next(); literal.push('\''); continue; }
-            loop {
-                match characters.next() {
-                    None => return Err(invalid(format!("the timestamp format {format:?} has an unterminated quote"))),
-                    Some('\'') if characters.peek() == Some(&'\'') => { characters.next(); literal.push('\''); }
-                    Some('\'') => break,
-                    Some(quoted) => literal.push(quoted),
-                }
-            }
+            quoted_text(format, &mut characters, &mut literal)?;
         } else if character.is_ascii_alphabetic() {
-            let mut count = 1;
-            while characters.peek() == Some(&character) { characters.next(); count += 1; }
-            let supported = match character {
-                'y' | 'u' | 'd' | 'H' | 'h' | 'm' | 's' | 'a' => count <= 4,
-                'M' | 'E' => count <= 4,
-                'S' => count <= 9,
-                'Z' => count <= 3,
-                'X' | 'x' => count <= 3,
-                _ => false,
-            };
-            if !supported { return Err(invalid(format!("the timestamp format {format:?} uses {:?}, which is not supported", character.to_string().repeat(count)))); }
-            if !literal.is_empty() { parts.push(DatePart::Literal(std::mem::take(&mut literal))); }
-            parts.push(DatePart::Field(character, count));
+            let field = date_field(format, character, &mut characters)?;
+            push_literal(&mut parts, &mut literal);
+            parts.push(field);
         } else {
             literal.push(character);
         }
     }
-    if !literal.is_empty() { parts.push(DatePart::Literal(literal)); }
+    push_literal(&mut parts, &mut literal);
     Ok(parts)
 }
 
-fn format_date(parts: &[DatePart], time: &DateTime<FixedOffset>) -> String {
-    let mut out = String::new();
-    let padded = |out: &mut String, value: i64, width: usize| out.push_str(&format!("{value:0width$}"));
-    for part in parts {
-        match part {
-            DatePart::Literal(text) => out.push_str(text),
-            DatePart::Field(letter, count) => {
-                let count = *count;
-                match letter {
-                    'y' | 'u' if count == 2 => padded(&mut out, i64::from(time.year()).rem_euclid(100), 2),
-                    'y' | 'u' => padded(&mut out, i64::from(time.year()), count),
-                    'M' if count == 3 => out.push_str(&time.format("%b").to_string()),
-                    'M' if count == 4 => out.push_str(&time.format("%B").to_string()),
-                    'M' => padded(&mut out, i64::from(time.month()), count),
-                    'E' if count == 4 => out.push_str(&time.format("%A").to_string()),
-                    'E' => out.push_str(&time.format("%a").to_string()),
-                    'd' => padded(&mut out, i64::from(time.day()), count),
-                    'H' => padded(&mut out, i64::from(time.hour()), count),
-                    'h' => padded(&mut out, i64::from(time.hour12().1), count),
-                    'a' => out.push_str(if time.hour12().0 { "PM" } else { "AM" }),
-                    'm' => padded(&mut out, i64::from(time.minute()), count),
-                    's' => padded(&mut out, i64::from(time.second()), count),
-                    'S' => out.extend(format!("{:09}", time.nanosecond().min(999_999_999)).chars().take(count)),
-                    'Z' | 'X' | 'x' => {
-                        let offset = time.offset().fix().local_minus_utc();
-                        if *letter == 'X' && offset == 0 { out.push('Z'); continue; }
-                        let sign = if offset < 0 { '-' } else { '+' };
-                        let (hours, minutes) = (offset.abs() / 3600, offset.abs() % 3600 / 60);
-                        match (letter, count) {
-                            ('X' | 'x', 1) if minutes == 0 => out.push_str(&format!("{sign}{hours:02}")),
-                            ('X' | 'x', 3) => out.push_str(&format!("{sign}{hours:02}:{minutes:02}")),
-                            _ => out.push_str(&format!("{sign}{hours:02}{minutes:02}")),
-                        }
-                    }
-                    _ => {}
-                }
-            }
+fn push_literal(parts: &mut Vec<DatePart>, literal: &mut String) {
+    if !literal.is_empty() { parts.push(DatePart::Literal(std::mem::take(literal))); }
+}
+
+/// The field that `letter` starts, over all its repetitions.
+fn date_field(format: &str, letter: char, characters: &mut Characters<'_>) -> Result<DatePart> {
+    let mut count = 1;
+    while characters.next_if_eq(&letter).is_some() { count += 1; }
+    if step::field_supported(letter, count) { return Ok(DatePart::Field(letter, count)); }
+    Err(invalid(format!("the timestamp format {format:?} uses {:?}, which is not supported", letter.to_string().repeat(count))))
+}
+
+/// Reads the text after an opening quote through the closing one. Two quotes stand for one, also outside of a text.
+fn quoted_text(format: &str, characters: &mut Characters<'_>, literal: &mut String) -> Result<()> {
+    if characters.next_if_eq(&'\'').is_some() { literal.push('\''); return Ok(()); }
+    while let Some(character) = characters.next() {
+        match step::quoted(character == '\'', characters.peek() == Some(&'\'')) {
+            Quoted::Literal => literal.push(character),
+            Quoted::Doubled => literal.extend(characters.next()),
+            Quoted::End => return Ok(()),
         }
     }
-    out
+    Err(invalid(format!("the timestamp format {format:?} has an unterminated quote")))
+}
+
+fn format_date(parts: &[DatePart], time: &DateTime<FixedOffset>) -> String {
+    parts.iter().map(|part| match part {
+        DatePart::Literal(text) => Cow::from(text.as_str()),
+        DatePart::Field(letter, count) => Cow::from(date_field_text(*letter, *count, time)),
+    }).collect()
+}
+
+fn date_field_text(letter: char, count: usize, time: &DateTime<FixedOffset>) -> String {
+    let named = |name: &str| time.format(name).to_string();
+    match step::date_form(letter, count) {
+        Some(DateForm::ShortMonth) => named("%b"),
+        Some(DateForm::LongMonth) => named("%B"),
+        Some(DateForm::ShortDay) => named("%a"),
+        Some(DateForm::LongDay) => named("%A"),
+        Some(DateForm::HalfDay) => named("%p"),
+        Some(DateForm::Offset) => offset_text(letter, count, time.offset().fix().local_minus_utc()),
+        Some(form) => date_number(form, count, time),
+        None => String::new(),
+    }
+}
+
+/// A field that is written as a number.
+fn date_number(form: DateForm, count: usize, time: &DateTime<FixedOffset>) -> String {
+    let value = match form {
+        DateForm::CenturyYear => i64::from(time.year()).rem_euclid(100),
+        DateForm::Year => i64::from(time.year()),
+        DateForm::Month => i64::from(time.month()),
+        DateForm::Day => i64::from(time.day()),
+        form => i64::from(clock_number(form, time)),
+    };
+    if matches!(form, DateForm::Fraction) { return format!("{value:09}").chars().take(count).collect(); }
+    format!("{value:0count$}")
+}
+
+/// The number of a field of the time of day.
+fn clock_number(form: DateForm, time: &DateTime<FixedOffset>) -> u32 {
+    match form {
+        DateForm::Hour => time.hour(),
+        DateForm::HalfDayHour => time.hour12().1,
+        DateForm::Minute => time.minute(),
+        DateForm::Second => time.second(),
+        _ => time.nanosecond().min(999_999_999),
+    }
+}
+
+fn offset_text(letter: char, count: usize, offset: i32) -> String {
+    let (west, hours, minutes) = step::offset_clock(offset);
+    let sign = if west { '-' } else { '+' };
+    match step::zone_form(letter, count, offset, minutes) {
+        ZoneForm::Utc => "Z".to_owned(),
+        ZoneForm::Hours => format!("{sign}{hours:02}"),
+        ZoneForm::Colon => format!("{sign}{hours:02}:{minutes:02}"),
+        ZoneForm::Compact => format!("{sign}{hours:02}{minutes:02}"),
+    }
 }
 
 /// A `PatternLayout` pattern, over the converters a JSON template's pattern resolver uses.
@@ -373,48 +448,49 @@ impl PatternParser<'_> {
         let mut parts = Vec::new();
         let mut literal = String::new();
         while let Some(character) = self.rest().chars().next() {
-            if nested && character == '}' { break; }
-            self.position += character.len_utf8();
-            if character != '%' { literal.push(character); continue; }
-            if self.rest().starts_with('%') { self.position += 1; literal.push('%'); continue; }
-            let name: String = self.rest().chars().take_while(char::is_ascii_alphabetic).collect();
-            if name.is_empty() { return Err(invalid(format!("the pattern {:?} has a converter RTDB does not support", self.text))); }
-            self.position += name.len();
-            if !literal.is_empty() { parts.push(Part::Literal(std::mem::take(&mut literal))); }
-            let part = match name.as_str() {
-                "m" | "msg" | "message" => Part::Message,
-                "n" => Part::Newline,
-                "p" | "level" | "le" => {
-                    let mut mapping = Vec::new();
-                    if let Some(options) = self.option()? {
-                        for entry in options.split(',') {
-                            let (from, to) = entry.split_once('=').ok_or_else(|| invalid(format!("the level option {options:?} is not supported")))?;
-                            mapping.push((from.trim().to_ascii_uppercase(), to.trim().to_owned()));
-                        }
-                    }
-                    Part::Level(mapping)
+            match step::pattern_char(nested, character, self.rest().starts_with("%%")) {
+                PatternChar::Close => break,
+                PatternChar::Literal => { self.position += character.len_utf8(); literal.push(character); }
+                PatternChar::Percent => { self.position += 2; literal.push('%'); }
+                PatternChar::Converter => {
+                    self.position += 1;
+                    let name = self.converter_name()?;
+                    if !literal.is_empty() { parts.push(Part::Literal(std::mem::take(&mut literal))); }
+                    parts.push(self.converter(&name)?);
                 }
-                "c" | "logger" => { self.option()?; Part::Logger }
-                "t" | "thread" | "tn" | "threadName" => Part::Thread,
-                "C" | "class" => { self.option()?; Part::Class }
-                "M" | "method" => Part::Method,
-                "F" | "file" => Part::File,
-                "L" | "line" => Part::Line,
-                "replace" => {
-                    self.expect_open()?;
-                    let inner = self.parts(true)?;
-                    self.expect_close()?;
-                    let regex = self.option()?.ok_or_else(|| invalid("%replace needs a pattern"))?;
-                    let replacement = self.option()?.ok_or_else(|| invalid("%replace needs a replacement"))?;
-                    let whole = whole_literal(&regex).ok_or_else(|| invalid(format!("%replace supports only a whole literal match such as ^\\?\\.$, not {regex:?}")))?;
-                    Part::Replace { inner, whole, replacement }
-                }
-                other => return Err(invalid(format!("the pattern converter %{other} is not supported"))),
-            };
-            parts.push(part);
+            }
         }
         if !literal.is_empty() { parts.push(Part::Literal(literal)); }
         Ok(parts)
+    }
+    fn converter_name(&mut self) -> Result<String> {
+        let name: String = self.rest().chars().take_while(char::is_ascii_alphabetic).collect();
+        if name.is_empty() { return Err(invalid(format!("the pattern {:?} has a converter RTDB does not support", self.text))); }
+        self.position += name.len();
+        Ok(name)
+    }
+    fn converter(&mut self, name: &str) -> Result<Part> {
+        match name {
+            "p" | "level" | "le" => self.level(),
+            "c" | "logger" => { self.option()?; Ok(Part::Event(EventField::Logger)) }
+            "C" | "class" => { self.option()?; Ok(Part::Event(EventField::Class)) }
+            "replace" => self.replace(),
+            name => plain_converter(name),
+        }
+    }
+    /// The level with the names that its option gives it.
+    fn level(&mut self) -> Result<Part> {
+        let Some(options) = self.option()? else { return Ok(Part::Level(Vec::new())); };
+        options.split(',').map(|entry| level_name(&options, entry)).collect::<Result<_>>().map(Part::Level)
+    }
+    fn replace(&mut self) -> Result<Part> {
+        self.expect_open()?;
+        let inner = self.parts(true)?;
+        self.expect_close()?;
+        let regex = self.option()?.ok_or_else(|| invalid("%replace needs a pattern"))?;
+        let replacement = self.option()?.ok_or_else(|| invalid("%replace needs a replacement"))?;
+        let whole = whole_literal(&regex).ok_or_else(|| invalid(format!("%replace supports only a whole literal match such as ^\\?\\.$, not {regex:?}")))?;
+        Ok(Part::Replace { inner, whole, replacement })
     }
     fn expect_open(&mut self) -> Result<()> {
         if !self.rest().starts_with('{') { return Err(invalid(format!("the pattern {:?} is missing a {{", self.text))); }
@@ -435,44 +511,78 @@ impl PatternParser<'_> {
     }
 }
 
+/// One level and the name that `options` gives it.
+fn level_name(options: &str, entry: &str) -> Result<(String, String)> {
+    let (from, to) = entry.split_once('=').ok_or_else(|| invalid(format!("the level option {options:?} is not supported")))?;
+    Ok((from.trim().to_ascii_uppercase(), to.trim().to_owned()))
+}
+
+/// A converter without options.
+fn plain_converter(name: &str) -> Result<Part> {
+    Ok(match name {
+        "m" | "msg" | "message" => Part::Event(EventField::Message),
+        "n" => Part::Newline,
+        "t" | "thread" | "tn" | "threadName" => Part::Event(EventField::Thread),
+        "M" | "method" => Part::Method,
+        "F" | "file" => Part::Event(EventField::File),
+        "L" | "line" => Part::Event(EventField::Line),
+        other => return Err(invalid(format!("the pattern converter %{other} is not supported"))),
+    })
+}
+
 /// The literal a `^…$` regular expression matches exactly, with `\` escapes; `None` for anything else.
 fn whole_literal(regex: &str) -> Option<String> {
     let body = regex.strip_prefix('^')?.strip_suffix('$')?;
     let mut literal = String::new();
     let mut characters = body.chars();
     while let Some(character) = characters.next() {
-        match character {
-            '\\' => { let escaped = characters.next()?; if escaped.is_ascii_alphanumeric() { return None; } literal.push(escaped); }
-            '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '^' | '$' => return None,
-            other => literal.push(other),
+        match step::regex_char(character) {
+            RegexChar::Escape => literal.push(characters.next().filter(|escaped| !escaped.is_ascii_alphanumeric())?),
+            RegexChar::Refused => return None,
+            RegexChar::Literal => literal.push(character),
         }
     }
     Some(literal)
 }
 
 fn render_parts(parts: &[Part], event: &Event<'_>, out: &mut String) {
-    for part in parts {
-        match part {
-            Part::Literal(text) => out.push_str(text),
-            Part::Message => out.push_str(event.message),
-            Part::Newline => out.push('\n'),
-            Part::Level(mapping) => {
-                let name = event.level.as_str();
-                out.push_str(mapping.iter().find(|(from, _)| from == name).map_or(name, |(_, to)| to.as_str()));
-            }
-            Part::Logger => out.push_str(event.logger),
-            Part::Thread => out.push_str(event.thread),
-            Part::Class => out.push_str(event.module.unwrap_or("?")),
-            // `tracing` records no function name, which log4j writes as empty, as for an unknown location.
-            Part::Method => {}
-            Part::File => out.push_str(event.file.unwrap_or("?")),
-            Part::Line => out.push_str(&event.line.map_or_else(|| "?".to_owned(), |line| line.to_string())),
-            Part::Replace { inner, whole, replacement } => {
-                let mut value = String::new();
-                render_parts(inner, event, &mut value);
-                out.push_str(if value == *whole { replacement } else { &value });
-            }
+    parts.iter().for_each(|part| match part {
+        Part::Literal(text) => out.push_str(text),
+        Part::Newline => out.push('\n'),
+        Part::Level(mapping) => out.push_str(renamed(mapping, event.level.as_str())),
+        Part::Event(field) => out.push_str(&field.text(event).unwrap_or(Cow::Borrowed("?"))),
+        Part::Method => {}
+        Part::Replace { inner, whole, replacement } => render_replaced(inner, whole, replacement, event, out),
+    });
+}
+
+/// The name that `mapping` gives a level, or its own.
+fn renamed<'a>(mapping: &'a [(String, String)], name: &'a str) -> &'a str {
+    mapping.iter().find(|(from, _)| from == name).map_or(name, |(_, to)| to.as_str())
+}
+
+fn render_replaced(inner: &[Part], whole: &str, replacement: &str, event: &Event<'_>, out: &mut String) {
+    let mut value = String::new();
+    render_parts(inner, event, &mut value);
+    out.push_str(if value == whole { replacement } else { &value });
+}
+
+impl EventField {
+    /// What `event` says there, or `None` when it does not know it.
+    fn text<'a>(self, event: &Event<'a>) -> Option<Cow<'a, str>> {
+        match self {
+            Self::Logger => Some(Cow::from(event.logger)),
+            Self::Message => Some(Cow::from(event.message)),
+            Self::Thread => Some(Cow::from(event.thread)),
+            Self::File => event.file.map(Cow::from),
+            Self::Line => event.line.map(|line| Cow::from(line.to_string())),
+            Self::Class => event.module.map(Cow::from),
         }
+    }
+
+    /// The same as JSON, where the line is a number.
+    fn value(self, event: &Event<'_>) -> Option<Value> {
+        if self == Self::Line { event.line.map(Value::from) } else { self.text(event).map(Value::from) }
     }
 }
 
@@ -491,71 +601,90 @@ impl Node {
         match self {
             Self::Constant(value) => Some(value.clone()),
             Self::Array(nodes) => Some(Value::Array(nodes.iter().map(|node| node.resolve(event).unwrap_or(Value::Null)).collect())),
-            Self::Object(fields) => {
-                let mut object = Map::new();
-                for (key, node) in fields {
-                    match node {
-                        Self::Resolver(Resolver::Mdc { key: None, flatten: Some(prefix) }) => {
-                            for (name, value) in event.context { object.insert(format!("{prefix}{name}"), Value::from(value.clone())); }
-                        }
-                        node => if let Some(value) = node.resolve(event) { object.insert(key.clone(), value); },
-                    }
-                }
-                (!object.is_empty()).then_some(Value::Object(object))
-            }
+            Self::Object(fields) => resolve_fields(fields, event),
             Self::Resolver(resolver) => resolver.resolve(event),
         }
     }
 }
 
-impl Resolver {
+/// The object of the fields that resolve to something, or `None` when none does.
+fn resolve_fields(fields: &[(String, Node)], event: &Event<'_>) -> Option<Value> {
+    let mut object = Map::new();
+    for (key, node) in fields {
+        if let Node::Resolver(Resolver::Mdc { key: None, flatten: Some(prefix) }) = node {
+            object.extend(event.context.iter().map(|(name, value)| (format!("{prefix}{name}"), Value::from(value.clone()))));
+        } else if let Some(value) = node.resolve(event) {
+            object.insert(key.clone(), value);
+        }
+    }
+    (!object.is_empty()).then_some(Value::Object(object))
+}
+
+impl Timestamp {
     fn resolve(&self, event: &Event<'_>) -> Option<Value> {
-        Some(match self {
-            Self::Timestamp(Timestamp::Pattern { format, zone }) => {
+        match self {
+            Self::Pattern { format, zone } => {
                 let offset = match zone {
                     Zone::Fixed(seconds) => FixedOffset::east_opt(*seconds)?,
                     Zone::Local => chrono::Local.offset_from_utc_datetime(&event.timestamp.naive_utc()).fix(),
                 };
-                Value::from(format_date(format, &event.timestamp.with_timezone(&offset)))
+                Some(Value::from(format_date(format, &event.timestamp.with_timezone(&offset))))
             }
-            Self::Timestamp(Timestamp::Epoch { unit, rounded }) => {
-                let nanos = event.timestamp.timestamp_nanos_opt()?;
-                match (unit, rounded) {
-                    (EpochUnit::Nanos, _) => Value::from(nanos),
-                    (EpochUnit::Millis, true) => Value::from(nanos.div_euclid(1_000_000)),
-                    (EpochUnit::Millis, false) => Value::from(nanos as f64 / 1e6),
-                    (EpochUnit::Secs, true) => Value::from(nanos.div_euclid(1_000_000_000)),
-                    (EpochUnit::Secs, false) => Value::from(nanos as f64 / 1e9),
-                    (EpochUnit::MillisNanos, _) => Value::from(nanos.rem_euclid(1_000_000)),
-                    (EpochUnit::SecsNanos, _) => Value::from(nanos.rem_euclid(1_000_000_000)),
-                }
+            Self::Epoch { unit, rounded } => {
+                let (nanos, divisor) = (event.timestamp.timestamp_nanos_opt()?, step::epoch_divisor(*unit));
+                Some(match step::epoch_form(*unit, *rounded) {
+                    EpochForm::Whole => Value::from(nanos.div_euclid(divisor)),
+                    EpochForm::Fraction => Value::from(nanos as f64 / divisor as f64),
+                    EpochForm::Rest => Value::from(nanos.rem_euclid(divisor)),
+                })
             }
-            Self::Level(field) => {
-                // log4j's `Severity.getSeverity`: syslog severities.
-                let (keyword, code) = match event.level {
-                    Level::ERROR => ("ERROR", 3), Level::WARN => ("WARNING", 4), Level::INFO => ("INFO", 6), _ => ("DEBUG", 7),
-                };
-                match field { LevelField::Name => Value::from(event.level.as_str()), LevelField::SeverityKeyword => Value::from(keyword), LevelField::SeverityCode => Value::from(code) }
-            }
-            Self::Logger => Value::from(event.logger),
-            Self::Message => Value::from(event.message),
-            Self::Thread => Value::from(event.thread),
-            Self::Mdc { key: Some(key), .. } => Value::from(event.context.iter().find(|(name, _)| name == key)?.1.clone()),
-            Self::Mdc { key: None, .. } => {
-                if event.context.is_empty() { return None; }
-                Value::Object(event.context.iter().map(|(name, value)| ((*name).to_owned(), Value::from(value.clone()))).collect())
-            }
-            Self::Source(SourceField::File) => Value::from(event.file?),
-            Self::Source(SourceField::Line) => Value::from(event.line?),
-            Self::Source(SourceField::Class) => Value::from(event.module?),
-            Self::Counter { start, stringified } => {
-                let value = i128::from(*start) + i128::from(event.counter);
-                if *stringified { Value::from(value.to_string()) } else { Value::from(i64::try_from(value).ok()?) }
-            }
-            Self::Pattern(parts) => { let mut out = String::new(); render_parts(parts, event, &mut out); Value::from(out) }
-            Self::Absent => return None,
-            Self::Constant(value) => value.clone(),
-        })
+        }
+    }
+}
+
+impl LevelField {
+    fn resolve(self, level: Level) -> Value {
+        let code = step::severity_code(level == Level::ERROR, level == Level::WARN, level == Level::INFO);
+        match self {
+            Self::Name => Value::from(level.as_str()),
+            Self::SeverityKeyword => Value::from(match code { 3 => "ERROR", 4 => "WARNING", 6 => "INFO", _ => "DEBUG" }),
+            Self::SeverityCode => Value::from(code),
+        }
+    }
+}
+
+/// The value that the context of `event` has at `key`, or without a key the whole context.
+fn resolve_context(key: Option<&str>, event: &Event<'_>) -> Option<Value> {
+    let Some(key) = key else {
+        let context = event.context.iter().map(|(name, value)| ((*name).to_owned(), Value::from(value.clone())));
+        return (!event.context.is_empty()).then(|| Value::Object(context.collect()));
+    };
+    event.context.iter().find(|(name, _)| *name == key).map(|(_, value)| Value::from(value.clone()))
+}
+
+fn resolve_counter(start: i64, stringified: bool, counter: u64) -> Option<Value> {
+    let value = step::counted(start, counter);
+    if stringified { Some(Value::from(value.to_string())) } else { i64::try_from(value).ok().map(Value::from) }
+}
+
+fn resolve_pattern(parts: &[Part], event: &Event<'_>) -> Value {
+    let mut out = String::new();
+    render_parts(parts, event, &mut out);
+    Value::from(out)
+}
+
+impl Resolver {
+    fn resolve(&self, event: &Event<'_>) -> Option<Value> {
+        match self {
+            Self::Timestamp(timestamp) => timestamp.resolve(event),
+            Self::Level(field) => Some(field.resolve(event.level)),
+            Self::Event(field) => field.value(event),
+            Self::Mdc { key, .. } => resolve_context(key.as_deref(), event),
+            Self::Counter { start, stringified } => resolve_counter(*start, *stringified, event.counter),
+            Self::Pattern(parts) => Some(resolve_pattern(parts, event)),
+            Self::Absent => None,
+            Self::Constant(value) => Some(value.clone()),
+        }
     }
 }
 

@@ -56,6 +56,8 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod breaks;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod served_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod settle_step;
 
 /// How long a position stays served once its claim is kept.
@@ -71,8 +73,8 @@ pub enum ServedStanding {
 impl ServedStanding {
     pub fn lapsed(self, clock: &dyn Monotonic) -> bool {
         match self {
-            Self::Kept => false,
-            Self::Asked(asked) => asked.until(SERVED_CLAIM_LEASE, clock).is_none(),
+            Self::Kept => served_step::standing_lapsed(true, false),
+            Self::Asked(asked) => served_step::standing_lapsed(false, asked.until(SERVED_CLAIM_LEASE, clock).is_some()),
         }
     }
 }
@@ -141,10 +143,10 @@ impl crate::PoolLog {
             return Err(crate::log_error(logkeeper_contract::Refusal::NotInScope));
         }
         crate::checked_head(&log, &head.value)?;
-        let hot = head.value.segment().filter(|hot| hot.id == segment).ok_or_else(|| Anomaly::from_code(
+        let hot = head.value.segment().filter(|hot| served_step::same_segment(hot.id.0, segment.0)).ok_or_else(|| Anomaly::from_code(
             crate::errors::LOG_UNAVAILABLE, format!("The database's head does not name segment {segment}"),
         ))?;
-        if position < hot.genesis.base { return Ok(()); }
+        if !served_step::needs_claim(position.0, hot.genesis.base.0) { return Ok(()); }
         own.serve(db, segment, hot.genesis.base, ServedClaim { position }).await
     }
 }
@@ -227,7 +229,7 @@ impl Attempt<'_> {
 
 impl Drop for Attempt<'_> {
     fn drop(&mut self) {
-        if !self.judged {
+        if served_step::cancelled(self.judged) {
             self.log.wake.notify_one();
         }
     }
@@ -285,7 +287,7 @@ impl Revocations {
 
     /// Leaves a break to the settler, which opens the log again without waiting for the next claim.
     fn leave_to_settler<T>(&self, answered: Result<T>) -> Result<T> {
-        if answered.is_err() && self.broken().is_some() {
+        if served_step::left_to_settler(answered.is_err(), self.broken().is_some()) {
             self.wake.notify_one();
         }
         answered
@@ -307,7 +309,7 @@ impl Revocations {
     /// Whether a settlement still owes the log a record or a walk.
     pub(crate) fn owes(&self) -> bool {
         let owed = self.owed.lock();
-        !owed.records.is_empty() || !owed.walks.is_empty()
+        served_step::owes(owed.records.len(), owed.walks.len())
     }
 
     /// Opens the log anew and answers its head after that, and whether the replay shows an open claim. The writer goes, so
@@ -342,9 +344,9 @@ impl Revocations {
                     // finishes; wait out the remaining silence and retry cleanly.
                     Err(ServedLogError::Write(logkeeper_contract::WriteError::Definite(
                         logkeeper_contract::Refusal::NotSilent { remaining_ms },
-                    ))) if attempt < 4 => {
+                    ))) if served_step::waits_again(attempt) => {
                         attempt += 1;
-                        let wait = std::time::Duration::from_millis(remaining_ms.saturating_add(1).min(5_000));
+                        let wait = std::time::Duration::from_millis(served_step::silent_wait_ms(remaining_ms));
                         tokio::time::sleep(wait).await;
                     }
                     Err(error) => return Err(opening.failed(served_log_error(error))),
@@ -427,7 +429,7 @@ impl Revocations {
                 end => owed.records.extend(ServedLedger::settlement(db, tail, &end)),
             }
         }
-        let any = !owed.records.is_empty() || !owed.walks.is_empty();
+        let any = served_step::owes(owed.records.len(), owed.walks.len());
         drop(ledger);
         drop(owed);
         if any {
@@ -453,53 +455,8 @@ impl Revocations {
         let mut wake = WakeOnCancel(Some(&self.wake));
         let walks = self.owed.lock().walks.clone();
         let mut failed = None;
-        for ((db, served), mut walk) in walks {
-            // Leave this walk and every unvisited walk in the queue while
-            // awaiting genesis. Never hold the observer's lock over I/O.
-            let start = walk.at;
-            loop {
-                let read = genesis.read(&walk).await;
-                let segment = match read {
-                    Ok(segment) => segment,
-                    Err(refusal) => {
-                        failed = Some(crate::log_error(refusal));
-                        if let Some(queued) = self.owed.lock().walks.get_mut(&(db, served))
-                            && queued.at == start
-                        {
-                            *queued = walk;
-                        }
-                        break;
-                    }
-                };
-                match TailEnd::of_predecessor(served, &segment.genesis.predecessor) {
-                    TailEnd::Before { segment: older, members } => {
-                        if let Some(steps) = settle_step::walks_on(walk.steps, MAX_LINEAGE_WALK) {
-                            walk = Walk { db: segment.db().clone(), at: older, members, steps };
-                            continue;
-                        }
-                        // One pass reads at most MAX_LINEAGE_WALK segments; the walk resumes here at the next pass.
-                        if let Some(queued) = self.owed.lock().walks.get_mut(&(db, served))
-                            && queued.at == start
-                        {
-                            *queued = Walk { db: segment.db().clone(), at: older, members, steps: 0 };
-                            self.wake.notify_one();
-                        }
-                        break;
-                    }
-                    end => {
-                        let ledger = self.ledger.lock();
-                        let decided = ledger.open(db).find(|tail| tail.segment() == served)
-                            .and_then(|tail| ServedLedger::settlement(db, tail, &end));
-                        drop(ledger);
-                        let mut owed = self.owed.lock();
-                        if owed.walks.get(&(db, served)).is_some_and(|queued| queued.at == start) {
-                            owed.walks.remove(&(db, served));
-                            owed.records.extend(decided);
-                        }
-                        break;
-                    }
-                }
-            }
+        for (served, walk) in walks {
+            if let Err(refused) = self.walk_back(&mut genesis, served, walk).await { failed = Some(refused); }
         }
         let result = self.append_owed().await;
         wake.0 = None;
@@ -507,9 +464,64 @@ impl Revocations {
         failed.map_or(Ok(()), Err)
     }
 
+    /// Walks one lineage back for the end of the segment that `served` names, as far as one pass goes. This walk and every
+    /// unvisited one stay in the queue while a genesis is awaited, and the observer's lock is never held over I/O.
+    async fn walk_back(&self, genesis: &mut impl ReadGenesis, served: (DbId, SegmentId), mut walk: Walk) -> Result<()> {
+        let (_, segment_served) = served;
+        let start = walk.at;
+        loop {
+            let read = genesis.read(&walk).await;
+            let segment = match read {
+                Ok(segment) => segment,
+                Err(refusal) => {
+                    let refused = crate::log_error(refusal);
+                    self.requeue(served, start, walk);
+                    return Err(refused);
+                }
+            };
+            match TailEnd::of_predecessor(segment_served, &segment.genesis.predecessor) {
+                TailEnd::Before { segment: older, members } => {
+                    let db = segment.db().clone();
+                    if let Some(steps) = settle_step::walks_on(walk.steps, MAX_LINEAGE_WALK) {
+                        walk = Walk { db, at: older, members, steps };
+                        continue;
+                    }
+                    // One pass reads at most MAX_LINEAGE_WALK segments; the walk resumes here at the next pass.
+                    if self.requeue(served, start, Walk { db, at: older, members, steps: 0 }) { self.wake.notify_one(); }
+                }
+                end => self.decide(served, start, &end),
+            }
+            return Ok(());
+        }
+    }
+
+    /// Puts the place that a walk from `start` reached in the queue, unless a settlement replaced the walk since.
+    fn requeue(&self, served: (DbId, SegmentId), start: SegmentId, reached: Walk) -> bool {
+        let mut owed = self.owed.lock();
+        let Some(queued) = owed.walks.get_mut(&served) else { return false; };
+        let same = served_step::same_segment(queued.at.0, start.0);
+        if same { *queued = reached; }
+        same
+    }
+
+    /// Takes a finished walk from `start` out of the queue and owes the record that its `end` decides, unless a settlement
+    /// replaced the walk since.
+    fn decide(&self, served: (DbId, SegmentId), start: SegmentId, end: &TailEnd) {
+        let (db, segment) = served;
+        let ledger = self.ledger.lock();
+        let decided = ledger.open(db).find(|tail| served_step::same_segment(tail.segment().0, segment.0))
+            .and_then(|tail| ServedLedger::settlement(db, tail, end));
+        drop(ledger);
+        let mut owed = self.owed.lock();
+        if owed.walks.get(&served).is_some_and(|queued| served_step::same_segment(queued.at.0, start.0)) {
+            owed.walks.remove(&served);
+            owed.records.extend(decided);
+        }
+    }
+
     async fn append_owed(&self) -> Result<()> {
         // A break is tried again although nothing is owed: a node that serves nothing would not notice it otherwise.
-        if self.broken().is_some() || !self.owed.lock().records.is_empty() {
+        if served_step::takes_log(self.broken().is_some(), self.owed.lock().records.len()) {
             let mut turn = self.log().await?;
             // Keep the prefix owed across cancellation. Concurrent head
             // observations only append, and only the turn holder drains.
@@ -588,9 +600,7 @@ pub(crate) fn node_log(
     hasher.update(b"\0");
     hasher.update(Uuid::from_u128(node.0).to_string().as_bytes());
     let digest = hasher.finalize();
-    let mut id = [0; 16];
-    for (byte, digest_byte) in id.iter_mut().zip(digest) { *byte = digest_byte; }
-    DbRef { cell, pool, db: DbId(u128::from_le_bytes(id)) }
+    DbRef { cell, pool, db: DbId(u128::from_le_bytes(served_step::database_bytes(&digest))) }
 }
 
 

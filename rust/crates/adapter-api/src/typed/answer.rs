@@ -8,7 +8,7 @@ use rtdb_typed::{
     model::{F64, TableDef},
     query::{
         AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, FusedHit, Group, GroupFragment, MeasureFragment, Nearness,
-        RankedPage, RankedPageMeta, ReadFootprint, TextServed, VectorServed,
+        RankedPage, RankedPageMeta, ReadFootprint, TextServed, VectorRoute, VectorServed,
     },
     read::{AdapterOrigin, AdapterRow, ColumnarRows, TypedAnswer},
 };
@@ -16,6 +16,11 @@ use tonic::Status;
 
 use crate::{carried, status::field_refused, told::field::present, typed as typed_wire};
 use super::{FootprintWitness, SealedSectionCursor, invalid, proto, rows as typed_rows};
+#[path = "answer_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod answer_step;
+use answer_step as step;
 
 /// One answer with its sealed continuations, witness and recorded answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -368,7 +373,7 @@ fn ranked_ipc<D>(def: &TableDef, page: &RankedPage<AdapterRow, D>, memory: Optio
 
 /// Decode one typed query reply under the table definition from its read page.
 pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Status> {
-    use proto::answer::{Answer as Wire, section_page::Fragment};
+    use proto::answer::Answer as Wire;
 
     let unwitnessed = is_unwitnessed(wire)?;
     let summary = wire.summary_footprint.as_ref();
@@ -395,42 +400,9 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             }
         }
         Wire::SectionPage(page) => {
-            let resume = page
-                .resume
-                .as_ref()
-                .map(SealedSectionCursor::from_wire)
-                .transpose()?;
-            match page
-                .fragment
-                .as_ref()
-                .ok_or_else(|| invalid("missing section fragment"))?
-            {
-                Fragment::Rows(rows) => {
-                    section_footprint = ordered_footprint(rows, summary)?;
-                    if rows.resume.is_some() {
-                        return Err(invalid("section rows cannot carry a row keyset"));
-                    }
-                    Answer::SectionRows {
-                        rows: ordered_rows(def, rows)?,
-                        resume: resume
-                            .ok_or_else(|| invalid("section rows require a continuation"))?,
-                    }
-                }
-                Fragment::Count(count) => Answer::SectionAggregate {
-                    fragment: AggregateFragment::Count(*count),
-                    resume,
-                },
-                Fragment::Groups(groups) => Answer::SectionAggregate {
-                    fragment: AggregateFragment::Groups(
-                        groups
-                            .groups
-                            .iter()
-                            .map(section_group)
-                            .collect::<Result<_, _>>()?,
-                    ),
-                    resume,
-                },
-            }
+            let (decoded, footprint) = section_page(def, page, summary)?;
+            if let Some(footprint) = footprint { section_footprint = footprint; }
+            decoded
         }
         Wire::FamilySubjects(_) => return Err(invalid("a family subject page has its own reply shape")),
         Wire::Count(count) => Answer::Count(*count),
@@ -438,27 +410,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             first_occupied: range.first_occupied.map(rtdb_value::coord::Version),
         },
         Wire::FirstExpiry(first) => Answer::FirstExpiry(first_expiry_from_wire(first)?),
-        Wire::Groups(groups) => {
-            if !groups.arrow_ipc.is_empty() {
-                if !groups.groups.is_empty() {
-                    return Err(invalid("groups answer cannot carry both repeated groups and arrow_ipc"));
-                }
-                Answer::Groups(super::wire_ipc::decode_groups(&groups.arrow_ipc)?)
-            } else {
-                Answer::Groups(
-                    groups
-                        .groups
-                        .iter()
-                        .map(|group| {
-                            Ok(Group {
-                                key: values(&group.key)?,
-                                measures: values(&group.measures)?,
-                            })
-                        })
-                        .collect::<Result<_, Status>>()?,
-                )
-            }
-        }
+        Wire::Groups(groups) => Answer::Groups(aggregate_groups(groups)?),
         Wire::Total(total) => Answer::Total {
             count: total.count.ok_or_else(|| invalid("a total says how many rows it counts"))?,
             sums: total
@@ -484,134 +436,12 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                 meta,
             )?)
         }
-        Wire::Nearest(nearest) => {
-            if summary.is_some() {
-                return Err(invalid(
-                    "a nearest answer carries only ranked read evidence",
-                ));
-            }
-            let served = vector_served(nearest.served.as_ref())?;
-            let meta = nearest
-                .ranked_meta
-                .as_ref()
-                .map(|meta| ranked_page_meta_from_wire(meta, false))
-                .transpose()?;
-            if let Some(meta) = &meta {
-                if !served.exact || meta.index_version.router_generation.is_some() {
-                    return Err(invalid(
-                        "a nearest answer carries ranked metadata only for exact non-router reads",
-                    ));
-                }
-            }
-            Answer::Nearest {
-                page: ranked_page(
-                    def,
-                    &nearest.arrow_ipc,
-                    nearest.resume.as_ref(),
-                    nearest.footprint.as_ref(),
-                    meta,
-                )?,
-                served,
-            }
-        }
-        Wire::Joined(joined) => {
-            if summary.is_some() {
-                return Err(invalid("a spatial join carries only its sides' read evidence"));
-            }
-            let right_def = typed_wire::definition(
-                joined.right_definition.as_ref().ok_or_else(|| invalid("a spatial join names its right table's definition"))?,
-            )?.def;
-            let side = |def: &TableDef, rows: &proto::answer::Rows| {
-                if rows.resume.is_some() || rows.ranked_meta.is_some() {
-                    return Err(invalid("a spatial join side carries only ranked read evidence"));
-                }
-                ranked_page(def, &rows.arrow_ipc, rows.ranked_resume.as_ref(), rows.footprint.as_ref(), None)
-            };
-            let left = side(def, joined.left.as_ref().ok_or_else(|| invalid("a spatial join holds its left page"))?)?;
-            let right = joined.right.iter().map(|rows| side(&right_def, rows)).collect::<Result<Vec<_>, _>>()?;
-            if left.resume.is_some() || left.rows.len() != right.len() || right.len() > rtdb_typed::query::JOIN_LEFT_ROWS as usize {
-                return Err(invalid("a spatial join pairs each left fact of its page with one right page"));
-            }
-            Answer::Joined {
-                left, right, right_def: Box::new(right_def),
-                resume: joined.resume.as_ref().map(typed_wire::join_cursor).transpose()?,
-            }
-        }
-        Wire::Fused(fused) => {
-            use rtdb_typed::query::{MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW};
-            if summary.is_some() || !(2..=MAX_FUSE_COMPONENTS).contains(&fused.components.len()) {
-                return Err(invalid("a fused answer carries 2 to 32 ranked components"));
-            }
-            let footprints = fused.components.iter().map(|component| ranked_footprint(component.footprint.as_ref()))
-                .collect::<Result<Vec<_>, _>>()?;
-            let served = fused.components.iter().map(|component| component.served.as_ref().map(|served| vector_served(Some(served))).transpose())
-                .collect::<Result<_, _>>()?;
-            let rows = if !fused.arrow_ipc.is_empty() {
-                if !fused.hits.is_empty() {
-                    return Err(invalid("a fused answer cannot carry both repeated hits and arrow_ipc"));
-                }
-                super::wire_ipc::decode_fused_hits(&fused.arrow_ipc, &footprints)?
-            } else {
-                fused.hits.iter().map(|hit| {
-                    let table = typed_wire::table(hit.table.as_ref())?;
-                    let row = typed_wire::typed_row(hit.row.as_ref().ok_or_else(|| invalid("a fused hit needs a row"))?)?;
-                    let ranks: Vec<_> = hit.ranks.iter().map(|rank| rank.rank).collect();
-                    if ranks.len() != footprints.len() || ranks.iter().all(Option::is_none)
-                        || ranks.iter().zip(&footprints).any(|(rank, component)| rank.is_some_and(|rank|
-                            !(1..=MAX_FUSE_WINDOW).contains(&rank) || component.table != table))
-                    {
-                        return Err(invalid("a fused hit needs one slot per component rank"));
-                    }
-                    let score = hit.score.filter(|score| score.is_finite() && *score >= 0.0)
-                        .ok_or_else(|| invalid("a fused hit needs a finite score"))?;
-                    let hit_origin = hit.origin.ok_or_else(|| invalid("a fused hit says whether it is staged"))?;
-                    let origin_database = if hit.origin_database.is_empty() { None } else {
-                        Some(hit.origin_database.as_ref().try_into().map_err(|_| invalid("a read origin database must hold sixteen bytes"))?)
-                    };
-                    if hit_origin == 0 && origin_database.is_some() {
-                        return Err(invalid("a staged read row cannot name an origin database"));
-                    }
-                    let origin = origin(&typed_rows::ReadExtra { origin: hit_origin, origin_database, score: None, system_from: None });
-                    Ok((FusedHit { table, row: (row, origin), ranks }, F64(score)))
-                }).collect::<Result<_, Status>>()?
-            };
-            let resume = fused.resume.as_ref().map(typed_wire::ranked_cursor).transpose()?;
-            if resume.as_ref().is_some_and(|cursor| !footprints.iter().any(|component|
-                Some(&component.table) == cursor.position.table.as_ref()))
-            {
-                return Err(invalid("a fused continuation names a component table"));
-            }
-            Answer::Fused {
-                page: RankedPage { rows, resume, footprint: ranked_footprint(fused.footprint.as_ref())?, meta: None },
-                served, footprints,
-                truncated: fused.components.iter().map(|component| component.truncated
-                    .ok_or_else(|| invalid("a fused component says whether it was cut short"))).collect::<Result<_, Status>>()?,
-            }
-        }
+        Wire::Nearest(nearest) => nearest_answer(def, nearest, summary)?,
+        Wire::Joined(joined) => joined_answer(def, joined, summary)?,
+        Wire::Fused(fused) => fused_answer(fused, summary)?,
 
     };
-    if let Answer::EmptyRange { first_occupied } = &answer {
-        let witnessed = section_footprint.as_ref().is_some_and(|footprint| footprint.derived.is_some());
-        let misstated = if first_occupied.is_some() { witnessed } else { !witnessed && !unwitnessed };
-        if misstated || *first_occupied == Some(rtdb_value::coord::Version(0)) {
-            return Err(invalid("An empty-range answer requires its derived witness exactly when it reports absence"));
-        }
-    }
-    if !matches!(&answer, Answer::Count(_))
-        && section_footprint.as_ref().is_some_and(|footprint| footprint.count_contributor_digest.is_some())
-    {
-        return Err(invalid("a contributor digest belongs to a complete count"));
-    }
-    if !matches!(&answer, Answer::Groups(_) | Answer::Total { .. })
-        && section_footprint.as_ref().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some())
-    {
-        return Err(invalid("an aggregate contributor digest belongs to complete Groups or Total"));
-    }
-    if wire.count_contributors.is_some()
-        && !matches!(&answer, Answer::Count(_) | Answer::SectionAggregate { fragment: AggregateFragment::Count(_), .. })
-    {
-        return Err(invalid("contributor evidence belongs to a Count"));
-    }
+    check_evidence(&answer, section_footprint.as_ref(), wire.count_contributors.is_some(), unwitnessed)?;
     let count_contributors = wire.count_contributors.as_ref().map(contributors_from_wire).transpose()?;
     Ok(DecodedAnswer {
         answer,
@@ -624,23 +454,204 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
     })
 }
 
+/// The rows or partial aggregate of one section, and the footprint that its rows state themselves.
+type SectionAnswer = (Answer<AdapterRow, SealedSectionCursor, Bytes>, Option<Option<ReadFootprint<Bytes>>>);
+
+fn section_page(
+    def: &TableDef, page: &proto::answer::SectionPage, summary: Option<&proto::ReadFootprint>,
+) -> Result<SectionAnswer, Status> {
+    use proto::answer::section_page::Fragment;
+
+    let resume = page.resume.as_ref().map(SealedSectionCursor::from_wire).transpose()?;
+    let fragment = match page.fragment.as_ref().ok_or_else(|| invalid("missing section fragment"))? {
+        Fragment::Rows(rows) => {
+            let footprint = ordered_footprint(rows, summary)?;
+            if rows.resume.is_some() {
+                return Err(invalid("section rows cannot carry a row keyset"));
+            }
+            let rows = ordered_rows(def, rows)?;
+            let resume = resume.ok_or_else(|| invalid("section rows require a continuation"))?;
+            return Ok((Answer::SectionRows { rows, resume }, Some(footprint)));
+        }
+        Fragment::Count(count) => AggregateFragment::Count(*count),
+        Fragment::Groups(groups) =>
+            AggregateFragment::Groups(groups.groups.iter().map(section_group).collect::<Result<_, _>>()?),
+    };
+    Ok((Answer::SectionAggregate { fragment, resume }, None))
+}
+
+fn aggregate_groups(groups: &proto::answer::Groups) -> Result<Vec<Group>, Status> {
+    match step::streamed(groups.arrow_ipc.len(), groups.groups.len()) {
+        None => Err(invalid("groups answer cannot carry both repeated groups and arrow_ipc")),
+        Some(true) => super::wire_ipc::decode_groups(&groups.arrow_ipc),
+        Some(false) => groups.groups.iter()
+            .map(|group| Ok(Group { key: values(&group.key)?, measures: values(&group.measures)? }))
+            .collect(),
+    }
+}
+
+fn nearest_answer(
+    def: &TableDef, nearest: &proto::answer::Nearest, summary: Option<&proto::ReadFootprint>,
+) -> Result<Answer<AdapterRow, SealedSectionCursor, Bytes>, Status> {
+    if summary.is_some() {
+        return Err(invalid("a nearest answer carries only ranked read evidence"));
+    }
+    let served = vector_served(nearest.served.as_ref())?;
+    let meta = nearest.ranked_meta.as_ref().map(|meta| ranked_page_meta_from_wire(meta, false)).transpose()?;
+    if meta.as_ref().is_some_and(|meta| !served.exact || meta.index_version.router_generation.is_some()) {
+        return Err(invalid("a nearest answer carries ranked metadata only for exact non-router reads"));
+    }
+    let page = ranked_page(def, &nearest.arrow_ipc, nearest.resume.as_ref(), nearest.footprint.as_ref(), meta)?;
+    Ok(Answer::Nearest { page, served })
+}
+
+fn join_side(def: &TableDef, rows: &proto::answer::Rows) -> Result<RankedPage<AdapterRow, Bytes>, Status> {
+    if rows.resume.is_some() || rows.ranked_meta.is_some() {
+        return Err(invalid("a spatial join side carries only ranked read evidence"));
+    }
+    ranked_page(def, &rows.arrow_ipc, rows.ranked_resume.as_ref(), rows.footprint.as_ref(), None)
+}
+
+fn joined_answer(
+    def: &TableDef, joined: &proto::answer::Joined, summary: Option<&proto::ReadFootprint>,
+) -> Result<Answer<AdapterRow, SealedSectionCursor, Bytes>, Status> {
+    if summary.is_some() {
+        return Err(invalid("a spatial join carries only its sides' read evidence"));
+    }
+    let right_def = typed_wire::definition(
+        joined.right_definition.as_ref().ok_or_else(|| invalid("a spatial join names its right table's definition"))?,
+    )?.def;
+    let left = join_side(def, joined.left.as_ref().ok_or_else(|| invalid("a spatial join holds its left page"))?)?;
+    let right = joined.right.iter().map(|rows| join_side(&right_def, rows)).collect::<Result<Vec<_>, _>>()?;
+    if !step::join_paired(left.resume.is_some(), left.rows.len(), right.len(), rtdb_typed::query::JOIN_LEFT_ROWS as usize) {
+        return Err(invalid("a spatial join pairs each left fact of its page with one right page"));
+    }
+    Ok(Answer::Joined {
+        left, right, right_def: Box::new(right_def),
+        resume: joined.resume.as_ref().map(typed_wire::join_cursor).transpose()?,
+    })
+}
+
+fn fused_answer(
+    fused: &proto::answer::Fused, summary: Option<&proto::ReadFootprint>,
+) -> Result<Answer<AdapterRow, SealedSectionCursor, Bytes>, Status> {
+    if summary.is_some() || !step::components_sound(fused.components.len(), rtdb_typed::query::MAX_FUSE_COMPONENTS) {
+        return Err(invalid("a fused answer carries 2 to 32 ranked components"));
+    }
+    let footprints = fused.components.iter().map(|component| ranked_footprint(component.footprint.as_ref()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let served = fused.components.iter().map(|component| component.served.as_ref().map(|served| vector_served(Some(served))).transpose())
+        .collect::<Result<_, _>>()?;
+    let rows = fused_rows(fused, &footprints)?;
+    let resume = fused.resume.as_ref().map(typed_wire::ranked_cursor).transpose()?;
+    if resume.as_ref().is_some_and(|cursor| !footprints.iter().any(|component|
+        Some(&component.table) == cursor.position.table.as_ref()))
+    {
+        return Err(invalid("a fused continuation names a component table"));
+    }
+    Ok(Answer::Fused {
+        page: RankedPage { rows, resume, footprint: ranked_footprint(fused.footprint.as_ref())?, meta: None },
+        served, footprints,
+        truncated: fused.components.iter().map(|component| component.truncated
+            .ok_or_else(|| invalid("a fused component says whether it was cut short"))).collect::<Result<_, Status>>()?,
+    })
+}
+
+fn fused_rows(
+    fused: &proto::answer::Fused, footprints: &[ReadFootprint<Bytes>],
+) -> Result<Vec<(FusedHit<AdapterRow>, F64)>, Status> {
+    match step::streamed(fused.arrow_ipc.len(), fused.hits.len()) {
+        None => Err(invalid("a fused answer cannot carry both repeated hits and arrow_ipc")),
+        Some(true) => super::wire_ipc::decode_fused_hits(&fused.arrow_ipc, footprints),
+        Some(false) => fused.hits.iter().map(|hit| fused_hit(hit, footprints)).collect(),
+    }
+}
+
+fn fused_hit(
+    hit: &proto::answer::fused::Hit, footprints: &[ReadFootprint<Bytes>],
+) -> Result<(FusedHit<AdapterRow>, F64), Status> {
+    let table = typed_wire::table(hit.table.as_ref())?;
+    let row = typed_wire::typed_row(hit.row.as_ref().ok_or_else(|| invalid("a fused hit needs a row"))?)?;
+    let ranks: Vec<_> = hit.ranks.iter().map(|rank| rank.rank).collect();
+    if !step::ranks_sound(&ranks, footprints.len(), rtdb_typed::query::MAX_FUSE_WINDOW)
+        || ranks.iter().zip(footprints).any(|(rank, component)| rank.is_some() && component.table != table)
+    {
+        return Err(invalid("a fused hit needs one slot per component rank"));
+    }
+    let score = hit.score.filter(|score| score.is_finite() && *score >= 0.0)
+        .ok_or_else(|| invalid("a fused hit needs a finite score"))?;
+    Ok((FusedHit { table, row: (row, fused_origin(hit)?), ranks }, F64(score)))
+}
+
+fn fused_origin(hit: &proto::answer::fused::Hit) -> Result<AdapterOrigin, Status> {
+    let position = hit.origin.ok_or_else(|| invalid("a fused hit says whether it is staged"))?;
+    let origin_database = if hit.origin_database.is_empty() { None } else {
+        Some(hit.origin_database.as_ref().try_into().map_err(|_| invalid("a read origin database must hold sixteen bytes"))?)
+    };
+    if !step::origin_sound(position, origin_database.is_some()) {
+        return Err(invalid("a staged read row cannot name an origin database"));
+    }
+    Ok(origin(&typed_rows::ReadExtra { origin: position, origin_database, score: None, system_from: None }))
+}
+
+fn check_empty_range(
+    first_occupied: Option<u64>, footprint: Option<&ReadFootprint<Bytes>>, unwitnessed: bool,
+) -> Result<(), Status> {
+    let witnessed = footprint.is_some_and(|footprint| footprint.derived.is_some());
+    if step::empty_range_sound(first_occupied, witnessed, unwitnessed) { return Ok(()); }
+    Err(invalid("An empty-range answer requires its derived witness exactly when it reports absence"))
+}
+
+/// Refuses an answer whose footprint or contributors belong to an answer of another kind.
+fn check_evidence(
+    answer: &Answer<AdapterRow, SealedSectionCursor, Bytes>, footprint: Option<&ReadFootprint<Bytes>>, contributors: bool,
+    unwitnessed: bool,
+) -> Result<(), Status> {
+    if let Answer::EmptyRange { first_occupied } = answer {
+        check_empty_range(first_occupied.map(|version| version.0), footprint, unwitnessed)?;
+    }
+    let (counted, aggregated) = footprint.map_or((false, false), |footprint|
+        (footprint.count_contributor_digest.is_some(), footprint.aggregate_contributor_digest.is_some()));
+    if !step::part_belongs(counted, matches!(answer, Answer::Count(_))) {
+        return Err(invalid("a contributor digest belongs to a complete count"));
+    }
+    if !step::part_belongs(aggregated, matches!(answer, Answer::Groups(_) | Answer::Total { .. })) {
+        return Err(invalid("an aggregate contributor digest belongs to complete Groups or Total"));
+    }
+    check_contributors(answer, contributors)
+}
+
+fn check_contributors(
+    answer: &Answer<AdapterRow, SealedSectionCursor, Bytes>, contributors: bool,
+) -> Result<(), Status> {
+    let count = matches!(answer, Answer::Count(_) | Answer::SectionAggregate { fragment: AggregateFragment::Count(_), .. });
+    if step::part_belongs(contributors, count) { return Ok(()); }
+    Err(invalid("contributor evidence belongs to a Count"))
+}
+
 /// Whether the answer is of a read that asked for no witness. Such an answer says so in each footprint and carries nothing
 /// that could be presented.
 fn is_unwitnessed(wire: &proto::Answer) -> Result<bool, Status> {
-    use proto::answer::{Answer as Wire, section_page::Fragment};
     use proto::read_footprint::Dependency;
 
+    let footprints = stated_footprints(wire);
+    let unasked = footprints.iter()
+        .filter(|footprint| matches!(footprint.dependency, Some(Dependency::Unwitnessed(_)))).count();
+    step::unwitnessed(unasked, footprints.len(), carries_record(wire))
+        .ok_or_else(|| invalid("an unwitnessed answer carries nothing to present, and each of its footprints says so"))
+}
+
+/// Every footprint that the answer states.
+fn stated_footprints(wire: &proto::Answer) -> Vec<&proto::ReadFootprint> {
+    use proto::answer::{Answer as Wire, section_page::Fragment};
+
     let mut footprints: Vec<Option<&proto::ReadFootprint>> = vec![wire.summary_footprint.as_ref()];
-    let mut recorded = !wire.recorded_answer.is_empty() || !wire.answer_recipe.is_empty() || wire.count_contributors.is_some();
     match wire.answer.as_ref() {
         Some(Wire::Rows(rows) | Wire::Ranked(rows)) => footprints.push(rows.footprint.as_ref()),
         Some(Wire::Nearest(nearest)) => footprints.push(nearest.footprint.as_ref()),
         Some(Wire::Fused(fused)) => {
             footprints.push(fused.footprint.as_ref());
-            for component in &fused.components {
-                footprints.push(component.footprint.as_ref());
-                recorded |= !component.recorded_answer.is_empty() || !component.answer_recipe.is_empty();
-            }
+            footprints.extend(fused.components.iter().map(|component| component.footprint.as_ref()));
         }
         Some(Wire::Joined(joined)) => {
             footprints.extend(joined.left.iter().chain(&joined.right).map(|side| side.footprint.as_ref()));
@@ -650,18 +661,17 @@ fn is_unwitnessed(wire: &proto::Answer) -> Result<bool, Status> {
         }
         _ => {}
     }
-    let (mut unasked, mut stated) = (0_usize, 0_usize);
-    for footprint in footprints.into_iter().flatten() {
-        stated += 1;
-        unasked += usize::from(matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))));
-    }
-    if unasked == 0 {
-        return Ok(false);
-    }
-    if unasked != stated || recorded {
-        return Err(invalid("an unwitnessed answer carries nothing to present, and each of its footprints says so"));
-    }
-    Ok(true)
+    footprints.into_iter().flatten().collect()
+}
+
+/// Whether the answer holds anything that a guard or a watch could present, apart from its footprints.
+fn carries_record(wire: &proto::Answer) -> bool {
+    let fused = match wire.answer.as_ref() {
+        Some(proto::answer::Answer::Fused(fused)) => fused.components.as_slice(),
+        _ => &[],
+    };
+    !wire.recorded_answer.is_empty() || !wire.answer_recipe.is_empty() || wire.count_contributors.is_some()
+        || fused.iter().any(|component| !component.recorded_answer.is_empty() || !component.answer_recipe.is_empty())
 }
 
 fn contributors_to_wire(page: &Page) -> Result<proto::CountContributorPage, Status> {
@@ -696,7 +706,7 @@ fn ordered_footprint(
     rows: &proto::answer::Rows,
     summary: Option<&proto::ReadFootprint>,
 ) -> Result<Option<ReadFootprint<Bytes>>, Status> {
-    if summary.is_some() || rows.ranked_resume.is_some() || rows.ranked_meta.is_some() {
+    if !step::ordered_only(summary.is_some(), rows.ranked_resume.is_some(), rows.ranked_meta.is_some()) {
         return Err(invalid(
             "an ordered answer carries only its ordered read evidence",
         ));
@@ -771,44 +781,42 @@ pub fn ranked_page_meta_from_wire(
         projection_identity,
         router_generation: version.router_generation,
     };
-    let text_served = match &wire.text_served {
-        None => None,
-        Some(_) if !allow_text_served => {
-            return Err(invalid("text corpus metadata belongs only to a text ranked answer"));
-        }
-        Some(served) => {
-            if served.frequencies.len() > MAX_TEXT_SERVED_TERMS {
-                return Err(invalid("text corpus metadata exceeds bounded query term count"));
-            }
-            let mode = match proto::text_served::CorpusMode::try_from(served.mode)
-                .map_err(|_| invalid("unknown text corpus mode"))?
-            {
-                proto::text_served::CorpusMode::Unspecified => {
-                    return Err(invalid("unspecified text corpus mode"));
-                }
-                proto::text_served::CorpusMode::Exact => TextCorpusMode::Exact,
-                proto::text_served::CorpusMode::PublishedEpoch => TextCorpusMode::PublishedEpoch,
-            };
-            let documents = integer_sum(&served.documents)?;
-            let length = integer_sum(&served.length)?;
-            if documents < 0 || length < 0 {
-                return Err(invalid("text corpus statistics cannot be negative"));
-            }
-            let mut frequencies = Vec::with_capacity(served.frequencies.len());
-            for raw in &served.frequencies {
-                let frequency = integer_sum(raw)?;
-                if frequency < 0 || frequency > documents {
-                    return Err(invalid("text term document frequency is out of range"));
-                }
-                frequencies.push(frequency);
-            }
-            Some(TextServed {
-                statistics: TextStatistics { documents, length, frequencies },
-                mode,
-            })
-        }
-    };
+    if !step::part_belongs(wire.text_served.is_some(), allow_text_served) {
+        return Err(invalid("text corpus metadata belongs only to a text ranked answer"));
+    }
+    let text_served = wire.text_served.as_ref().map(text_served_from_wire).transpose()?;
     Ok(RankedPageMeta { index_version, text_served })
+}
+
+fn text_served_from_wire(served: &proto::TextServed) -> Result<TextServed, Status> {
+    if !step::terms_fit(served.frequencies.len(), MAX_TEXT_SERVED_TERMS) {
+        return Err(invalid("text corpus metadata exceeds bounded query term count"));
+    }
+    let mode = corpus_mode(served.mode)?;
+    let documents = integer_sum(&served.documents)?;
+    let length = integer_sum(&served.length)?;
+    if !step::corpus_sound(documents, length) {
+        return Err(invalid("text corpus statistics cannot be negative"));
+    }
+    let mut frequencies = Vec::with_capacity(served.frequencies.len());
+    for raw in &served.frequencies {
+        let frequency = integer_sum(raw)?;
+        if !step::frequency_sound(frequency, documents) {
+            return Err(invalid("text term document frequency is out of range"));
+        }
+        frequencies.push(frequency);
+    }
+    Ok(TextServed { statistics: TextStatistics { documents, length, frequencies }, mode })
+}
+
+fn corpus_mode(mode: i32) -> Result<TextCorpusMode, Status> {
+    use proto::text_served::CorpusMode;
+
+    match CorpusMode::try_from(mode).map_err(|_| invalid("unknown text corpus mode"))? {
+        CorpusMode::Unspecified => Err(invalid("unspecified text corpus mode")),
+        CorpusMode::Exact => Ok(TextCorpusMode::Exact),
+        CorpusMode::PublishedEpoch => Ok(TextCorpusMode::PublishedEpoch),
+    }
 }
 
 fn ranked_page(
@@ -876,41 +884,19 @@ pub fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootp
 
 /// Admit the route, recall, distance bound and continuation claims of a vector page.
 pub fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, Status> {
-    use proto::vector_served::Mode;
     let served = served.ok_or_else(|| invalid("a vector answer requires the served mode"))?;
-    let mode = match Mode::try_from(served.mode) {
-        Ok(Mode::Exact) if served.recall_target == 1.0 => Nearness::Exact,
-        Ok(Mode::Approximate) if served.recall_target > 0.0 && served.recall_target <= 1.0 => {
-            Nearness::Approximate {
-                recall: F64(served.recall_target),
-            }
-        }
-        _ => {
-            return Err(invalid(
-                "a vector answer requires a recognized served mode and recall target",
-            ));
-        }
-    };
+    let mode = vector_mode(served)?;
     if !(0.0..=2.0).contains(&served.bound) {
         return Err(invalid(
             "an omitted-vector distance bound must lie in [0, 2]",
         ));
     }
-    if served.beyond > served.examined {
+    if !step::exclusion_sound(served.beyond, served.examined) {
         return Err(invalid("a vector answer cannot exclude more candidates than it examined"));
     }
-    use proto::vector_served::Route;
-    use rtdb_typed::{query::VectorRoute, read::ExactFallback};
-    let allows_router = matches!(mode, Nearness::Approximate { recall } if recall.0 < 1.0);
-    let route = match Route::try_from(served.route) {
-        Ok(Route::Flat) if served.exact => VectorRoute::Flat,
-        Ok(Route::ReaderLabels) if served.exact && allows_router => VectorRoute::Fallback(ExactFallback::ReaderLabels),
-        Ok(Route::NoActiveRouter) if served.exact && allows_router => VectorRoute::Fallback(ExactFallback::NoActiveRouter),
-        Ok(Route::Router) if allows_router => VectorRoute::Router,
-        _ => return Err(invalid("missing or inconsistent vector execution route")),
-    };
+    let route = vector_route(served, mode)?;
     let after_approximate = present("vector_served.after_approximate", served.after_approximate).map_err(field_refused)?;
-    if after_approximate && route != VectorRoute::Router {
+    if !step::part_belongs(after_approximate, route == VectorRoute::Router) {
         return Err(invalid("only a routed vector page follows an approximate page"));
     }
     Ok(VectorServed {
@@ -922,6 +908,33 @@ pub fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServe
         beyond: served.beyond,
         after_approximate,
     })
+}
+
+fn vector_mode(served: &proto::VectorServed) -> Result<Nearness, Status> {
+    use proto::vector_served::Mode;
+
+    match Mode::try_from(served.mode) {
+        Ok(Mode::Exact) if served.recall_target == 1.0 => Ok(Nearness::Exact),
+        Ok(Mode::Approximate) if served.recall_target > 0.0 && served.recall_target <= 1.0 =>
+            Ok(Nearness::Approximate { recall: F64(served.recall_target) }),
+        _ => Err(invalid("a vector answer requires a recognized served mode and recall target")),
+    }
+}
+
+fn vector_route(served: &proto::VectorServed, mode: Nearness) -> Result<VectorRoute, Status> {
+    use proto::vector_served::Route;
+    use rtdb_typed::read::ExactFallback;
+
+    let refused = || invalid("missing or inconsistent vector execution route");
+    let allows_router = matches!(mode, Nearness::Approximate { recall } if recall.0 < 1.0);
+    let (route, scans, routed) = match Route::try_from(served.route) {
+        Ok(Route::Flat) => (VectorRoute::Flat, true, false),
+        Ok(Route::ReaderLabels) => (VectorRoute::Fallback(ExactFallback::ReaderLabels), true, true),
+        Ok(Route::NoActiveRouter) => (VectorRoute::Fallback(ExactFallback::NoActiveRouter), true, true),
+        Ok(Route::Router) => (VectorRoute::Router, false, true),
+        _ => return Err(refused()),
+    };
+    if step::route_sound(scans, routed, served.exact, allows_router) { Ok(route) } else { Err(refused()) }
 }
 
 fn origin(extra: &typed_rows::ReadExtra) -> AdapterOrigin {

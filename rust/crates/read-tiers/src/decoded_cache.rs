@@ -19,6 +19,9 @@ use parking_lot::Mutex;
 use rtdb_blob::{ScopedKey, key::ObjectKey};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decoded_cache_step;
+
 /// Number of lock-striped LRU shards in [`DecodedBatchCache`].
 pub const DECODED_CACHE_SHARDS: usize = 16;
 
@@ -77,7 +80,7 @@ impl DecodedCacheKey {
         h ^= h >> 27;
         h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
         h ^= h >> 31;
-        (h as usize) & (DECODED_CACHE_SHARDS - 1)
+        decoded_cache_step::shard_slot(h as usize, DECODED_CACHE_SHARDS)
     }
 }
 
@@ -144,10 +147,8 @@ impl<V: ?Sized> Shard<V> {
         }
         if let Some(head_idx) = old_head {
             self.node(head_idx).prev = Some(idx);
-        } else {
-            self.tail = Some(idx);
         }
-        self.head = Some(idx);
+        (self.head, self.tail) = decoded_cache_step::ends_after_link(old_head, self.tail, idx);
     }
 
     fn unlink(&mut self, idx: usize) {
@@ -160,18 +161,15 @@ impl<V: ?Sized> Shard<V> {
         };
         if let Some(prev_idx) = prev {
             self.node(prev_idx).next = next;
-        } else {
-            self.head = next;
         }
         if let Some(next_idx) = next {
             self.node(next_idx).prev = prev;
-        } else {
-            self.tail = prev;
         }
+        (self.head, self.tail) = decoded_cache_step::ends_after_unlink(self.head, self.tail, prev, next);
     }
 
     fn move_to_front(&mut self, idx: usize) {
-        if self.head == Some(idx) {
+        if decoded_cache_step::is_front(self.head, idx) {
             return;
         }
         self.unlink(idx);
@@ -217,13 +215,11 @@ impl<V: ?Sized> Shard<V> {
     }
 
     fn remove_unit_key_ref(&mut self, key: &DecodedCacheKey) {
-        let remove_unit = if let Some(keys) = self.unit_keys.get_mut(key.unit.key()) {
+        let remaining = self.unit_keys.get_mut(key.unit.key()).map(|keys| {
             keys.remove(key);
-            keys.is_empty()
-        } else {
-            false
-        };
-        if remove_unit {
+            keys.len()
+        });
+        if decoded_cache_step::unit_emptied(remaining) {
             self.unit_keys.remove(key.unit.key());
         }
     }
@@ -316,7 +312,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     /// Creates a sharded bounded-LRU cache whose entries are strictly charged to a child scope
     /// of `parent_memory` capped at `max_bytes`.
     pub fn new(max_bytes: usize, parent_memory: Arc<MemoryBudget>) -> Self {
-        let effective_max = max_bytes.min(parent_memory.limit_bytes());
+        let effective_max = decoded_cache_step::effective_limit(max_bytes, parent_memory.limit_bytes());
         let memory = parent_memory.scope_with_limit(effective_max);
         Self {
             shards: std::array::from_fn(|_| PaddedShard::default()),
@@ -368,9 +364,9 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         self.get_if(key, |_| true).map(|(value, _)| value)
     }
 
-    #[allow(clippy::indexing_slicing, reason = "Every number is masked to the number of shards, which is a power of two.")]
+    #[allow(clippy::indexing_slicing, reason = "`shard_slot` is proved to stay below the number of shards.")]
     fn shard(&self, idx: usize) -> &PaddedShard<V> {
-        &self.shards[idx & (DECODED_CACHE_SHARDS - 1)]
+        &self.shards[decoded_cache_step::shard_slot(idx, DECODED_CACHE_SHARDS)]
     }
 
     pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<(Arc<V>, Arc<MemoryReservation>)> {
@@ -400,68 +396,91 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
 
     /// As [`Self::insert`], answering with the entry's reservation for a caller that also reads the value it cached.
     pub fn insert_held(&self, key: DecodedCacheKey, value: Arc<V>, size_bytes: usize) -> Option<Arc<MemoryReservation>> {
-        if self.max_bytes == 0 || size_bytes > self.max_bytes {
+        if !decoded_cache_step::admits(self.max_bytes, size_bytes) {
             return None;
         }
         let shard_idx = key.shard_index();
-
-        // Fast path: handle replacement, local shard LRU eviction, and insertion under one shard lock.
-        let mut dropped_nodes = Vec::new();
-        {
-            let mut shard = self.shard(shard_idx).inner.lock();
-            if let Some(old) = shard.remove_key(&key) {
-                self.account_removed(old.size_bytes, 1);
-                dropped_nodes.push(old);
-            }
-            // Drop replaced reservation immediately before reserving so replacing an entry reuses its credit.
-            dropped_nodes.clear();
-
-            if let Some(reservation) = self.memory.try_reserve(size_bytes) {
-                shard.push_front(key, value, size_bytes, Arc::clone(&reservation));
-                self.account_added(size_bytes);
-                return Some(reservation);
-            }
-
-            // Try evicting LRU entries from the target shard first (O(1) per eviction, zero cross-shard lock traffic).
-            while let Some(evicted) = shard.pop_lru() {
-                self.account_removed(evicted.size_bytes, 1);
-                self.evictions.fetch_add(1, Ordering::Relaxed);
-                drop(evicted);
-                if let Some(reservation) = self.memory.try_reserve(size_bytes) {
-                    shard.push_front(key, value, size_bytes, Arc::clone(&reservation));
-                    self.account_added(size_bytes);
-                    return Some(reservation);
-                }
+        match self.insert_local(shard_idx, key, value, size_bytes) {
+            Ok(reservation) => Some(reservation),
+            Err((key, value)) => {
+                let reservation = self.reserve_across(size_bytes)?;
+                Some(self.finish_insert(shard_idx, key, value, size_bytes, reservation))
             }
         }
+    }
 
-        // Cross-shard LRU eviction path: lock only one shard at a time so lock-order deadlocks are impossible.
-        let reservation = loop {
-            if let Some(res) = self.memory.try_reserve(size_bytes) {
-                break Some(res);
+    /// Fast path: replacement, eviction from the target shard and insertion under one shard lock. Without room there, the
+    /// entry comes back.
+    fn insert_local(
+        &self, shard_idx: usize, key: DecodedCacheKey, value: Arc<V>, size_bytes: usize,
+    ) -> Result<Arc<MemoryReservation>, (DecodedCacheKey, Arc<V>)> {
+        let mut shard = self.shard(shard_idx).inner.lock();
+        if let Some(old) = shard.remove_key(&key) {
+            self.account_removed(old.size_bytes, 1);
+            // Dropped before reserving, so replacing an entry reuses its credit.
+            drop(old);
+        }
+        let Some(reservation) = self.reserve_evicting(&mut shard, size_bytes) else { return Err((key, value)); };
+        shard.push_front(key, value, size_bytes, Arc::clone(&reservation));
+        self.account_added(size_bytes);
+        Ok(reservation)
+    }
+
+    /// Evicts LRU entries of one locked shard until `size_bytes` can be reserved (O(1) per eviction, zero cross-shard lock
+    /// traffic).
+    fn reserve_evicting(&self, shard: &mut Shard<V>, size_bytes: usize) -> Option<Arc<MemoryReservation>> {
+        loop {
+            if let Some(reservation) = self.memory.try_reserve(size_bytes) {
+                return Some(reservation);
             }
-            let mut evicted_any = false;
-            let start = self.evict_cursor.fetch_add(1, Ordering::Relaxed) & (DECODED_CACHE_SHARDS - 1);
-            for offset in 0..DECODED_CACHE_SHARDS {
-                let idx = (start + offset) & (DECODED_CACHE_SHARDS - 1);
-                let evicted = self.shard(idx).inner.lock().pop_lru();
-                if let Some(node) = evicted {
-                    evicted_any = true;
-                    self.account_removed(node.size_bytes, 1);
-                    self.evictions.fetch_add(1, Ordering::Relaxed);
-                    drop(node);
-                    if let Some(res) = self.memory.try_reserve(size_bytes) {
-                        // Break out of both loops via return-style assignment.
-                        return Some(self.finish_insert(shard_idx, key, value, size_bytes, res));
-                    }
-                }
+            let evicted = shard.pop_lru()?;
+            self.account_removed(evicted.size_bytes, 1);
+            self.evictions.fetch_add(1, Ordering::Relaxed);
+            drop(evicted);
+        }
+    }
+
+    /// Cross-shard LRU eviction path: locks only one shard at a time so lock-order deadlocks are impossible.
+    fn reserve_across(&self, size_bytes: usize) -> Option<Arc<MemoryReservation>> {
+        loop {
+            if let Some(reservation) = self.memory.try_reserve(size_bytes) {
+                return Some(reservation);
+            }
+            let (reservation, evicted_any) = self.sweep_for(size_bytes);
+            if reservation.is_some() {
+                return reservation;
             }
             if !evicted_any {
-                break self.memory.try_reserve(size_bytes);
+                return self.memory.try_reserve(size_bytes);
             }
-        };
+        }
+    }
 
-        reservation.map(|res| self.finish_insert(shard_idx, key, value, size_bytes, res))
+    /// Evicts one entry of each shard until `size_bytes` can be reserved, and tells whether any shard had one.
+    fn sweep_for(&self, size_bytes: usize) -> (Option<Arc<MemoryReservation>>, bool) {
+        let mut evicted_any = false;
+        let start = self.sweep_start();
+        for offset in 0..DECODED_CACHE_SHARDS {
+            let Some(node) = self.evict_from(start, offset) else { continue; };
+            evicted_any = true;
+            drop(node);
+            if let Some(reservation) = self.memory.try_reserve(size_bytes) {
+                return (Some(reservation), true);
+            }
+        }
+        (None, evicted_any)
+    }
+
+    fn sweep_start(&self) -> usize {
+        decoded_cache_step::shard_slot(self.evict_cursor.fetch_add(1, Ordering::Relaxed), DECODED_CACHE_SHARDS)
+    }
+
+    fn evict_from(&self, start: usize, offset: usize) -> Option<Node<V>> {
+        let idx = decoded_cache_step::sweep_slot(start, offset, DECODED_CACHE_SHARDS);
+        let node = self.shard(idx).inner.lock().pop_lru()?;
+        self.account_removed(node.size_bytes, 1);
+        self.evictions.fetch_add(1, Ordering::Relaxed);
+        Some(node)
     }
 
     fn finish_insert(
@@ -482,6 +501,14 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         reservation
     }
 
+    /// Drops nodes that left their shard, and counts them.
+    fn release(&self, removed: Vec<Node<V>>) -> usize {
+        let count = removed.len();
+        let bytes: usize = removed.iter().map(|node| node.size_bytes).sum();
+        self.account_removed(bytes, count);
+        count
+    }
+
     /// Cryptographic erasure invalidation: immediately purges EVERY cached decoded page belonging
     /// to `unit` across all pools, shards and projection fingerprints, dropping their [`MemoryReservation`]s.
     ///
@@ -490,13 +517,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         let mut purged_entries = 0usize;
         for shard in &self.shards {
             let removed = shard.inner.lock().remove_unit(unit);
-            if !removed.is_empty() {
-                let count = removed.len();
-                let bytes: usize = removed.iter().map(|node| node.size_bytes).sum();
-                self.account_removed(bytes, count);
-                drop(removed);
-                purged_entries += count;
-            }
+            purged_entries = decoded_cache_step::purged_total(purged_entries, self.release(removed));
         }
         if purged_entries > 0 {
             self.erasure_invalidations
@@ -509,30 +530,13 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     /// to [`MemoryBudget`] or the cache is empty. Returns the total bytes freed.
     /// An entry a reader still holds leaves the cache but frees nothing until that reader drops it.
     pub fn evict_for_pressure(&self, target_bytes: usize) -> usize {
-        if target_bytes == 0 || self.resident_bytes() == 0 {
+        if decoded_cache_step::pressure_idle(target_bytes, self.resident_bytes()) {
             return 0;
         }
         let mut freed = 0usize;
-        while freed < target_bytes {
-            let mut evicted_any = false;
-            let start = self.evict_cursor.fetch_add(1, Ordering::Relaxed) & (DECODED_CACHE_SHARDS - 1);
-            for offset in 0..DECODED_CACHE_SHARDS {
-                let idx = (start + offset) & (DECODED_CACHE_SHARDS - 1);
-                let evicted = self.shard(idx).inner.lock().pop_lru();
-                if let Some(node) = evicted {
-                    evicted_any = true;
-                    let bytes = node.size_bytes;
-                    let held = Arc::strong_count(&node.reservation) > 1;
-                    self.account_removed(bytes, 1);
-                    drop(node);
-                    self.evictions.fetch_add(1, Ordering::Relaxed);
-                    if held { continue; }
-                    freed = freed.saturating_add(bytes);
-                    if freed >= target_bytes {
-                        return freed;
-                    }
-                }
-            }
+        while !decoded_cache_step::pressure_met(freed, target_bytes) {
+            let (swept, evicted_any) = self.sweep_pressure(freed, target_bytes);
+            freed = swept;
             if !evicted_any {
                 break;
             }
@@ -540,18 +544,30 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         freed
     }
 
+    /// Evicts one entry of each shard until `target_bytes` are free. Returns the bytes freed so far, and whether any shard
+    /// had an entry.
+    fn sweep_pressure(&self, mut freed: usize, target_bytes: usize) -> (usize, bool) {
+        let mut evicted_any = false;
+        let start = self.sweep_start();
+        for offset in 0..DECODED_CACHE_SHARDS {
+            let Some(node) = self.evict_from(start, offset) else { continue; };
+            evicted_any = true;
+            let held = Arc::strong_count(&node.reservation) > 1;
+            freed = decoded_cache_step::freed_after(freed, node.size_bytes, held);
+            drop(node);
+            if decoded_cache_step::pressure_met(freed, target_bytes) {
+                break;
+            }
+        }
+        (freed, evicted_any)
+    }
+
     /// Drops every cached entry across all shards and releases all [`MemoryBudget`] reservations.
     pub fn clear(&self) -> usize {
         let mut cleared = 0usize;
         for shard in &self.shards {
             let removed = shard.inner.lock().clear();
-            if !removed.is_empty() {
-                let count = removed.len();
-                let bytes: usize = removed.iter().map(|node| node.size_bytes).sum();
-                self.account_removed(bytes, count);
-                drop(removed);
-                cleared += count;
-            }
+            cleared = decoded_cache_step::purged_total(cleared, self.release(removed));
         }
         cleared
     }

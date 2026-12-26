@@ -3,6 +3,8 @@
 mod dealt;
 mod input_io;
 pub(crate) mod layout;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod merge_step;
 mod planner;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -139,7 +141,7 @@ pub struct SegmentCompactor {
 impl SegmentCompactor {
     pub fn new(database: DatabaseId, store: Arc<UnitStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
         config: MergeConfig, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
-        if config.page_size == 0 || config.temporary_byte_limit == 0 { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
+        if !merge_step::limits_positive(config.page_size, config.temporary_byte_limit) { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
         Ok(Self { database, store, snapshots, memory, config, projections: None, monotonic,
             observer: Arc::new(crate::LoggingCompactionObserver) })
     }
@@ -215,6 +217,12 @@ enum MergePages {
     Spilled(SpilledFile),
 }
 
+/// Where a page goes: it is kept in memory, or the file takes it, with the page already encoded where nothing came before it.
+enum PagePlace {
+    Kept,
+    Spills(Option<FundedBatch>),
+}
+
 #[derive(Default)]
 struct RetainedPages {
     batches: Vec<FundedBatch>,
@@ -248,9 +256,13 @@ pub const FULL_MERGE_BYTES: usize = (rtdb_catalog::LEVEL_ZERO_FILES as usize + 1
 
 /// What encoding an event may hold at once: its document's decoded cells, and the event itself.
 pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
-    event.document_bytes()?.checked_add(event.admission_bytes().map_or(0, <[u8]>::len))
-        .and_then(|bytes| bytes.checked_add(event.delete_units().map_or(0, <[u8]>::len)))
-        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PageEvent>() + 128)).ok_or_else(|| crate::invalid("Compaction row size overflow"))
+    merge_step::row_size(
+        event.document_bytes()?,
+        event.admission_bytes().map_or(0, <[u8]>::len),
+        event.delete_units().map_or(0, <[u8]>::len),
+        std::mem::size_of::<PageEvent>() + 128,
+    )
+    .ok_or_else(|| crate::invalid("Compaction row size overflow"))
 }
 
 /// What a kept row takes beside its page. Its values stay in the buffers of the page, which are charged for as long as a row points
@@ -284,33 +296,39 @@ impl SegmentCompactor {
 
     async fn execute_job(&self, job: &CompactionJob, snapshot: Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<PublishRecord> {
         let entry = snapshot.table_catalog().entry(&job.table).cloned().ok_or_else(|| crate::invalid("Compaction table has no recorded slug"))?;
-        if job.horizon.is_some() && job.carries_sections() && self.projections.is_none() {
+        if merge_step::prunes_blind(job.horizon.is_some(), job.carries_sections(), self.projections.is_some()) {
             return Err(crate::invalid("A pruning merge must derive the index sections from the rows it keeps"));
         }
-        let label_column = snapshot.snapshot().label_column(&job.table).map(str::to_owned);
+        let basis = snapshot.snapshot();
+        let merged = self.merge_retaining(job, &basis, cancellation).await?;
+        if rtdb_effects::buggify!("maintenance.merge.yield_before_publish", 120_000) {
+            self.monotonic.yield_now().await;
+        }
+        self.publish_outputs(job, &entry, merged, basis.stats_seed(), cancellation).await
+    }
+
+    /// Merges the inputs with what the memory holds of them, and once more with none of it held where that runs out.
+    async fn merge_retaining(&self, job: &CompactionJob, basis: &Snapshot, cancellation: &CancellationToken) -> Result<Merged> {
+        let label_column = basis.label_column(&job.table).map(str::to_owned);
         let mut retained_data = if rtdb_effects::buggify!("maintenance.merge.zero_retained_budget", 120_000) {
             self.memory.scope_with_limit(0)
         } else {
             primary_data_budget(&self.memory)
         };
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
-        let basis = snapshot.snapshot();
-        let merged = loop {
+        loop {
             let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
-            match self.merge_inputs(job, &basis, label_column.as_deref(), &spill, &retained_data, &retained_metadata, cancellation).await {
-                Err(error) if error.is_memory_exhausted()
-                    && (retained_data.peak_bytes() > 0 || retained_metadata.peak_bytes() > 0) => {
+            match self.merge_inputs(job, basis, label_column.as_deref(), &spill, &retained_data, &retained_metadata, cancellation).await {
+                Err(error) if merge_step::gives_up_retention(
+                    error.is_memory_exhausted(), retained_data.peak_bytes(), retained_metadata.peak_bytes(),
+                ) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
                     retained_data = self.memory.scope_with_limit(0);
                     retained_metadata = self.memory.scope_with_limit(0);
                 }
-                result => break result?,
+                result => return result,
             }
-        };
-        if rtdb_effects::buggify!("maintenance.merge.yield_before_publish", 120_000) {
-            self.monotonic.yield_now().await;
         }
-        self.publish_outputs(job, &entry, merged, basis.stats_seed(), cancellation).await
     }
 
     async fn merge_inputs(&self, job: &CompactionJob, basis: &Snapshot, label_column: Option<&str>, spill: &Arc<SpillRegion>,
@@ -386,9 +404,8 @@ impl SegmentCompactor {
             put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg, include_units,
             include_retry_horizons,
         }.with_unit_redaction(job).with_recency_layout(initial_recency);
-        let retain_multiple = job.recency_mode == RecencyMode::Preserve
-            && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
-        let mut retain = initial_schema.supports_retention() && (tasks.len() == 1 || retain_multiple);
+        let retain_multiple = merge_step::retains_tasks(job.recency_mode == RecencyMode::Preserve, tasks.len(), RETAINED_MERGE_TASKS);
+        let mut retain = merge_step::retains_pages(initial_schema.supports_retention(), tasks.len(), retain_multiple);
         let plan = MergePlan { tasks, source_precedence };
         let masked = job.mask.as_deref().map(rtdb_fold_persisted::erasure::masked_router_sections).unwrap_or_default();
         let rebuild = self.projections.as_ref().and_then(|(projections, storage)| {
@@ -411,7 +428,7 @@ impl SegmentCompactor {
                 }
                 initial.sections = Some(sections);
             }
-            if job.horizon.is_none() && job.recency_mode == RecencyMode::Partition && job.carries_sections() {
+            if merge_step::records_written(job.horizon.is_some(), job.recency_mode == RecencyMode::Partition, job.carries_sections()) {
                 initial.written = Some(crate::key_tables::Written::new(&self.memory));
             }
             if !retain {
@@ -419,7 +436,7 @@ impl SegmentCompactor {
             }
             match self.merge_tasks(job, &mut inputs, &plan, initial, rebuild.as_ref(), cancellation).await {
                 // The next task can run out of scratch before it can spill the retained pages.
-                Err(error) if retain && retain_multiple && error.is_memory_exhausted() => {
+                Err(error) if merge_step::spills_retained(retain, retain_multiple, error.is_memory_exhausted()) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
                     retain = false;
                 }
@@ -746,20 +763,13 @@ impl SegmentCompactor {
         let mut output_events = Vec::with_capacity(dealt.len());
         let mut charges = Vec::with_capacity(dealt.len());
         for (index, events) in dealt {
-            let charge = event_reservation(&self.memory, &events, 2)?;
-            let page_memory = self.memory.scope();
-            let output = outputs.get_mut(index).ok_or_else(unplaced)?;
-            let batch = output.schema.batch(&events, &page_memory)?;
-            let page = EventBatch::new(batch.as_record_batch().clone())?;
-            let stored = (0..events.len()).map(|row| page.read_event(row)).collect::<Result<Vec<_>>>()?;
+            let (stored, charge) = self.write_dealt_page(outputs, index, &events, path, cancellation)?;
             if projections.retained.is_none() {
                 for event in &stored {
                     rtdb_value::rows::push_under(&mut histories, event.iid, event.clone());
                 }
             }
             output_events.push((index, stored));
-            drop(page);
-            output.write_page(batch, page_memory.used_bytes(), &events, path.to_vec(), &self.config, &self.memory, cancellation)?;
             charges.push(charge);
         }
         for (iid, events) in later { histories.entry(iid).or_default().extend(events); }
@@ -767,25 +777,59 @@ impl SegmentCompactor {
         for history in histories.values_mut() {
             history.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
         }
+        self.index_outputs(projections, table, outputs, output_events, &histories, cancellation).await
+    }
+
+    /// Derives the index entries of every output, and moves what they hold past the limit to the store.
+    async fn index_outputs(
+        &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
+        output_events: Vec<(usize, Vec<rtdb_format::event::StoredEvent>)>,
+        histories: &BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
+    ) -> Result<()> {
         for (index, events) in output_events {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let rows;
-            let (events, histories) = if let Some((basis, storage)) = projections.retained {
-                rows = rtdb_fold_persisted::persisted::output_section_rows(
-                    basis, storage, &self.memory, table, events, cancellation,
-                ).await?;
-                (&rows.events, &rows.histories)
-            } else {
-                (&events, &histories)
-            };
-            let output = outputs.get_mut(index).and_then(|output| output.sections.as_mut())
-                .ok_or_else(|| crate::invalid("An indexed merge output has no section admission"))?;
-            for &key in &projections.keys {
-                let section = projections.maintained.derivation.derive(key, events, histories)?;
-                output.extend(key.clone(), section)?;
-            }
+            self.extend_sections(projections, table, outputs, (index, events), histories, cancellation).await?;
             let mut held: Vec<_> = outputs.iter_mut().filter_map(|output| output.sections.as_mut()).collect();
             crate::key_tables::store_past_limit(&mut held, &self.memory, &self.store).await?;
+        }
+        Ok(())
+    }
+
+    /// Writes the rows dealt to one output as a page, and returns them as they are stored with the charge that holds them.
+    fn write_dealt_page(
+        &self, outputs: &mut [MergeOutput], index: usize, events: &[PageEvent], path: &[u8], cancellation: &CancellationToken,
+    ) -> Result<(Vec<rtdb_format::event::StoredEvent>, Arc<MemoryReservation>)> {
+        let charge = event_reservation(&self.memory, events, 2)?;
+        let page_memory = self.memory.scope();
+        let output = outputs.get_mut(index).ok_or_else(unplaced)?;
+        let batch = output.schema.batch(events, &page_memory)?;
+        let page = EventBatch::new(batch.as_record_batch().clone())?;
+        let stored = (0..events.len()).map(|row| page.read_event(row)).collect::<Result<Vec<_>>>()?;
+        drop(page);
+        output.write_page(batch, page_memory.used_bytes(), events, path.to_vec(), &self.config, &self.memory, cancellation)?;
+        Ok((stored, charge))
+    }
+
+    /// Derives the index entries of one output from its events and the histories of their rows.
+    async fn extend_sections(
+        &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
+        (index, events): (usize, Vec<rtdb_format::event::StoredEvent>),
+        histories: &BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        let rows;
+        let (events, histories) = if let Some((basis, storage)) = projections.retained {
+            rows = rtdb_fold_persisted::persisted::output_section_rows(
+                basis, storage, &self.memory, table, events, cancellation,
+            ).await?;
+            (&rows.events, &rows.histories)
+        } else {
+            (&events, histories)
+        };
+        let output = outputs.get_mut(index).and_then(|output| output.sections.as_mut())
+            .ok_or_else(|| crate::invalid("An indexed merge output has no section admission"))?;
+        for &key in &projections.keys {
+            let section = projections.maintained.derivation.derive(key, events, histories)?;
+            output.extend(key.clone(), section)?;
         }
         Ok(())
     }
@@ -809,10 +853,7 @@ fn names_its_input(error: Anomaly, inputs: &[InputSegment], rows: &[planner::Pag
 fn unread_files(inputs: &[InputSegment]) -> Vec<UnaccountedFile> { inputs.iter().filter_map(|input| input.unread.clone()).collect() }
 
 fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
-    if date.year() < 0 {
-        return None;
-    }
-    date.epoch_day().checked_mul(86_400_000_000).map(Timestamp)
+    merge_step::ceiling_micros(date.year(), date.epoch_day()).map(Timestamp)
 }
 
 fn historical_partition(recency: Timestamp, partition: RecencyPartition) -> Result<Option<CivilDate>> {
@@ -821,7 +862,8 @@ fn historical_partition(recency: Timestamp, partition: RecencyPartition) -> Resu
     }
     let date = recency_partition(recency, partition)?;
     // A date that does not pass the row would hide it, so such a row stays with the current ones.
-    Ok((date.year() >= 0 && crate::compact::fate_step::date_holds(date.epoch_day(), recency.0)).then_some(date))
+    let holds = crate::compact::fate_step::date_holds(date.epoch_day(), recency.0);
+    Ok(merge_step::dated(date.year(), holds).then_some(date))
 }
 
 /// The date a row keeps from its source, which no cap may cover ([`crate::compact::kept_date`]).
@@ -862,32 +904,40 @@ impl MergeOutput {
         cancellation: &CancellationToken) -> Result<()> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         if events.is_empty() { return Ok(()); }
-        let candidate = if let MergePages::Retained(retained) = &mut self.pages && events.len() <= config.page_size {
-            // Appended origin columns can hold separate buffer reservations.
-            let page_memory = memory.scope();
-            let batch = self.schema.batch(events, &page_memory)?;
-            let bytes = page_memory.used_bytes();
-            if bytes <= RETAINED_MERGE_BYTES - retained.bytes
-                && batch.as_record_batch().schema() == self.schema.schema()?
-            {
-                retained.bytes += bytes;
-                retained.batches.push(batch);
-                return self.record_leaf(path, events);
-            }
-            retained.batches.is_empty().then_some(batch)
-        } else { None };
+        let candidate = match self.keep_page(events, config, memory)? {
+            PagePlace::Kept => return self.record_leaf(path, events),
+            PagePlace::Spills(candidate) => candidate,
+        };
         if matches!(self.pages, MergePages::Retained(_)) { self.start_spill(memory, cancellation)?; }
         let batch = match candidate { Some(batch) => batch, None => self.schema.batch(events, memory)? };
         self.spill_page(&batch, memory, cancellation)?;
         self.record_leaf(path, events)
     }
 
+    /// Keeps `events` in memory as a page, where they are one and there is room for it.
+    fn keep_page(&mut self, events: &[PageEvent], config: &MergeConfig, memory: &Arc<MemoryBudget>) -> Result<PagePlace> {
+        let MergePages::Retained(retained) = &mut self.pages else { return Ok(PagePlace::Spills(None)) };
+        if !merge_step::one_page(events.len(), config.page_size) { return Ok(PagePlace::Spills(None)); }
+        // Appended origin columns can hold separate buffer reservations.
+        let page_memory = memory.scope();
+        let batch = self.schema.batch(events, &page_memory)?;
+        let bytes = page_memory.used_bytes();
+        if merge_step::page_has_room(retained.bytes, RETAINED_MERGE_BYTES, bytes)
+            && batch.as_record_batch().schema() == self.schema.schema()?
+        {
+            retained.bytes += bytes;
+            retained.batches.push(batch);
+            return Ok(PagePlace::Kept);
+        }
+        Ok(PagePlace::Spills(retained.batches.is_empty().then_some(batch)))
+    }
+
     fn write_page(&mut self, batch: FundedBatch, bytes: usize, events: &[PageEvent], path: Vec<u8>,
         config: &MergeConfig, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         if let MergePages::Retained(retained) = &mut self.pages
-            && events.len() <= config.page_size
-            && bytes <= RETAINED_MERGE_BYTES - retained.bytes
+            && merge_step::one_page(events.len(), config.page_size)
+            && merge_step::page_has_room(retained.bytes, RETAINED_MERGE_BYTES, bytes)
             && batch.as_record_batch().schema() == self.schema.schema()?
         {
             retained.bytes += bytes;
@@ -920,7 +970,11 @@ impl MergeOutput {
 
     pub(crate) fn finish(mut self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Self> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        if matches!(&self.pages, MergePages::Retained(retained) if retained.batches.is_empty()) {
+        let (retained, pages) = match &self.pages {
+            MergePages::Retained(retained) => (true, retained.batches.len()),
+            MergePages::Writing(_) | MergePages::Spilled(_) => (false, 0),
+        };
+        if merge_step::ends_empty(retained, pages) {
             self.start_spill(memory, cancellation)?;
         }
         self.close()?;
@@ -957,10 +1011,10 @@ impl MergeOutput {
                 Err(error) => error,
             };
             if cancellation.is_cancelled() { return Err(crate::closed()); }
-            if matches!(self.pages, MergePages::Retained(_)) && error.is_memory_exhausted() {
+            if merge_step::spills_to_normalize(matches!(self.pages, MergePages::Retained(_)), error.is_memory_exhausted()) {
                 self.start_spill(memory, cancellation)?;
                 self = self.finish(memory, cancellation)?;
-            } else if target != otherwise && crate::failure::refused_by_cold_form(&error) {
+            } else if merge_step::leaves_cold_form(target != otherwise, crate::failure::refused_by_cold_form(&error)) {
                 target = otherwise;
             } else {
                 return Err(error);

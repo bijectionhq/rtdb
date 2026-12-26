@@ -22,6 +22,7 @@ use super::{
     patch::{SectionKeys, read_metadata_patch},
     retractions::{Unseen, ViewVersions, section_objects},
     plan::{ErasePlan, Erased, Member, RootsRead, SourceCut, SourceCuts, in_subtree},
+    unseen::Shown,
 };
 use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
@@ -32,10 +33,13 @@ use rtdb_erase_ledger::erase_ledger;
 use unnamed_step::CarryingRow;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod content_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unnamed_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 
+pub(super) use content_step::Read;
 pub use verdict::EraseAudit;
 use verdict::Budget;
 
@@ -56,17 +60,6 @@ impl AuditedRoots {
     pub(super) fn judged_pending(&self, database: Uuid) -> BTreeSet<(u64, [u8; 32])> {
         self.0.get(&database).map(|read| self.judged(database, &read.pending)).unwrap_or_default()
     }
-}
-
-/// What reading one object for an erase's subjects found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Read {
-    /// No reader opens a subject in the object. A page whose key is destroyed counts as clean too, so this never says that the
-    /// row is absent from the stored bytes.
-    Clean,
-    Holds,
-    /// The pass's page budget ran out before the object was read, or it holds a row whose units cannot be read.
-    Unread,
 }
 
 /// Where a [`ContentAudit`] records the objects it read clean.
@@ -121,12 +114,8 @@ impl<'a> ContentAudit<'a> {
 
     fn settle(&mut self, name: String, holds: bool, pages: usize) -> Read {
         self.budget.spend(pages);
-        if holds {
-            self.held.insert(name);
-            return Read::Holds;
-        }
-        self.pending.insert(name);
-        Read::Clean
+        if holds { self.held.insert(name); } else { self.pending.insert(name); }
+        content_step::verdict(holds)
     }
 
     /// Publishes one sealed batch for this phase's clean reads so the next pass can resume from them.
@@ -151,9 +140,9 @@ impl<'a> ContentAudit<'a> {
     }
 
     fn known(&self, name: &str) -> Option<Read> {
-        if self.clean.contains(name) || self.pending.contains(name) { return Some(Read::Clean) }
-        if self.unread.contains_key(name) { return Some(Read::Unread) }
-        self.held.contains(name).then_some(Read::Holds)
+        content_step::remembered(
+            self.clean.contains(name) || self.pending.contains(name), self.unread.contains_key(name), self.held.contains(name),
+        )
     }
 
     /// Whether `object` still opens, read from its first byte. A punctured object opens for no reader again, so its verdict
@@ -179,10 +168,10 @@ impl<'a> ContentAudit<'a> {
     ) -> Result<Read> {
         let erased = source.subjects(self.subjects);
         let attached = self.dependencies.may_hold(table, file, self.closed_units)?;
-        let held = attached || unnamed.is_some();
+        let held = content_step::searches_units(attached, unnamed);
         // A bound can rise between two passes, so the record of a clean search names it.
-        let bound = unnamed.filter(|below| !attached && *below != u64::MAX);
-        if !held && erased.reach(table).is_none() { return Ok(Read::Clean) }
+        let bound = content_step::unit_bound(attached, unnamed);
+        if content_step::out_of_reach(held, erased.reach(table).is_some()) { return Ok(Read::Clean) }
         let Some(key) = data_key(file)? else { return Ok(Read::Clean) };
         let name = source.audit_name(table, &key);
         let name = match bound {
@@ -202,10 +191,10 @@ impl<'a> ContentAudit<'a> {
                 return Ok(self.settle(name, true, found.pages));
             }
             // The rows of a file that is searched whole can be of a history that a restore undid, which has an order of its own.
-            let whole = unnamed == Some(u64::MAX);
+            let whole = content_step::searched_whole(unnamed);
             unread = found.unread;
-            unread.retain(|row| (whole || source.precedes_erase(&row.version))
-                && erased.slot(table, row.iid, row.version.time, row.version.version, row.version.ordinal).is_none());
+            unread.retain(|row| content_step::owes_reading(whole, source.precedes_erase(&row.version),
+                erased.slot(table, row.iid, row.version.time, row.version.version, row.version.ordinal).is_some()));
             found.pages
         } else { 0 };
         let found = content.audit(&erased).await?;
@@ -223,7 +212,7 @@ impl<'a> ContentAudit<'a> {
         let Some(key) = data_key(&file.descriptor)? else { return Ok(Read::Clean) };
         let cap = head.inherited_file_cap(table, file.capped_at);
         let shown = cap.map_or_else(String::new, |cap| {
-            format!("{}-{}-{}:", cap.position, cap.system_time.0, cap.valid_time.map_or(i64::MAX, |last| last.0))
+            format!("{}-{}-{}:", cap.position, cap.system_time.0, content_step::shown_through(cap.valid_time.map(|last| last.0)))
         });
         let name = format!("unnamed:{shown}{}", source.audit_name(table, &key));
         if let Some(known) = self.known(&name) { return Ok(known) }
@@ -260,29 +249,23 @@ impl<'a> ContentAudit<'a> {
         let mut read = Read::Clean;
         for held in &file.sections {
             let Some((key, _, _)) = super::sealed_object(held.object.as_ref())? else { continue };
-            let name = format!("section:{}", source.audit_name(table, &key));
-            let found = match self.known(&name) {
-                Some(known) => known,
-                None if !self.budget.admit() => Read::Unread,
-                None => match store.read_object(&key, ObjectRead::Whole).await {
-                    Ok(bytes) => {
-                        let section = rtdb_index::section::Section::decode(&bytes)?;
-                        let holds = section.entries().iter().any(|entry| {
-                            erased.slot(table, rtdb_value::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_some()
-                        });
-                        self.settle(name, holds, 1)
-                    }
-                    Err(rtdb_blob::error::Error::KeyPunctured { .. }) => self.settle(name, false, 1),
-                    Err(error) => return Err(error.into()),
-                },
-            };
-            read = match (read, found) {
-                (Read::Holds, _) | (_, Read::Holds) => Read::Holds,
-                (Read::Unread, _) | (_, Read::Unread) => Read::Unread,
-                _ => Read::Clean,
-            };
+            read = content_step::joined(read, self.index_section(store, table, key, source, erased).await?);
         }
         Ok(read)
+    }
+
+    async fn index_section(
+        &mut self, store: &UnitStore, table: &TableRef, key: ObjectKey, source: SourceCut, erased: &ErasedSubjects,
+    ) -> Result<Read> {
+        let name = format!("section:{}", source.audit_name(table, &key));
+        if let Some(known) = self.known(&name) { return Ok(known) }
+        if !self.budget.admit() { return Ok(Read::Unread) }
+        let holds = match store.read_object(&key, ObjectRead::Whole).await {
+            Ok(bytes) => names_subject(&rtdb_index::section::Section::decode(&bytes)?, table, erased),
+            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => false,
+            Err(error) => return Err(error.into()),
+        };
+        Ok(self.settle(name, holds, 1))
     }
 
     /// The files of this view of `table` beside which an index section still names a version whose row holds no image.
@@ -297,6 +280,21 @@ impl<'a> ContentAudit<'a> {
         if self.closed_units.is_empty() || tries.files().iter().all(|file| section_objects(&file.descriptor).next().is_none()) {
             return Ok(BTreeSet::new());
         }
+        let (emptied, read) = self.emptied_versions(table, slug, tries, sources).await?;
+        let mut naming = BTreeSet::new();
+        for file in tries.files() {
+            if emptied.beside(&[]).named_beside(store, &file.descriptor, sources.bind(file.source_catalog)?).await? {
+                naming.insert(file.descriptor.trie_key().to_owned());
+            }
+        }
+        if naming.is_empty() { self.pending.extend(read); }
+        Ok(naming)
+    }
+
+    /// The versions without an image in the files of this view that the budget admits, and the names of the readings.
+    async fn emptied_versions<'s>(
+        &mut self, table: &TableRef, slug: &TableSlug, tries: &TableTries, sources: &'s SourceCuts,
+    ) -> Result<(ViewVersions<'s>, Vec<String>)> {
         let sections = sections_digest(tries.files().iter().map(|file| file.descriptor.as_ref()))?;
         let mut emptied = ViewVersions::over(sources);
         let mut read = Vec::new();
@@ -311,14 +309,7 @@ impl<'a> ContentAudit<'a> {
             emptied.add(source, Arc::new(found));
             read.push(name);
         }
-        let mut naming = BTreeSet::new();
-        for file in tries.files() {
-            if emptied.beside(&[]).named_beside(store, &file.descriptor, sources.bind(file.source_catalog)?).await? {
-                naming.insert(file.descriptor.trie_key().to_owned());
-            }
-        }
-        if naming.is_empty() { self.pending.extend(read); }
-        Ok(naming)
+        Ok((emptied, read))
     }
 
     /// The files of this view of `table` beside which an index section names a version that no retained root shows. It needs
@@ -333,14 +324,8 @@ impl<'a> ContentAudit<'a> {
             let shown = unseen.of(table, file.meta.object.name);
             if shown.is_empty() { continue; }
             let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
-            let mut roots = Sha256::new();
-            for root in shown {
-                roots.update(root.from.to_be_bytes());
-                roots.update(root.to.to_be_bytes());
-                roots.update(root.until.to_be_bytes());
-            }
             let name = format!("unseen:{}:{}:{}", source.audit_name(table, &trie.metadata_key()),
-                sections_digest(std::iter::once(file.descriptor.as_ref()))?, rtdb_value::ordered_hex::hex_bytes(&roots.finalize()));
+                sections_digest(std::iter::once(file.descriptor.as_ref()))?, roots_digest(shown));
             let read = match self.known(&name) {
                 Some(known) => known,
                 None if !self.budget.admit() => break,
@@ -361,6 +346,24 @@ impl<'a> ContentAudit<'a> {
     }
 }
 
+/// Whether `section` holds an entry or a retraction of a version that `erased` names.
+fn names_subject(section: &rtdb_index::section::Section, table: &TableRef, erased: &ErasedSubjects) -> bool {
+    section.entries().iter().any(|entry| {
+        erased.slot(table, rtdb_value::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_some()
+    })
+}
+
+/// One name for what the retained roots show of a file.
+fn roots_digest(shown: &[Shown]) -> String {
+    let mut roots = Sha256::new();
+    for root in shown {
+        roots.update(root.from.to_be_bytes());
+        roots.update(root.to.to_be_bytes());
+        roots.update(root.until.to_be_bytes());
+    }
+    rtdb_value::ordered_hex::hex_bytes(&roots.finalize())
+}
+
 /// One name for the exact index sections beside `files`.
 fn sections_digest<'f>(files: impl Iterator<Item = &'f publication::File>) -> Result<String> {
     let mut sections = Sha256::new();
@@ -375,7 +378,9 @@ fn sections_digest<'f>(files: impl Iterator<Item = &'f publication::File>) -> Re
 /// bounds finer than `rtdb_format::catalog_time`'s grain. Derived records carry opaque receipts with no values (K-34).
 fn value_bearing(file: &publication::File) -> bool {
     let temporal = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|metadata| metadata.temporal_metadata.as_ref());
-    temporal.is_some_and(|temporal| !rtdb_format::catalog_time::is_coarsened(temporal, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS))
+    content_step::bears_value(temporal.map(|temporal| {
+        rtdb_format::catalog_time::is_coarsened(temporal, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)
+    }))
 }
 
 /// The ledgers of the issuer and of every database that it descends from, read whole when a first row asks for them.
@@ -664,7 +669,7 @@ impl<'a> ErasureAudit<'a> {
         let mut seen = BTreeSet::new();
         while let Some((metadata, seal, data, sections)) = pending.pop() {
             if !seen.insert(metadata.clone()) { continue; }
-            if seen.len() > SUCCESSOR_CHAIN * SUCCESSOR_CHAIN {
+            if content_step::walk_exceeded(seen.len(), SUCCESSOR_CHAIN) {
                 return Err(corrupt(format!("{} links more than {} metadata successors", file.trie_key(), SUCCESSOR_CHAIN * SUCCESSOR_CHAIN)));
             }
             let replaced_view = if base_metadata == metadata {

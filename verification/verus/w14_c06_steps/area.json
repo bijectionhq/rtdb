@@ -1,0 +1,1138 @@
+{
+  "summary": "Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens.",
+  "caller_sources": [
+    "rust/crates/writer/src/recovery.rs",
+    "rust/crates/writer/src/opener.rs",
+    "rust/crates/typed/src/series_buckets.rs",
+    "rust/crates/log/src/served.rs",
+    "rust/crates/host/src/metrics/mod.rs",
+    "rust/crates/text/src/lib.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::recovery_step::same_version": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::capability_admitted": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::covers": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::look_through": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::nothing_stands_in": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::sweeps_covered": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::known_other": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::parked_root_missing": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::overtaken": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::names_position": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::empty_named": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::root_named": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::checkpoint_named": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::opener_step::placed_sizes": "rust/crates/writer/src/opener/opener_step.rs",
+    "proof::opener_step::raises_skew": "rust/crates/writer/src/opener/opener_step.rs",
+    "proof::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
+    "proof::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
+    "proof::opener_step::arms_erase": "rust/crates/writer/src/opener/opener_step.rs",
+    "proof::bucket_step::span_fits": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::window_count": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::decimal_fits": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::follows": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::mixes": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::opens_pane": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::takes_extremum": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::first_bytes": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::pane_charge": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::enters": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::left_behind": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::stacks_charge": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::answer_charge": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::answer_release": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::served_step::needs_claim": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::standing_lapsed": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::same_segment": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::left_to_settler": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::cancelled": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::owes": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::takes_log": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::waits_again": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::silent_wait_ms": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::database_bytes": "rust/crates/log/src/served/served_step.rs",
+    "proof::registry_step::shard_of": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::has_room": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::sample_bytes": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::registry_bytes": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::clock_ms": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::next_registration": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::snapshot_bytes": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::with_part": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::row_count": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::rows_bytes": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::named_row_bytes": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::tagged_row_bytes": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::text_step::placed": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::ascii_token": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::has_rest": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::folded": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::is_apostrophe": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::gives_none": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::counted": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::none_counted": "rust/crates/text/src/text_step.rs"
+  },
+  "controls": {
+    "w14_c06_recovery_same_version": {
+      "defect": "Takes the look at an older head for one at the head that is replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "{ look == head }",
+          "replace": "{ look <= head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "same_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_capability_admitted": {
+      "defect": "Opens over a segment that disagrees with its genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "    consistent && hot\n}",
+          "replace": "    hot\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "capability_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_covers": {
+      "defect": "Refuses a root that ends right at the last record below.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "{ through >= below }",
+          "replace": "{ through > below }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_look_through": {
+      "defect": "Reports a look that stops short of the segments below.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "Some(at) => if at < below { below } else { at },",
+          "replace": "Some(at) => at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "look_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_nothing_stands_in": {
+      "defect": "Hides the damaged root behind a missing genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "    same || no_root || no_genesis\n}",
+          "replace": "    same || no_root\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "nothing_stands_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_sweeps_covered": {
+      "defect": "Lets a reader settle the segments below its root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "WalkMode::ReadOnly | WalkMode::Recorded => false,",
+          "replace": "WalkMode::ReadOnly | WalkMode::Recorded => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "sweeps_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_known_other": {
+      "defect": "Takes the named root for another.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "Some(same) => !same,",
+          "replace": "Some(same) => same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "known_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_parked_root_missing": {
+      "defect": "Reports a missing root where the register holds a covering one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "    short && absent\n",
+          "replace": "    absent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "parked_root_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_overtaken": {
+      "defect": "Blames a later publication on a walk with a bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "!bounded && !own && at == through,",
+          "replace": "!own && at == through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "overtaken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_names_position": {
+      "defect": "Compares a genesis with an image at an earlier position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "{ named == through }",
+          "replace": "{ named >= through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "names_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_empty_named": {
+      "defect": "Takes a root with a basis for the empty birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "{ Some(empty) } else",
+          "replace": "{ Some(!empty) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "empty_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_root_named": {
+      "defect": "Accepts a birth root of another chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "    digest && chain && basis\n}",
+          "replace": "    digest && basis\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "root_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_checkpoint_named": {
+      "defect": "Accepts a checkpoint whose root has other bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "Some(same) => root && same,",
+          "replace": "Some(same) => same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "checkpoint_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_opener_placed_sizes": {
+      "defect": "Lets staging hold all that may stay unpublished.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "find": "staging_stock_bytes: 67_108_864,",
+          "replace": "staging_stock_bytes: 268_435_456,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "function": "placed_sizes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_opener_raises_skew": {
+      "defect": "Keeps the smaller of two skew allowances.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "find": "Some(skew) => skew < ceiling,",
+          "replace": "Some(skew) => skew > ceiling,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "function": "raises_skew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_opener_ended_receipts": {
+      "defect": "Answers from the head of another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "find": "Standing::Whole(end) => if same_pool { Ended::Through(end) } else { Ended::Refused },",
+          "replace": "Standing::Whole(end) => Ended::Through(end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "function": "ended_receipts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_opener_answers_receipts": {
+      "defect": "Answers for a key of a placed database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "find": "{ !placed }",
+          "replace": "{ placed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "function": "answers_receipts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_opener_arms_erase": {
+      "defect": "Arms no job of an issuer that erased something.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "find": "{ erased != 0 }",
+          "replace": "{ erased == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "function": "arms_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_span_fits": {
+      "defect": "Admits a window without a pane.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "    span != 0 && span <= most",
+          "replace": "    span <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "span_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_window_count": {
+      "defect": "Answers windows that reach past the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "if span <= ends { ends - span }",
+          "replace": "if span <= ends { count }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "window_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_decimal_fits": {
+      "defect": "Admits a decimal of 39 digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "magnitude < DECIMAL_END",
+          "replace": "magnitude <= DECIMAL_END"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "decimal_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_follows": {
+      "defect": "Takes one instant twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "Some(before) => before < at,",
+          "replace": "Some(before) => before <= at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_mixes": {
+      "defect": "Refuses a field that keeps to one kind of number.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "(Some(before), Some(now)) => before != now,",
+          "replace": "(Some(before), Some(now)) => before == now,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "mixes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_opens_pane": {
+      "defect": "Folds the sample of an earlier pane into the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "Some(open) => open != index,",
+          "replace": "Some(open) => open < index,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "opens_pane",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_takes_extremum": {
+      "defect": "Drops the first number of a window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "Some(beyond) => beyond,\n        None => true,",
+          "replace": "Some(beyond) => beyond,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "takes_extremum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_first_bytes": {
+      "defect": "Charges the state of a sum again for each number.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "    if held == 0 { bytes } else { 0 }",
+          "replace": "    bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "first_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_pane_charge": {
+      "defect": "Leaves the growth of the first sample uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "pane + (terms * term + growth) as u64",
+          "replace": "pane + (terms * term) as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "pane_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_enters": {
+      "defect": "Takes the pane after the window into it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "{ index < start + span }",
+          "replace": "{ index <= start + span }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "enters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_left_behind": {
+      "defect": "Drops the first pane of the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "Some(index) => index < start,",
+          "replace": "Some(index) => index <= start,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "left_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_stacks_charge": {
+      "defect": "Charges the two stacks a byte for each pane.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "{ 2 * panes as u64 * pane }",
+          "replace": "{ 2 * panes as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "stacks_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_answer_charge": {
+      "defect": "Leaves the texts of exact sums uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "(bucket + values * value + texts) as u64",
+          "replace": "(bucket + values * value) as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "answer_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_bucket_answer_release": {
+      "defect": "Gives back the charge of texts that the answer keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "find": "held + (bound - written) as u64 }",
+          "replace": "held + bound as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "function": "answer_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_needs_claim": {
+      "defect": "Serves the first position of a segment without a claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ position >= base }",
+          "replace": "{ position > base }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "needs_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_standing_lapsed": {
+      "defect": "Lets a claim that this process keeps lapse.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ !own && !leased }",
+          "replace": "{ !leased }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "standing_lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_same_segment": {
+      "defect": "Takes an earlier segment for the one asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ named == asked }",
+          "replace": "{ named <= asked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "same_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_left_to_settler": {
+      "defect": "Wakes the settler after an answer that was taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ refused && broken }",
+          "replace": "{ broken }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "left_to_settler",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_cancelled": {
+      "defect": "Leaves a cancelled open to nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ !judged }",
+          "replace": "{ judged }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "cancelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_owes": {
+      "defect": "Forgets a walk that is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ records != 0 || walks != 0 }",
+          "replace": "{ records != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "owes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_takes_log": {
+      "defect": "Leaves a break on a node that owes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ broken || records != 0 }",
+          "replace": "{ records != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "takes_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_waits_again": {
+      "defect": "Waits a fifth time.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ waited < SILENT_WAITS }",
+          "replace": "{ waited <= SILENT_WAITS }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "waits_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_silent_wait_ms": {
+      "defect": "Opens again before the silence has passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ remaining_ms + 1 } else",
+          "replace": "{ remaining_ms } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "silent_wait_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_served_database_bytes": {
+      "defect": "Gives every node the same served log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "    id\n}",
+          "replace": "    [0u8; 16]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "database_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_shard_of": {
+      "defect": "Puts every thread on one shard.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "{ ticket % shards }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "shard_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_has_room": {
+      "defect": "Grows a full shard past its charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "{ pending < room }",
+          "replace": "{ pending <= room }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_sample_bytes": {
+      "defect": "Leaves the waiting samples uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "    waiting.checked_add(around)",
+          "replace": "    Some(around)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "sample_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_registry_bytes": {
+      "defect": "Leaves the fixed part of a registry uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "    sampled.checked_add(4096)",
+          "replace": "    Some(sampled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "registry_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_clock_ms": {
+      "defect": "Starts the metric clock again at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "{ elapsed as i64 } else { i64::MAX }",
+          "replace": "{ elapsed as i64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "clock_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_next_registration": {
+      "defect": "Gives one number to two providers.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "{ id.checked_add(1) }",
+          "replace": "{ Some(id) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "next_registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_snapshot_bytes": {
+      "defect": "Leaves the fixed part of a provider list uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "    listed.checked_add(256)",
+          "replace": "    Some(listed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "snapshot_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_with_part": {
+      "defect": "Drops a part of a total.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "{ total.checked_add(part) }",
+          "replace": "{ Some(total) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "with_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_row_count": {
+      "defect": "Counts no row of a provider.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "    metered.checked_add(provided)",
+          "replace": "    Some(metered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "row_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_rows_bytes": {
+      "defect": "Leaves the fixed part of a snapshot uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "    labelled.checked_add(4096)",
+          "replace": "    Some(labelled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "rows_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_named_row_bytes": {
+      "defect": "Leaves the fixed part of a row uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "{ name.checked_add(512) }",
+          "replace": "{ Some(name) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "named_row_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_registry_tagged_row_bytes": {
+      "defect": "Leaves the fixed part of a tag uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "find": "    whole.checked_add(256)",
+          "replace": "    Some(whole)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "function": "tagged_row_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_text_placed": {
+      "defect": "Ends a token that the character still fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "if width > TOKEN_BYTES - length",
+          "replace": "if width >= TOKEN_BYTES - length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_text_ascii_token": {
+      "defect": "Cuts an empty token, so that the word never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "{ TOKEN_BYTES } else { rest }",
+          "replace": "{ TOKEN_BYTES } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "ascii_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_text_has_rest": {
+      "defect": "Drops the last byte of a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "{ rest != 0 }",
+          "replace": "{ rest > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "has_rest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_text_folded": {
+      "defect": "Keeps the sigma of a word end.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "} else if letter == 0x3C2 {",
+          "replace": "} else if letter == 0x3C3 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "folded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_text_is_apostrophe": {
+      "defect": "Misses the typographic apostrophe.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "{ letter == 0x27 || letter == 0x2019 }",
+          "replace": "{ letter == 0x27 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "is_apostrophe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_text_gives_none": {
+      "defect": "Drops a stop word of an analyzer that keeps them.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "if empty { true } else { filters && listed }",
+          "replace": "if empty { true } else { listed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "gives_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_text_counted": {
+      "defect": "Counts no token.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "{ tokens + 1 }",
+          "replace": "{ tokens }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_text_none_counted": {
+      "defect": "Takes a text of one token for an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "{ tokens == 0 }",
+          "replace": "{ tokens <= 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "none_counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

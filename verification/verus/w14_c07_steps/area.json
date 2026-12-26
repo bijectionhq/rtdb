@@ -1,0 +1,1561 @@
+{
+  "summary": "Pure decisions for certified page evidence, vectorized filters, segment merges, SQL temporal literals, host processes and SQL query clauses.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/certificate.rs",
+    "rust/crates/query-operators/src/vectorized_filter.rs",
+    "rust/crates/maintenance/src/merge.rs",
+    "rust/crates/value/src/sql_time.rs",
+    "rust/crates/host/src/process.rs",
+    "rust/crates/sql-syntax/src/parser/query.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::certificate_step::seal_inlined": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::digest_sized": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::origin_stands_alone": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::signed_time_stands": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::scan_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::completes_window": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::version_agrees": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::owner_opening_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::covers_database": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::change_page_admitted": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::inherited_page_admitted": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::inherited_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::owner_page_bounds": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::event_window_admitted": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::owner_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::vectorized_filter_step::parallel_stages": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::constant_bitmaps": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::column_bitmaps": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::pair_bitmaps": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::member_bitmaps": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::gains_known": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::flat_layout": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::typed_column": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::kinds_compare": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::has_nulls": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::answer_unknown": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::few_members": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::selection_drops": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::morsel_ends": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::vectorized_filter_step::member_sides": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+    "proof::merge_step::limits_positive": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::prunes_blind": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::gives_up_retention": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::retains_tasks": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::retains_pages": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::spills_retained": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::records_written": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::page_has_room": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::one_page": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::row_size": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::dated": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::ceiling_micros": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::ends_empty": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::spills_to_normalize": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::merge_step::leaves_cold_form": "rust/crates/maintenance/src/merge/merge_step.rs",
+    "proof::sql_time_step::names_zone": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::misses_zone": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::offset_decides": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::unix_nanos": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::date_sized": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::month_index": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::day_possible": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::day_exists": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::leap_day": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::time_field_sized": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::time_offset_admitted": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::all_digits": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::fraction_scale": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::sql_time_step::time_in_day": "rust/crates/value/src/sql_time/sql_time_step.rs",
+    "proof::process_step::still_serves": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::endpoint_joins": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::may_start": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::open_limit": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::view_cache_bytes": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::compaction_threads": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::compacts": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::serves_clients": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::member_stands": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::wide_bytes": "rust/crates/host/src/process/process_step.rs",
+    "proof::query_step::set_word": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::set_precedence": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::set_continues": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::distinct_on": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::bracket_follows": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::grouping_refused": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::item_ends": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::late_wildcard": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::rename_source_refused": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::alias_word": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::join_unconstrained": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::scalar_table": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::clamp_refused": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::range_refused": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::global_join_refused": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::query_step::alias_absent": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::laws::inherited_page_never_stands_at_the_origin": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::laws::origin_carries_bare_evidence": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::laws::join_gains_known_rows_on_one_side_only": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::laws::pages_admitted_in_turn_fit_together": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::laws::several_tasks_are_never_one": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::laws::digits_split_at_any_place": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::laws::stated_limits_keep_their_order": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::laws::right_operand_excludes_its_own_precedence": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::laws::a_plain_axis_is_the_only_one": "verification/verus/w14_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w14_c07_certificate_seal_inlined": {
+      "defect": "Opens a seal that does not bring its genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    exact && genesis > 0 && seal > 0\n}",
+          "replace": "    exact && seal > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "seal_inlined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_digest_sized": {
+      "defect": "Accepts a digest with bytes behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    length == 32\n}",
+          "replace": "    length >= 32\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "digest_sized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_origin_stands_alone": {
+      "defect": "Takes a sealed cut for the empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    position == 0 && !frame && !sealed\n}",
+          "replace": "    position == 0 && !frame\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "origin_stands_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_signed_time_stands": {
+      "defect": "Accepts a cut that hides the time its frame signs.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "(Some(_), None) => false,\n        (Some(signed)",
+          "replace": "(Some(_), None) => true,\n        (Some(signed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "signed_time_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_scan_evidence_bare": {
+      "defect": "Lets a scan page carry a second frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    !anchor && !frame && !sealed\n}",
+          "replace": "    !anchor && !sealed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "scan_evidence_bare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_completes_window": {
+      "defect": "Accepts a complete page that ends before the requested window.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "complete == reached",
+          "replace": "complete || !reached"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "completes_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_version_agrees": {
+      "defect": "Accepts the certificate of a later version.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    stated == requested\n}",
+          "replace": "    stated >= requested\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "version_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_owner_opening_bare": {
+      "defect": "Accepts an owner opening that binds a read selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    !window && !selection\n}",
+          "replace": "    !window\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "owner_opening_bare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_covers_database": {
+      "defect": "Reads one named table as the whole database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    tables == 0\n}",
+          "replace": "    tables <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "covers_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_change_page_admitted": {
+      "defect": "Accepts inherited history as an ordinary change page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    resumes && position >= after && !owner && !inherited\n}",
+          "replace": "    resumes && position >= after && !owner\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "change_page_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_inherited_page_admitted": {
+      "defect": "Accepts an inherited page that ends at the empty cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    resumes && position >= after && position != 0\n}",
+          "replace": "    resumes && position >= after\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "inherited_page_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_inherited_evidence_bare": {
+      "defect": "Accepts an inherited page with an owner position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    !sealed && !frame && !certificate && !owner\n}",
+          "replace": "    !sealed && !frame && !certificate\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "inherited_evidence_bare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_owner_page_bounds": {
+      "defect": "Accepts an owner page that ends behind its complete position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    resumes && position >= after && position <= complete\n}",
+          "replace": "    resumes && position >= after\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "owner_page_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_event_window_admitted": {
+      "defect": "Accepts a page whose last event is not behind its first.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "start == 32 && end == 32 && later",
+          "replace": "start == 32 && end == 32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "event_window_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_owner_evidence_bare": {
+      "defect": "Accepts the page of another owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    same_owner && !sealed && !frame && !certificate && !inherited\n}",
+          "replace": "    !sealed && !frame && !certificate && !inherited\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "owner_evidence_bare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_parallel_stages": {
+      "defect": "Spawns workers for a filter without a stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    stages > 0 && large\n}",
+          "replace": "    large\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "parallel_stages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_constant_bitmaps": {
+      "defect": "Charges an unknown constant for one bitmap.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    if known { 1 } else { 2 }\n}",
+          "replace": "    if known { 1 } else { 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "constant_bitmaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_column_bitmaps": {
+      "defect": "Does not charge the bitmap of a column with nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    if nulls { 2 } else { 1 }\n}",
+          "replace": "    if nulls { 1 } else { 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "column_bitmaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_pair_bitmaps": {
+      "defect": "Does not charge the booleans of the right side.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "if right_bools { nulls + 1 } else { nulls }",
+          "replace": "if right_bools { nulls } else { nulls }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "pair_bitmaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_member_bitmaps": {
+      "defect": "Does not charge the rows that a null member leaves unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    if null_member || nulls { 2 } else { 1 }\n}",
+          "replace": "    if nulls { 2 } else { 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "member_bitmaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_gains_known": {
+      "defect": "Charges a join of two definite sides for known rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    left_definite && !right_definite\n}",
+          "replace": "    left_definite\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "gains_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_flat_layout": {
+      "defect": "Reads the storage of an extension type as plain cells.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    whole && same_type && metadata == 0\n}",
+          "replace": "    whole && same_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "flat_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_typed_column": {
+      "defect": "Reads a page column that has no type.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    !declared_nothing && !stored_nothing\n}",
+          "replace": "    !declared_nothing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "typed_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_kinds_compare": {
+      "defect": "Refuses an absent column that has no kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    !left || !right || same\n}",
+          "replace": "    !right || same\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "kinds_compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_has_nulls": {
+      "defect": "Drops the only null of a column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    nulls > 0\n}",
+          "replace": "    nulls > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "has_nulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_answer_unknown": {
+      "defect": "Compares the cells of an absent column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    null_literal || absent\n}",
+          "replace": "    null_literal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "answer_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_few_members": {
+      "defect": "Hashes a list of eight members.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    members <= 8\n}",
+          "replace": "    members < 8\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "few_members",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_selection_drops": {
+      "defect": "Gathers a batch again when a stage keeps every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    kept < rows\n}",
+          "replace": "    kept <= rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "selection_drops",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_morsel_ends": {
+      "defect": "Drops a morsel that has one row left.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    kept == 0\n}",
+          "replace": "    kept <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "morsel_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_vectorized_filter_member_sides": {
+      "defect": "Forgets an earlier member of the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "find": "    (on_true || value, on_false || !value)\n}",
+          "replace": "    (value, on_false || !value)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+          "function": "member_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_limits_positive": {
+      "defect": "Accepts a page size of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    page > 0 && temporary > 0\n}",
+          "replace": "    temporary > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "limits_positive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_prunes_blind": {
+      "defect": "Refuses a pruning merge that carries no index section.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    pruning && sections && !projections\n}",
+          "replace": "    pruning && !projections\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "prunes_blind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_gives_up_retention": {
+      "defect": "Fails a merge that only retained metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    exhausted && (data > 0 || metadata > 0)\n}",
+          "replace": "    exhausted && data > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "gives_up_retention",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_retains_tasks": {
+      "defect": "Retains the pages of any number of tasks.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    preserves && 2 <= tasks && tasks <= most\n}",
+          "replace": "    preserves && 2 <= tasks\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "retains_tasks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_retains_pages": {
+      "defect": "Spills a merge of a few tasks at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    supported && (tasks == 1 || several_tasks)\n}",
+          "replace": "    supported && tasks == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "retains_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_spills_retained": {
+      "defect": "Repeats a merge that already spilled.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    retained && several_tasks && exhausted\n}",
+          "replace": "    several_tasks && exhausted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "spills_retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_records_written": {
+      "defect": "Records the events of a pruning merge.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    !pruning && partitions && sections\n}",
+          "replace": "    partitions && sections\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "records_written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_page_has_room": {
+      "defect": "Retains a page beside others past the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    used <= limit && bytes <= limit - used\n}",
+          "replace": "    used <= limit && bytes <= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "page_has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_one_page": {
+      "defect": "Spills a page that is just full.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    rows <= page\n}",
+          "replace": "    rows < page\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "one_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_row_size": {
+      "defect": "Leaves the event itself out of its size.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "held.checked_add(event)",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "row_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_dated": {
+      "defect": "Files a row under a date that would hide it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    year >= 0 && holds\n}",
+          "replace": "    year >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "dated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_ceiling_micros": {
+      "defect": "Gives the days of year zero no ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    if year < 0 { None } else { day.checked_mul(86_400_000_000) }\n}",
+          "replace": "    if year <= 0 { None } else { day.checked_mul(86_400_000_000) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "ceiling_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_ends_empty": {
+      "defect": "Spills retained pages that the output could keep.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    retained && pages == 0\n}",
+          "replace": "    retained\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "ends_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_spills_to_normalize": {
+      "defect": "Spills an output that already lies on disk.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    retained && exhausted\n}",
+          "replace": "    exhausted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "spills_to_normalize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_merge_leaves_cold_form": {
+      "defect": "Repeats a form that already refused the value.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "find": "    differs && refused\n}",
+          "replace": "    refused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_step.rs",
+          "function": "leaves_cold_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_names_zone": {
+      "defect": "Forgets the zone of a timestamp that writes an offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    region || offset\n}",
+          "replace": "    region\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "names_zone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_misses_zone": {
+      "defect": "Refuses a zoned cast of a text that has a zone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    zoned && !has_zone\n}",
+          "replace": "    zoned\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "misses_zone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_offset_decides": {
+      "defect": "Reads a bare date with an offset in the default zone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    clock || !region\n}",
+          "replace": "    clock\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "offset_decides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_unix_nanos": {
+      "defect": "Drops the billionths behind a whole second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    seconds as i128 * 1_000_000_000 + nanos as i128\n}",
+          "replace": "    seconds as i128 * 1_000_000_000\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "unix_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_date_sized": {
+      "defect": "Reads a day of any number of digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    month == 2 && day == 2\n}",
+          "replace": "    month == 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "date_sized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_month_index": {
+      "defect": "Names the month behind the one that was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    if month >= 1 && month <= 12 { Some((month - 1) as usize) } else { None }\n}",
+          "replace": "    if month >= 1 && month <= 12 { Some(month as usize) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "month_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_day_possible": {
+      "defect": "Takes day zero for a day of some month.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    day >= 1 && day <= 31\n}",
+          "replace": "    day <= 31\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "day_possible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_day_exists": {
+      "defect": "Refuses the last day of a month.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    day <= last\n}",
+          "replace": "    day < last\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "day_exists",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_leap_day": {
+      "defect": "Takes the 29th of any month for the leap day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    month == 2 && day == 29\n}",
+          "replace": "    day == 29\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "leap_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_time_field_sized": {
+      "defect": "Accepts a field without a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    length >= 1 && length <= 2\n}",
+          "replace": "    length <= 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "time_field_sized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_time_offset_admitted": {
+      "defect": "Accepts an offset with seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    length == 6 && reads\n}",
+          "replace": "    reads\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "time_offset_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_all_digits": {
+      "defect": "Refuses a text of digits alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "        at += 1;\n    }\n    true",
+          "replace": "        at += 1;\n    }\n    false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "all_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_fraction_scale": {
+      "defect": "Scales every fraction as if it had no digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    if digits <= 9 { Some((9 - digits) as u32) } else { None }\n}",
+          "replace": "    if digits <= 9 { Some(9) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "fraction_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_sql_time_time_in_day": {
+      "defect": "Accepts an hour behind the end of the day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "find": "    hours <= 23 && minutes <= 59 && seconds <= 59 && nanos >= 0 && nanos < 1_000_000_000\n}",
+          "replace": "    hours <= 24 && minutes <= 59 && seconds <= 59 && nanos >= 0 && nanos < 1_000_000_000\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
+          "function": "time_in_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_still_serves": {
+      "defect": "Goes on with a read whose name leads elsewhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    current == followed\n}",
+          "replace": "    current >= followed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "still_serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_endpoint_joins": {
+      "defect": "Lists a reader that is leaving.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    eligible && !listed\n}",
+          "replace": "    !listed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "endpoint_joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_may_start": {
+      "defect": "Starts a writer whose build the cell refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    reads_only || admitted\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "may_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_open_limit": {
+      "defect": "States no room for a node with a very high limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    if most <= u32::MAX as usize { most as u32 } else { u32::MAX }\n}",
+          "replace": "    if most <= u32::MAX as usize { most as u32 } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "open_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_view_cache_bytes": {
+      "defect": "Gives a cut view no cache.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    if bytes <= usize::MAX as u64 { bytes as usize } else { usize::MAX }\n}",
+          "replace": "    if bytes <= usize::MAX as u64 { 0 } else { usize::MAX }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "view_cache_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_compaction_threads": {
+      "defect": "Compacts in a node whose pool has workers.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    if local { configured } else { 0 }\n}",
+          "replace": "    if local { configured } else { configured }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "compaction_threads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_compacts": {
+      "defect": "Does not warn a node with one compaction thread.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    threads > 0\n}",
+          "replace": "    threads > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "compacts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_serves_clients": {
+      "defect": "Leaves the port of a node that speaks only gRPC unbound.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    pgwire || grpc\n}",
+          "replace": "    pgwire\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "serves_clients",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_member_stands": {
+      "defect": "Reports a draining member as ready.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    same_address && !draining\n}",
+          "replace": "    same_address\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "member_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_wide_bytes": {
+      "defect": "States a limit of no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    bytes as u64\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "wide_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_set_word": {
+      "defect": "Reads EXCEPT as UNION.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "Some(SetWord::Except)",
+          "replace": "Some(SetWord::Union)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "set_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_set_precedence": {
+      "defect": "Gives every set operator one precedence.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "SetWord::Intersect => 2",
+          "replace": "SetWord::Intersect => 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "set_precedence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_set_continues": {
+      "defect": "Ends a chain at an operator of its own precedence.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    precedence >= minimum\n}",
+          "replace": "    precedence > minimum\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "set_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_distinct_on": {
+      "defect": "Refuses a plain DISTINCT.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    distinct && on\n}",
+          "replace": "    distinct\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "distinct_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_bracket_follows": {
+      "defect": "Reads a scalar before a bracket as a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    head && bracket\n}",
+          "replace": "    bracket\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "bracket_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_grouping_refused": {
+      "defect": "Reads a CUBE grouping as a call.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    (rollup || cube) && bracket\n}",
+          "replace": "    rollup && bracket\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "grouping_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_item_ends": {
+      "defect": "Gives back an item that a comma follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    projection_end || comma\n}",
+          "replace": "    projection_end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "item_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_late_wildcard": {
+      "defect": "Refuses an item behind a leading wildcard.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    !first && wildcard && comma\n}",
+          "replace": "    wildcard && comma\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "late_wildcard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_rename_source_refused": {
+      "defect": "Refuses every rename of a qualified wildcard.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    qualified && parts != 1\n}",
+          "replace": "    qualified\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "rename_source_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_alias_word": {
+      "defect": "Reads the head of a clause as an alias.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    admitted && !clause\n}",
+          "replace": "    admitted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "alias_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_join_unconstrained": {
+      "defect": "Asks a natural join for a condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    cross || natural\n}",
+          "replace": "    cross\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "join_unconstrained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_scalar_table": {
+      "defect": "Reads a join in brackets as an expression.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    joins == 0 && (name || scalar) && (alias || continues)\n}",
+          "replace": "    (name || scalar) && (alias || continues)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "scalar_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_clamp_refused": {
+      "defect": "Clamps a range of system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    clamp && (all || portion || system)\n}",
+          "replace": "    clamp && (all || portion)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "clamp_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_range_refused": {
+      "defect": "Refuses a clause that states its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    needed && !range\n}",
+          "replace": "    needed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "range_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_global_join_refused": {
+      "defect": "Refuses an alias that AS names GLOBAL.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    !has_as && global && join\n}",
+          "replace": "    global && join\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "global_join_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_query_alias_absent": {
+      "defect": "Drops the alias behind AS.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "find": "    !has_as && !starts\n}",
+          "replace": "    !starts\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+          "function": "alias_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

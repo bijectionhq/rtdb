@@ -17,6 +17,9 @@ use tonic::Status;
 use super::{rows::{SubmitBatch, SubmitRow}, submit_rows, submit_rows_columnar};
 use crate::{carried::{binding_flags, BindingFlags}, data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod append_step;
+
 impl proto::PublicationPart {
     /// The envelope measured by a sender and lowered at the owner. Never repair the stated condition count on receipt.
     pub fn into_append(
@@ -45,12 +48,11 @@ impl proto::PublicationPart {
 }
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
-    require(digest.len() == 32, "adapter permit digest must be 32 bytes")
+    require(append_step::permit_digest(digest.len()), "adapter permit digest must be 32 bytes")
 }
 
 fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
-    use proto::row_deadline_edit::Edit;
-    use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, valid_role, valid_time};
+    use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, valid_role};
 
     let address = edit
         .address
@@ -58,26 +60,34 @@ fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
         .ok_or_else(|| invalid_request_status("missing row deadline address"))?;
     table(address.table.as_ref())?;
     require(
-        address.row_key.len() <= MAX_ROW_DEADLINE_KEY_BYTES && valid_role(&address.purpose),
+        append_step::deadline_address(address.row_key.len(), MAX_ROW_DEADLINE_KEY_BYTES, valid_role(&address.purpose)),
         "invalid row deadline address",
     )?;
-    let event = |bytes: &[u8]| <[u8; 16]>::try_from(bytes).is_ok_and(|event| event != [0; 16]);
     let valid = match edit.edit.as_ref() {
-        Some(Edit::SetAtMicros(at)) => valid_time(*at),
-        Some(Edit::Move(movement)) =>
-            valid_time(present("row_deadline.move.at_micros", movement.at_micros).map_err(field_refused)?) && event(&movement.event_id),
-        Some(Edit::Cancel(cancel)) => event(&cancel.event_id),
-        Some(Edit::SetAtCommitTimePlusMicros(_)) => true,
-        Some(Edit::MoveAtCommit(movement)) => {
-            present("row_deadline.move_at_commit.commit_time_plus_micros", movement.commit_time_plus_micros).map_err(field_refused)?;
-            event(&movement.event_id)
-        }
-        Some(Edit::SetMinimum(terms)) => {
-            terms.at_micros.is_some_and(valid_time) && terms.commit_time_plus_micros.is_some()
-        }
+        Some(edit) => valid_edit(edit)?,
         None => false,
     };
     require(valid, "invalid row deadline edit")
+}
+
+fn valid_edit(edit: &proto::row_deadline_edit::Edit) -> Result<bool, Status> {
+    use proto::row_deadline_edit::Edit;
+    use rtdb_history::row_deadline::valid_time;
+
+    Ok(match edit {
+        Edit::SetAtMicros(at) => valid_time(*at),
+        Edit::Move(movement) => {
+            let timed = valid_time(present("row_deadline.move.at_micros", movement.at_micros).map_err(field_refused)?);
+            append_step::both(timed, append_step::event_named(&movement.event_id))
+        }
+        Edit::Cancel(cancel) => append_step::event_named(&cancel.event_id),
+        Edit::SetAtCommitTimePlusMicros(_) => true,
+        Edit::MoveAtCommit(movement) => {
+            present("row_deadline.move_at_commit.commit_time_plus_micros", movement.commit_time_plus_micros).map_err(field_refused)?;
+            append_step::event_named(&movement.event_id)
+        }
+        Edit::SetMinimum(terms) => append_step::both(terms.at_micros.is_some_and(valid_time), terms.commit_time_plus_micros.is_some()),
+    })
 }
 
 /// The guards, mutations and condition members a submission counts against the envelope: an asserting condition is a
@@ -86,80 +96,88 @@ fn mutations(
     mutations: &[proto::Mutation],
     budget: &mut AppendBudget,
 ) -> Result<(), AppendEnvelopeError> {
-    use proto::mutation::Op;
     let mut mutation_index = 0;
     for mutation in mutations {
-        match &mutation.op {
-            Some(Op::Define(def)) => table(def.table.as_ref())?,
-            Some(Op::PrepareIndex(stage)) => {
-                table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
-                require(
-                    stage.expires_at_micros.is_some(),
-                    "missing stage lease expiry",
-                )?;
-            }
-            Some(Op::RequireUnique(condition)) => unique(condition)?,
-            Some(Op::Observe(observation)) => {
-                guard(observation, budget)?;
-                continue;
-            }
-            Some(Op::DropTable(drop)) => {
-                table(drop.table.as_ref())?;
-                permit(&drop.permit_digest)?;
-            }
-            Some(Op::Put(put)) => table(put.table.as_ref())?,
-            Some(Op::PutBound(bound)) => {
-                table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
-                ordered_bindings(&bound.bindings, mutation_index)?;
-            }
-            Some(Op::InstantSeries(edit)) => { super::instant_edit(edit)?; }
-            Some(Op::DeleteRow(delete)) => table(delete.row.as_ref().and_then(|row| row.table.as_ref()))?,
-            Some(Op::Retract(retract)) => {
-                table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?
-            }
-            Some(Op::Delta(d)) => table(d.table.as_ref())?,
-            Some(Op::Add(add)) => {
-                bounded_add(add)?;
-                if !add.bindings.is_empty() {
-                    ordered_bindings(&add.bindings, mutation_index)?;
-                }
-            }
-            Some(Op::Erase(erase)) => {
-                permit(&erase.permit_digest)?;
-                require(
-                    !erase.units.is_empty() || !erase.generation_units.is_empty(),
-                    "an erase names at least one unit",
-                )?;
-            }
-            Some(Op::Floor(floor)) => {
-                table(floor.table.as_ref())?;
-                permit(&floor.permit_digest)?;
-            }
-            Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
-            Some(Op::Reaction(edit)) => {
-                let _ = super::reaction_from_wire(edit)?;
-            }
-            Some(Op::RaiseFence(wire)) => {
-                super::fences::raise(wire)?;
-            }
-            Some(Op::SealFenceRange(wire)) => {
-                super::fences::seal(wire)?;
-            }
-            Some(Op::ConfirmFences(wire)) => {
-                super::fences::confirm(wire)?;
-            }
-            Some(Op::AddOwnerCounter(wire)) => { super::owner_counter::add_from_wire(wire)?; }
-            Some(Op::SettleOwnerCounter(wire)) => { super::owner_counter::settlement_from_wire(wire)?; }
-            Some(Op::SetGlobal(wire)) => {
-                super::global_key(&wire.key)?;
-            }
-            Some(Op::LineageStamp(wire)) => {
-                super::fences::stamp_write(wire)?;
-            }
-            None => return Err(invalid_request_status("missing adapter mutation").into()),
+        if let Some(proto::mutation::Op::Observe(observation)) = &mutation.op {
+            guard(observation, budget)?;
+            continue;
         }
+        well_formed(mutation, mutation_index)?;
         budget.operation(mutation)?;
         mutation_index += 1;
+    }
+    Ok(())
+}
+
+/// The shape of each kind of mutation. A new kind has to state its own here.
+fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Status> {
+    use proto::mutation::Op;
+    match &mutation.op {
+        // A guard, which draws from the envelope by its own rule.
+        Some(Op::Observe(_)) => {}
+        Some(Op::Define(def)) => table(def.table.as_ref())?,
+        Some(Op::PrepareIndex(stage)) => {
+            table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
+            require(
+                stage.expires_at_micros.is_some(),
+                "missing stage lease expiry",
+            )?;
+        }
+        Some(Op::RequireUnique(condition)) => unique(condition)?,
+        Some(Op::DropTable(drop)) => {
+            table(drop.table.as_ref())?;
+            permit(&drop.permit_digest)?;
+        }
+        Some(Op::Put(put)) => table(put.table.as_ref())?,
+        Some(Op::PutBound(bound)) => {
+            table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
+            ordered_bindings(&bound.bindings, mutation_index)?;
+        }
+        Some(Op::InstantSeries(edit)) => { super::instant_edit(edit)?; }
+        Some(Op::DeleteRow(delete)) => table(delete.row.as_ref().and_then(|row| row.table.as_ref()))?,
+        Some(Op::Retract(retract)) => {
+            table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?
+        }
+        Some(Op::Delta(d)) => table(d.table.as_ref())?,
+        Some(Op::Add(add)) => {
+            bounded_add(add)?;
+            if !add.bindings.is_empty() {
+                ordered_bindings(&add.bindings, mutation_index)?;
+            }
+        }
+        Some(Op::Erase(erase)) => {
+            permit(&erase.permit_digest)?;
+            require(
+                append_step::names_unit(erase.units.len(), erase.generation_units.len()),
+                "an erase names at least one unit",
+            )?;
+        }
+        Some(Op::Floor(floor)) => {
+            table(floor.table.as_ref())?;
+            permit(&floor.permit_digest)?;
+        }
+        Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
+        Some(Op::Reaction(edit)) => {
+            let _ = super::reaction_from_wire(edit)?;
+        }
+        Some(Op::RaiseFence(wire)) => {
+            super::fences::raise(wire)?;
+        }
+        Some(Op::SealFenceRange(wire)) => {
+            super::fences::seal(wire)?;
+        }
+        Some(Op::ConfirmFences(wire)) => {
+            super::fences::confirm(wire)?;
+        }
+        Some(Op::AddOwnerCounter(wire)) => { super::owner_counter::add_from_wire(wire)?; }
+        Some(Op::SettleOwnerCounter(wire)) => { super::owner_counter::settlement_from_wire(wire)?; }
+        Some(Op::SetGlobal(wire)) => {
+            super::global_key(&wire.key)?;
+        }
+        Some(Op::LineageStamp(wire)) => {
+            super::fences::stamp_write(wire)?;
+        }
+        None => return Err(invalid_request_status("missing adapter mutation")),
     }
     Ok(())
 }
@@ -167,9 +185,7 @@ fn mutations(
 /// A carrier's ordered bindings: compatible intents, then well-formed references.
 fn ordered_bindings(bindings: &[proto::UnitBindingRef], mutation_index: u32) -> Result<(), Status> {
     if bindings.iter().any(|binding| {
-        let has_descendant = binding.descendant.is_some();
-        let (must_exist, attach_only) = (binding.must_exist == Some(true), binding.attach_only == Some(true));
-        (must_exist && has_descendant) || (attach_only && !has_descendant) || (must_exist && attach_only)
+        !append_step::intent_compatible(binding.must_exist == Some(true), binding.descendant.is_some(), binding.attach_only == Some(true))
     }) {
         let reason = proto::refusal::Reason::InvalidMutation(proto::refusal::InvalidMutation { mutation_index });
         let refusal = proto::Refusal::new(reason, proto::RefusalEffect::NotApplied);
@@ -186,11 +202,8 @@ fn bounded_add(add: &proto::BoundedAdd) -> Result<(), Status> {
     let max = present("add.max", add.max).map_err(field_refused)?;
     require(min <= max, "adapter counter bounds are reversed")?;
     require(
-        add.units_on_create.len() <= MAX_ROW_UNITS
-            && add
-                .units_on_create
-                .iter()
-                .all(|unit| !unit.is_empty() && unit.len() <= MAX_KEY_BYTES),
+        append_step::units_fit(add.units_on_create.len(), MAX_ROW_UNITS)
+            && add.units_on_create.iter().all(|unit| append_step::counted_within(unit.len(), MAX_KEY_BYTES)),
         "invalid adapter counter creation units",
     )
 }
@@ -242,7 +255,7 @@ impl AppendBudget {
     }
 
     fn operation_bytes(&self, bytes: usize) -> Result<(), AppendEnvelopeError> {
-        if bytes > SUBMIT_ENVELOPE.max_bytes_per_operation as usize {
+        if !append_step::operation_fits(bytes, SUBMIT_ENVELOPE.max_bytes_per_operation as usize) {
             return Err(AppendEnvelopeError::EnvelopeExceeded);
         }
         Ok(())
@@ -252,11 +265,11 @@ impl AppendBudget {
 fn unique(condition: &proto::UniqueCondition) -> Result<(), Status> {
     table(condition.table.as_ref())?;
     require(
-        !condition.index.is_empty() && !condition.values.is_empty(),
+        append_step::both(!condition.index.is_empty(), !condition.values.is_empty()),
         "a unique condition must name an index tuple",
     )?;
     require(
-        !condition.place.is_empty() && condition.place.len() <= rtdb_typed::model::MAX_KEY_BYTES,
+        append_step::counted_within(condition.place.len(), MAX_KEY_BYTES),
         "a unique condition must name a bounded logical place",
     )
 }
@@ -521,7 +534,7 @@ fn require(valid: bool, message: &'static str) -> Result<(), Status> {
 
 fn table(table: Option<&proto::Table>) -> Result<(), Status> {
     require(
-        table.is_some_and(|table| !table.schema.is_empty() && !table.name.is_empty()),
+        table.is_some_and(|table| append_step::both(!table.schema.is_empty(), !table.name.is_empty())),
         "adapter table requires a schema and name",
     )
 }
@@ -626,7 +639,7 @@ pub fn binding_ref_to_wire(binding: &BindingRef) -> proto::UnitBindingRef {
 }
 
 pub fn binding_refs(bindings: &[proto::UnitBindingRef]) -> Result<Vec<BindingRef>, Status> {
-    if bindings.is_empty() || bindings.len() > MAX_ROW_UNITS {
+    if !append_step::counted_within(bindings.len(), MAX_ROW_UNITS) {
         return Err(invalid_request_status("invalid ordered unit binding"));
     }
     bindings.iter().map(binding_ref_from_wire).collect()

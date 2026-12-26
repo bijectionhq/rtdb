@@ -1,0 +1,163 @@
+//! What the content audit of an erase searches, how it joins its readings, and which objects it reads once.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What reading one object for an erase's subjects found.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Read {
+    /// No reader opens a subject in the object. A page whose key is destroyed counts as clean too, so this never says that the
+    /// row is absent from the stored bytes.
+    Clean,
+    Holds,
+    /// The pass's page budget ran out before the object was read, or it holds a row whose units cannot be read.
+    Unread,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn rank(read: Read) -> int {
+    match read {
+        Read::Clean => 0,
+        Read::Unread => 1,
+        Read::Holds => 2,
+    }
+}
+
+pub(crate) open spec fn by_unit(attached: bool, unnamed: Option<u64>) -> bool {
+    attached || unnamed is Some
+}
+
+pub(crate) open spec fn bounded(attached: bool, unnamed: Option<u64>) -> bool {
+    !attached && unnamed is Some && unnamed->Some_0 != u64::MAX
+}
+
+} // verus!
+
+/// What the pass already knows of an object, so that it is read once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        clean ==> out == Some(Read::Clean),
+        !clean && unread ==> out == Some(Read::Unread),
+        !clean && !unread && held ==> out == Some(Read::Holds),
+        !clean && !unread && !held ==> out is None,
+))]
+pub(crate) fn remembered(clean: bool, unread: bool, held: bool) -> Option<Read> {
+    if clean {
+        Some(Read::Clean)
+    } else if unread {
+        Some(Read::Unread)
+    } else if held {
+        Some(Read::Holds)
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if holds { Read::Holds } else { Read::Clean },
+))]
+pub(crate) fn verdict(holds: bool) -> Read {
+    if holds { Read::Holds } else { Read::Clean }
+}
+
+/// The verdict over two readings: one that holds a subject decides, and one left unread keeps the erase open.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == left || out == right,
+        rank(out) >= rank(left),
+        rank(out) >= rank(right),
+))]
+pub(crate) fn joined(left: Read, right: Read) -> Read {
+    match (left, right) {
+        (Read::Holds, _) | (_, Read::Holds) => Read::Holds,
+        (Read::Unread, _) | (_, Read::Unread) => Read::Unread,
+        (Read::Clean, Read::Clean) => Read::Clean,
+    }
+}
+
+/// Whether the file is searched for rows of the closed units, beside the subjects of its table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> by_unit(attached, unnamed),
+))]
+pub(crate) fn searches_units(attached: bool, unnamed: Option<u64>) -> bool {
+    attached || unnamed.is_some()
+}
+
+/// The version below which the search by unit looks. An attached unit, and a file of another line, are searched whole.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if bounded(attached, unnamed) { unnamed } else { None },
+))]
+pub(crate) fn unit_bound(attached: bool, unnamed: Option<u64>) -> Option<u64> {
+    match unnamed {
+        Some(below) => if !attached && below != u64::MAX { Some(below) } else { None },
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> unnamed == Some(u64::MAX),
+))]
+pub(crate) fn searched_whole(unnamed: Option<u64>) -> bool {
+    match unnamed {
+        Some(below) => below == u64::MAX,
+        None => false,
+    }
+}
+
+/// Whether nothing in the file can be a row of the erase: no unit is searched and no subject reaches its table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(units || reached),
+))]
+pub(crate) fn out_of_reach(units: bool, reached: bool) -> bool {
+    !units && !reached
+}
+
+/// Whether a row whose units cannot be read keeps the erase open: it can be one of the erase, and no subject names it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (whole || before) && !named,
+))]
+pub(crate) fn owes_reading(whole: bool, before: bool, named: bool) -> bool {
+    (whole || before) && !named
+}
+
+/// The last valid time that a file cap leaves shown.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        last matches Some(time) ==> out == time,
+        last is None ==> out == i64::MAX,
+))]
+pub(crate) fn shown_through(last: Option<i64>) -> i64 {
+    match last {
+        Some(time) => time,
+        None => i64::MAX,
+    }
+}
+
+/// Whether a walk met more metadata objects than `chain` successors of `chain` originals can make.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> seen as int > chain as int * chain as int,
+))]
+pub(crate) fn walk_exceeded(seen: usize, chain: usize) -> bool {
+    match chain.checked_mul(chain) {
+        Some(limit) => seen > limit,
+        None => false,
+    }
+}
+
+/// Whether a catalog record says more of its rows' valid times than the coarse grain does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> coarsened == Some(false),
+))]
+pub(crate) fn bears_value(coarsened: Option<bool>) -> bool {
+    match coarsened {
+        Some(coarse) => !coarse,
+        None => false,
+    }
+}

@@ -7,13 +7,16 @@ use serde::de::{self, DeserializeSeed, EnumAccess, MapAccess, SeqAccess, Variant
 use serde_yaml::{Mapping, value::{Tag, TaggedValue}};
 use zeroize::Zeroizing;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bounded_step;
+
 use super::{NodeConfiguration, invalid, reject_retired_compactor_setting};
 
 pub struct EnvironmentValue { value: Zeroizing<String>, reservation: Arc<MemoryReservation> }
 impl EnvironmentValue {
     /// Copies a borrowed environment value after reserving its parser and configuration expansion bound.
     pub fn copy(value: &str, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = memory.reserve(add(mul(value.len(), 64)?, 4096)?)?;
+        let reservation = memory.reserve(bounded_step::environment_bound(value.len()).ok_or_else(oversized)?)?;
         Ok(Self { value: Zeroizing::new(value.to_owned()), reservation })
     }
 }
@@ -91,9 +94,12 @@ struct Charges {
 }
 impl Charges {
     fn new(text: &str, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let tag_prefix = text.lines().filter(|line| line.trim_start_matches('\u{feff}').starts_with("%TAG")).map(str::len).max().unwrap_or(0);
-        let expanded_tags = mul(mul(text.bytes().filter(|byte| *byte == b'!').count(), tag_prefix)?, 32)?;
-        let bound = add(add(mul(text.len(), 512)?, expanded_tags)?, 65_536)?;
+        let tag_prefix = text.lines().fold(0, |longest, line| {
+            let directive = bounded_step::tag_directive(line.trim_start_matches('\u{feff}').as_bytes());
+            bounded_step::longer_prefix(longest, line.len(), directive)
+        });
+        let tags = bounded_step::count_tags(text.as_bytes());
+        let bound = bounded_step::document_bound(text.len(), tags, tag_prefix).ok_or_else(oversized)?;
         let reservation = memory.reserve(bound)?;
         Ok(Self { memory: Arc::clone(memory), reservations: RefCell::new(vec![reservation]), bytes: RefCell::new(bound), failure: RefCell::new(None) })
     }
@@ -137,8 +143,8 @@ impl<'de> Visitor<'de> for Seed<'_> {
     fn visit_i64<E: de::Error>(self, value: i64) -> std::result::Result<Yaml, E> { Ok(Yaml::Number(value.into())) }
     fn visit_u64<E: de::Error>(self, value: u64) -> std::result::Result<Yaml, E> { Ok(Yaml::Number(value.into())) }
     fn visit_f64<E: de::Error>(self, value: f64) -> std::result::Result<Yaml, E> { Ok(Yaml::Number(value.into())) }
-    fn visit_str<E: de::Error>(self, value: &str) -> std::result::Result<Yaml, E> { self.0.charge(mul(value.len(), 32))?; Ok(Yaml::String(value.into())) }
-    fn visit_string<E: de::Error>(self, value: String) -> std::result::Result<Yaml, E> { self.0.charge(mul(value.capacity(), 32))?; Ok(Yaml::String(value)) }
+    fn visit_str<E: de::Error>(self, value: &str) -> std::result::Result<Yaml, E> { self.0.charge(bounded_step::text_bound(value.len()).ok_or_else(oversized))?; Ok(Yaml::String(value.into())) }
+    fn visit_string<E: de::Error>(self, value: String) -> std::result::Result<Yaml, E> { self.0.charge(bounded_step::text_bound(value.capacity()).ok_or_else(oversized))?; Ok(Yaml::String(value)) }
     fn visit_unit<E: de::Error>(self) -> std::result::Result<Yaml, E> { Ok(Yaml::Null) }
     fn visit_none<E: de::Error>(self) -> std::result::Result<Yaml, E> { Ok(Yaml::Null) }
     fn visit_some<D: de::Deserializer<'de>>(self, deserializer: D) -> std::result::Result<Yaml, D::Error> { self.deserialize(deserializer) }
@@ -168,10 +174,9 @@ impl<'de> DeserializeSeed<'de> for TextSeed<'_> {
 impl<'de> Visitor<'de> for TextSeed<'_> {
     type Value = String;
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { formatter.write_str("a YAML tag") }
-    fn visit_str<E: de::Error>(self, value: &str) -> std::result::Result<String, E> { self.0.charge(mul(value.len(), 32).and_then(|bytes| add(bytes, 4096)))?; Ok(value.into()) }
-    fn visit_string<E: de::Error>(self, value: String) -> std::result::Result<String, E> { self.0.charge(mul(value.capacity(), 32).and_then(|bytes| add(bytes, 4096)))?; Ok(value) }
+    fn visit_str<E: de::Error>(self, value: &str) -> std::result::Result<String, E> { self.0.charge(bounded_step::tag_bound(value.len()).ok_or_else(oversized))?; Ok(value.into()) }
+    fn visit_string<E: de::Error>(self, value: String) -> std::result::Result<String, E> { self.0.charge(bounded_step::tag_bound(value.capacity()).ok_or_else(oversized))?; Ok(value) }
 }
 
 fn add(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
-fn mul(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).times(right).bytes_or(oversized) }
 fn oversized() -> Anomaly { invalid("Configuration allocation size overflow") }

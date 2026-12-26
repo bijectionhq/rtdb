@@ -19,6 +19,10 @@ use super::{
 use crate::batch::{column_named, page_rules::{LegKind, leg_of}};
 use rtdb_columnar::ipc::{field_metadata_bound, schema_metadata_bound};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod layout_step;
+use layout_step::{self as step, Position};
+
 #[derive(Clone, Copy)]
 pub(super) enum Selection<'a> {
     /// The names are the fields of a put that are read.
@@ -81,7 +85,7 @@ impl<'a> PageProjection<'a> {
 
     /// The schema of the page that the walk over `schema` with [`Selection::child`] gives.
     pub(super) fn output_schema(self, schema: &SchemaRef, nested: bool) -> Result<SchemaRef> {
-        if matches!(self, Self::PutColumns(_)) && !nested { return Ok(Arc::clone(schema)); }
+        if step::keeps_schema(matches!(self, Self::PutColumns(_)), nested) { return Ok(Arc::clone(schema)); }
         let steps: Vec<_> = schema.fields().iter().map(|field| self.step(field)).collect();
         let fields = kept_fields(schema.fields(), &steps).into_iter().map(|field| {
             let DataType::Union(legs, mode) = field.data_type() else { return Ok(field) };
@@ -136,7 +140,7 @@ pub(super) fn prepare<'a, 'selection, G>(
     let mut invalid_null_count = false;
     for node in batch.nodes().into_iter().flatten() {
         usize::try_from(node.length()).map_err(invalid)?;
-        invalid_null_count |= node.null_count() < -1;
+        invalid_null_count |= step::null_count_is_invalid(node.null_count());
     }
 
     let lz4 = !matches!(preparation, Preparation::ReadPreparedFile)
@@ -174,12 +178,14 @@ pub(super) fn prepare<'a, 'selection, G>(
         return Err(error);
     }
     let base = base?;
-    if selection.is_err() || layout.position != inventory || (layout.retained.unknown_null_counts && invalid_null_count)
-        || layout.retained.requires_full_decoder {
+    if !step::projects(
+        selection.is_ok(), layout.position, inventory, layout.retained.unknown_null_counts, invalid_null_count,
+        layout.retained.requires_full_decoder,
+    ) {
         return Ok(None);
     }
     let inventory = layout.retained;
-    let alignment_copy = if measure && inventory.dense_union && !ipc_body_aligned(body) {
+    let alignment_copy = if step::copies_body(measure, inventory.dense_union, ipc_body_aligned(body)) {
         round_upto_multiple_of_64(body.len()) + BLOCK_ALIGNMENT
     } else {
         0
@@ -187,7 +193,7 @@ pub(super) fn prepare<'a, 'selection, G>(
     let Ok(bound) = allocation_add(base, inventory.bound).and_then(|bound| allocation_add(bound, alignment_copy)) else {
         return Ok(None);
     };
-    let workspace = if layout.decompresses { workspace } else { 0 };
+    let workspace = step::codec_room(layout.decompresses, workspace);
     Ok(Some(Plan { body, batch, version, inventory, bound, workspace, _scratch: scratch.transpose()? }))
 }
 
@@ -223,13 +229,6 @@ impl<T, const N: usize> Entries<T, N> {
     fn iter(&self) -> impl Iterator<Item = &T> {
         self.inline.iter().take(self.len).chain(&self.overflow)
     }
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct Position {
-    node: usize,
-    buffer: usize,
-    variadic: usize,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -272,7 +271,7 @@ struct Inventory<'a> {
 impl<G> Plan<'_, G> {
     /// Unknown null counts are normalized only in a page written under the footer's metadata version.
     pub(super) fn declines(&self, native_version: bool) -> bool {
-        self.inventory.unknown_null_counts && !native_version
+        step::versions_differ(self.inventory.unknown_null_counts, native_version)
     }
 
     pub(super) fn decode(
@@ -283,7 +282,7 @@ impl<G> Plan<'_, G> {
         output_schema: impl FnOnce(bool) -> Result<SchemaRef>,
         scratch: Option<&Mutex<Descriptors>>,
     ) -> Result<RecordBatch> {
-        if self.inventory.unknown_null_counts && !native_version {
+        if self.declines(native_version) {
             return Err(invalid("Arrow page and footer metadata versions differ"));
         }
         for frame in self.inventory.frames.iter() {
@@ -291,22 +290,25 @@ impl<G> Plan<'_, G> {
         }
         let aligned = self.inventory.dense_union.then(|| align_ipc_body(self.body.clone()));
         let body = aligned.as_ref().unwrap_or(self.body);
-        let batch = self.batch;
-        let columns = indices.map_or(source.fields().len(), <[usize]>::len);
-        if native_version
-            && columns == self.inventory.top_level
-            && matches!(self.version, MetadataVersion::V4 | MetadataVersion::V5)
-            && !self.inventory.nested
-            && !self.inventory.unknown_null_counts
-            && !self.inventory.native_incompatible
-            && batch.nodes().is_some()
-            && batch.buffers().is_some()
-            && usize::try_from(batch.length()).is_ok()
-        {
-            return self.read(body, batch, Arc::clone(source), indices);
+        if self.arrow_reads(native_version, indices.map_or(source.fields().len(), <[usize]>::len)) {
+            return self.read(body, self.batch, Arc::clone(source), indices);
         }
+        self.rewrite(body, output_schema(self.inventory.nested)?, scratch)
+    }
 
-        let schema = output_schema(self.inventory.nested)?;
+    /// Whether Arrow's own reader takes the page as it is, for a projection to `columns` columns.
+    fn arrow_reads(&self, native_version: bool, columns: usize) -> bool {
+        let inventory = &self.inventory;
+        step::arrow_projects(
+            native_version && columns == inventory.top_level, inventory.nested, inventory.unknown_null_counts, inventory.native_incompatible,
+        ) && matches!(self.version, MetadataVersion::V4 | MetadataVersion::V5)
+            && self.batch.nodes().is_some()
+            && self.batch.buffers().is_some()
+            && usize::try_from(self.batch.length()).is_ok()
+    }
+
+    /// Decodes a message of the kept descriptors, which it writes into `scratch` where that is free and has room.
+    fn rewrite(&self, body: &Buffer, schema: SchemaRef, scratch: Option<&Mutex<Descriptors>>) -> Result<RecordBatch> {
         if let Some(mut scratch) = scratch.and_then(|scratch| scratch.try_lock().ok())
             && scratch.fits(self.inventory.selected)
         {
@@ -400,9 +402,7 @@ impl Descriptors {
     }
 
     fn fits(&self, size: Position) -> bool {
-        size.node <= self.nodes.capacity()
-            && size.buffer <= self.buffers.capacity()
-            && size.variadic <= self.counts.capacity()
+        step::fits(size, Position { node: self.nodes.capacity(), buffer: self.buffers.capacity(), variadic: self.counts.capacity() })
     }
 }
 
@@ -419,6 +419,17 @@ struct Layout<'a, 'b> {
     wire_error: Option<Anomaly>,
     decompresses: bool,
     retained: Inventory<'a>,
+}
+
+fn view_overflow() -> Anomaly { invalid("Arrow view buffer-count overflow") }
+
+/// What the decoder allocates for the descriptors of a column of `rows` rows.
+fn column_bound(field: &FieldRef, rows: usize) -> Result<usize> {
+    let mut descriptor = field_metadata_bound(field)?;
+    if let DataType::Timestamp(_, Some(zone)) = field.data_type() {
+        descriptor = allocation_add(descriptor, allocation_mul(zone.len(), 16)?)?;
+    }
+    allocation_add(addressable(arrow_descriptors(rows))?, descriptor)
 }
 
 impl<'a, 'b> Layout<'a, 'b> {
@@ -466,25 +477,27 @@ impl<'a, 'b> Layout<'a, 'b> {
             let checked = decoded_buffer_span(buffers.get(index), self.body.len(), self.compressed, |start| {
                 compressed_buffer_length(self.body, start)
             });
-            let (span, decoded, decompresses) = match checked {
-                Ok(checked) => checked,
+            match checked {
+                Ok((span, decoded, decompresses)) => if keep { self.keep_buffer(span, decoded, decompresses)?; },
                 Err(error) => {
                     self.wire_error = Some(error);
                     break;
                 }
-            };
-            if keep {
-                self.decompresses |= decompresses;
-                if self.measure {
-                    self.retained.bound = allocation_add(self.retained.bound, addressable(kept_buffer_bound(decoded, decompresses))?)?;
-                }
-                if self.lz4 && decompresses {
-                    self.retained.frames.push(
-                        Lz4Frame { bytes: within(self.body, span.start + 8..span.end)?, expected: decoded },
-                        self.allow_growth,
-                    );
-                }
             }
+        }
+        Ok(())
+    }
+
+    fn keep_buffer(&mut self, span: Range<usize>, decoded: usize, decompresses: bool) -> Result<()> {
+        self.decompresses |= decompresses;
+        if self.measure {
+            self.retained.bound = allocation_add(self.retained.bound, addressable(kept_buffer_bound(decoded, decompresses))?)?;
+        }
+        if self.lz4 && decompresses {
+            self.retained.frames.push(
+                Lz4Frame { bytes: within(self.body, span.start + 8..span.end)?, expected: decoded },
+                self.allow_growth,
+            );
         }
         Ok(())
     }
@@ -495,74 +508,83 @@ impl<'a, 'b> Layout<'a, 'b> {
         }
         let keep = selection.keeps();
         let start = self.position;
-        let nodes = self
-            .batch
-            .nodes()
-            .filter(|nodes| start.node < nodes.len())
-            .ok_or_else(|| invalid("Arrow schema exceeds its field-node inventory"))?;
-        let node = nodes.get(start.node);
-        if keep {
-            if node.null_count() < -1 {
-                return Err(invalid("Arrow null count is below the unknown-count sentinel"));
-            }
-            self.retained.unknown_null_counts |= node.null_count() == -1;
-        }
-        self.position.node += 1;
-
-        let physical = match field.data_type() {
-            DataType::Dictionary(key, _) => key.as_ref(),
-            data_type => data_type,
-        };
+        let node = self.take_node(keep)?;
         let shape = ColumnShape::of(field.data_type())?;
-        let overflow = || invalid("Arrow view buffer-count overflow");
-        let further = match shape {
-            ColumnShape::Views => {
-                let counts = self
-                    .batch
-                    .variadicBufferCounts()
-                    .filter(|counts| start.variadic < counts.len())
-                    .ok_or_else(|| invalid("Arrow view exceeds its variadic inventory"))?;
-                self.position.variadic += 1;
-                // Arrow queues the original counts even for a top-level field it skips.
-                self.retained.native_incompatible |= !keep;
-                usize::try_from(counts.get(start.variadic)).map_err(|_| overflow())?
-            }
-            _ => 0,
-        };
-        let buffers = shape.buffers(self.version < MetadataVersion::V5, further).ok_or_else(overflow)?;
-        let end = start.buffer.checked_add(buffers).ok_or_else(|| invalid("Arrow buffer-count overflow"))?;
-        if self.batch.buffers().is_none_or(|buffers| end > buffers.len()) {
-            return Err(invalid("Arrow schema exceeds its buffer inventory"));
-        }
-        self.position.buffer = end;
-        self.check_buffers(end, keep)?;
+        self.take_buffers(shape, start, keep)?;
         if self.wire_error.is_some() {
             return Ok(());
         }
         if keep {
-            let dense = matches!(shape, ColumnShape::DenseUnion);
-            self.retained.dense_union |= dense;
-            self.retained.requires_full_decoder |= matches!(field.data_type(), DataType::Dictionary(..));
-            if self.measure {
-                let mut descriptor = field_metadata_bound(field)?;
-                if let DataType::Timestamp(_, Some(zone)) = field.data_type() {
-                    descriptor = allocation_add(descriptor, allocation_mul(zone.len(), 16)?)?;
-                }
-                let rows = node.length() as usize;
-                self.retained.bound =
-                    allocation_add(self.retained.bound, allocation_add(addressable(arrow_descriptors(rows))?, descriptor)?)?;
-            }
-            let end = self.position;
-            if let Some(last) = self.retained.spans.last_mut().filter(|last| last.end == start) {
-                last.end = end;
-            } else {
-                self.retained.spans.push(DescriptorSpan { start, end }, self.allow_growth);
-            }
-            self.retained.selected.node += 1;
-            self.retained.selected.buffer += buffers;
-            self.retained.selected.variadic += end.variadic - start.variadic;
+            self.keep_column(field, shape, node.length() as usize, start)?;
         }
+        let physical = match field.data_type() {
+            DataType::Dictionary(key, _) => key.as_ref(),
+            data_type => data_type,
+        };
+        self.children(physical, selection, keep)
+    }
 
+    fn take_node(&mut self, keep: bool) -> Result<FieldNode> {
+        let at = self.position.node;
+        let nodes = self
+            .batch
+            .nodes()
+            .filter(|nodes| step::has_descriptor(at, nodes.len()))
+            .ok_or_else(|| invalid("Arrow schema exceeds its field-node inventory"))?;
+        let node = *nodes.get(at);
+        if keep {
+            if step::null_count_is_invalid(node.null_count()) {
+                return Err(invalid("Arrow null count is below the unknown-count sentinel"));
+            }
+            self.retained.unknown_null_counts |= step::null_count_is_unknown(node.null_count());
+        }
+        self.position.node += 1;
+        Ok(node)
+    }
+
+    /// Passes the own buffers of a column that begins at `start`.
+    fn take_buffers(&mut self, shape: ColumnShape, start: Position, keep: bool) -> Result<()> {
+        let further = if matches!(shape, ColumnShape::Views) { self.take_variadic(start.variadic, keep)? } else { 0 };
+        let buffers = shape.buffers(self.version < MetadataVersion::V5, further).ok_or_else(view_overflow)?;
+        let end = step::buffer_end(start.buffer, buffers).ok_or_else(|| invalid("Arrow buffer-count overflow"))?;
+        if !step::has_buffers(end, self.batch.buffers().map(|buffers| buffers.len())) {
+            return Err(invalid("Arrow schema exceeds its buffer inventory"));
+        }
+        self.position.buffer = end;
+        self.check_buffers(end, keep)
+    }
+
+    /// How many further buffers a column of views has.
+    fn take_variadic(&mut self, at: usize, keep: bool) -> Result<usize> {
+        let counts = self
+            .batch
+            .variadicBufferCounts()
+            .filter(|counts| step::has_descriptor(at, counts.len()))
+            .ok_or_else(|| invalid("Arrow view exceeds its variadic inventory"))?;
+        self.position.variadic += 1;
+        // Arrow queues the original counts even for a top-level field it skips.
+        self.retained.native_incompatible |= !keep;
+        usize::try_from(counts.get(at)).map_err(|_| view_overflow())
+    }
+
+    /// Keeps the own descriptors of a column, from `start` to where the walk stands.
+    fn keep_column(&mut self, field: &FieldRef, shape: ColumnShape, rows: usize, start: Position) -> Result<()> {
+        self.retained.dense_union |= matches!(shape, ColumnShape::DenseUnion);
+        self.retained.requires_full_decoder |= matches!(field.data_type(), DataType::Dictionary(..));
+        if self.measure {
+            self.retained.bound = allocation_add(self.retained.bound, column_bound(field, rows)?)?;
+        }
+        let end = self.position;
+        if let Some(last) = self.retained.spans.last_mut().filter(|last| step::continues(last.end, start)) {
+            last.end = end;
+        } else {
+            self.retained.spans.push(DescriptorSpan { start, end }, self.allow_growth);
+        }
+        self.retained.selected = step::kept_with(self.retained.selected, start, end);
+        Ok(())
+    }
+
+    fn children(&mut self, physical: &DataType, selection: Selection<'_>, keep: bool) -> Result<()> {
         match physical {
             DataType::Struct(fields) => {
                 for (index, field) in fields.iter().enumerate() {
@@ -591,7 +613,7 @@ impl<'a, 'b> Layout<'a, 'b> {
 
     fn child(&mut self, selection: Selection<'_>, keep: bool, index: usize, field: &FieldRef) -> Result<()> {
         let child = selection.child(index, field)?;
-        self.retained.nested |= keep && !child.keeps();
+        self.retained.nested = step::narrows(self.retained.nested, keep, child.keeps());
         self.field(field, child)
     }
 }

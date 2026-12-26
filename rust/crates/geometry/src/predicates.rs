@@ -17,6 +17,9 @@ mod box_sides;
 mod latitudes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod reach;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod predicates_step;
+use predicates_step::{Band, BoxShape};
 pub use places::Classification;
 pub use reach::{distance_reach, distance_slack, CoverPredicate, MAX_POINT_DISTANCE_METRES};
 use answers::{asked, nearest_edges, Asked, Edges};
@@ -85,77 +88,75 @@ impl BoxRegion {
     /// its southern parallel's shell less its northern parallel's hole. A box
     /// from 180 to -180 is the one meridian that both name.
     pub fn geometry(self) -> Geometry {
-        let space = crate::GeometrySpace::wgs84_xy;
-        let parallel = |latitude: f64, from: f64, to: f64| -> Vec<Pos> {
-            let steps = (((to - from).abs() / 0.5).ceil() as usize).max(1);
-            (0..=steps)
-                .map(|i| {
-                    let longitude = if i == steps {
-                        to
-                    } else {
-                        from + (to - from) * i as f64 / steps as f64
-                    };
-                    [longitude, latitude]
-                })
-                .collect()
-        };
-        let meridian = |longitude: f64, from: f64, to: f64| -> Vec<Pos> {
-            places::along_a_meridian(from, to).into_iter().map(|latitude| [longitude, latitude]).collect()
-        };
-        let one_meridian = self.west == self.east || self.west == 180.0 && self.east == -180.0;
         // Where the box ends at the antimeridian, its part beyond is that
         // meridian again and has no width.
         let parts: Vec<_> = self.parts().into_iter().filter(|(west, east)| west < east).collect();
-        if self.south == self.north {
-            if one_meridian {
-                return Geometry::new(
-                    Kind::Point,
-                    Coords::Point([self.west, self.south]),
-                    space(),
-                );
-            }
-            let lines = parts
-                .into_iter()
-                .map(|(west, east)| parallel(self.south, west, east))
-                .collect();
-            return Geometry::new(Kind::MultiLineString, Coords::Lines(lines), space());
-        }
-        if one_meridian {
-            return Geometry::new(
-                Kind::LineString,
-                Coords::Points(meridian(self.west, self.south, self.north)),
-                space(),
-            );
-        }
-        let closed = |mut ring: Vec<Pos>| {
-            ring.extend(ring.first().copied());
-            ring
+        let (kind, coords) = match predicates_step::box_shape(self.south == self.north, self.one_meridian()) {
+            BoxShape::Point => (Kind::Point, Coords::Point([self.west, self.south])),
+            BoxShape::Parallel => {
+                let lines = parts.into_iter().map(|(west, east)| parallel(self.south, west, east)).collect();
+                (Kind::MultiLineString, Coords::Lines(lines))
+            },
+            BoxShape::Meridian => (Kind::LineString, Coords::Points(meridian(self.west, self.south, self.north))),
+            BoxShape::Area if predicates_step::goes_round(self.west == -180.0, self.east == 180.0) => {
+                (Kind::MultiPolygon, Coords::Polygons(self.band()))
+            },
+            BoxShape::Area => {
+                (Kind::MultiPolygon, Coords::Polygons(parts.into_iter().map(|(west, east)| vec![self.ring(west, east)]).collect()))
+            },
         };
-        let polygons = if self.west == -180.0 && self.east == 180.0 {
-            let shell = |latitude: f64| closed(parallel(latitude, -180.0, 179.5));
-            let hole = |latitude: f64| closed(parallel(latitude, 180.0, -179.5));
-            match (self.south > -90.0, self.north < 90.0) {
-                (true, true) => vec![vec![shell(self.south), hole(self.north)]],
-                (true, false) => vec![vec![shell(self.south)]],
-                (false, true) => vec![vec![hole(self.north)]],
-                // Every direction: the two hemispheres, sharing the equator.
-                (false, false) => vec![vec![shell(0.0)], vec![hole(0.0)]],
-            }
-        } else {
-            parts
-                .into_iter()
-                .map(|(west, east)| {
-                    // Each side starts where the one before it ends.
-                    let mut ring = parallel(self.south, west, east);
-                    ring.extend(meridian(east, self.south, self.north).into_iter().skip(1));
-                    ring.extend(parallel(self.north, east, west).into_iter().skip(1));
-                    ring.extend(meridian(west, self.north, self.south).into_iter().skip(1));
-                    vec![ring]
-                })
-                .collect()
-        };
-        Geometry::new(Kind::MultiPolygon, Coords::Polygons(polygons), space())
+        Geometry::new(kind, coords, crate::GeometrySpace::wgs84_xy())
     }
+
+    fn one_meridian(self) -> bool {
+        predicates_step::one_meridian(self.west == self.east, self.west == 180.0, self.east == -180.0)
+    }
+
+    /// The box around every longitude.
+    fn band(self) -> Vec<Vec<Vec<Pos>>> {
+        let shell = |latitude: f64| closed(parallel(latitude, -180.0, 179.5));
+        let hole = |latitude: f64| closed(parallel(latitude, 180.0, -179.5));
+        match predicates_step::band(self.south > -90.0, self.north < 90.0) {
+            Band::Between => vec![vec![shell(self.south), hole(self.north)]],
+            Band::ToTheNorthPole => vec![vec![shell(self.south)]],
+            Band::ToTheSouthPole => vec![vec![hole(self.north)]],
+            // Every direction: the two hemispheres, sharing the equator.
+            Band::Everything => vec![vec![shell(0.0)], vec![hole(0.0)]],
+        }
+    }
+
+    fn ring(self, west: f64, east: f64) -> Vec<Pos> {
+        // Each side starts where the one before it ends.
+        let mut ring = parallel(self.south, west, east);
+        ring.extend(meridian(east, self.south, self.north).into_iter().skip(1));
+        ring.extend(parallel(self.north, east, west).into_iter().skip(1));
+        ring.extend(meridian(west, self.north, self.south).into_iter().skip(1));
+        ring
+    }
+}
+
+/// A side of a box along a parallel, in arcs of at most half a degree.
+fn parallel(latitude: f64, from: f64, to: f64) -> Vec<Pos> {
+    let steps = (((to - from).abs() / 0.5).ceil() as usize).max(1);
+    (0..=steps)
+        .map(|i| {
+            let longitude = if i == steps {
+                to
+            } else {
+                from + (to - from) * i as f64 / steps as f64
+            };
+            [longitude, latitude]
+        })
+        .collect()
+}
+
+fn meridian(longitude: f64, from: f64, to: f64) -> Vec<Pos> {
+    places::along_a_meridian(from, to).into_iter().map(|latitude| [longitude, latitude]).collect()
+}
+
+fn closed(mut ring: Vec<Pos>) -> Vec<Pos> {
+    ring.extend(ring.first().copied());
+    ring
 }
 
 impl Classification {
@@ -189,45 +190,59 @@ pub fn classify_box(
         Asked::Within(metres) => metres,
     };
     let inside = area.has(point);
-    // A box's sides along parallels are coordinate ranges, not arcs: the
-    // nearest point of one is on the point's own meridian when the range
-    // holds it, and an end otherwise. Its sides along meridians are arcs,
-    // halved so no half joins the poles.
-    let mut distance = f64::INFINITY;
     let (south, north, meridians) = places::bounding_sides([area.west, area.south, area.east, area.north]);
-    if !south && !north && !meridians {
+    if predicates_step::unbounded(south, north, meridians) {
         return Ok(Classification::Inside);
     }
-    for (west, east) in area.parts() {
-        for (bounds, latitude) in [(south, area.south), (north, area.north)] {
-            if !bounds {
-                continue;
-            }
-            work.charge(4)?;
-            let within = [point[0], point[0] - 360.0, point[0] + 360.0]
-                .into_iter()
-                .any(|longitude| west <= longitude && longitude <= east);
-            distance = distance.min(if within {
-                point_distance(point, [point[0], latitude])
-            } else {
-                point_distance(point, [west, latitude]).min(point_distance(point, [east, latitude]))
-            });
-        }
-    }
+    let mut distance = parallels_distance(point, area, (south, north), work)?;
     if meridians {
-        let middle = (area.south + area.north) / 2.0;
-        for longitude in [area.west, area.east] {
-            for (from, to) in [(area.south, middle), (middle, area.north)] {
-                distance = segment_distance(
-                    (point, point),
-                    ([longitude, from], [longitude, to]),
-                    distance,
-                    work,
-                )?;
-            }
-        }
+        distance = meridians_distance(point, area, distance, work)?;
     }
     Ok(places::settled(within_slack(distance, accuracy), !inside))
+}
+
+/// The distance to the sides of a box along parallels that bound it. They
+/// are coordinate ranges, not arcs: the nearest point of one is on the
+/// point's own meridian when the range holds it, and an end otherwise.
+fn parallels_distance(point: Pos, area: BoxRegion, (south, north): (bool, bool), work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
+    let mut distance = f64::INFINITY;
+    for (west, east) in area.parts() {
+        for (bounds, latitude) in [(south, area.south), (north, area.north)] {
+            if bounds {
+                work.charge(4)?;
+                distance = distance.min(parallel_distance(point, latitude, west, east));
+            }
+        }
+    }
+    Ok(distance)
+}
+
+fn parallel_distance(point: Pos, latitude: f64, west: f64, east: f64) -> f64 {
+    let within = [point[0], point[0] - 360.0, point[0] + 360.0]
+        .into_iter()
+        .any(|longitude| west <= longitude && longitude <= east);
+    if within {
+        point_distance(point, [point[0], latitude])
+    } else {
+        point_distance(point, [west, latitude]).min(point_distance(point, [east, latitude]))
+    }
+}
+
+/// The least of `distance` and that to the sides of a box along meridians,
+/// which are arcs, halved so no half joins the poles.
+fn meridians_distance(point: Pos, area: BoxRegion, mut distance: f64, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
+    let middle = (area.south + area.north) / 2.0;
+    for longitude in [area.west, area.east] {
+        for (from, to) in [(area.south, middle), (middle, area.north)] {
+            distance = segment_distance(
+                (point, point),
+                ([longitude, from], [longitude, to]),
+                distance,
+                work,
+            )?;
+        }
+    }
+    Ok(distance)
 }
 
 fn paths(geometry: &Geometry) -> Vec<&[Pos]> {
@@ -253,7 +268,7 @@ pub(crate) fn segments(geometry: &Geometry) -> Vec<(Pos, Pos)> {
             for member in members { append(member, output); }
             return;
         }
-        if matches!(geometry.kind, Kind::Point | Kind::MultiPoint) {
+        if predicates_step::draws_points(geometry.kind == Kind::Point, geometry.kind == Kind::MultiPoint) {
             geometry.for_each(|point| output.push((*point, *point)));
             return;
         }
@@ -273,7 +288,7 @@ pub(crate) fn segments(geometry: &Geometry) -> Vec<(Pos, Pos)> {
 pub(crate) fn is_area(geometry: &Geometry) -> bool {
     match &geometry.coords {
         Coords::Collection(members) => members.iter().any(is_area),
-        _ => matches!(geometry.kind, Kind::Polygon | Kind::MultiPolygon),
+        _ => predicates_step::draws_area(geometry.kind == Kind::Polygon, geometry.kind == Kind::MultiPolygon),
     }
 }
 fn point_relation(
@@ -303,7 +318,7 @@ pub fn covered_by(
 /// Geodesic distance on the WGS84 ellipsoid between two ground-profile
 /// points, in metres.
 pub fn point_distance(a: Pos, b: Pos) -> f64 {
-    if a == b || a[1] == b[1] && (a[1].abs() == 90.0 || (a[0] - b[0]).abs() == 360.0) {
+    if predicates_step::same_place(a == b, a[1] == b[1], a[1].abs() == 90.0, (a[0] - b[0]).abs() == 360.0) {
         return 0.0;
     }
     crate::geodesy::inverse(a[1], a[0], b[1], b[0]).s12
@@ -378,11 +393,18 @@ fn classified(
         Asked::Within(metres) => Some(metres),
     };
     if let Some(accuracy) = within
-        && is_area(area)
         && let Coords::Collection(members) = &area.coords
+        && is_area(area)
     {
         return collection::classify(point, accuracy, area, members, work);
     }
+    by_topology(point, within, area, held, work)
+}
+
+/// The classification by the topology that is held, or by one built here.
+fn by_topology(
+    point: Pos, within: Option<f64>, area: &Geometry, held: Held<'_>, work: &mut GeometryWork,
+) -> Result<Classification, GeometryRefusal> {
     let fresh;
     let (relation, topology) = match held {
         Held::Ready(topology) => (topology.relation(point, work)?, topology),
@@ -409,7 +431,7 @@ fn by_edges(
     point: Pos, accuracy: f64, relation: Rel, area: &Geometry, edges: &[(Pos, Pos)], work: &mut GeometryWork,
 ) -> Result<Classification, GeometryRefusal> {
     let ends = crate::arcs::seam::Ends::new();
-    let may_be_cut = area.space.frame.is_geographic() && is_area(area);
+    let may_be_cut = predicates_step::may_be_cut(area.space.frame.is_geographic(), is_area(area));
     let on_seam = |(p, q): (Pos, Pos)| may_be_cut && ends.seam(p) && ends.seam(q);
     let (mut boundary, mut seam) = (f64::INFINITY, f64::INFINITY);
     for &edge in edges {
@@ -433,7 +455,7 @@ pub fn classify_circle(
     work: &mut GeometryWork,
 ) -> Result<Classification, GeometryRefusal> {
     work.charge(1)?;
-    if !radius_m.is_finite() || radius_m < 0.0 {
+    if !predicates_step::valid_measure(radius_m.is_finite(), radius_m < 0.0) {
         return Err(crate::invalid("Radius must be finite non-negative metres"));
     }
     let accuracy = match asked(accuracy_m) {
@@ -468,12 +490,17 @@ pub fn space_point_distance(
             libm::hypot(a[0] - b[0], a[1] - b[1]) * unit.metres_per_unit.get()
         },
     };
+    representable(distance)
+}
+
+fn representable(distance: f64) -> Result<f64, GeometryRefusal> {
     if distance.is_finite() {
         Ok(distance)
     } else {
         Err(crate::invalid("Distance exceeds the numerical domain"))
     }
 }
+
 /// Conservative distance between all points in two coordinate rectangles.
 /// Spherical chord balls and latitude gaps both hold lon/lat-linear pieces;
 /// the ellipsoid's smallest curvature radius scales them to WGS84.
@@ -562,7 +589,7 @@ fn validate_segment_coordinate(point: Pos, geographic: bool) -> Result<(), Geome
     if point.iter().any(|coordinate| !coordinate.is_finite()) {
         return Err(crate::invalid("Segment coordinates must be finite"));
     }
-    if geographic && !crate::boxes::holds(&[-540.0, -90.0, 540.0, 90.0], point[0], point[1]) {
+    if predicates_step::beyond_turns(geographic, crate::boxes::holds(&[-540.0, -90.0, 540.0, 90.0], point[0], point[1])) {
         return Err(crate::invalid(
             "Segment coordinates exceed adjacent WGS84 turns",
         ));
@@ -590,7 +617,7 @@ pub fn point_arc_distance_bounds(
             "Arc distance bounds require WGS84 XY",
         ));
     }
-    if points.len() > crate::LARGE.coordinates {
+    if !predicates_step::tier_holds(points.len(), crate::LARGE.coordinates) {
         return Err(crate::LARGE.over(
             "Too many arc distance points".into(),
             crate::TierBound::Positions,
@@ -632,31 +659,29 @@ pub(crate) fn space_segment_distance(
     if crate::topology::contact(&space.frame, a, b, work)? {
         return Ok(0.0);
     }
-    if let Some(radius) = space.frame.sphere_radius_m() {
-        // Two great-circle arcs that do not meet are nearest at an end of one.
-        work.charge(4)?;
-        let mut distance = best;
-        for (point, edge) in [(a.0, b), (a.1, b), (b.0, a), (b.1, a)] {
-            distance = distance.min(radius * crate::sphere::point_arc_angle(point, edge.0, edge.1));
-        }
-        return Ok(distance);
-    }
-    let point_segment = |p: Pos, edge: (Pos, Pos)| -> Result<f64, GeometryRefusal> {
-        let d = [edge.1[0] - edge.0[0], edge.1[1] - edge.0[1]];
-        let length = libm::hypot(d[0], d[1]);
-        if length == 0.0 {
-            return space_point_distance(space, p, edge.0);
-        }
-        let unit = [d[0] / length, d[1] / length];
-        let t = ((p[0] - edge.0[0]) * unit[0] + (p[1] - edge.0[1]) * unit[1]).clamp(0.0, length);
-        space_point_distance(space, p, [edge.0[0] + t * unit[0], edge.0[1] + t * unit[1]])
-    };
     work.charge(4)?;
     let mut distance = best;
     for (point, edge) in [(a.0, b), (a.1, b), (b.0, a), (b.1, a)] {
-        distance = distance.min(point_segment(point, edge)?);
+        distance = distance.min(end_distance(space, point, edge)?);
     }
     Ok(distance)
+}
+
+/// The distance from an end of one piece to another piece that it does not
+/// meet. Two great-circle arcs or straight lines that do not meet are nearest
+/// at an end of one.
+fn end_distance(space: &crate::GeometrySpace, p: Pos, edge: (Pos, Pos)) -> Result<f64, GeometryRefusal> {
+    if let Some(radius) = space.frame.sphere_radius_m() {
+        return Ok(radius * crate::sphere::point_arc_angle(p, edge.0, edge.1));
+    }
+    let d = [edge.1[0] - edge.0[0], edge.1[1] - edge.0[1]];
+    let length = libm::hypot(d[0], d[1]);
+    if length == 0.0 {
+        return space_point_distance(space, p, edge.0);
+    }
+    let unit = [d[0] / length, d[1] / length];
+    let t = ((p[0] - edge.0[0]) * unit[0] + (p[1] - edge.0[1]) * unit[1]).clamp(0.0, length);
+    space_point_distance(space, p, [edge.0[0] + t * unit[0], edge.0[1] + t * unit[1]])
 }
 
 /// Point distance, including explicitly scaled Cartesian height ordinates.
@@ -674,6 +699,19 @@ pub fn geometry_point_distance(left: &Geometry, right: &Geometry) -> Result<f64,
     if left.space.is_ground() {
         return space_point_distance(&left.space, *a, *b);
     }
+    height_distance(left, right, *a, *b)
+}
+
+/// The third ordinate of an XYZ point.
+fn height(geometry: &Geometry) -> Result<f64, GeometryRefusal> {
+    match geometry.heights.as_deref() {
+        Some(&[height]) => Ok(height),
+        _ => Err(crate::invalid("XYZ Point requires its third ordinate")),
+    }
+}
+
+/// The distance of two points of one Cartesian XYZ space.
+fn height_distance(left: &Geometry, right: &Geometry, a: Pos, b: Pos) -> Result<f64, GeometryRefusal> {
     let (
         crate::CoordinateFrame::Cartesian { unit, .. },
         crate::Dimensions::Xyz {
@@ -686,17 +724,9 @@ pub fn geometry_point_distance(left: &Geometry, right: &Geometry) -> Result<f64,
             "XYZ distance requires a Cartesian coordinate frame",
         ));
     };
-    let z = |geometry: &Geometry| match geometry.heights.as_deref() {
-        Some(&[height]) => Ok(height),
-        _ => Err(crate::invalid("XYZ Point requires its third ordinate")),
-    };
     let distance = libm::hypot(
         libm::hypot(a[0] - b[0], a[1] - b[1]) * unit.metres_per_unit.get(),
-        (z(left)? - z(right)?) * vertical_unit.metres_per_unit.get(),
+        (height(left)? - height(right)?) * vertical_unit.metres_per_unit.get(),
     );
-    if distance.is_finite() {
-        Ok(distance)
-    } else {
-        Err(crate::invalid("Distance exceeds the numerical domain"))
-    }
+    representable(distance)
 }

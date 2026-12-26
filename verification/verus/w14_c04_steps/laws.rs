@@ -1,0 +1,92 @@
+//! Laws over the steps of six callers: what two decisions of one path say together.
+
+use crate::{append_step, bounded_step, generator_step, hold_step, predicates_step, row_deadlines_step};
+use vstd::prelude::*;
+
+verus! {
+
+proof fn a_chart_that_leads_there_leads_back(source: bool, target: bool)
+    requires source != target,
+    ensures
+        generator_step::route(false, source, target) == Some(source),
+        generator_step::route(false, target, source) == Some(target),
+        generator_step::route(true, source, target) is None,
+{
+}
+
+proof fn a_rounded_buffer_holds_the_side_it_was_built_for(outer: bool, inner: bool, asked_outer: bool)
+    requires
+        outer,
+        inner,
+    ensures
+        generator_step::side_held(
+            generator_step::kept(outer, true, asked_outer), generator_step::kept(inner, true, !asked_outer),
+            asked_outer, !asked_outer,
+        ),
+        !(generator_step::kept(outer, true, asked_outer) && generator_step::kept(inner, true, !asked_outer)),
+{
+}
+
+proof fn the_antimeridian_alone_is_no_band(equal: bool, from_west_end: bool, from_east_end: bool, to_west_end: bool)
+    requires
+        !equal,
+        !(from_west_end && from_east_end),
+        predicates_step::no_width(equal, from_east_end, to_west_end),
+    ensures !predicates_step::turns_round(from_west_end, true),
+{
+}
+
+proof fn a_place_is_its_own_whatever_its_longitude(polar: bool, whole_turn: bool)
+    ensures
+        predicates_step::one_place(true, true, polar, whole_turn),
+        predicates_step::one_place(false, true, true, whole_turn),
+        !predicates_step::one_place(false, false, polar, whole_turn),
+{
+}
+
+proof fn nothing_that_a_restore_undid_is_at_its_ends(restored: u64, at: u64)
+    ensures
+        !hold_step::in_undone(restored, restored, at),
+        !hold_step::in_undone(restored, at, at),
+{
+}
+
+proof fn successive_restores_undo_no_version_twice(first: u64, first_at: u64, second: u64, second_at: u64, version: u64)
+    requires
+        first_at <= second,
+        hold_step::in_undone(first, version, first_at),
+    ensures !hold_step::in_undone(second, version, second_at),
+{
+}
+
+proof fn a_further_byte_never_lowers_the_tags(text: Seq<u8>, end: int)
+    requires 0 <= end < text.len(),
+    ensures
+        bounded_step::tags_in(text, end) <= bounded_step::tags_in(text, end + 1),
+        bounded_step::tags_in(text, end + 1) <= bounded_step::tags_in(text, end) + 1,
+{
+}
+
+proof fn a_later_layout_serves_every_earlier_question(generation: u64, earlier: u64, later: u64)
+    requires
+        earlier <= later,
+        !row_deadlines_step::behind(Some(generation), later),
+    ensures !row_deadlines_step::behind(Some(generation), earlier),
+{
+}
+
+proof fn an_attach_is_no_other_intent(descendant: bool, must_exist: bool)
+    requires append_step::compatible(must_exist, descendant, true),
+    ensures
+        !append_step::compatible(must_exist, false, true),
+        append_step::compatible(must_exist, descendant, false),
+{
+}
+
+proof fn sixteen_zero_bytes_name_no_event(bytes: Seq<u8>)
+    requires forall|i: int| 0 <= i < bytes.len() ==> #[trigger] bytes[i] == 0,
+    ensures !append_step::named_event(bytes),
+{
+}
+
+}

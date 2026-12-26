@@ -17,6 +17,9 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod opener_step;
+
 use crate::parked_floor::{ParkedFloor, ParkedFloorParts};
 use crate::pipeline::{WriterCore, seat::TerminalRead};
 use crate::reclaim::DomainReclaim;
@@ -60,16 +63,17 @@ impl DatabaseSettings {
         memory: Arc<rtdb_budget::memory::MemoryBudget>, lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
         erase_inflight: rtdb_fold_core::erasure::EraseInflight, legal_erasure_bound: Duration,
     ) -> Self {
+        let sizes = opener_step::placed_sizes();
         Self {
             monotonic,
             wall,
-            limits: rtdb_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: rtdb_catalog::LEVEL_ZERO_FILES },
+            limits: rtdb_catalog::Limits { unpublished_bytes: sizes.unpublished_bytes, l0_files_per_table: rtdb_catalog::LEVEL_ZERO_FILES },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
-            flush_max_age: Duration::from_secs(60),
-            staging_stock_bytes: 64 << 20,
+            flush_max_age: Duration::from_secs(sizes.flush_max_age_secs),
+            staging_stock_bytes: sizes.staging_stock_bytes,
             cache_bytes: rtdb_format::page_limit::SMALLEST_READ_BUDGET as u64,
             memory,
-            buffer_bytes: 256 << 20,
+            buffer_bytes: sizes.buffer_bytes,
             lineage_secrets,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
@@ -302,8 +306,8 @@ impl DatabaseOpener {
         }
         for issuer in rtdb_maintenance::jobs::lineage_chain(&self.store, member, lineage::Descent::unfolded(ancestors)).await? {
             if let Some(frontier) = retirement::admission_frontier(&self.store, self.domain.as_str(), issuer).await? {
-                let windows = frontier.windows;
-                skew = Some(skew.map_or(windows.skew_ceil, |skew| skew.max(windows.skew_ceil)));
+                let ceiling = frontier.windows.skew_ceil;
+                if opener_step::raises_skew(skew.map(|skew| skew.as_nanos()), ceiling.as_nanos()) { skew = Some(ceiling); }
             }
         }
         Ok(skew)
@@ -468,15 +472,19 @@ impl DatabaseOpener {
     /// A database that is admitted for disposal, or whose last records cannot be read, is refused.
     pub async fn ended_receipt_directory(&self, log: rtdb_log::DatabaseLog) -> Result<Option<ReceiptDirectory>> {
         use logkeeper_contract::{EndCause, Head};
+        use opener_step::{Ended, Standing};
 
         let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
-        let position = match &head.value {
-            Head::End { end, cause: EndCause::Terminal { held: None, .. } | EndCause::Split { .. }, .. } => end.0,
-            // A declared loss or an incident can have cut off records that a client was told of.
-            Head::End { .. } => return Err(rtdb_log::no_writer()),
-            Head::Cold(_) | Head::Hot { .. } => return Ok(None),
+        let standing = match &head.value {
+            Head::End { end, cause: EndCause::Terminal { held: None, .. } | EndCause::Split { .. }, .. } => Standing::Whole(end.0),
+            Head::End { .. } => Standing::Cut,
+            Head::Cold(_) | Head::Hot { .. } => Standing::Open,
         };
-        if head.pool != log.db.pool { return Err(rtdb_log::no_writer()); }
+        let position = match opener_step::ended_receipts(standing, head.pool == log.db.pool) {
+            Ended::Through(end) => end,
+            Ended::NotYet => return Ok(None),
+            Ended::Refused => return Err(rtdb_log::no_writer()),
+        };
         let reader = self.terminal_core(log, head, TerminalRead::EndedMember).await?;
         let current = reader.current_receipts().await?;
         Ok(Some(ReceiptDirectory { reader, position, current, ended: true }))
@@ -542,7 +550,8 @@ impl DatabaseOpener {
     pub async fn arm_birth_erasures(&self, child: Uuid, parent: Uuid, descent: rtdb_lineage::lineage::Descent) -> Result<()> {
         let Some(reporter) = self.due_reporter() else { return Ok(()) };
         for issuer in rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), child, descent).await? {
-            if !rtdb_erase_ledger::erase_ledger::listed(self.store.as_ref(), self.domain_name(), issuer).await?.is_empty() {
+            let erased = rtdb_erase_ledger::erase_ledger::listed(self.store.as_ref(), self.domain_name(), issuer).await?;
+            if opener_step::arms_erase(erased.len()) {
                 reporter.arm_erase(issuer, parent).await?;
             }
         }
@@ -714,7 +723,7 @@ impl ReceiptDirectory {
         &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
         labels: Option<&rtdb_value::labels::LabelScope>,
     ) -> Result<Option<rtdb_tx::transact::Receipt>> {
-        if self.reader.applied_head()?.meta.placed() {
+        if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
             return Err(rtdb_log::no_writer());
         }
         self.reader.write_view().original_receipt(&self.current, key, namespace, anchor, labels).await
@@ -726,7 +735,7 @@ impl ReceiptDirectory {
         &self, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32],
         anchor: rtdb_value::id::Place, labels: Option<&rtdb_value::labels::LabelScope>,
     ) -> Result<Option<rtdb_tx::transact::Receipt>> {
-        if self.reader.applied_head()?.meta.placed() {
+        if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
             return Err(rtdb_log::no_writer());
         }
         self.reader.write_view().inherited_receipt(&self.current, chain, key, namespace, anchor, labels).await

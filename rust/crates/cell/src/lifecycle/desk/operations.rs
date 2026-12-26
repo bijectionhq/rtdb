@@ -1,5 +1,8 @@
 //! Dispatches admitted lifecycle orders and completes their durable transitions.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operations_step;
+
 use std::convert::Infallible;
 
 use rtdb_cell_records::standing::ReceiptKey;
@@ -43,9 +46,8 @@ impl LifecycleDesk {
         use rtdb_history::lineage::restore::RestoreCutProof;
 
         let scope = &receipt.successor;
-        if scope.cell != self.cell
-            || !receipt.restored.as_ref().is_some_and(|cut| cut.proof == RestoreCutProof::DeclaredLoss)
-        {
+        let declared = receipt.restored.as_ref().is_some_and(|cut| cut.proof == RestoreCutProof::DeclaredLoss);
+        if !operations_step::names_local_loss(scope.cell == self.cell, declared) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "Restore receipt does not name a local loss birth"));
         }
         let read = LifecycleRead::ForkBirth { child: scope.r#ref.database_id, log_cut: None };
@@ -331,10 +333,7 @@ impl LifecycleDesk {
         match end {
             Ok(Carried::Moved(end_position)) => Ok(LifecycleOutcome::PoolMoved {
                 database, to_pool: destination.clone(), end_position,
-                route_generation: match authority {
-                    MoveAuthority::Route(admission) => admission.destination_generation(),
-                    MoveAuthority::PreparedFork(_) => RouteGeneration::FIRST,
-                },
+                route_generation: operations_step::moved_generation(route_generation(authority), RouteGeneration::FIRST),
             }),
             Ok(Carried::Refused(refusal)) => Ok(refusal),
             Err(Unfinished::Failed(error)) => Err(error),
@@ -571,7 +570,7 @@ impl LifecycleDesk {
         if placement == pool { return Ok(()); }
         let domain = self.records.pool_domain(pool).await?;
         let class = self.records.pool_class(pool).await?;
-        if domain.is_none() || class.is_none() || self.records.pool_domain(placement).await? != domain
+        if !operations_step::storage_described(domain.is_some(), class.is_some()) || self.records.pool_domain(placement).await? != domain
             || self.records.pool_class(placement).await? != class
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "Fork placement must stay in the preparation pool's storage domain and class"));
@@ -715,15 +714,14 @@ impl LifecycleDesk {
     /// Holds the pool and the name of an open attach. A placement that closed after the claim holds nothing of the fork, which
     /// then stays where it was prepared. That pool may drain too: it does not retire before the attach has ended.
     async fn reserve_attach(&self, pool: &Pool, child: Db, binding: &ForkPublication) -> Result<Pool> {
-        let destination = if binding.placement == *pool {
-            self.records.reserve_prepared_pool(&self.cell, pool, child).await?
-        } else {
-            match self.records.reserve_birth_pool(&self.cell, &binding.placement, child).await {
-                Err(error) if error.code == rtdb_cell_records::errors::POOL_CLOSED => {
-                    self.records.reserve_prepared_pool(&self.cell, pool, child).await?
-                }
-                reserved => reserved?,
-            }
+        let placed = if binding.placement == *pool { None } else {
+            let reserved = self.records.reserve_birth_pool(&self.cell, &binding.placement, child).await;
+            let closed = reserved.as_ref().is_err_and(|error| error.code == rtdb_cell_records::errors::POOL_CLOSED);
+            operations_step::held_placement(reserved, closed)?
+        };
+        let destination = match placed {
+            Some(placement) => placement,
+            None => self.records.reserve_prepared_pool(&self.cell, pool, child).await?,
         };
         if let Some(name) = binding.name.as_deref() {
             self.records.reserve_create_name(&self.cell, &destination, name, child).await?;
@@ -753,6 +751,13 @@ enum SelectedAttach {
     /// The fork ended over the attach. It can have been published before that.
     Ended,
     Nothing(Anomaly),
+}
+
+fn route_generation(authority: &MoveAuthority) -> Option<RouteGeneration> {
+    match authority {
+        MoveAuthority::Route(admission) => Some(admission.destination_generation()),
+        MoveAuthority::PreparedFork(_) => None,
+    }
 }
 
 fn fork_given_up() -> Anomaly {

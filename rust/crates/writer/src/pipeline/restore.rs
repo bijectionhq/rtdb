@@ -92,6 +92,8 @@ mod path_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rewind_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod show_run;
@@ -603,7 +605,7 @@ impl super::WriterCore {
         let meta = Arc::clone(&self.require_prefix()?.transactions.head().meta);
         let restored = meta.newest_incarnation();
         let raised = match (meta.raised_floor(), self.db_log.seat()) {
-            (Some(raised), Some(seat)) => raised.position.min(super::flush::history_floor_in_force(&seat.log).await?),
+            (Some(raised), Some(seat)) => record_step::first_kept(raised.position, super::flush::history_floor_in_force(&seat.log).await?),
             _ => 0,
         };
         let floor = plan_step::unreadable_answer_floor(restored, raised);
@@ -634,9 +636,11 @@ impl super::WriterCore {
         let lapsed = now.before_at_the_earliest(ANSWER_LIFETIME.as_micros() as u64);
         let head = self.require_prefix()?.transactions.head().clone();
         let current = retention_version_at(&head, &self.buffers, lapsed).await?;
-        let time = surviving_data_time(&head, &self.buffers, current).await?.filter(|time| *time <= lapsed);
-        let Some(time) = time else { return Ok(()) };
-        self.raise_answer_floor(batch_written_at(&head, &self.buffers, time).await?.0.min(current.0)).await
+        let time = surviving_data_time(&head, &self.buffers, current).await?.map(|time| time.0);
+        let Some(time) = record_step::lapsed(time, lapsed.0).map(Timestamp) else { return Ok(()) };
+        self.raise_answer_floor(record_step::first_kept(
+            batch_written_at(&head, &self.buffers, time).await?.0, current.0,
+        )).await
     }
 
     /// Judges no guard with an answer below `floor` from here on, and then ends those answers. In the other order a repeat
@@ -1469,14 +1473,7 @@ impl Forks<'_> {
             let told = port.answer(ask).await.unwrap_or_else(parked_drop_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
-        end.map_err(|refusal| match refusal {
-            parked_drop_run::Refusal::Failed(error) => error,
-            parked_drop_run::Refusal::Retained => Anomaly::from_code(
-                crate::errors::PARK_TAIL_RETAINED, "An older segment is still unretired ahead of the parked restore segment",
-            ),
-            parked_drop_run::Refusal::Unclear => log_anomaly(port.unclear.unwrap_or(Refusal::Unreachable)),
-            parked_drop_run::Refusal::Stray => invalid_restore(),
-        })
+        end.map_err(|refusal| undropped(refusal, port.unclear))
     }
 
     /// Folds the restore record before it is sent, so a record this head refuses never commits.
@@ -2307,7 +2304,7 @@ impl RecordedRestore {
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&recorded.sealed_restore, facts, replication).map_err(restore_proof_error)?;
         let at = sealed_restore.marker_position();
-        let expected_cap_time = (recorded.restore.position > 0).then_some(scope.cut_time_micros).flatten();
+        let expected_cap_time = record_step::expected_cap(recorded.restore.position, scope.cut_time_micros);
         if scope.database != database.into_bytes() || scope.retry_digest != retry
             || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
             || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
@@ -2335,8 +2332,10 @@ fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, b
     position == to.position && bound.database == scope.database && bound.retry_digest == scope.retry_digest
         && bound.predecessor_epoch == scope.predecessor_epoch && bound.successor_epoch == scope.successor_epoch
         && bound.pool == scope.pool && bound.cell == scope.cell
-        && to.time_micros.is_none_or(|time| Some(time) == bound.cut_time_micros)
-        && scope.kept_database.is_none_or(|kept| Some(kept) == bound.kept_database)
+        && plan_step::cut_time_agrees(to.time_micros, bound.cut_time_micros)
+        && record_step::keeps_fork(
+            scope.kept_database.map(u128::from_be_bytes), bound.kept_database.map(u128::from_be_bytes),
+        )
 }
 
 /// Refuses a restore to `position` once the restorable floor stands above it.
@@ -2471,7 +2470,7 @@ impl ForkHistory<'_> {
         let installed = &self.database.require_prefix()?.transactions.head().meta;
         let own = opened.meta.birth_edge() == installed.birth_edge() && opened.meta.lineage_id() == installed.lineage_id();
         let position = floor_step::birth_floor(own, Some(version.0), selected.basis.version().0).ok_or_else(invalid_restore)?;
-        let time_micros = (selected.system_time != Timestamp::MIN).then_some(selected.system_time.0);
+        let time_micros = record_step::recorded_time(selected.system_time.0);
         Ok((RestorableFloor { position, time_micros }, None))
     }
 
@@ -2900,7 +2899,7 @@ impl MarkPort<'_, '_> {
             },
             Ask::Arm { .. } => {
                 if let Some(reporter) = &options.due_reporter {
-                    let at_micros = options.wall.now().as_micros().saturating_add(RESTORE_REVIEW_MICROS);
+                    let at_micros = record_step::review_at(options.wall.now().as_micros(), RESTORE_REVIEW_MICROS);
                     reporter.arm_restore(options.database, at_micros).await?;
                 }
                 Told::Done
@@ -3020,6 +3019,18 @@ struct FlushedPoint {
     registered: RegisteredRetainedRoot,
     /// The system time of the version that the restore goes back to.
     cap: Timestamp,
+}
+
+/// Why the segment under a parked head was not dropped. `unclear` is why nobody can say what is left of it.
+fn undropped(refusal: parked_drop_run::Refusal<Anomaly>, unclear: Option<Refusal>) -> Anomaly {
+    match refusal {
+        parked_drop_run::Refusal::Failed(error) => error,
+        parked_drop_run::Refusal::Retained => Anomaly::from_code(
+            crate::errors::PARK_TAIL_RETAINED, "An older segment is still unretired ahead of the parked restore segment",
+        ),
+        parked_drop_run::Refusal::Unclear => log_anomaly(unclear.unwrap_or(Refusal::Unreachable)),
+        parked_drop_run::Refusal::Stray => invalid_restore(),
+    }
 }
 
 fn no_rewind(refusal: rewind_run::Refusal<Anomaly>) -> Anomaly {

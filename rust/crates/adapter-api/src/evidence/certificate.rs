@@ -15,6 +15,10 @@ use crate::{data::v1::{self as proto, cut_certificate::Opening}, told::cut::Name
 
 pub use rtdb_history::errors::CERTIFICATE_INVALID;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod certificate_step;
+use certificate_step as step;
+
 
 
 pub const UNSUPPORTED_CUT_EXTENSION: Code =
@@ -73,7 +77,7 @@ pub struct AppliedOpening {
 pub fn exact_applied_frame(
     applied: &proto::Applied, database: [u8; 16],
 ) -> Result<AppliedOpening> {
-    if applied.batch_digest.len() != 32 { return Err(Invalid::Ack.anomaly()); }
+    if !step::digest_sized(applied.batch_digest.len()) { return Err(Invalid::Ack.anomaly()); }
     exact_frame_at(required(&applied.sealed)?, required(&applied.frame)?, required(&applied.cut)?, database).map(|(_, opening)| opening)
 }
 
@@ -119,11 +123,15 @@ pub(super) fn exact_frame_at(
     Ok((frame, opened))
 }
 
+fn opens_frame(sealed: &proto::SealEvidence) -> bool {
+    step::seal_inlined(sealed.kind() == proto::SealKind::Exact, sealed.genesis.len(), sealed.seal.len())
+}
+
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate
 /// judges an owner's segment by that genesis). Decoding verifies nothing; [`verify_wire`] and [`judge`] check the seal, and
 /// [`SealedFrame::verify_writer`] checks who signed it.
 pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) -> Result<SealedFrame> {
-    if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() {
+    if !opens_frame(sealed) {
         return Err(Invalid::Malformed.anomaly());
     }
     SealedFrame::decode(
@@ -150,16 +158,21 @@ pub fn verify_fork_birth(
 ) -> Result<rtdb_history::lineage::ForkedBirth> {
     let sealed = required(&evidence.sealed)?;
     let opened = required(&evidence.frame)?;
-    if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() {
-        return Err(Invalid::Malformed.anomaly());
-    }
-    let frame = SealedFrame::decode_birth(
-        &sealed.segment_id, &sealed.genesis, &sealed.seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
-    ).map_err(Invalid::anomaly)?;
+    let frame = decode_birth_frame(sealed, opened)?;
     let facts = &rtdb_history::frame_facts::AlignedFacts;
     let birth = frame.forked_birth(facts)?;
     if birth.child().0 != child { return Err(Invalid::Identity.anomaly()); }
     Ok(birth)
+}
+
+/// The frame of a birth, under an Exact seal that brings its genesis. Decoding verifies nothing.
+fn decode_birth_frame(sealed: &proto::SealEvidence, opened: &proto::FrameEvidence) -> Result<SealedFrame> {
+    if !opens_frame(sealed) {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    SealedFrame::decode_birth(
+        &sealed.segment_id, &sealed.genesis, &sealed.seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
+    ).map_err(Invalid::anomaly)
 }
 
 /// A required wire field, refused as malformed evidence when absent.
@@ -182,7 +195,7 @@ pub fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
 /// Refuses a cut whose stated time is not the one its frame signs. A birth, a restore marker, an idle Beacon and any other
 /// record without a transaction sign none, and there the time is the server's word.
 fn stands_at_signed_time(header: &rtdb_history::frame_header::FrameHeader, cut: &proto::Cut) -> Result<()> {
-    if header.system_time()?.is_some_and(|time| Some(time.0) != cut.time_micros) {
+    if !step::signed_time_stands(header.system_time()?.map(|time| time.0), cut.time_micros) {
         return Err(Invalid::Judge.anomaly());
     }
     Ok(())
@@ -213,7 +226,7 @@ pub fn verify_wire(
     };
     match opening {
         Opening::SingleLog(frame) => {
-            if wire.version != v {
+            if !step::version_agrees(wire.version, v) {
                 return Err(Invalid::Malformed.anomaly());
             }
             let frame = match kind {
@@ -235,45 +248,73 @@ pub fn verify_wire(
 pub fn verify_read_page(
     page: &proto::ReadPage, database: [u8; 16], selection: &Selection, kind: &ReadKind, state: &mut ClientState,
 ) -> Result<Option<Verdict>> {
-    let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.cut)?;
     let at = told_cut(cut)?;
-    if at.database != database { return Err(invalid()); }
+    if at.database != database { return Err(Invalid::Malformed.anomaly()); }
     let evidence = required(&page.evidence)?;
-    let opening = evidence.certificate.as_ref().map(super::edep::Opening::of).transpose()?
-        .unwrap_or(super::edep::Opening::SingleLog);
-    super::edep::admit_page(page, Some(opening))?;
-    if let Some(wire) = &evidence.certificate {
-        if matches!(kind, ReadKind::Exact) {
-            return Err(unsupported_extension());
-        }
-        if matches!(kind, ReadKind::ScanPage { .. }) {
-            if evidence.anchor.is_some() || evidence.frame.is_some() || evidence.sealed.is_some() {
-                return Err(invalid());
-            }
-            let ends_at = page_window(wire)?.ok_or_else(|| Invalid::ScanWindow.anomaly())?.end;
-            let [requested] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow.anomaly()) };
-            if page.complete != (ends_at == requested.end) {
-                return Err(Invalid::ScanWindow.anomaly());
-            }
-        }
-        if let (ReadKind::ScanPage { .. }, Some(Opening::SingleLog(frame))) = (kind, &wire.opening) {
+    super::edep::admit_page(page, Some(stated_opening(evidence.certificate.as_ref())?))?;
+    match &evidence.certificate {
+        Some(wire) => certified_read_page(page, wire, database, selection, kind, state).map(Some),
+        None => framed_read_page(evidence, cut, database, selection, kind, state),
+    }
+}
+
+/// The opening that a page states. A page without a certificate brings the frame of the single log.
+fn stated_opening(certificate: Option<&proto::CutCertificate>) -> Result<super::edep::Opening> {
+    Ok(certificate.map(super::edep::Opening::of).transpose()?.unwrap_or(super::edep::Opening::SingleLog))
+}
+
+/// Judges a read page by its certificate, after the caller has bound its cut to `database`.
+fn certified_read_page(
+    page: &proto::ReadPage, wire: &proto::CutCertificate, database: [u8; 16], selection: &Selection, kind: &ReadKind,
+    state: &mut ClientState,
+) -> Result<Verdict> {
+    let cut = required(&page.cut)?;
+    let at = told_cut(cut)?;
+    if matches!(kind, ReadKind::Exact) {
+        return Err(unsupported_extension());
+    }
+    if matches!(kind, ReadKind::ScanPage { .. }) {
+        check_scan_page(page, wire, selection)?;
+        if let Some(Opening::SingleLog(frame)) = &wire.opening {
             let frame = decode_single_log_frame(frame)?.open().map_err(Invalid::anomaly)?;
             stands_at_signed_time(&frame.header, cut)?;
             verify_wire(wire, database, at.position, selection, kind, state)?;
-            return Ok(Some(Verdict::SingleLog { at: frame.at }));
+            return Ok(Verdict::SingleLog { at: frame.at });
         }
-        return verify_wire(wire, database, at.position, selection, kind, state).map(Verdict::Certified).map(Some);
     }
-    if matches!(kind, ReadKind::ScanPage { .. }) {
+    verify_wire(wire, database, at.position, selection, kind, state).map(Verdict::Certified)
+}
+
+/// A scan page brings its certificate alone, and says that it is complete exactly when its window ends the requested one.
+fn check_scan_page(page: &proto::ReadPage, wire: &proto::CutCertificate, selection: &Selection) -> Result<()> {
+    let evidence = required(&page.evidence)?;
+    if !step::scan_evidence_bare(evidence.anchor.is_some(), evidence.frame.is_some(), evidence.sealed.is_some()) {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    let ends_at = page_window(wire)?.ok_or_else(|| Invalid::ScanWindow.anomaly())?.end;
+    let [requested] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow.anomaly()) };
+    if !step::completes_window(page.complete, ends_at, requested.end) {
         return Err(Invalid::ScanWindow.anomaly());
     }
-    if matches!(kind, ReadKind::OwnerPage { .. }) {
-        return Err(Invalid::Downgrade.anomaly());
+    Ok(())
+}
+
+/// Judges a read page without a certificate by the frame it brings.
+fn framed_read_page(
+    evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16], selection: &Selection, kind: &ReadKind,
+    state: &mut ClientState,
+) -> Result<Option<Verdict>> {
+    let invalid = || Invalid::Malformed.anomaly();
+    let at = told_cut(cut)?;
+    match kind {
+        ReadKind::ScanPage { .. } => return Err(Invalid::ScanWindow.anomaly()),
+        ReadKind::OwnerPage { .. } => return Err(Invalid::Downgrade.anomaly()),
+        _ => {}
     }
     match &evidence.anchor {
-        Some(proto::read_cut_evidence::Anchor::Genesis(_)) if at.position == 0
-            && evidence.frame.is_none() && evidence.sealed.is_none() => Ok(None),
+        Some(proto::read_cut_evidence::Anchor::Genesis(_))
+            if step::origin_stands_alone(at.position, evidence.frame.is_some(), evidence.sealed.is_some()) => Ok(None),
         Some(proto::read_cut_evidence::Anchor::Record(_)) => {
             let frame = read_cut_frame(evidence)?;
             stands_at_signed_time(&frame.opening.header, cut)?;
@@ -356,9 +397,10 @@ pub(super) fn inherited_page_frame(
     let cut = required(&page.through)?;
     let at = told_cut(cut)?;
     if at.database != database { return Err(Invalid::Identity.anomaly()); }
-    if page.after != after || at.position < after || at.position == 0
-        || page.sealed.is_some() || page.frame.is_some() || page.certificate.is_some() || page.owner_complete_through.is_some()
-    {
+    if !step::inherited_page_admitted(page.after == after, at.position, after) { return Err(invalid()); }
+    if !step::inherited_evidence_bare(
+        page.sealed.is_some(), page.frame.is_some(), page.certificate.is_some(), page.owner_complete_through.is_some(),
+    ) {
         return Err(invalid());
     }
     super::edep::admit(page.edep_evidence.as_ref(), Some(super::edep::Opening::SingleLog), at.position)?;
@@ -393,10 +435,7 @@ pub(super) fn birth_frame(evidence: &proto::ReadCutEvidence, database: [u8; 16])
     let Some(proto::read_cut_evidence::Anchor::Birth(anchor)) = &evidence.anchor else { return Err(invalid()) };
     if evidence.certificate.is_some() { return Err(invalid()); }
     let (sealed, opened) = (required(&evidence.sealed)?, required(&evidence.frame)?);
-    if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() { return Err(invalid()); }
-    let frame = SealedFrame::decode_birth(
-        &sealed.segment_id, &sealed.genesis, &sealed.seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
-    ).map_err(Invalid::anomaly)?;
+    let frame = decode_birth_frame(sealed, opened)?;
     if anchor.frame_digest.as_ref() != frame.opening.header.digest() { return Err(invalid()); }
     let facts = &rtdb_history::frame_facts::AlignedFacts;
     let birth = frame.birth(facts)?.forked().ok_or_else(invalid)?;
@@ -430,7 +469,7 @@ fn read_cut_frame(evidence: &proto::ReadCutEvidence) -> Result<SealedFrame> {
 pub fn verify_owner_pass_cut(
     page: &proto::ReadPage, database: [u8; 16], selection: &Selection, state: &mut ClientState,
 ) -> Result<Verified> {
-    let kind = if selection.tables.is_empty() { ReadKind::Coverage } else { ReadKind::Pinned };
+    let kind = if step::covers_database(selection.tables.len()) { ReadKind::Coverage } else { ReadKind::Pinned };
     let evidence = required(&page.evidence)?;
     let cut = required(&page.cut)?;
     let at = told_cut(cut)?;
@@ -456,19 +495,18 @@ pub fn verify_change_page(
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
     let at = told_cut(cut)?;
-    if at.database != database || page.after != after || at.position < after || page.owner_complete_through.is_some()
-        || page.inherited.is_some()
-    {
+    if at.database != database { return Err(invalid()); }
+    if !step::change_page_admitted(
+        page.after == after, at.position, after, page.owner_complete_through.is_some(), page.inherited.is_some(),
+    ) {
         return Err(invalid());
     }
     let kind = ReadKind::Feed { after };
-    let opening = page.certificate.as_ref().map(super::edep::Opening::of).transpose()?
-        .unwrap_or(super::edep::Opening::SingleLog);
-    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), at.position)?;
+    super::edep::admit(page.edep_evidence.as_ref(), Some(stated_opening(page.certificate.as_ref())?), at.position)?;
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, at.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
-    if at.position == 0 && page.frame.is_none() && page.sealed.is_none() {
+    if step::origin_stands_alone(at.position, page.frame.is_some(), page.sealed.is_some()) {
         return Ok(None);
     }
     let sealed = page.sealed.as_ref().ok_or_else(invalid)?;
@@ -490,6 +528,28 @@ pub fn encode_single_log_time_witness(witness: &core::SingleLogTimeWitness) -> R
 }
 
 
+/// Refuses an owner page that does not lie between `after` and the position its owner is complete through, that names another
+/// owner, or that carries evidence beside its owner's.
+fn check_owner_page(
+    page: &proto::RowChangePage, complete: &proto::OwnerCompleteThrough, position: u64, after: u64, owner: u32,
+) -> Result<()> {
+    let bounded = step::owner_page_bounds(page.after == after, position, after, complete.version);
+    let bare = step::owner_evidence_bare(
+        complete.owner == Some(owner), page.sealed.is_some(), page.frame.is_some(), page.certificate.is_some(), page.inherited.is_some(),
+    );
+    if !bounded || !bare || (position == after && !moves_within_version(page)) {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    Ok(())
+}
+
+/// Whether a page that ends in the version it resumes at names events that lie behind each other.
+fn moves_within_version(page: &proto::RowChangePage) -> bool {
+    let (start, end) = (page.after_event.as_ref(), page.through_event.as_ref());
+    let later = start.zip(end).is_some_and(|(start, end)| (&end.event_key, end.interest) > (&start.event_key, start.interest));
+    step::event_window_admitted(start.map(|start| start.event_key.len()), end.map(|end| end.event_key.len()), later)
+}
+
 /// Verifies an owner page against the caller's single table and cell window and the expected owner.
 ///
 /// The genesis brings its own key, so this does not show that a writer the cell certified signed anything: the caller asks
@@ -500,17 +560,8 @@ pub fn verify_owner_change_page(
     let invalid = || Invalid::Malformed.anomaly();
     let cut = told_cut(required(&page.through)?)?;
     let complete = required(&page.owner_complete_through)?;
-    if cut.database != database || page.after != after || cut.position < after || cut.position > complete.version
-        || (cut.position == after && page.after_event.as_ref().is_none_or(|start| {
-            start.event_key.len() != 32 || page.through_event.as_ref().is_some_and(|end| {
-                end.event_key.len() != 32 || (&end.event_key, end.interest) <= (&start.event_key, start.interest)
-            })
-        }))
-        || complete.owner != Some(owner) || page.certificate.is_some()
-        || page.sealed.is_some() || page.frame.is_some() || page.inherited.is_some()
-    {
-        return Err(invalid());
-    }
+    if cut.database != database { return Err(invalid()); }
+    check_owner_page(page, complete, cut.position, after, owner)?;
     let certificate = required(&complete.certificate)?;
     let opening = Some(super::edep::Opening::of(certificate)?);
     super::edep::admit(page.edep_evidence.as_ref(), opening, cut.position)?;
@@ -557,7 +608,7 @@ pub fn encode_frame(frame: &SealedFrame) -> Result<(proto::SealEvidence, proto::
 fn decode_single_log(
     wire: &proto::CutCertificate, frame: &proto::owner_frame::Sealed,
 ) -> Result<SealedFrame> {
-    if wire.scan_window.is_some() || wire.read_selection.is_some() {
+    if !step::owner_opening_bare(wire.scan_window.is_some(), wire.read_selection.is_some()) {
         return Err(Invalid::Malformed.anomaly());
     }
     decode_single_log_frame(frame)

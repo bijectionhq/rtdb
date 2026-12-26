@@ -8,12 +8,15 @@
 
 mod letters;
 mod stop_words;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_step;
 pub mod errors;
 pub mod query;
 pub mod score;
 pub mod spec;
 
 use std::borrow::Cow;
+use text_step::Folded;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -27,7 +30,7 @@ pub const ANALYZER_VERSION: i32 = 4;
 pub const KNOWN_ANALYZERS: [(i32, Option<[u8; 3]>); 2] = [(4, None), (4, Some([18, 0, 0]))];
 
 /// The maximum UTF-8 byte length of one token for this analyzer version.
-pub const MAX_TOKEN_BYTES: usize = 65_530;
+pub const MAX_TOKEN_BYTES: usize = text_step::TOKEN_BYTES;
 
 /// A language with a Snowball stemmer and a stop word list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -70,7 +73,7 @@ impl Language {
     }
 
     fn strip_elision(self, word: &str) -> &str {
-        let Some((elision, rest)) = word.split_once(['\'', '\u{2019}']) else { return word; };
+        let Some((elision, rest)) = word.split_once(|character: char| text_step::is_apostrophe(u32::from(character))) else { return word; };
         if self.elisions().binary_search(&elision).is_ok() { rest } else { word }
     }
 }
@@ -142,7 +145,8 @@ impl Analyzer {
                     folded.clear();
                     fold(word, &mut folded);
                     let word = language.strip_elision(&folded);
-                    if word.is_empty() || (stop_words && language.stop_words().binary_search(&word).is_ok()) { continue; }
+                    let listed = stop_words && language.stop_words().binary_search(&word).is_ok();
+                    if text_step::gives_none(word.is_empty(), stop_words, listed) { continue; }
                     let stemmed: Cow<'_, str> = stemmer.stem(word);
                     bounded_token(&stemmed, &mut output);
                 }
@@ -184,10 +188,10 @@ impl std::fmt::Display for Analyzer {
 fn fold(word: &str, folded: &mut String) {
     for character in word.nfkc() {
         for lower in letters::lowercase(character) {
-            match lower {
-                'ß' => folded.push_str("ss"),
-                'ς' => folded.push('σ'),
-                lower => folded.push(lower),
+            match text_step::folded(u32::from(lower)) {
+                Folded::DoubleS => folded.push_str("ss"),
+                Folded::Sigma => folded.push('σ'),
+                Folded::Same => folded.push(lower),
             }
         }
     }
@@ -197,12 +201,10 @@ fn fold(word: &str, folded: &mut String) {
 fn bounded_token(token: &str, output: &mut impl TokenOutput) {
     let mut length = 0;
     for character in token.chars() {
-        if length + character.len_utf8() > MAX_TOKEN_BYTES {
-            output.end_token();
-            length = 0;
-        }
+        let (ends, longer) = text_step::placed(length, character.len_utf8());
+        if ends { output.end_token(); }
         output.push(character);
-        length += character.len_utf8();
+        length = longer;
     }
     output.end_token();
 }
@@ -212,32 +214,35 @@ fn simple_tokens(text: &str, mut output: impl TokenOutput) {
     let mut lowered = String::new();
     for word in words {
         if word.is_ascii() {
-            let mut rest = word;
-            while !rest.is_empty() {
-                // Every offset in an ASCII word is a character boundary, so only a shorter rest has no split.
-                let (token, after) = rest.split_at_checked(MAX_TOKEN_BYTES).unwrap_or((rest, ""));
-                lowered.clear();
-                lowered.push_str(token);
-                lowered.make_ascii_lowercase();
-                output.push_str(&lowered);
-                output.end_token();
-                rest = after;
-            }
+            ascii_tokens(word, &mut lowered, &mut output);
             continue;
         }
 
         // Lowercasing capital sigma depends on the surrounding characters in the original word.
         let mut length = 0;
         let append = |character: char| {
-            if length + character.len_utf8() > MAX_TOKEN_BYTES {
-                output.end_token();
-                length = 0;
-            }
+            let (ends, longer) = text_step::placed(length, character.len_utf8());
+            if ends { output.end_token(); }
             output.push(character);
-            length += character.len_utf8();
+            length = longer;
         };
         letters::lowercase_word(word, append);
         output.end_token();
+    }
+}
+
+/// Cuts an ASCII word into its lowercase tokens. `lowered` is a buffer that the words of one text share.
+fn ascii_tokens(word: &str, lowered: &mut String, output: &mut impl TokenOutput) {
+    let mut rest = word;
+    while text_step::has_rest(rest.len()) {
+        // Every offset in an ASCII word is a character boundary, so there is always a split.
+        let (token, after) = rest.split_at_checked(text_step::ascii_token(rest.len())).unwrap_or((rest, ""));
+        lowered.clear();
+        lowered.push_str(token);
+        lowered.make_ascii_lowercase();
+        output.push_str(lowered);
+        output.end_token();
+        rest = after;
     }
 }
 
@@ -273,13 +278,13 @@ impl TokenCount {
 
     pub fn len(self) -> usize { self.len }
 
-    pub fn is_empty(self) -> bool { self.len == 0 }
+    pub fn is_empty(self) -> bool { text_step::none_counted(self.len) }
 }
 
 impl TokenOutput for &mut TokenCount {
     fn push_str(&mut self, _text: &str) {}
 
-    fn end_token(&mut self) { self.len += 1; }
+    fn end_token(&mut self) { self.len = text_step::counted(self.len); }
 }
 
 struct CountedTokens<'a, F> {
@@ -291,7 +296,7 @@ impl<F: FnMut(&str)> TokenOutput for CountedTokens<'_, F> {
     fn push_str(&mut self, text: &str) { self.visitor.push_str(text); }
 
     fn end_token(&mut self) {
-        self.count.len += 1;
+        self.count.len = text_step::counted(self.count.len);
         self.visitor.end_token();
     }
 }

@@ -32,6 +32,10 @@
 //! DEALINGS IN THE SOFTWARE.
 use std::f64::consts::PI;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod geodesy_step;
+use geodesy_step::{Bracket, Slope, StartRoute};
+
 /// WGS84 semi-major axis a, in metres.
 pub const SEMI_MAJOR_AXIS_METRES: f64 = 6_378_137.0;
 /// WGS84 flattening f.
@@ -117,36 +121,104 @@ pub struct Inverse {
     pub a12: f64,
 }
 
+/// Two points moved to the canonical position 0 <= lon12 <= 180, -90 <= lat1 <= -0 and lat1 <= lat2 <= -lat1, with their
+/// reduced latitudes and the signs that undo the move.
+struct Canonical {
+    swapp: f64,
+    lonsign: f64,
+    latsign: f64,
+    lat1: f64,
+    lon12: f64,
+    /// The supplementary longitude difference.
+    lon12s: f64,
+    lam12: f64,
+    slam12: f64,
+    clam12: f64,
+    sbet1: f64,
+    cbet1: f64,
+    dn1: f64,
+    sbet2: f64,
+    cbet2: f64,
+    dn2: f64,
+}
+
+/// A geodesic between two canonical points.
+struct Line {
+    s12x: f64,
+    m12x: f64,
+    scale12: f64,
+    scale21: f64,
+    a12: f64,
+    salp1: f64,
+    calp1: f64,
+    salp2: f64,
+    calp2: f64,
+}
+
 /// Shortest geodesic between two points given in degrees. Latitudes beyond
 /// ±90° and non-finite inputs yield NaN outputs.
 pub fn inverse(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> Inverse {
+    let c = canonical(lat1, lon1, lat2, lon2);
+    let meridian = if geodesy_step::meridional(c.lat1 == -90.0, c.slam12 == 0.0) {
+        meridian_line(&c)
+    } else {
+        None
+    };
+    let equator = geodesy_step::equatorial(meridian.is_some(), c.sbet1 == 0.0, c.lon12s >= F * 180.0);
+    let line = match meridian {
+        Some(line) => line,
+        None if equator => equatorial_line(&c),
+        None => oblique_line(&c),
+    };
+    restored(&c, line)
+}
+
+fn canonical(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> Canonical {
     // Longitude difference in [-180, 180], carried with its rounding error.
     let (mut lon12, mut lon12s) = ang_diff(lon1, lon2);
-    let mut lonsign = if lon12.is_sign_negative() { -1.0 } else { 1.0 };
+    let lonsign = if lon12.is_sign_negative() { -1.0 } else { 1.0 };
     lon12 *= lonsign;
     lon12s *= lonsign;
     let lam12 = lon12 * DEGREE;
     let (slam12, clam12) = sincosde(lon12, lon12s);
-    // Supplementary longitude difference.
-    let lon12s = (180.0 - lon12) - lon12s;
+    let (lat1, lat2, swapp, latsign) = canonical_latitudes(lat1, lat2);
+    let (sbet1, cbet1, sbet2, cbet2) = reduced_latitudes(lat1, lat2);
+    Canonical {
+        swapp,
+        lonsign: lonsign * swapp,
+        latsign,
+        lat1,
+        lon12,
+        lon12s: (180.0 - lon12) - lon12s,
+        lam12,
+        slam12,
+        clam12,
+        sbet1,
+        cbet1,
+        dn1: (1.0 + EP2 * sq(sbet1)).sqrt(),
+        sbet2,
+        cbet2,
+        dn2: (1.0 + EP2 * sq(sbet2)).sqrt(),
+    }
+}
 
+/// The two latitudes in canonical order and sign, then the signs of the swap and of the hemisphere.
+fn canonical_latitudes(lat1: f64, lat2: f64) -> (f64, f64, f64, f64) {
     let mut lat1 = ang_round(lat_fix(lat1));
     let mut lat2 = ang_round(lat_fix(lat2));
     // Point 1 has the larger absolute latitude; a NaN latitude becomes lat1.
-    let swapp = if lat1.abs() < lat2.abs() || lat2.is_nan() {
+    let swapp = if geodesy_step::swap_points(lat1.abs() < lat2.abs(), lat2.is_nan()) {
+        std::mem::swap(&mut lat1, &mut lat2);
         -1.0
     } else {
         1.0
     };
-    if swapp < 0.0 {
-        lonsign *= -1.0;
-        std::mem::swap(&mut lat1, &mut lat2);
-    }
     let latsign = if lat1.is_sign_negative() { 1.0 } else { -1.0 };
-    lat1 *= latsign;
-    lat2 *= latsign;
-    // Now 0 <= lon12 <= 180, -90 <= lat1 <= -0 and lat1 <= lat2 <= -lat1.
+    (lat1 * latsign, lat2 * latsign, swapp, latsign)
+}
 
+/// Sine and cosine of the reduced latitudes of both points.
+fn reduced_latitudes(lat1: f64, lat2: f64) -> (f64, f64, f64, f64) {
     let (sbet1, cbet1) = sincosd(lat1);
     let (sbet1, cbet1) = norm2(F1 * sbet1, cbet1);
     let cbet1 = cbet1.max(TINY);
@@ -161,169 +233,202 @@ pub fn inverse(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> Inverse {
     } else if sbet2.abs() == -sbet1 {
         cbet2 = cbet1;
     }
-    let dn1 = (1.0 + EP2 * sq(sbet1)).sqrt();
-    let dn2 = (1.0 + EP2 * sq(sbet2)).sqrt();
+    (sbet1, cbet1, sbet2, cbet2)
+}
 
-    let mut a12 = 0.0;
-    let (mut salp1, mut calp1, mut salp2, mut calp2) = (0.0, 0.0, 0.0, 0.0);
-    let (mut s12x, mut m12x) = (0.0, 0.0);
-    let (mut scale12, mut scale21) = (0.0, 0.0);
+/// The line along the meridian, unless the points are too close to antipodal for it to be shortest.
+fn meridian_line(c: &Canonical) -> Option<Line> {
+    // Head to the target longitude and arrive heading north.
+    let (calp1, salp1) = (c.clam12, c.slam12);
+    let (calp2, salp2) = (1.0, 0.0);
+    let (ssig1, csig1) = (c.sbet1, calp1 * c.cbet1);
+    let (ssig2, csig2) = (c.sbet2, calp2 * c.cbet2);
+    let mut sig12 = libm::atan2(
+        (csig1 * ssig2 - ssig1 * csig2).max(0.0) + 0.0,
+        csig1 * csig2 + ssig1 * ssig2,
+    );
+    let l = lengths(
+        N, sig12, ssig1, csig1, c.dn1, ssig2, csig2, c.dn2, c.cbet1, c.cbet2, true,
+    );
+    let (mut s12x, mut m12x) = (l.s12b, l.m12b);
+    // Zero-length geodesics may yield m12 < 0. A NaN length counts as reversed.
+    let forward = m12x >= 0.0;
+    if !geodesy_step::meridian_shortest(sig12 < TOL2, !forward) {
+        return None;
+    }
+    if geodesy_step::coincident(sig12 < 3.0 * TINY, sig12 < TOL0, s12x < 0.0, m12x < 0.0) {
+        (sig12, m12x, s12x) = (0.0, 0.0, 0.0);
+    }
+    Some(Line {
+        s12x: s12x * B,
+        m12x: m12x * B,
+        scale12: l.scale12,
+        scale21: l.scale21,
+        a12: sig12 / DEGREE,
+        salp1,
+        calp1,
+        salp2,
+        calp2,
+    })
+}
 
-    let mut meridian = lat1 == -90.0 || slam12 == 0.0;
-    if meridian {
-        // Head to the target longitude and arrive heading north.
-        calp1 = clam12;
-        salp1 = slam12;
-        calp2 = 1.0;
-        salp2 = 0.0;
-        let (ssig1, csig1) = (sbet1, calp1 * cbet1);
-        let (ssig2, csig2) = (sbet2, calp2 * cbet2);
-        let mut sig12 = libm::atan2(
-            (csig1 * ssig2 - ssig1 * csig2).max(0.0) + 0.0,
-            csig1 * csig2 + ssig1 * ssig2,
-        );
-        let l = lengths(
-            N, sig12, ssig1, csig1, dn1, ssig2, csig2, dn2, cbet1, cbet2, true,
-        );
-        s12x = l.s12b;
-        m12x = l.m12b;
-        scale12 = l.scale12;
-        scale21 = l.scale21;
-        // Zero-length geodesics may yield m12 < 0.
-        if sig12 < TOL2 || m12x >= 0.0 {
-            if sig12 < 3.0 * TINY || (sig12 < TOL0 && (s12x < 0.0 || m12x < 0.0)) {
-                sig12 = 0.0;
-                m12x = 0.0;
-                s12x = 0.0;
+fn equatorial_line(c: &Canonical) -> Line {
+    let sig12 = c.lam12 / F1;
+    let scale = libm::cos(sig12);
+    Line {
+        s12x: A * c.lam12,
+        m12x: B * libm::sin(sig12),
+        scale12: scale,
+        scale21: scale,
+        a12: c.lon12 / F1,
+        salp1: 1.0,
+        calp1: 0.0,
+        salp2: 1.0,
+        calp2: 0.0,
+    }
+}
+
+fn oblique_line(c: &Canonical) -> Line {
+    let start = inverse_start(c.sbet1, c.cbet1, c.sbet2, c.cbet2, c.lam12, c.slam12, c.clam12);
+    if start.sig12 >= 0.0 {
+        short_line(&start)
+    } else {
+        newton_line(c, start.salp1, start.calp1)
+    }
+}
+
+/// A really short line, solved on the auxiliary sphere.
+fn short_line(start: &Start) -> Line {
+    let dnm = start.dnm;
+    let scale = libm::cos(start.sig12 / dnm);
+    Line {
+        s12x: start.sig12 * B * dnm,
+        m12x: sq(dnm) * B * libm::sin(start.sig12 / dnm),
+        scale12: scale,
+        scale21: scale,
+        a12: start.sig12 / DEGREE,
+        salp1: start.salp1,
+        calp1: start.calp1,
+        salp2: start.salp2,
+        calp2: start.calp2,
+    }
+}
+
+/// Newton's method on lambda12(alp1) - lam12, restarting from the bisection
+/// of a bracketing range whenever a step leaves it.
+struct Search {
+    salp1: f64,
+    calp1: f64,
+    salp1a: f64,
+    calp1a: f64,
+    salp1b: f64,
+    calp1b: f64,
+    tripn: bool,
+    tripb: bool,
+}
+
+impl Search {
+    fn new(salp1: f64, calp1: f64) -> Self {
+        Self { salp1, calp1, salp1a: TINY, calp1a: 1.0, salp1b: TINY, calp1b: -1.0, tripn: false, tripb: false }
+    }
+
+    fn ends(&self, v: f64, numit: u32) -> bool {
+        let threshold = (if self.tripn { 8.0 } else { 1.0 }) * TOL0;
+        // NaN escapes like GeographicLib's reversed test.
+        geodesy_step::search_ends(self.tripb, v.abs() < threshold, v.is_nan(), numit, MAXIT2)
+    }
+
+    fn narrow(&mut self, v: f64, numit: u32) {
+        let slope = self.calp1 / self.salp1;
+        let (below_upper, above_lower) = (slope > self.calp1b / self.salp1b, slope < self.calp1a / self.salp1a);
+        match geodesy_step::bracket(v > 0.0, v < 0.0, numit > MAXIT1, below_upper, above_lower) {
+            Bracket::Upper => (self.salp1b, self.calp1b) = (self.salp1, self.calp1),
+            Bracket::Lower => (self.salp1a, self.calp1a) = (self.salp1, self.calp1),
+            Bracket::Keep => {}
+        }
+    }
+
+    /// One Newton step, or false if it leaves the range of azimuths.
+    fn step(&mut self, v: f64, dlam12: f64) -> bool {
+        let dalp1 = -v / dlam12;
+        if dalp1.abs() < PI {
+            let (sdalp1, cdalp1) = (libm::sin(dalp1), libm::cos(dalp1));
+            let nsalp1 = self.salp1 * cdalp1 + self.calp1 * sdalp1;
+            if nsalp1 > 0.0 {
+                (self.salp1, self.calp1) = norm2(nsalp1, self.calp1 * cdalp1 - self.salp1 * sdalp1);
+                // Slope can vanish, so converge on epsilon instead.
+                self.tripn = v.abs() <= 16.0 * TOL0;
+                return true;
             }
-            m12x *= B;
-            s12x *= B;
-            a12 = sig12 / DEGREE;
-        } else {
-            // m12 < 0: too close to antipodal for the meridian to be shortest.
-            meridian = false;
         }
+        false
     }
 
-    if !meridian && sbet1 == 0.0 && lon12s >= F * 180.0 {
-        // Equatorial geodesic.
-        calp1 = 0.0;
-        calp2 = 0.0;
-        salp1 = 1.0;
-        salp2 = 1.0;
-        s12x = A * lam12;
-        let sig12 = lam12 / F1;
-        m12x = B * libm::sin(sig12);
-        scale12 = libm::cos(sig12);
-        scale21 = scale12;
-        a12 = lon12 / F1;
-    } else if !meridian {
-        let start = inverse_start(sbet1, cbet1, sbet2, cbet2, lam12, slam12, clam12);
-        salp1 = start.salp1;
-        calp1 = start.calp1;
-        if start.sig12 >= 0.0 {
-            // Really short line solved on the auxiliary sphere.
-            salp2 = start.salp2;
-            calp2 = start.calp2;
-            let dnm = start.dnm;
-            s12x = start.sig12 * B * dnm;
-            m12x = sq(dnm) * B * libm::sin(start.sig12 / dnm);
-            scale12 = libm::cos(start.sig12 / dnm);
-            scale21 = scale12;
-            a12 = start.sig12 / DEGREE;
-        } else {
-            // Newton's method on lambda12(alp1) - lam12, restarting from the
-            // bisection of a bracketing range whenever a step leaves it.
-            let mut numit = 0;
-            let (mut salp1a, mut calp1a, mut salp1b, mut calp1b) = (TINY, 1.0, TINY, -1.0);
-            let mut tripn = false;
-            let mut tripb = false;
-            let lam = loop {
-                let lam = lambda12(
-                    sbet1,
-                    cbet1,
-                    dn1,
-                    sbet2,
-                    cbet2,
-                    dn2,
-                    salp1,
-                    calp1,
-                    slam12,
-                    clam12,
-                    numit < MAXIT1,
-                );
-                let v = lam.lam12;
-                let threshold = (if tripn { 8.0 } else { 1.0 }) * TOL0;
-                // NaN escapes like GeographicLib's reversed test.
-                if tripb || v.abs() < threshold || v.is_nan() || numit == MAXIT2 {
-                    break lam;
-                }
-                if v > 0.0 && (numit > MAXIT1 || calp1 / salp1 > calp1b / salp1b) {
-                    salp1b = salp1;
-                    calp1b = calp1;
-                } else if v < 0.0 && (numit > MAXIT1 || calp1 / salp1 < calp1a / salp1a) {
-                    salp1a = salp1;
-                    calp1a = calp1;
-                }
-                let mut stepped = false;
-                if numit < MAXIT1 && lam.dlam12 > 0.0 {
-                    let dalp1 = -v / lam.dlam12;
-                    if dalp1.abs() < PI {
-                        let (sdalp1, cdalp1) = (libm::sin(dalp1), libm::cos(dalp1));
-                        let nsalp1 = salp1 * cdalp1 + calp1 * sdalp1;
-                        if nsalp1 > 0.0 {
-                            (salp1, calp1) = norm2(nsalp1, calp1 * cdalp1 - salp1 * sdalp1);
-                            // Slope can vanish, so converge on epsilon instead.
-                            tripn = v.abs() <= 16.0 * TOL0;
-                            stepped = true;
-                        }
-                    }
-                }
-                if !stepped {
-                    (salp1, calp1) = norm2((salp1a + salp1b) / 2.0, (calp1a + calp1b) / 2.0);
-                    tripn = false;
-                    tripb = (salp1a - salp1).abs() + (calp1a - calp1) < TOLB
-                        || (salp1 - salp1b).abs() + (calp1 - calp1b) < TOLB;
-                }
-                numit += 1;
-            };
-            salp2 = lam.salp2;
-            calp2 = lam.calp2;
-            let l = lengths(
-                lam.eps, lam.sig12, lam.ssig1, lam.csig1, dn1, lam.ssig2, lam.csig2, dn2, cbet1,
-                cbet2, true,
-            );
-            m12x = l.m12b * B;
-            s12x = l.s12b * B;
-            scale12 = l.scale12;
-            scale21 = l.scale21;
-            a12 = lam.sig12 / DEGREE;
-        }
+    fn bisect(&mut self) {
+        (self.salp1, self.calp1) = norm2((self.salp1a + self.salp1b) / 2.0, (self.calp1a + self.calp1b) / 2.0);
+        self.tripn = false;
+        self.tripb = (self.salp1a - self.salp1).abs() + (self.calp1a - self.calp1) < TOLB
+            || (self.salp1 - self.salp1b).abs() + (self.calp1 - self.calp1b) < TOLB;
     }
+}
 
+fn newton_line(c: &Canonical, salp1: f64, calp1: f64) -> Line {
+    let mut numit = 0;
+    let mut search = Search::new(salp1, calp1);
+    let lam = loop {
+        let lam = lambda12(
+            c.sbet1, c.cbet1, c.dn1, c.sbet2, c.cbet2, c.dn2, search.salp1, search.calp1, c.slam12, c.clam12,
+            numit < MAXIT1,
+        );
+        let v = lam.lam12;
+        if search.ends(v, numit) {
+            break lam;
+        }
+        search.narrow(v, numit);
+        if !(geodesy_step::newton_allowed(numit, MAXIT1, lam.dlam12 > 0.0) && search.step(v, lam.dlam12)) {
+            search.bisect();
+        }
+        numit += 1;
+    };
+    let l = lengths(
+        lam.eps, lam.sig12, lam.ssig1, lam.csig1, c.dn1, lam.ssig2, lam.csig2, c.dn2, c.cbet1, c.cbet2, true,
+    );
+    Line {
+        s12x: l.s12b * B,
+        m12x: l.m12b * B,
+        scale12: l.scale12,
+        scale21: l.scale21,
+        a12: lam.sig12 / DEGREE,
+        salp1: search.salp1,
+        calp1: search.calp1,
+        salp2: lam.salp2,
+        calp2: lam.calp2,
+    }
+}
+
+/// The line between the points as they were given.
+fn restored(c: &Canonical, mut line: Line) -> Inverse {
     // Adding zero turns -0 into +0.
-    let s12 = s12x + 0.0;
-    let m12 = m12x + 0.0;
-
-    // Undo the canonical transformation.
-    if swapp < 0.0 {
-        std::mem::swap(&mut salp1, &mut salp2);
-        std::mem::swap(&mut calp1, &mut calp2);
-        std::mem::swap(&mut scale12, &mut scale21);
+    let s12 = line.s12x + 0.0;
+    let m12 = line.m12x + 0.0;
+    if c.swapp < 0.0 {
+        std::mem::swap(&mut line.salp1, &mut line.salp2);
+        std::mem::swap(&mut line.calp1, &mut line.calp2);
+        std::mem::swap(&mut line.scale12, &mut line.scale21);
     }
-    salp1 *= swapp * lonsign;
-    calp1 *= swapp * latsign;
-    salp2 *= swapp * lonsign;
-    calp2 *= swapp * latsign;
+    line.salp1 *= c.swapp * c.lonsign;
+    line.calp1 *= c.swapp * c.latsign;
+    line.salp2 *= c.swapp * c.lonsign;
+    line.calp2 *= c.swapp * c.latsign;
 
     Inverse {
         s12,
-        azi1: atan2d(salp1, calp1),
-        azi2: atan2d(salp2, calp2),
+        azi1: atan2d(line.salp1, line.calp1),
+        azi2: atan2d(line.salp2, line.calp2),
         m12,
-        geodesic_scale12: scale12,
-        geodesic_scale21: scale21,
-        a12,
+        geodesic_scale12: line.scale12,
+        geodesic_scale21: line.scale21,
+        a12: line.a12,
     }
 }
 
@@ -487,29 +592,21 @@ fn sincosde(x: f64, t: f64) -> (f64, f64) {
 fn quadrant_sincos(r: f64, q: i32, x: f64) -> (f64, f64) {
     let r = r * DEGREE;
     let (s, c) = (libm::sin(r), libm::cos(r));
-    let (sinx, cosx) = match q & 3 {
-        0 => (s, c),
-        1 => (c, -s),
-        2 => (-s, -c),
-        _ => (-c, s),
-    };
+    let (trade, minus_sin, minus_cos) = geodesy_step::quadrant_turn((q & 3) as u8);
+    let (sinx, cosx) = if trade { (c, s) } else { (s, c) };
+    let sinx = if minus_sin { -sinx } else { sinx };
+    let cosx = if minus_cos { -cosx } else { cosx };
     let sinx = if sinx == 0.0 { sinx.copysign(x) } else { sinx };
     (sinx, cosx + 0.0)
 }
 
 /// atan2 in degrees, evaluated in [-45, 45] before mapping to the quadrant.
 fn atan2d(y: f64, x: f64) -> f64 {
-    let (mut y, mut x, mut q) = (y, x, 0);
-    if y.abs() > x.abs() {
-        std::mem::swap(&mut x, &mut y);
-        q = 2;
-    }
-    if x.is_sign_negative() {
-        x = -x;
-        q += 1;
-    }
-    let ang = libm::atan2(y, x) / DEGREE;
-    match q {
+    let steep = y.abs() > x.abs();
+    let (y, x) = if steep { (x, y) } else { (y, x) };
+    // The sign bit is what makes the quadrant, so a negative x becomes its magnitude.
+    let ang = libm::atan2(y, x.abs()) / DEGREE;
+    match geodesy_step::arc_quadrant(steep, x.is_sign_negative()) {
         1 => 180.0_f64.copysign(y) - ang,
         2 => 90.0 - ang,
         3 => -90.0 + ang,
@@ -522,7 +619,7 @@ fn sin_series(sinx: f64, cosx: f64, c: &[f64], n: usize) -> f64 {
     let mut k = n + 1;
     let ar = 2.0 * (cosx - sinx) * (cosx + sinx);
     let mut y0 = 0.0;
-    if n & 1 == 1 {
+    if geodesy_step::odd_series(n) {
         k -= 1;
         y0 = c[k];
     }
@@ -644,85 +741,102 @@ fn inverse_start(
     slam12: f64,
     clam12: f64,
 ) -> Start {
-    let mut sig12 = -1.0;
-    let (mut salp2, mut calp2, mut dnm) = (0.0, 0.0, 0.0);
     // bet12 = bet2 - bet1 in [0, pi); bet12a = bet2 + bet1 in (-pi, 0].
     let sbet12 = sbet2 * cbet1 - cbet2 * sbet1;
     let cbet12 = cbet2 * cbet1 + sbet2 * sbet1;
     let sbet12a = sbet2 * cbet1 + cbet2 * sbet1;
     let shortline = cbet12 >= 0.0 && sbet12 < 0.5 && cbet2 * lam12 < 0.5;
-    let (mut somg12, mut comg12) = if shortline {
-        // sin((bet1 + bet2)/2)^2.
-        let mut sbetm2 = sq(sbet1 + sbet2);
-        sbetm2 /= sbetm2 + sq(cbet1 + cbet2);
-        dnm = (1.0 + EP2 * sbetm2).sqrt();
-        let omg12 = lam12 / (F1 * dnm);
-        (libm::sin(omg12), libm::cos(omg12))
+    let (somg12, comg12, dnm) = if shortline {
+        short_longitude(sbet1, cbet1, sbet2, cbet2, lam12)
     } else {
-        (slam12, clam12)
+        (slam12, clam12, 0.0)
     };
+    let (salp1, calp1) = sphere_azimuth(sbet1, cbet2, sbet12, sbet12a, somg12, comg12);
+    let ssig12 = libm::hypot(salp1, calp1);
+    let csig12 = sbet1 * sbet2 + cbet1 * cbet2 * comg12;
+    let mut start = Start { sig12: -1.0, salp1, calp1, salp2: 0.0, calp2: 0.0, dnm };
 
-    let mut salp1 = cbet2 * somg12;
-    let mut calp1 = if comg12 >= 0.0 {
+    let broad = ssig12 >= 6.0 * N.abs() * PI * sq(cbet1);
+    match geodesy_step::start_route(shortline, ssig12 < etol2(), csig12 >= 0.0, broad) {
+        StartRoute::Solved => {
+            (start.salp2, start.calp2) = short_arrival(cbet1, sbet2, sbet12, somg12, comg12);
+            start.sig12 = libm::atan2(ssig12, csig12);
+        }
+        // The zeroth-order spherical approximation suffices.
+        StartRoute::Sphere => {}
+        StartRoute::Antipodal => {
+            (start.salp1, start.calp1) = antipodal_azimuth(sbet1, cbet1, cbet2, sbet12a, slam12, clam12);
+        }
+    }
+    (start.salp1, start.calp1) = usable_azimuth(start.salp1, start.calp1);
+    start
+}
+
+/// Sine and cosine of the longitude difference on the auxiliary sphere of a
+/// short line, and the scale of that sphere.
+fn short_longitude(sbet1: f64, cbet1: f64, sbet2: f64, cbet2: f64, lam12: f64) -> (f64, f64, f64) {
+    // sin((bet1 + bet2)/2)^2.
+    let mut sbetm2 = sq(sbet1 + sbet2);
+    sbetm2 /= sbetm2 + sq(cbet1 + cbet2);
+    let dnm = (1.0 + EP2 * sbetm2).sqrt();
+    let omg12 = lam12 / (F1 * dnm);
+    (libm::sin(omg12), libm::cos(omg12), dnm)
+}
+
+/// The first azimuth on the sphere, not normalised.
+fn sphere_azimuth(sbet1: f64, cbet2: f64, sbet12: f64, sbet12a: f64, somg12: f64, comg12: f64) -> (f64, f64) {
+    let calp1 = if comg12 >= 0.0 {
         sbet12 + cbet2 * sbet1 * sq(somg12) / (1.0 + comg12)
     } else {
         sbet12a - cbet2 * sbet1 * sq(somg12) / (1.0 - comg12)
     };
-    let ssig12 = libm::hypot(salp1, calp1);
-    let csig12 = sbet1 * sbet2 + cbet1 * cbet2 * comg12;
+    (cbet2 * somg12, calp1)
+}
 
-    if shortline && ssig12 < etol2() {
-        salp2 = cbet1 * somg12;
-        calp2 = sbet12
-            - cbet1
-                * sbet2
-                * if comg12 >= 0.0 {
-                    sq(somg12) / (1.0 + comg12)
-                } else {
-                    1.0 - comg12
-                };
-        (salp2, calp2) = norm2(salp2, calp2);
-        sig12 = libm::atan2(ssig12, csig12);
-    } else if csig12 >= 0.0 || ssig12 >= 6.0 * N.abs() * PI * sq(cbet1) {
-        // The zeroth-order spherical approximation suffices.
+/// The second azimuth of a really short line.
+fn short_arrival(cbet1: f64, sbet2: f64, sbet12: f64, somg12: f64, comg12: f64) -> (f64, f64) {
+    let calp2 = sbet12
+        - cbet1
+            * sbet2
+            * if comg12 >= 0.0 {
+                sq(somg12) / (1.0 + comg12)
+            } else {
+                1.0 - comg12
+            };
+    norm2(cbet1 * somg12, calp2)
+}
+
+/// The first azimuth between nearly antipodal points, not normalised.
+fn antipodal_azimuth(sbet1: f64, cbet1: f64, cbet2: f64, sbet12a: f64, slam12: f64, clam12: f64) -> (f64, f64) {
+    // Scale to coordinates with the antipode at the origin and the
+    // singular point at y = 0, x = -1.
+    let lam12x = libm::atan2(-slam12, -clam12);
+    let k2 = sq(sbet1) * EP2;
+    let eps = k2 / (2.0 * (1.0 + (1.0 + k2).sqrt()) + k2);
+    let lamscale = F * cbet1 * a3f(eps) * PI;
+    let betscale = lamscale * cbet1;
+    let x = lam12x / lamscale;
+    let y = sbet12a / betscale;
+    if y > -TOL1 && x > -1.0 - XTHRESH {
+        // Strip near the cut.
+        let salp1 = (-x).min(1.0);
+        (salp1, -(1.0 - sq(salp1)).sqrt())
     } else {
-        // Scale to coordinates with the antipode at the origin and the
-        // singular point at y = 0, x = -1.
-        let lam12x = libm::atan2(-slam12, -clam12);
-        let k2 = sq(sbet1) * EP2;
-        let eps = k2 / (2.0 * (1.0 + (1.0 + k2).sqrt()) + k2);
-        let lamscale = F * cbet1 * a3f(eps) * PI;
-        let betscale = lamscale * cbet1;
-        let x = lam12x / lamscale;
-        let y = sbet12a / betscale;
-        if y > -TOL1 && x > -1.0 - XTHRESH {
-            // Strip near the cut.
-            salp1 = (-x).min(1.0);
-            calp1 = -(1.0 - sq(salp1)).sqrt();
-        } else {
-            // Estimate omg12 from the astroid, then alp1 from the sphere.
-            let k = astroid(x, y);
-            let omg12a = lamscale * (-x * k / (1.0 + k));
-            somg12 = libm::sin(omg12a);
-            comg12 = -libm::cos(omg12a);
-            salp1 = cbet2 * somg12;
-            calp1 = sbet12a - cbet2 * sbet1 * sq(somg12) / (1.0 - comg12);
-        }
+        // Estimate omg12 from the astroid, then alp1 from the sphere.
+        let k = astroid(x, y);
+        let omg12a = lamscale * (-x * k / (1.0 + k));
+        let somg12 = libm::sin(omg12a);
+        let comg12 = -libm::cos(omg12a);
+        (cbet2 * somg12, sbet12a - cbet2 * sbet1 * sq(somg12) / (1.0 - comg12))
     }
-    // Sanity check on the starting guess that lets NaN through.
+}
+
+/// Sanity check on the starting guess that lets NaN through.
+fn usable_azimuth(salp1: f64, calp1: f64) -> (f64, f64) {
     if salp1 > 0.0 || salp1.is_nan() {
-        (salp1, calp1) = norm2(salp1, calp1);
+        norm2(salp1, calp1)
     } else {
-        salp1 = 1.0;
-        calp1 = 0.0;
-    }
-    Start {
-        sig12,
-        salp1,
-        calp1,
-        salp2,
-        calp2,
-        dnm,
+        (1.0, 0.0)
     }
 }
 
@@ -744,6 +858,25 @@ struct Lambda {
     dlam12: f64,
 }
 
+/// The azimuth at which a line reaches the second latitude.
+fn arrival_azimuth(sbet1: f64, cbet1: f64, sbet2: f64, cbet2: f64, salp1: f64, calp1: f64) -> (f64, f64) {
+    // Enforce symmetries when |bet2| = -bet1.
+    let salp2 = if cbet2 != cbet1 { salp1 * cbet1 / cbet2 } else { salp1 };
+    let calp2 = if cbet2 != cbet1 || sbet2.abs() != -sbet1 {
+        (sq(calp1 * cbet1)
+            + if cbet1 < -sbet1 {
+                (cbet2 - cbet1) * (cbet1 + cbet2)
+            } else {
+                (sbet1 - sbet2) * (sbet1 + sbet2)
+            })
+        .sqrt()
+            / cbet2
+    } else {
+        calp1.abs()
+    };
+    (salp2, calp2)
+}
+
 /// Longitude difference reached from azimuth alp1, minus the target, with
 /// its derivative when `diffp`.
 fn lambda12(
@@ -760,30 +893,13 @@ fn lambda12(
     diffp: bool,
 ) -> Lambda {
     // Break the degeneracy of the equatorial line, handled already.
-    let calp1 = if sbet1 == 0.0 && calp1 == 0.0 {
-        -TINY
-    } else {
-        calp1
-    };
+    let calp1 = if sbet1 == 0.0 && calp1 == 0.0 { -TINY } else { calp1 };
     let salp0 = salp1 * cbet1;
     let calp0 = libm::hypot(calp1, salp1 * sbet1);
     let (somg1, comg1) = (salp0 * sbet1, calp1 * cbet1);
     let (ssig1, csig1) = norm2(sbet1, comg1);
 
-    // Enforce symmetries when |bet2| = -bet1.
-    let salp2 = if cbet2 != cbet1 { salp0 / cbet2 } else { salp1 };
-    let calp2 = if cbet2 != cbet1 || sbet2.abs() != -sbet1 {
-        (sq(calp1 * cbet1)
-            + if cbet1 < -sbet1 {
-                (cbet2 - cbet1) * (cbet1 + cbet2)
-            } else {
-                (sbet1 - sbet2) * (sbet1 + sbet2)
-            })
-        .sqrt()
-            / cbet2
-    } else {
-        calp1.abs()
-    };
+    let (salp2, calp2) = arrival_azimuth(sbet1, cbet1, sbet2, cbet2, salp1, calp1);
     let (somg2, comg2) = (salp0 * sbet2, calp2 * cbet2);
     let (ssig2, csig2) = norm2(sbet2, comg2);
 
@@ -806,15 +922,15 @@ fn lambda12(
     let domg12 = -F * a3f(eps) * salp0 * (sig12 + b312);
     let lam12 = eta + domg12;
 
-    let dlam12 = if !diffp {
-        0.0
-    } else if calp2 == 0.0 {
-        -2.0 * F1 * dn1 / sbet1
-    } else {
-        let l = lengths(
-            eps, sig12, ssig1, csig1, dn1, ssig2, csig2, dn2, cbet1, cbet2, false,
-        );
-        l.m12b * (F1 / (calp2 * cbet2))
+    let dlam12 = match geodesy_step::slope(diffp, calp2 == 0.0) {
+        Slope::Skipped => 0.0,
+        Slope::Level => -2.0 * F1 * dn1 / sbet1,
+        Slope::Reduced => {
+            let l = lengths(
+                eps, sig12, ssig1, csig1, dn1, ssig2, csig2, dn2, cbet1, cbet2, false,
+            );
+            l.m12b * (F1 / (calp2 * cbet2))
+        }
     };
     Lambda {
         lam12,
@@ -892,9 +1008,9 @@ fn fourier_coefficients(eps: f64, coeff: &[f64], n: usize, c: &mut [f64; ORDER +
     let mut d = eps;
     let mut o = 0;
     for (l, cl) in c.iter_mut().enumerate().skip(1).take(n) {
-        let m = (n - l) / 2;
+        let m = geodesy_step::term_degree(n, l);
         *cl = d * polyval(m, coeff, o, eps2) / coeff[o + m + 1];
-        o += m + 2;
+        o = geodesy_step::after_term(o, m);
         d *= eps;
     }
 }

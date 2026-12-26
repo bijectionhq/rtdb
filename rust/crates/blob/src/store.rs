@@ -17,6 +17,9 @@ use crate::{
     },
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod store_step;
+
 /// Default page size for paged listings.
 pub const DEFAULT_LIST_PAGE_LIMIT: usize = 1000;
 
@@ -257,7 +260,7 @@ pub async fn list_all(
     page_limit: usize,
     ctx: &ReadContext,
 ) -> Result<Vec<BlobMeta>> {
-    let limit = if rtdb_effects::buggify!("blob::single_entry_pages") { 1 } else { page_limit.max(1) };
+    let limit = store_step::page_limit(rtdb_effects::buggify!("blob::single_entry_pages"), page_limit);
     let mut entries = Vec::new();
     let mut walk = crate::object::ListingWalk::begin();
     while let Some(after) = walk.asks() {

@@ -23,6 +23,8 @@ pub(crate) use writer_key::register_writer_key;
 mod incidents;
 mod meter;
 pub(crate) mod trace;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod registry_step;
 pub(crate) mod step;
 mod processor;
 mod observed;
@@ -64,7 +66,7 @@ struct Sample { timer: usize, elapsed: Duration, now_ms: i64 }
 struct Shard(Mutex<Vec<Sample>>);
 static NEXT_SHARD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 fn shard_index() -> usize {
-    thread_local! { static SHARD: usize = NEXT_SHARD.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % SAMPLE_SHARDS; }
+    thread_local! { static SHARD: usize = registry_step::shard_of(NEXT_SHARD.fetch_add(1, std::sync::atomic::Ordering::Relaxed), SAMPLE_SHARDS); }
     SHARD.with(|shard| *shard)
 }
 struct State { timers: Vec<histogram::Timer>, counters: Counters, pending: Vec<Sample> }
@@ -110,8 +112,8 @@ impl Registry {
     /// Step windows roll on the injected [`Monotonic`] timeline.
     /// Callbacks allocate no metric names or labels; source registrations retain their own charges until removed.
     pub(crate) fn new(node_id: &str, memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Result<Arc<Self>> {
-        let samples = (2 * SAMPLE_SHARDS * SHARD_SAMPLES * std::mem::size_of::<Sample>()).checked_add(SAMPLE_SHARDS * std::mem::size_of::<Shard>()).ok_or_else(overflow)?;
-        let reservation = memory.reserve(std::mem::size_of::<Self>().checked_add(ExecutionTimer::ALL.len() * histogram::Timer::RETAINED_BYTES).and_then(|bytes| bytes.checked_add(node_id.len())).and_then(|bytes| bytes.checked_add(samples)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
+        let samples = registry_step::sample_bytes(SAMPLE_SHARDS * SHARD_SAMPLES, std::mem::size_of::<Sample>(), SAMPLE_SHARDS, std::mem::size_of::<Shard>()).ok_or_else(overflow)?;
+        let reservation = memory.reserve(registry_step::registry_bytes(std::mem::size_of::<Self>(), ExecutionTimer::ALL.len(), histogram::Timer::RETAINED_BYTES, node_id.len(), samples).ok_or_else(overflow)?)?;
         let origin = monotonic.now();
         let now = 0i64;
         Ok(Arc::new(Self { node_id: node_id.to_owned(), memory, monotonic, origin,
@@ -121,7 +123,7 @@ impl Registry {
     }
     /// Elapsed milliseconds since this registry was created, measured on its [`Monotonic`] port.
     pub(crate) fn now_ms(&self) -> i64 {
-        self.monotonic.now().saturating_duration_since(self.origin).as_millis().min(i64::MAX as u128) as i64
+        registry_step::clock_ms(self.monotonic.now().saturating_duration_since(self.origin).as_millis())
     }
     pub(crate) fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.monotonic }
     pub(crate) fn origin(&self) -> Tick { self.origin }
@@ -137,7 +139,7 @@ impl Registry {
     pub(crate) fn register_provider(&self, provider: Arc<dyn CatalogMetrics>, scope: MetricScope) -> Result<MetricRegistration> {
         let reservation = self.memory.reserve(512)?;
         let mut providers = self.providers.lock();
-        let id = providers.next; providers.next = id.checked_add(1).ok_or_else(overflow)?;
+        let id = providers.next; providers.next = registry_step::next_registration(id).ok_or_else(overflow)?;
         providers.entries.insert(id, Provider { value: provider, scope, _reservation: reservation });
         Ok(MetricRegistration { providers: Arc::clone(&self.providers), id })
     }
@@ -161,7 +163,7 @@ impl ExecutionObserver for Registry {
         let shard = &self.shards[shard_index()];
         loop {
             let mut pending = shard.0.lock();
-            if pending.len() < SHARD_SAMPLES { pending.push(sample); return; }
+            if registry_step::has_room(pending.len(), SHARD_SAMPLES) { pending.push(sample); return; }
             drop(pending);
             self.state.lock().absorb(&self.shards);
         }
@@ -195,22 +197,33 @@ impl ExecutionObserver for Registry {
 impl Registry {
     fn provider_snapshot(&self) -> Result<(Vec<(Arc<dyn CatalogMetrics>, MetricScope)>, Arc<MemoryReservation>)> {
         let providers = self.providers.lock();
-        let reservation = self.memory.reserve(providers.entries.len().checked_mul(256).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
+        let reservation = self.memory.reserve(registry_step::snapshot_bytes(providers.entries.len()).ok_or_else(overflow)?)?;
         Ok((providers.entries.values().map(|provider| (Arc::clone(&provider.value), provider.scope)).collect(), reservation))
     }
     fn metric_rows(&self, provided: &[(CatalogRows<CatalogMetric>, MetricScope)], step: bool) -> Result<CatalogRows<CatalogMetric>> {
-        let provided_count = provided.iter().try_fold(0usize, |count, (rows, _)| count.checked_add(rows.rows().len()).ok_or_else(overflow))?;
-        let provided_bytes = provided.iter().flat_map(|(rows, _)| rows.rows()).try_fold(0usize, |bytes, row| bytes.checked_add(metric_bytes(row)?).ok_or_else(overflow))?;
+        let provided_size = provided_size(provided)?;
         let mut meters = self.meters.lock();
-        // Six execution counters, three connections, seven gauges, and one row per registered instrument.
-        let count = (ExecutionTimer::ALL.len() + 16).checked_add(meters.len()).and_then(|count| count.checked_add(provided_count)).ok_or_else(overflow)?;
-        let per_metric = self.node_id.len().checked_add(2048).ok_or_else(overflow)?;
-        let meter_bytes = meters.label_bytes()?;
-        let bound = count.checked_mul(per_metric).and_then(|bytes| bytes.checked_add(provided_bytes)).and_then(|bytes| bytes.checked_add(meter_bytes)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
-        let reservation = self.memory.reserve(bound)?;
+        let (count, reservation) = self.reserve_rows(provided_size, &meters)?;
         let allocated = self.memory.used_bytes();
         let peak = self.memory.peak_bytes();
         let mut rows = Vec::with_capacity(count);
+        let now = self.execution_rows(step, &mut rows);
+        meters.rows(now, step, &self.tags(), &mut rows);
+        drop(meters);
+        self.memory_rows(allocated, peak, &mut rows);
+        self.processor_rows(&mut rows);
+        self.provided_rows(provided, &mut rows);
+        retain_first_series(&mut rows);
+        Ok(CatalogRows::new(rows, reservation))
+    }
+    /// Reserves the rows of one snapshot before any is allocated, and answers how many there are at most.
+    fn reserve_rows(&self, (provided_count, provided_bytes): (usize, usize), meters: &meter::Meters) -> Result<(usize, Arc<MemoryReservation>)> {
+        let count = registry_step::row_count(ExecutionTimer::ALL.len(), meters.len(), provided_count).ok_or_else(overflow)?;
+        let bound = registry_step::rows_bytes(count, self.node_id.len(), provided_bytes, meters.label_bytes()?).ok_or_else(overflow)?;
+        Ok((count, self.memory.reserve(bound)?))
+    }
+    /// The timers and counters of the execution state, read under one lock at the time that is answered.
+    fn execution_rows(&self, step: bool, rows: &mut Vec<CatalogMetric>) -> i64 {
         let mut state = self.state.lock();
         state.absorb(&self.shards);
         let now = self.now_ms();
@@ -218,26 +231,34 @@ impl Registry {
             let snapshot = if step { value.step_snapshot(now) } else { value.snapshot(now) };
             rows.push(timer_metric(timer.name().into(), self.tags(), snapshot));
         }
-        rows.push(self.counter("query.error", state.counters.query_errors.value(now, step)));
-        rows.push(self.counter("query.warning", state.counters.query_warnings.value(now, step)));
-        rows.push(self.counter("tx.error", state.counters.transaction_errors.value(now, step)));
-        rows.push(self.counter("rtdb.replica.commit.clock_invalid", state.counters.durable_commit_clock_invalid.value(now, step)));
-        rows.push(self.counter("rtdb.replica.commit.staged_clock_invalid", state.counters.staged_commit_clock_invalid.value(now, step)));
-        for (name, count) in ["pgwire.total_connections", "pgwire.cancelled_connections", "pgwire.connections_refused"].into_iter().zip(&mut state.counters.connections) { rows.push(self.counter(name, count.value(now, step))); }
-        state.counters.memory_refused.observe(self.memory.refused_count());
-        rows.push(self.counter("rtdb.allocator.root.memory.refused", state.counters.memory_refused.value(now, step)));
-        drop(state);
-        meters.rows(now, step, &self.tags(), &mut rows);
-        drop(meters);
+        self.counter_rows(&mut state.counters, now, step, rows);
+        now
+    }
+    fn counter_rows(&self, counters: &mut Counters, now: i64, step: bool, rows: &mut Vec<CatalogMetric>) {
+        rows.push(self.counter("query.error", counters.query_errors.value(now, step)));
+        rows.push(self.counter("query.warning", counters.query_warnings.value(now, step)));
+        rows.push(self.counter("tx.error", counters.transaction_errors.value(now, step)));
+        rows.push(self.counter("rtdb.replica.commit.clock_invalid", counters.durable_commit_clock_invalid.value(now, step)));
+        rows.push(self.counter("rtdb.replica.commit.staged_clock_invalid", counters.staged_commit_clock_invalid.value(now, step)));
+        for (name, count) in ["pgwire.total_connections", "pgwire.cancelled_connections", "pgwire.connections_refused"].into_iter().zip(&mut counters.connections) { rows.push(self.counter(name, count.value(now, step))); }
+        counters.memory_refused.observe(self.memory.refused_count());
+        rows.push(self.counter("rtdb.allocator.root.memory.refused", counters.memory_refused.value(now, step)));
+    }
+    fn memory_rows(&self, allocated: usize, peak: usize, rows: &mut Vec<CatalogMetric>) {
         rows.push(self.gauge("rtdb.allocator.root.memory.allocated", allocated as f64));
         rows.push(self.gauge("rtdb.allocator.root.memory.peak", peak as f64));
         rows.push(self.gauge("rtdb.allocator.root.memory.limit", self.memory.limit_bytes() as f64));
+    }
+    fn processor_rows(&self, rows: &mut Vec<CatalogMetric>) {
         let processors = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
         rows.push(CatalogMetric::Gauge { name: "system.cpu.count".into(), tags: self.tags(), unit: None, value: processors as f64 });
         let reading = self.processor.lock().read(self.monotonic.now(), processors);
         for (name, value) in [("system.cpu.usage", reading.system_cpu_usage), ("process.cpu.usage", reading.process_cpu_usage), ("system.load.average.1m", reading.load_average)] {
             rows.push(CatalogMetric::Gauge { name: name.into(), tags: self.tags(), unit: None, value: value.unwrap_or(f64::NAN) });
         }
+    }
+    /// The rows of the providers, each tagged as its scope says.
+    fn provided_rows(&self, provided: &[(CatalogRows<CatalogMetric>, MetricScope)], rows: &mut Vec<CatalogMetric>) {
         for (metric, scope) in provided.iter().flat_map(|(rows, scope)| rows.rows().iter().map(move |row| (row, *scope))) {
             let mut metric = metric.clone();
             let tags = match &mut metric { CatalogMetric::Timer { tags, .. } | CatalogMetric::DistributionSummary { tags, .. } | CatalogMetric::Gauge { tags, .. } | CatalogMetric::Counter { tags, .. } => tags };
@@ -247,8 +268,6 @@ impl Registry {
             }
             rows.push(metric);
         }
-        retain_first_series(&mut rows);
-        Ok(CatalogRows::new(rows, reservation))
     }
 }
 #[async_trait::async_trait]
@@ -291,7 +310,14 @@ fn retain_first_series(rows: &mut Vec<CatalogMetric>) {
     rows.retain(|_| first.next().unwrap_or(false));
 }
 fn metric_bytes(metric: &CatalogMetric) -> Result<usize> {
-    metric.tags().iter().try_fold(metric.name().len().checked_add(512).ok_or_else(overflow)?, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|bytes| bytes.checked_add(value.len())).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow))
+    let named = registry_step::named_row_bytes(metric.name().len()).ok_or_else(overflow)?;
+    metric.tags().iter().try_fold(named, |bytes, (key, value)| registry_step::tagged_row_bytes(bytes, key.len(), value.len()).ok_or_else(overflow))
+}
+/// How many rows the providers gave, and their bytes.
+fn provided_size(provided: &[(CatalogRows<CatalogMetric>, MetricScope)]) -> Result<(usize, usize)> {
+    let count = provided.iter().try_fold(0usize, |count, (rows, _)| registry_step::with_part(count, rows.rows().len()).ok_or_else(overflow))?;
+    let bytes = provided.iter().flat_map(|(rows, _)| rows.rows()).try_fold(0usize, |bytes, row| registry_step::with_part(bytes, metric_bytes(row)?).ok_or_else(overflow))?;
+    Ok((count, bytes))
 }
 pub(crate) fn overflow() -> Anomaly { Anomaly::from_code(crate::metrics::errors::ALLOCATION_OVERFLOW, "Metric allocation exceeds addressable memory") }
 

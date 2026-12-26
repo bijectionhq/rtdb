@@ -1,0 +1,83 @@
+//! Composition laws for the decisions used by the six production callers.
+
+use crate::{answer_step, fold_step, history_pin_bound_step, images_step, mover_step, program_step};
+use vstd::prelude::*;
+
+verus! {
+
+/// The order in which a register lists its fences does not change the one that ends first.
+proof fn earliest_fence_ignores_the_order(held: Option<i64>, one: i64, other: i64)
+    ensures
+        history_pin_bound_step::least(Some(history_pin_bound_step::least(held, one)), other)
+            == history_pin_bound_step::least(Some(history_pin_bound_step::least(held, other)), one),
+{
+}
+
+/// Neither operand can make a combination constant that the other one keeps from it.
+proof fn a_constant_has_constant_operands(left: bool, right: bool, volatile: bool)
+    ensures
+        program_step::constant(left || right, volatile)
+            <==> program_step::constant(left, volatile) && program_step::constant(right, volatile),
+{
+}
+
+/// A moment that went on to the later of two never stands behind either.
+proof fn a_later_moment_regresses_from_neither(at: i64, held: i64)
+    ensures
+        !fold_step::behind(fold_step::latest(at, held), held),
+        !fold_step::behind(fold_step::latest(at, held), at),
+        fold_step::behind(at, held) ==> fold_step::latest(at, held) == held,
+{
+}
+
+/// Rows of one group hold their counter slots in order together or not at all.
+proof fn a_group_shares_the_order_of_its_slots(bucket: usize, slots: Seq<u8>, other: usize, others: Seq<u8>)
+    requires fold_step::grouped(bucket, slots, other, others),
+    ensures fold_step::ascending(slots) <==> fold_step::ascending(others),
+{
+}
+
+/// No row that stands in order counts one counter twice.
+proof fn ascending_slots_are_distinct(slots: Seq<u8>, i: int, j: int)
+    requires fold_step::ascending(slots), 0 <= i < slots.len(), 0 <= j < slots.len(), slots[i] == slots[j],
+    ensures i == j,
+{
+    if i < j {
+        assert(slots[i] < slots[j]);
+    } else if j < i {
+        assert(slots[j] < slots[i]);
+    }
+}
+
+/// Only a member without a root waits for one that owes nothing.
+proof fn a_root_that_owes_nothing_settles_the_wait(count: usize)
+    ensures
+        images_step::owes(Some(count)) <==> count > 0,
+        !images_step::owes(None),
+{
+}
+
+/// The order of a drain is strict and total over databases with different names.
+proof fn a_drain_orders_every_two_databases(a: u64, x: u128, b: u64, y: u128)
+    ensures
+        !(mover_step::precedes(a, x, b, y) && mover_step::precedes(b, y, a, x)),
+        x != y ==> mover_step::precedes(a, x, b, y) || mover_step::precedes(b, y, a, x),
+{
+}
+
+proof fn a_drain_order_is_transitive(a: u64, x: u128, b: u64, y: u128, c: u64, z: u128)
+    requires mover_step::precedes(a, x, b, y), mover_step::precedes(b, y, c, z),
+    ensures mover_step::precedes(a, x, c, z),
+{
+}
+
+/// A sound hit names a component that ranked it, so a fusion without components has no hits.
+proof fn a_ranked_hit_needs_a_component(ranks: Seq<Option<u32>>, components: nat, window: u32)
+    requires answer_step::ranked(ranks, components, window),
+    ensures components > 0, window >= 1,
+{
+    let i = choose|i: int| 0 <= i < ranks.len() && #[trigger] ranks[i] is Some;
+    assert(answer_step::placed(ranks[i], window));
+}
+
+}

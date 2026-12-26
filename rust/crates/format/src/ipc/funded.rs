@@ -1,10 +1,10 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, RecordBatch, cast::AsArray};
+use arrow_array::{Array, ArrayRef, OffsetSizeTrait, RecordBatch, UnionArray, cast::AsArray};
 use arrow_buffer::Buffer;
 use arrow_ipc::writer::{CompressionContext, IpcWriteOptions};
-use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, UnionFields};
 use bytes::Bytes;
 use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::FundedBatch;
@@ -13,30 +13,61 @@ use sha2::{Digest, Sha256};
 
 use super::{OwnedStream, admission::{allocation_add, allocation_mul}, invalid, within};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod funded_step;
+use funded_step::{self as step, FrameEnd, Framing};
+
 /// Whether `array` has a null where `declared`, or a field of a struct, list, map or union in it, declares none. A batch without such a null
 /// costs the count of each array, which Arrow keeps. The cells are read only once a count is not zero, since a null row or a
 /// part of a list or of a union leg that no row shows may hold anything.
 fn breaks_declaration(declared: &Field, array: &dyn Array) -> bool {
-    if !declared.is_nullable() && array.null_count() != 0 { return true; }
-    let shows = |field: &Field, all: &dyn Array, cells: &dyn Fn(usize) -> ArrayRef| {
-        breaks_declaration(field, all) && (0..array.len()).any(|row| array.is_valid(row) && breaks_declaration(field, cells(row).as_ref()))
-    };
+    if step::null_is_undeclared(declared.is_nullable(), array.null_count()) { return true; }
     match declared.data_type() {
-        DataType::Struct(fields) => array.as_struct_opt().is_some_and(|rows| {
-            fields.iter().zip(rows.columns()).any(|(field, cells)| shows(field, cells.as_ref(), &|row| cells.slice(row, 1)))
-        }),
-        DataType::List(item) => array.as_list_opt::<i32>().is_some_and(|rows| shows(item, rows.values().as_ref(), &|row| rows.value(row))),
-        DataType::FixedSizeList(item, _) => array.as_fixed_size_list_opt()
-            .is_some_and(|rows| shows(item, rows.values().as_ref(), &|row| rows.value(row))),
-        DataType::LargeList(item) => array.as_list_opt::<i64>().is_some_and(|rows| shows(item, rows.values().as_ref(), &|row| rows.value(row))),
-        DataType::Map(entry, _) => array.as_map_opt().is_some_and(|rows| shows(entry, rows.entries(), &|row| Arc::new(rows.value(row)))),
-        DataType::Union(legs, _) => array.as_union_opt().is_some_and(|rows| {
-            let mut held = legs.iter().filter(|(id, _)| matches!(rows.data_type(), DataType::Union(held, _) if held.iter().any(|(held, _)| held == *id)));
-            held.any(|(id, leg)| breaks_declaration(leg, rows.child(id).as_ref())
-                && (0..rows.len()).any(|row| rows.type_id(row) == id && breaks_declaration(leg, rows.value(row).as_ref())))
-        }),
+        DataType::Struct(fields) => struct_breaks(fields, array),
+        DataType::List(item) => list_breaks::<i32>(item, array),
+        DataType::FixedSizeList(item, _) => fixed_list_breaks(item, array),
+        DataType::LargeList(item) => list_breaks::<i64>(item, array),
+        DataType::Map(entry, _) => map_breaks(entry, array),
+        DataType::Union(legs, _) => union_breaks(legs, array),
         _ => false,
     }
+}
+
+/// Whether a row of `array` that is not null shows a cell of `all` that breaks the declaration of `field`.
+fn shows_break(field: &Field, array: &dyn Array, all: &dyn Array, cells: &dyn Fn(usize) -> ArrayRef) -> bool {
+    breaks_declaration(field, all) && (0..array.len()).any(|row| array.is_valid(row) && breaks_declaration(field, cells(row).as_ref()))
+}
+
+fn struct_breaks(fields: &Fields, array: &dyn Array) -> bool {
+    array.as_struct_opt().is_some_and(|rows| {
+        fields.iter().zip(rows.columns()).any(|(field, cells)| shows_break(field, array, cells.as_ref(), &|row| cells.slice(row, 1)))
+    })
+}
+
+fn list_breaks<O: OffsetSizeTrait>(item: &Field, array: &dyn Array) -> bool {
+    array.as_list_opt::<O>().is_some_and(|rows| shows_break(item, array, rows.values().as_ref(), &|row| rows.value(row)))
+}
+
+fn fixed_list_breaks(item: &Field, array: &dyn Array) -> bool {
+    array.as_fixed_size_list_opt().is_some_and(|rows| shows_break(item, array, rows.values().as_ref(), &|row| rows.value(row)))
+}
+
+fn map_breaks(entry: &Field, array: &dyn Array) -> bool {
+    array.as_map_opt().is_some_and(|rows| shows_break(entry, array, rows.entries(), &|row| Arc::new(rows.value(row))))
+}
+
+fn union_breaks(legs: &UnionFields, array: &dyn Array) -> bool {
+    array.as_union_opt()
+        .is_some_and(|rows| legs.iter().filter(|(id, _)| holds_leg(rows, *id)).any(|(id, leg)| leg_breaks(id, leg, rows)))
+}
+
+fn holds_leg(rows: &UnionArray, id: i8) -> bool {
+    matches!(rows.data_type(), DataType::Union(held, _) if held.iter().any(|(held, _)| held == id))
+}
+
+fn leg_breaks(id: i8, leg: &Field, rows: &UnionArray) -> bool {
+    breaks_declaration(leg, rows.child(id).as_ref())
+        && (0..rows.len()).any(|row| rows.type_id(row) == id && breaks_declaration(leg, rows.value(row).as_ref()))
 }
 
 /// Refuses a batch with a null that its declared schema leaves no room for. Whoever sends or exports a batch asks this first,
@@ -62,7 +93,7 @@ pub struct RetainedBytes { data: Bytes, _reservation: Arc<MemoryReservation> }
 impl RetainedBytes {
     /// Adopts an existing allocation; producers of large payloads must reserve before allocating.
     pub fn new(data: Vec<u8>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = memory.reserve(data.capacity().checked_add(128).ok_or_else(allocation_overflow)?)?;
+        let reservation = memory.reserve(step::owned_bytes(data.capacity()).ok_or_else(allocation_overflow)?)?;
         Self::with_reservation(data, reservation)
     }
     pub fn as_slice(&self) -> &[u8] { &self.data }
@@ -75,11 +106,11 @@ impl RetainedBytes {
         Self::with_reserved_suffix(data, 0, reservation)
     }
     pub fn with_reserved_suffix(data: Vec<u8>, start: usize, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if data.capacity() > reservation.bytes() { return Err(Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Encoded payload exceeds its reservation")); }
+        if !step::covers(reservation.bytes(), data.capacity()) { return Err(Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Encoded payload exceeds its reservation")); }
         Ok(Self { data: Bytes::from(data).slice(start..), _reservation: reservation })
     }
     pub fn from_retained(data: Bytes, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if data.len() > reservation.bytes() { return Err(Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Encoded payload exceeds its reservation")); }
+        if !step::covers(reservation.bytes(), data.len()) { return Err(Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Encoded payload exceeds its reservation")); }
         Ok(Self { data, _reservation: reservation })
     }
 }
@@ -93,7 +124,7 @@ pub struct Output {
 
 impl Output {
     pub fn new(memory: &Arc<MemoryBudget>, prefix_len: usize) -> Result<Self> {
-        let reservation = memory.reserve(prefix_len.checked_add(128).ok_or_else(overflow)?)?;
+        let reservation = memory.reserve(step::owned_bytes(prefix_len).ok_or_else(overflow)?)?;
         Ok(Self { data: vec![0; prefix_len], reservation })
     }
 
@@ -102,9 +133,9 @@ impl Output {
     pub fn is_empty(&self) -> bool { self.data.is_empty() }
 
     pub fn reserve(&mut self, additional: usize) -> Result<()> {
-        let required = self.len().checked_add(additional).ok_or_else(overflow)?;
+        let required = step::extended(self.len(), additional).ok_or_else(overflow)?;
         let capacity = self.data.capacity();
-        if required <= capacity { return Ok(()); }
+        if !step::outgrows(required, capacity) { return Ok(()); }
 
         let (capacity, reservation) = reserve_growth(&self.reservation, capacity, required)?;
         let additional = capacity - self.len();
@@ -135,13 +166,13 @@ impl Output {
 fn reserve_growth(
     reservation: &MemoryReservation, capacity: usize, required: usize,
 ) -> Result<(usize, Arc<MemoryReservation>)> {
-    let preferred = required.saturating_add((capacity / 2).max(256));
+    let preferred = step::preferred_capacity(capacity, required);
     let reserve = |capacity: usize| {
-        reservation.budget().reserve(capacity.checked_add(128).ok_or_else(overflow)?)
+        reservation.budget().reserve(step::owned_bytes(capacity).ok_or_else(overflow)?)
     };
     // A reallocating growth can briefly keep the old allocation live.
     Ok(match reserve(preferred) {
-        Err(_) if preferred > required => (required, reserve(required)?),
+        Err(_) if step::asks_exactly(preferred, required) => (required, reserve(required)?),
         result => (preferred, result?),
     })
 }
@@ -165,91 +196,98 @@ pub fn hash_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>, hash: &mut Sh
     let mut output = DigestOutput {
         hash,
         prefix: Vec::new(),
-        framing: DigestFraming::Prefix { offset: 0 },
+        framing: Framing::Prefix { offset: 0 },
         len: 0,
         capacity: 0,
         reservation: memory.reserve(128)?,
     };
     let _schema = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?)?;
     super::write::write_stream_to(batch.schema_ref(), [batch], &mut output, memory)?;
-    match output.framing {
-        DigestFraming::Body { stream_len } if stream_len == output.len => Ok(()),
-        _ => Err(invalid_receipt("Receipt IPC stream length differs from its framing")),
+    if step::is_whole(output.framing, output.len) {
+        Ok(())
+    } else {
+        Err(invalid_receipt("Receipt IPC stream length differs from its framing"))
     }
 }
 
 struct DigestOutput<'a> {
     hash: &'a mut Sha256,
     prefix: Vec<u8>,
-    framing: DigestFraming,
+    framing: Framing,
     len: usize,
     capacity: usize,
     reservation: Arc<MemoryReservation>,
 }
 
-#[derive(Clone, Copy)]
-enum DigestFraming {
-    Prefix { offset: usize },
-    Metadata { start: usize, end: usize },
-    Body { stream_len: usize },
+impl DigestOutput<'_> {
+    /// Receipt admission keeps the buffered writer's growth checkpoints.
+    fn admit(&mut self, written: usize) -> io::Result<()> {
+        let len = step::extended(self.len, written).ok_or_else(exceeds)?;
+        if step::outgrows(len, self.capacity) {
+            (self.capacity, self.reservation) = reserve_growth(&self.reservation, self.capacity, len)
+                .map_err(io::Error::other)?;
+        }
+        self.len = len;
+        Ok(())
+    }
+
+    /// Holds the bytes of `bytes` that the frame up to `end` still lacks, and returns the rest.
+    fn hold<'b>(&mut self, bytes: &'b [u8], end: usize) -> io::Result<&'b [u8]> {
+        let count = step::taken(end, self.prefix.len(), bytes.len());
+        self.prefix.try_reserve_exact(count).map_err(|error| {
+            io::Error::other(Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))
+        })?;
+        let (prefix, rest) = bytes.split_at(count);
+        self.prefix.extend_from_slice(prefix);
+        Ok(rest)
+    }
+
+    /// What follows the frame that is held now.
+    fn next_framing(&mut self) -> io::Result<Framing> {
+        match self.framing {
+            Framing::Prefix { offset } => {
+                let end = step::extended(offset, 8).ok_or_else(exceeds)?;
+                let prefix = rtdb_columnar::ipc::framing::read_message_prefix(&mut within(&self.prefix, offset..end).map_err(io::Error::other)?)?
+                    .filter(|prefix| step::prefix_is_valid(prefix.has_continuation(), prefix.metadata_length))
+                    .ok_or_else(|| io::Error::other(invalid_receipt("Invalid receipt IPC frame prefix")))?;
+                step::after_prefix(end, prefix.metadata_length as usize).ok_or_else(exceeds)
+            }
+            Framing::Metadata { start, end } => self.after_metadata(start, end),
+            body @ Framing::Body { .. } => Ok(body),
+        }
+    }
+
+    /// The digest begins with the length of the stream, which the first record batch tells.
+    fn after_metadata(&mut self, start: usize, end: usize) -> io::Result<Framing> {
+        let message = arrow_ipc::root_as_message(within(&self.prefix, start..end).map_err(io::Error::other)?)
+            .map_err(|error| io::Error::other(invalid_receipt(error.to_string())))?;
+        let body_len = usize::try_from(message.bodyLength()).map_err(io::Error::other)?;
+        let records = message.header_type() == arrow_ipc::MessageHeader::RecordBatch;
+        let next = step::after_message(end, body_len, records, super::canonical::EOS_MARKER.len()).ok_or_else(exceeds)?;
+        if let Framing::Body { stream_len } = next {
+            self.hash.update((stream_len as u64).to_be_bytes());
+            self.hash.update(std::mem::take(&mut self.prefix));
+        }
+        Ok(next)
+    }
 }
 
 impl Write for DigestOutput<'_> {
     fn write(&mut self, mut bytes: &[u8]) -> io::Result<usize> {
         let written = bytes.len();
-        let len = self.len.checked_add(written).ok_or_else(|| io::Error::other(overflow()))?;
-        // Receipt admission keeps the buffered writer's growth checkpoints.
-        if len > self.capacity {
-            (self.capacity, self.reservation) = reserve_growth(&self.reservation, self.capacity, len)
-                .map_err(io::Error::other)?;
-        }
-        self.len = len;
-
+        self.admit(written)?;
         while !bytes.is_empty() {
-            let end = match self.framing {
-                DigestFraming::Prefix { offset } => offset.checked_add(8).ok_or_else(|| io::Error::other(overflow()))?,
-                DigestFraming::Metadata { end, .. } => end,
-                DigestFraming::Body { .. } => {
+            let end = match step::frame_end(self.framing) {
+                FrameEnd::At(end) => end,
+                FrameEnd::Overflow => return Err(exceeds()),
+                FrameEnd::Unheld => {
                     self.hash.update(bytes);
                     break;
                 }
             };
-            let count = (end - self.prefix.len()).min(bytes.len());
-            self.prefix.try_reserve_exact(count).map_err(|error| {
-                io::Error::other(Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))
-            })?;
-            let (prefix, rest) = bytes.split_at(count);
-            self.prefix.extend_from_slice(prefix);
-            bytes = rest;
+            bytes = self.hold(bytes, end)?;
             if self.prefix.len() < end { break; }
-
-            self.framing = match self.framing {
-                DigestFraming::Prefix { offset } => {
-                    let prefix = rtdb_columnar::ipc::framing::read_message_prefix(&mut within(&self.prefix, offset..end).map_err(io::Error::other)?)?
-                        .filter(|prefix| prefix.has_continuation() && prefix.metadata_length > 0)
-                        .ok_or_else(|| io::Error::other(invalid_receipt("Invalid receipt IPC frame prefix")))?;
-                    let length = prefix.metadata_length;
-                    let metadata_end = end.checked_add(length as usize)
-                        .ok_or_else(|| io::Error::other(overflow()))?;
-                    DigestFraming::Metadata { start: end, end: metadata_end }
-                }
-                DigestFraming::Metadata { start, end } => {
-                    let message = arrow_ipc::root_as_message(within(&self.prefix, start..end).map_err(io::Error::other)?)
-                        .map_err(|error| io::Error::other(invalid_receipt(error.to_string())))?;
-                    let body_len = usize::try_from(message.bodyLength()).map_err(io::Error::other)?;
-                    let next = end.checked_add(body_len).ok_or_else(|| io::Error::other(overflow()))?;
-                    if message.header_type() == arrow_ipc::MessageHeader::RecordBatch {
-                        let stream_len = next.checked_add(super::canonical::EOS_MARKER.len())
-                            .ok_or_else(|| io::Error::other(overflow()))?;
-                        self.hash.update((stream_len as u64).to_be_bytes());
-                        self.hash.update(std::mem::take(&mut self.prefix));
-                        DigestFraming::Body { stream_len }
-                    } else {
-                        DigestFraming::Prefix { offset: next }
-                    }
-                }
-                body @ DigestFraming::Body { .. } => body,
-            };
+            self.framing = self.next_framing()?;
         }
         Ok(written)
     }
@@ -261,6 +299,7 @@ pub fn decode(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Vec<FundedBat
     Ok(OwnedStream::read_buffer(Buffer::from(bytes.clone()), memory)?.into_pages())
 }
 
+fn exceeds() -> io::Error { io::Error::other(overflow()) }
 fn overflow() -> Anomaly { invalid_receipt("IPC allocation bound exceeds address space") }
 fn invalid_receipt(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_columnar::errors::INVALID_IPC, message) }
 
@@ -488,7 +527,7 @@ impl Encoder {
 
     pub fn reserved_singleton<T>(&mut self, batch: RecordBatch, charge: Arc<MemoryReservation>, bound: usize, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
         if batch.schema().as_ref() != self.schema.as_ref() { return Err(invalid("Arrow IPC batch schema differs from its declared schema")); }
-        if charge.bytes() < bound { return Err(invalid("Arrow IPC batch exceeds its reservation")); }
+        if !step::covers(charge.bytes(), bound) { return Err(invalid("Arrow IPC batch exceeds its reservation")); }
         self.encode_reserved(batch, charge, wrap)
     }
 

@@ -21,6 +21,11 @@ use crate::{
     zone::{FixedOffset, ZoneId},
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sql_time_step;
+use sql_time_step as step;
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -609,8 +614,10 @@ fn parse(text: &str) -> Result<ParsedTimestamp<'_>> {
 }
 
 impl ParsedTimestamp<'_> {
+    fn has_zone(&self) -> bool { step::names_zone(self.zone.is_some(), self.offset.is_some()) }
+
     fn instant(&self, default_zone: &str) -> Result<Instant> {
-        if (self.has_clock || self.zone.is_none())
+        if step::offset_decides(self.has_clock, self.zone.is_some())
             && let Some(offset) = self.offset
         {
             return Instant::new(
@@ -692,13 +699,12 @@ fn instant_and_zone(text: &str) -> Result<(Instant, Option<String>)> {
 /// Parses the SQL timestamp grammar with full nanosecond precision for casts.
 pub fn parse_sql_timestamp_cast(text: &str, zoned: bool) -> Result<i128> {
     let parsed = scan_timestamp(text).map_err(|error| error.into_anomaly(text))?;
-    let has_zone = parsed.zone.is_some() || parsed.offset.is_some();
-    if zoned && !has_zone {
+    if step::misses_zone(zoned, parsed.has_zone()) {
         return Err(invalid());
     }
     if zoned {
         let instant = parsed.instant("UTC")?;
-        return Ok(i128::from(instant.seconds()) * 1_000_000_000 + i128::from(instant.nanos()));
+        return Ok(step::unix_nanos(instant.seconds(), instant.nanos()));
     }
     let local = if let Some(name) = parsed.zone {
         let instant = parsed.instant("UTC")?;
@@ -724,78 +730,83 @@ fn date_field_message(text: &str) -> Option<String> {
         "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER",
         "OCTOBER", "NOVEMBER", "DECEMBER",
     ];
-    let mut parts = text.rsplitn(3, '-');
-    let (day, month, year) = (parts.next()?, parts.next()?, parts.next()?);
-    if day.len() != 2 || month.len() != 2 {
-        return None;
-    }
-    let (year, month, day) = (
-        year.parse::<i32>().ok()?,
-        month.parse::<u32>().ok()?,
-        day.parse::<u32>().ok()?,
-    );
-    let Some(name) = (month as usize).checked_sub(1).and_then(|index| MONTHS.get(index)) else {
+    let (year, month, day) = date_fields(text)?;
+    let Some(name) = step::month_index(month).and_then(|index| MONTHS.get(index)) else {
         return Some(format!("Invalid value for MonthOfYear (valid values 1 - 12): {month}"));
     };
-    if !(1..=31).contains(&day) {
+    if !step::day_possible(day) {
         return Some(format!("Invalid value for DayOfMonth (valid values 1 - 28/31): {day}"));
     }
-    if day <= CivilDate::month_length(year, month) {
+    if step::day_exists(day, CivilDate::month_length(year, month)) {
         return None;
     }
-    Some(if month == 2 && day == 29 {
+    Some(if step::leap_day(month, day) {
         format!("Invalid date 'February 29' as '{year}' is not a leap year")
     } else {
         format!("Invalid date '{name} {day}'")
     })
 }
 
+/// The year, the month and the day that a text writes between its last two minus signs.
+fn date_fields(text: &str) -> Option<(i32, u32, u32)> {
+    let mut parts = text.rsplitn(3, '-');
+    let (day, month, year) = (parts.next()?, parts.next()?, parts.next()?);
+    if !step::date_sized(month.len(), day.len()) {
+        return None;
+    }
+    Some((year.parse().ok()?, month.parse().ok()?, day.parse().ok()?))
+}
+
 /// Validates SQL TIME literal spelling, including optional offset and fractional seconds.
 pub fn validate_sql_time_literal(text: &str) -> Result<()> {
-    let clock = match text.find(['+', '-']).and_then(|at| text.split_at_checked(at)) {
-        Some((clock, zone)) if zone.len() == 6 && offset(zone).is_some() => clock,
-        Some(_) => return Err(invalid()),
-        None => text,
-    };
+    let clock = time_clock(text)?;
     let (clock, fraction) = match clock.split_once('.') {
         Some((clock, fraction)) => (clock, Some(fraction)),
         None => (clock, None),
     };
     let mut fields = clock.split(':');
-    let mut next = || -> Result<u32> {
-        let value = fields.next().ok_or_else(invalid)?;
-        if value.is_empty() || value.len() > 2 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(invalid());
-        }
-        value.parse().map_err(|_| invalid())
-    };
-    let (hours, minutes, seconds) = (next()?, next()?, next()?);
+    let (hours, minutes, seconds) = (time_field(fields.next())?, time_field(fields.next())?, time_field(fields.next())?);
     if fields.next().is_some() {
         return Err(invalid());
     }
-    let nanos = if let Some(fraction) = fraction {
-        if fraction.is_empty() || !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(invalid());
-        }
-        let value = fraction.parse::<i64>().map_err(|_| invalid())?;
-        if fraction.len() > 9 {
-            0
-        } else {
-            value * 10i64.pow((9 - fraction.len()) as u32)
-        }
-    } else {
-        0
-    };
-    if hours > 23 || minutes > 59 || seconds > 59 || !(0..1_000_000_000).contains(&nanos) {
+    let nanos = fraction.map(fraction_nanos).transpose()?.unwrap_or(0);
+    if !step::time_in_day(hours, minutes, seconds, nanos) {
         return Err(invalid());
     }
     Ok(())
 }
 
+/// The part of a TIME in front of its offset.
+fn time_clock(text: &str) -> Result<&str> {
+    match text.find(['+', '-']).and_then(|at| text.split_at_checked(at)) {
+        Some((clock, zone)) if step::time_offset_admitted(zone.len(), offset(zone).is_some()) => Ok(clock),
+        Some(_) => Err(invalid()),
+        None => Ok(text),
+    }
+}
+
+/// An hour, a minute or a second of a TIME.
+fn time_field(value: Option<&str>) -> Result<u32> {
+    let value = value.ok_or_else(invalid)?;
+    if !step::time_field_sized(value.len()) || !step::all_digits(value.as_bytes()) {
+        return Err(invalid());
+    }
+    value.parse().map_err(|_| invalid())
+}
+
+/// The billionths that a fraction writes. One of more than nine digits counts for none.
+fn fraction_nanos(fraction: &str) -> Result<i64> {
+    if fraction.is_empty() || !step::all_digits(fraction.as_bytes()) {
+        return Err(invalid());
+    }
+    let value = fraction.parse::<i64>().map_err(|_| invalid())?;
+    Ok(step::fraction_scale(fraction.len()).map_or(0, |places| value * 10i64.pow(places)))
+}
+
 /// Resolves a query CLOCK_TIME string, resolving bare dates at midnight in `default_zone`.
 pub fn parse_query_clock(text: &str, default_zone: &str) -> Result<Instant> {
     let parsed = parse(text)?;
-    if parsed.zone.is_none() && parsed.offset.is_none() {
+    if !parsed.has_zone() {
         return ZoneId::parse(default_zone)?
             .resolve_local(CivilDateTime::midnight(parsed.local.date()), None);
     }

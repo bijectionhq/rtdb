@@ -22,6 +22,11 @@ use rtdb_value::{
 
 use crate::selection::SelectionNode;
 
+#[path = "program_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod program_step;
+use program_step as step;
+
 /// The overloads for the admitted operand types, including nullable and union legs.
 #[derive(Clone, Debug)]
 pub struct BoundOperator<const N: usize> {
@@ -36,18 +41,34 @@ impl<const N: usize> BoundOperator<N> {
     fn new(scalar: ScalarId, types: [&LogicalType; N], catalog: &FunctionCatalog) -> Self {
         let declared = types.map(Clone::clone);
         let selected = catalog.select_scalar(scalar, &declared);
-        let column = match &selected {
-            Ok(Selected::Compute { dispatch: ComputeDispatch::Single(handle), .. })
-                if !declared.contains(&LogicalType::Nothing)
-                    && catalog.compute_overload(*handle).is_ok_and(|overload| {
-                    overload.kernel.is_columnar()
-                }) => Some(*handle),
-            _ => None,
-        };
+        let column = Self::column_handle(&selected, &declared, catalog);
         if types.iter().all(|ty| ty.is_plain_leg()) {
             let kernel = selected.and_then(|selected| Self::bind_selected(selected, catalog));
             return Self { scalar, column, rows: vec![(declared, kernel)] };
         }
+        let rows = Self::signatures(types, &declared).into_iter().map(|signature| {
+            let selection = if signature == declared {
+                selected.clone()
+            } else {
+                catalog.select_scalar(scalar, &signature)
+            };
+            let kernel = selection.and_then(|selected| Self::bind_selected(selected, catalog));
+            (signature, kernel)
+        }).collect();
+        Self { scalar, column, rows }
+    }
+
+    /// The overload that runs over whole columns, where the declared types select one.
+    fn column_handle(
+        selected: &Result<Selected>, declared: &[LogicalType; N], catalog: &FunctionCatalog,
+    ) -> Option<rtdb_lang::ComputeHandle> {
+        let Ok(Selected::Compute { dispatch: ComputeDispatch::Single(handle), .. }) = selected else { return None };
+        let columnar = catalog.compute_overload(*handle).is_ok_and(|overload| overload.kernel.is_columnar());
+        step::column_kernel(declared.contains(&LogicalType::Nothing), columnar).then_some(*handle)
+    }
+
+    /// Every choice of one leg for each operand.
+    fn signatures(types: [&LogicalType; N], declared: &[LogicalType; N]) -> Vec<[LogicalType; N]> {
         let mut signatures = vec![declared.clone()];
         for (index, ty) in types.into_iter().enumerate() {
             let legs = ty.legs();
@@ -61,16 +82,7 @@ impl<const N: usize> BoundOperator<N> {
                 })
             }).collect();
         }
-        let rows = signatures.into_iter().map(|signature| {
-            let selection = if signature == declared {
-                selected.clone()
-            } else {
-                catalog.select_scalar(scalar, &signature)
-            };
-            let kernel = selection.and_then(|selected| Self::bind_selected(selected, catalog));
-            (signature, kernel)
-        }).collect();
-        Self { scalar, column, rows }
+        signatures
     }
 
     pub(crate) fn row(&self, types: &[LogicalType; N]) -> Option<&Result<BoundKernel>> {
@@ -315,7 +327,7 @@ impl Program {
     }
 
     /// Whether a run draws a value that another run does not give again.
-    pub fn draws(&self) -> bool { self.draw_count != 0 }
+    pub fn draws(&self) -> bool { step::has_draws(self.draw_count) }
 
     pub fn root(&self) -> &ProgramNode {
         &self.root
@@ -331,13 +343,7 @@ impl Program {
 
     /// Estimates retained memory bytes of this bound program for plan-level admission.
     pub fn retained_bytes(&self) -> Result<usize> {
-        let mut bytes = std::mem::size_of::<Self>()
-            .checked_add(self.result_type.retained_bytes()?)
-            .ok_or_else(program_size_error)?;
-        bytes = bytes
-            .checked_add(node_retained_bytes(&self.root)?)
-            .ok_or_else(program_size_error)?;
-        Ok(bytes)
+        add_node(add_size(std::mem::size_of::<Self>(), self.result_type.retained_bytes()?)?, &self.root)
     }
 }
 
@@ -356,178 +362,101 @@ fn program_size_error() -> Anomaly {
     Anomaly::from_code(crate::errors::PROGRAM_SIZE, "Bound program exceeds addressable memory")
 }
 
-fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
-    let mut bytes = std::mem::size_of::<ProgramNode>();
-    match node {
-        ProgramNode::Lowered(lowered) => {
-            bytes = bytes
-                .checked_add(lowered.data_type().retained_bytes()?)
-                .ok_or_else(program_size_error)?;
-            match lowered {
-                LoweredNode::Literal { value, .. } => {
-                    bytes = bytes
-                        .checked_add(value.retained_bytes()?)
-                        .ok_or_else(program_size_error)?;
-                }
-                LoweredNode::Column { .. }
-                | LoweredNode::Parameter { .. }
-                | LoweredNode::Correlated { .. } => {}
-                LoweredNode::RunConst { inner, .. } | LoweredNode::Drawn { inner, .. } | LoweredNode::Cast { input: inner, .. } => {
-                    bytes = bytes
-                        .checked_add(node_retained_bytes(inner)?)
-                        .ok_or_else(program_size_error)?;
-                }
-                LoweredNode::Unary { input, kernel, .. } => {
-                    bytes = rtdb_budget::allocation::checked_add(bytes, node_retained_bytes(input)?)?;
-                    if let Some(kernel) = kernel {
-                        bytes = rtdb_budget::allocation::checked_add(bytes, kernel.retained_bytes()?)?;
-                    }
-                }
-                LoweredNode::Binary { left, right, kernel, .. } => {
-                    for size in [node_retained_bytes(left)?, node_retained_bytes(right)?, kernel.retained_bytes()?] {
-                        bytes = rtdb_budget::allocation::checked_add(bytes, size)?;
-                    }
-                }
-                LoweredNode::Call { args, .. } | LoweredNode::TextScore { args, .. } | LoweredNode::List { items: args, .. } => {
-                    for arg in args {
-                        bytes = bytes
-                            .checked_add(node_retained_bytes(arg)?)
-                            .ok_or_else(program_size_error)?;
-                    }
-                }
-                LoweredNode::Field { input, name, .. } => {
-                    bytes = bytes
-                        .checked_add(name.len())
-                        .and_then(|b| b.checked_add(node_retained_bytes(input).ok()?))
-                        .ok_or_else(program_size_error)?;
-                }
-                LoweredNode::Subscript { input, index, .. } => {
-                    bytes = bytes
-                        .checked_add(node_retained_bytes(input)?)
-                        .and_then(|b| b.checked_add(node_retained_bytes(index).ok()?))
-                        .ok_or_else(program_size_error)?;
-                }
-                LoweredNode::Struct { fields, .. } => {
-                    for (name, val) in fields {
-                        bytes = bytes
-                            .checked_add(name.len())
-                            .and_then(|b| b.checked_add(node_retained_bytes(val).ok()?))
-                            .ok_or_else(program_size_error)?;
-                    }
-                }
-                LoweredNode::RowCopy { columns, .. } => {
-                    for (_, name, ty) in columns {
-                        bytes = bytes
-                            .checked_add(name.len())
-                            .and_then(|b| b.checked_add(ty.retained_bytes().ok()?))
-                            .ok_or_else(program_size_error)?;
-                    }
-                }
-                LoweredNode::Like { input, pattern, .. } => {
-                    bytes = bytes
-                        .checked_add(node_retained_bytes(input)?)
-                        .ok_or_else(program_size_error)?;
-                    match pattern {
-                        LikePattern::Compiled(program) => {
-                            bytes = bytes.checked_add(program.retained_bytes()).ok_or_else(program_size_error)?;
-                        }
-                        LikePattern::Dynamic(p) => {
-                            bytes = bytes
-                                .checked_add(node_retained_bytes(p)?)
-                                .ok_or_else(program_size_error)?;
-                        }
-                    }
-                }
-                LoweredNode::Selection(sel) => {
-                    bytes = bytes
-                        .checked_add(selection_retained_bytes(sel)?)
-                        .ok_or_else(program_size_error)?;
-                }
-            }
-        }
-        ProgramNode::RowOnly(row_only) => {
-            bytes = bytes
-                .checked_add(row_only.data_type().retained_bytes()?)
-                .ok_or_else(program_size_error)?;
-            match row_only {
-                RowOnlyNode::Call { args, .. } => {
-                    for arg in args {
-                        bytes = bytes
-                            .checked_add(node_retained_bytes(arg)?)
-                            .ok_or_else(program_size_error)?;
-                    }
-                }
-                RowOnlyNode::RunConst { inner, .. } => {
-                    bytes = bytes
-                        .checked_add(node_retained_bytes(inner)?)
-                        .ok_or_else(program_size_error)?;
-                }
-            }
-        }
+fn add_size(bytes: usize, size: usize) -> Result<usize> {
+    step::add_size(bytes, size).ok_or_else(program_size_error)
+}
+
+fn add_node(bytes: usize, node: &ProgramNode) -> Result<usize> {
+    add_size(bytes, node_retained_bytes(node)?)
+}
+
+/// Adds a later operand of a node. Whatever refuses its size refuses the program for its size.
+fn add_operand(bytes: usize, node: &ProgramNode) -> Result<usize> {
+    let size = node_retained_bytes(node).map_err(|_| program_size_error())?;
+    add_size(bytes, size)
+}
+
+fn add_nodes<'a>(mut bytes: usize, nodes: impl IntoIterator<Item = &'a ProgramNode>) -> Result<usize> {
+    for node in nodes { bytes = add_node(bytes, node)?; }
+    Ok(bytes)
+}
+
+fn add_branches(mut bytes: usize, branches: &[(ProgramNode, ProgramNode)]) -> Result<usize> {
+    for (condition, value) in branches { bytes = add_operand(add_node(bytes, condition)?, value)?; }
+    Ok(bytes)
+}
+
+fn add_fields(mut bytes: usize, fields: &[(String, ProgramNode)]) -> Result<usize> {
+    for (name, value) in fields { bytes = add_operand(add_size(bytes, name.len())?, value)?; }
+    Ok(bytes)
+}
+
+fn add_columns(mut bytes: usize, columns: &[(usize, String, LogicalType)]) -> Result<usize> {
+    for (_, name, ty) in columns {
+        let size = ty.retained_bytes().map_err(|_| program_size_error())?;
+        bytes = add_size(add_size(bytes, name.len())?, size)?;
     }
     Ok(bytes)
 }
 
-fn selection_retained_bytes(sel: &SelectionNode) -> Result<usize> {
-    let mut bytes = std::mem::size_of::<SelectionNode>();
-    match sel {
-        SelectionNode::Case { branches, otherwise, .. } => {
-            for (c, v) in branches {
-                bytes = bytes
-                    .checked_add(node_retained_bytes(c)?)
-                    .and_then(|b| b.checked_add(node_retained_bytes(v).ok()?))
-                    .ok_or_else(program_size_error)?;
-            }
-            bytes = bytes
-                .checked_add(node_retained_bytes(otherwise)?)
-                .ok_or_else(program_size_error)?;
-        }
-        SelectionNode::SimpleCase { operand, branches, otherwise, .. } => {
-            bytes = bytes
-                .checked_add(node_retained_bytes(operand)?)
-                .ok_or_else(program_size_error)?;
-            for (c, v) in branches {
-                bytes = bytes
-                    .checked_add(node_retained_bytes(c)?)
-                    .and_then(|b| b.checked_add(node_retained_bytes(v).ok()?))
-                    .ok_or_else(program_size_error)?;
-            }
-            bytes = bytes
-                .checked_add(node_retained_bytes(otherwise)?)
-                .ok_or_else(program_size_error)?;
-        }
-        SelectionNode::Between { operand, low, high, .. } => {
-            bytes = bytes
-                .checked_add(node_retained_bytes(operand)?)
-                .and_then(|b| b.checked_add(node_retained_bytes(low).ok()?))
-                .and_then(|b| b.checked_add(node_retained_bytes(high).ok()?))
-                .ok_or_else(program_size_error)?;
-        }
-        SelectionNode::Coalesce { items, .. } => {
-            for item in items {
-                bytes = bytes
-                    .checked_add(node_retained_bytes(item)?)
-                    .ok_or_else(program_size_error)?;
-            }
-        }
-        SelectionNode::In { input, values, .. } => {
-            bytes = bytes
-                .checked_add(node_retained_bytes(input)?)
-                .ok_or_else(program_size_error)?;
-            for v in values {
-                bytes = bytes
-                    .checked_add(node_retained_bytes(v)?)
-                    .ok_or_else(program_size_error)?;
-            }
-        }
-        SelectionNode::And { left, right, .. } | SelectionNode::Or { left, right, .. } => {
-            bytes = bytes
-                .checked_add(node_retained_bytes(left)?)
-                .and_then(|b| b.checked_add(node_retained_bytes(right).ok()?))
-                .ok_or_else(program_size_error)?;
-        }
+fn add_pattern(bytes: usize, pattern: &LikePattern) -> Result<usize> {
+    match pattern {
+        LikePattern::Compiled(program) => add_size(bytes, program.retained_bytes()),
+        LikePattern::Dynamic(pattern) => add_node(bytes, pattern),
     }
-    Ok(bytes)
+}
+
+fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
+    let bytes = add_size(std::mem::size_of::<ProgramNode>(), node.data_type().retained_bytes()?)?;
+    match node {
+        ProgramNode::Lowered(lowered) => add_lowered(bytes, lowered),
+        ProgramNode::RowOnly(RowOnlyNode::Call { args, .. }) => add_nodes(bytes, args),
+        ProgramNode::RowOnly(RowOnlyNode::RunConst { inner, .. }) => add_node(bytes, inner),
+    }
+}
+
+/// Adds what a lowered node holds besides its own type.
+fn add_lowered(bytes: usize, node: &LoweredNode) -> Result<usize> {
+    match node {
+        LoweredNode::Literal { value, .. } => add_size(bytes, value.retained_bytes()?),
+        LoweredNode::Column { .. } | LoweredNode::Parameter { .. } | LoweredNode::Correlated { .. } => Ok(bytes),
+        LoweredNode::RunConst { inner, .. } | LoweredNode::Drawn { inner, .. } | LoweredNode::Cast { input: inner, .. } =>
+            add_node(bytes, inner),
+        LoweredNode::Unary { input, kernel, .. } => {
+            let bytes = rtdb_budget::allocation::checked_add(bytes, node_retained_bytes(input)?)?;
+            match kernel {
+                Some(kernel) => rtdb_budget::allocation::checked_add(bytes, kernel.retained_bytes()?),
+                None => Ok(bytes),
+            }
+        }
+        LoweredNode::Binary { left, right, kernel, .. } => {
+            [node_retained_bytes(left)?, node_retained_bytes(right)?, kernel.retained_bytes()?].into_iter()
+                .try_fold(bytes, rtdb_budget::allocation::checked_add)
+        }
+        LoweredNode::Call { args, .. } | LoweredNode::TextScore { args, .. } | LoweredNode::List { items: args, .. } =>
+            add_nodes(bytes, args),
+        LoweredNode::Field { input, name, .. } => add_operand(add_size(bytes, name.len())?, input),
+        LoweredNode::Subscript { input, index, .. } => add_operand(add_node(bytes, input)?, index),
+        LoweredNode::Struct { fields, .. } => add_fields(bytes, fields),
+        LoweredNode::RowCopy { columns, .. } => add_columns(bytes, columns),
+        LoweredNode::Like { input, pattern, .. } => add_pattern(add_node(bytes, input)?, pattern),
+        LoweredNode::Selection(selection) => add_size(bytes, selection_retained_bytes(selection)?),
+    }
+}
+
+fn selection_retained_bytes(selection: &SelectionNode) -> Result<usize> {
+    let bytes = std::mem::size_of::<SelectionNode>();
+    match selection {
+        SelectionNode::Case { branches, otherwise, .. } => add_node(add_branches(bytes, branches)?, otherwise),
+        SelectionNode::SimpleCase { operand, branches, otherwise, .. } =>
+            add_node(add_branches(add_node(bytes, operand)?, branches)?, otherwise),
+        SelectionNode::Between { operand, low, high, .. } =>
+            add_operand(add_operand(add_node(bytes, operand)?, low)?, high),
+        SelectionNode::Coalesce { items, .. } => add_nodes(bytes, items),
+        SelectionNode::In { input, values, .. } => add_nodes(add_node(bytes, input)?, values),
+        SelectionNode::And { left, right, .. } | SelectionNode::Or { left, right, .. } =>
+            add_operand(add_node(bytes, left)?, right),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -539,14 +468,12 @@ struct NodeFacts {
 
 impl NodeFacts {
     fn is_run_const_candidate(self) -> bool {
-        !self.has_column_ref
-            && !self.trivial_leaf
-            && matches!(self.volatility, Volatility::Immutable | Volatility::Stable)
+        step::run_constant(self.has_column_ref, self.trivial_leaf, self.volatility.is_volatile())
     }
 
     fn combine(self, other: Self) -> Self {
         Self {
-            has_column_ref: self.has_column_ref || other.has_column_ref,
+            has_column_ref: step::reads_column(self.has_column_ref, other.has_column_ref),
             volatility: self.volatility.combine(other.volatility),
             trivial_leaf: false,
         }
@@ -563,7 +490,7 @@ struct ProgramBinder<'a> {
 impl<'a> ProgramBinder<'a> {
     fn alloc_slot(&mut self) -> RunConstSlot {
         let slot = RunConstSlot(self.next_slot);
-        self.next_slot += 1;
+        self.next_slot = step::next_index(self.next_slot);
         slot
     }
 
@@ -765,9 +692,8 @@ impl<'a> ProgramBinder<'a> {
                     facts = facts.combine(arg_facts);
                     bound_args.push(arg_node);
                 }
-                let (dispatch, result_type) = if matches!(return_type, LogicalType::Nothing)
-                    && !arg_types.iter().all(|t| matches!(t, LogicalType::Nothing))
-                {
+                let untyped = arg_types.iter().all(|t| matches!(t, LogicalType::Nothing));
+                let (dispatch, result_type) = if step::plans_again(matches!(return_type, LogicalType::Nothing), untyped) {
                     match self.catalog.select_scalar(dispatch.scalar_id(), &arg_types)? {
                         Selected::Compute { dispatch, result_type } => (dispatch, result_type),
                         Selected::Effect { .. } => {
@@ -798,7 +724,7 @@ impl<'a> ProgramBinder<'a> {
                 };
                 let node = if draws {
                     let slot = DrawSlot(self.next_draw);
-                    self.next_draw += 1;
+                    self.next_draw = step::next_index(self.next_draw);
                     ProgramNode::Lowered(LoweredNode::Drawn { slot, inner: Box::new(node) })
                 } else {
                     node
@@ -808,9 +734,8 @@ impl<'a> ProgramBinder<'a> {
 
             Expr::Cast { expr: inner, plan } => {
                 let (inner_node, inner_facts) = self.bind_node(inner)?;
-                let plan = if matches!(plan.source, LogicalType::Nothing)
-                    && !matches!(inner_node.data_type(), LogicalType::Nothing)
-                {
+                let untyped = matches!(inner_node.data_type(), LogicalType::Nothing);
+                let plan = if step::plans_again(matches!(plan.source, LogicalType::Nothing), untyped) {
                     CastPlan::plan(inner_node.data_type(), &plan.target)?
                 } else {
                     plan.clone()
@@ -1047,8 +972,13 @@ impl<'a> ProgramBinder<'a> {
 fn dispatch_is_lowered(dispatch: &ComputeDispatch, args: &[LogicalType], catalog: &FunctionCatalog) -> Result<bool> {
     let ComputeDispatch::Single(handle) = dispatch else { return Ok(false); };
     let kernel = catalog.compute_overload(*handle)?.kernel;
-    Ok(kernel.is_lowered() || args.iter().all(|arg| matches!(arg.unencoded(), LogicalType::Null | LogicalType::Scalar(_))
-        || matches!(arg.unencoded(), LogicalType::Maybe(inner) if matches!(*inner, LogicalType::Scalar(_)))))
+    let scalars = args.iter().filter(|arg| is_scalar_argument(&arg.unencoded())).count();
+    Ok(step::lowers_call(kernel.is_lowered(), args.len(), scalars))
+}
+
+fn is_scalar_argument(ty: &LogicalType) -> bool {
+    let nullable = matches!(ty, LogicalType::Maybe(inner) if matches!(**inner, LogicalType::Scalar(_)));
+    step::scalar_argument(matches!(ty, LogicalType::Null | LogicalType::Scalar(_)), nullable)
 }
 
 /// Maps binary operators with scalar equivalents to [`ScalarId`].

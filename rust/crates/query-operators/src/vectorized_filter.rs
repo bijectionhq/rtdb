@@ -14,6 +14,7 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 use std::mem::size_of;
+use std::ops::Range;
 use std::sync::Arc;
 
 use arrow_array::{
@@ -51,6 +52,10 @@ use crate::flat_scan::{integers_against, integers_beside};
 use crate::cell_scan::{cells_where, double_admitted, pairs_where, rows_where};
 use crate::truth_rows::{Admits, TruthRows, both, chosen, placed, words_for};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vectorized_filter_step;
+use vectorized_filter_step as step;
+
 /// Evaluates `program` over `batch` directly on Arrow column arrays using the
 /// execution context's [`MorselConfig`], returning a funded [`PredicateSelection`]
 /// when the entire predicate is supported.
@@ -80,28 +85,19 @@ pub fn try_eval_predicate_selection_with_config(
     execution: &ExpressionExecution,
     config: MorselConfig,
 ) -> Result<Option<PredicateSelection>> {
-    if !config.should_parallelize(batch.len) {
-        return try_eval_predicate_selection_serial(program, batch, execution);
-    }
-    let memory = execution.context.memory();
-    execution.context.check_cancelled()?;
-    if !supports_parallel_vectorized_filter(program, batch, execution)? {
+    if !admits_morsels(program, batch, execution, config)? {
         return try_eval_predicate_selection_serial(program, batch, execution);
     }
 
+    let memory = execution.context.memory();
     let ranges = config.balanced_morsel_ranges(batch.len, 1, 64);
     let morsels = run_morsels_ordered(
         config,
         &ranges,
         || execution.context.check_cancelled(),
         |_, range, _| {
-            let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), memory)? else {
-                return Ok(None);
-            };
-            let Some(FundedTruth { rows, reservation }) = try_eval_truth_bits(program.root(), &view, execution)? else {
-                return Ok(None);
-            };
-            Ok(Some((rows.passing(Definite::IsTrue), reservation)))
+            let truth = morsel_truth(program, batch, range.clone(), execution)?;
+            Ok(truth.map(|FundedTruth { rows, reservation }| (rows.passing(Definite::IsTrue), reservation)))
         },
     )?;
 
@@ -117,6 +113,33 @@ pub fn try_eval_predicate_selection_with_config(
     }
     let bits = BooleanBuffer::new(Buffer::from_vec(words), 0, batch.len);
     PredicateSelection::settled(bits, reservation).map(Some)
+}
+
+/// Whether a batch is wide enough for morsels and its columns have a kernel for all of `program`.
+fn admits_morsels(
+    program: &Program,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+    config: MorselConfig,
+) -> Result<bool> {
+    if !config.should_parallelize(batch.len) {
+        return Ok(false);
+    }
+    execution.context.check_cancelled()?;
+    supports_parallel_vectorized_filter(program, batch, execution)
+}
+
+/// The truth of `program` over the rows `range` of a batch.
+fn morsel_truth(
+    program: &Program,
+    batch: &ColumnBatch,
+    range: Range<usize>,
+    execution: &ExpressionExecution,
+) -> Result<Option<FundedTruth>> {
+    let Some(view) = slice_arrow_batch_readonly(batch, range, execution.context.memory())? else {
+        return Ok(None);
+    };
+    try_eval_truth_bits(program.root(), &view, execution)
 }
 
 fn try_eval_predicate_selection_serial(
@@ -166,12 +189,7 @@ pub fn try_eval_truth_with_config(
     execution: &ExpressionExecution,
     config: MorselConfig,
 ) -> Result<Option<Vec<Option<bool>>>> {
-    if !config.should_parallelize(batch.len) {
-        return try_eval_truth_serial(program, batch, execution);
-    }
-    let memory = execution.context.memory();
-    execution.context.check_cancelled()?;
-    if !supports_parallel_vectorized_filter(program, batch, execution)? {
+    if !admits_morsels(program, batch, execution, config)? {
         return try_eval_truth_serial(program, batch, execution);
     }
 
@@ -180,15 +198,7 @@ pub fn try_eval_truth_with_config(
         config,
         &ranges,
         || execution.context.check_cancelled(),
-        |_, range, _| {
-            let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), memory)? else {
-                return Ok(None);
-            };
-            let Some(truth) = try_eval_truth_bits(program.root(), &view, execution)? else {
-                return Ok(None);
-            };
-            Ok(Some(truths(&truth.rows)))
-        },
+        |_, range, _| Ok(morsel_truth(program, batch, range.clone(), execution)?.map(|truth| truths(&truth.rows))),
     )?;
 
     let Some(morsels) = morsels.into_iter().collect::<Option<Vec<_>>>() else {
@@ -231,6 +241,9 @@ fn supports_parallel_vectorized_filter(
     Ok(try_eval_truth_bits(program.root(), &empty_view, execution)?.is_some())
 }
 
+/// The rows of a morsel that pass every stage, unless none do, and the number of rows that each stage kept.
+type FilteredMorsel = (Option<ColumnBatch>, Vec<usize>);
+
 /// Evaluates all compiled filter `programs` AND filters `batch` into ordered
 /// surviving morsel batches in parallel across cores.
 ///
@@ -247,10 +260,9 @@ pub(crate) fn try_filter_batch_parallel(
     execution: &ExpressionExecution,
     config: MorselConfig,
 ) -> Result<Option<(Vec<ColumnBatch>, Vec<usize>)>> {
-    if programs.is_empty() || !config.should_parallelize(batch.len) {
+    if !step::parallel_stages(programs.len(), config.should_parallelize(batch.len)) {
         return Ok(None);
     }
-    let memory = execution.context.memory();
     execution.context.check_cancelled()?;
     for program in programs {
         if !supports_parallel_vectorized_filter(program, batch, execution)? {
@@ -259,72 +271,83 @@ pub(crate) fn try_filter_batch_parallel(
     }
 
     let ranges = config.balanced_morsel_ranges(batch.len, 1, 64);
-    let width = batch.columns.len();
-    let stage_count = programs.len();
-
-    let morsel_results = run_morsels_ordered(
+    let morsels = run_morsels_ordered(
         config,
         &ranges,
         || execution.context.check_cancelled(),
-        |_, range, _| -> Result<Option<(Option<ColumnBatch>, Vec<usize>)>> {
-            let Some(mut current) = slice_arrow_batch_for_filter(batch, range.clone(), memory)? else {
-                return Ok(None);
-            };
-            let mut stage_counts = Vec::with_capacity(stage_count);
-            let mut pass_through = true;
-            for program in programs {
-                let Some(selection) = try_eval_predicate_selection_serial(program, &current, execution)? else {
-                    return Ok(None);
-                };
-                let kept = selection.count();
-                stage_counts.push(kept);
-                if kept == 0 {
-                    return Ok(Some((None, stage_counts)));
-                }
-                if kept < current.len {
-                    if let Some(span) = selection.contiguous_span() {
-                        // Compact contiguous slice explicitly so output owns its own exact
-                        // buffers rather than a view backed by the temporary morsel reservation.
-                        let scratch_bytes = span
-                            .len()
-                            .saturating_mul(size_of::<(usize, usize)>())
-                            .saturating_add(width.saturating_mul(size_of::<usize>()));
-                        let _scratch = memory.reserve(scratch_bytes)?;
-                        let all_cols: Vec<usize> = (0..width).collect();
-                        let rows = rtdb_columnar::picks::laid_out(std::slice::from_ref(&span), kept);
-                        current = gather_rows(&[&current], &rows, &all_cols, GatherCustody::Compact, memory)?;
-                    } else {
-                        current = current.select_predicate(&selection, memory)?;
-                    }
-                    pass_through = false;
-                }
-            }
-            let out_batch = if pass_through {
-                // Retain parent's live reservation cleanly via zero-copy slice.
-                drop(current);
-                batch.try_clone(memory)?.slice(range.start, range.len(), memory)?
-            } else {
-                current
-            };
-            Ok(Some((Some(out_batch), stage_counts)))
-        },
+        |_, range, _| filter_morsel(batch, programs, range.clone(), execution),
     )?;
+    Ok(morsels.into_iter().collect::<Option<Vec<_>>>().map(|morsels| gathered(morsels, programs.len())))
+}
 
-    let Some(morsel_results) = morsel_results.into_iter().collect::<Option<Vec<_>>>() else {
+/// Runs every stage over the rows `range` of a batch.
+fn filter_morsel(
+    batch: &ColumnBatch,
+    programs: &[Program],
+    range: Range<usize>,
+    execution: &ExpressionExecution,
+) -> Result<Option<FilteredMorsel>> {
+    let memory = execution.context.memory();
+    let Some(mut current) = slice_arrow_batch_for_filter(batch, range.clone(), memory)? else {
         return Ok(None);
     };
-
-    let mut out_batches = Vec::new();
-    let mut totals = vec![0usize; stage_count];
-    for (maybe_batch, counts) in morsel_results {
-        for (dst, src) in totals.iter_mut().zip(counts) {
-            *dst += src;
+    let mut stage_counts = Vec::with_capacity(programs.len());
+    let mut pass_through = true;
+    for program in programs {
+        let Some(selection) = try_eval_predicate_selection_serial(program, &current, execution)? else {
+            return Ok(None);
+        };
+        let kept = selection.count();
+        stage_counts.push(kept);
+        if step::morsel_ends(kept) {
+            return Ok(Some((None, stage_counts)));
         }
-        if let Some(b) = maybe_batch && b.len > 0 {
-            out_batches.push(b);
+        if step::selection_drops(kept, current.len) {
+            current = selected_rows(current, &selection, memory)?;
+            pass_through = false;
         }
     }
-    Ok(Some((out_batches, totals)))
+    if pass_through {
+        // Retain parent's live reservation cleanly via zero-copy slice.
+        drop(current);
+        current = batch.try_clone(memory)?.slice(range.start, range.len(), memory)?;
+    }
+    Ok(Some((Some(current), stage_counts)))
+}
+
+/// The selected rows of a morsel, in buffers of their own.
+fn selected_rows(
+    current: ColumnBatch,
+    selection: &PredicateSelection,
+    memory: &Arc<MemoryBudget>,
+) -> Result<ColumnBatch> {
+    let Some(span) = selection.contiguous_span() else {
+        return current.select_predicate(selection, memory);
+    };
+    // Compact contiguous slice explicitly so output owns its own exact
+    // buffers rather than a view backed by the temporary morsel reservation.
+    let width = current.columns.len();
+    let scratch_bytes = span
+        .len()
+        .saturating_mul(size_of::<(usize, usize)>())
+        .saturating_add(width.saturating_mul(size_of::<usize>()));
+    let _scratch = memory.reserve(scratch_bytes)?;
+    let all_cols: Vec<usize> = (0..width).collect();
+    let rows = rtdb_columnar::picks::laid_out(std::slice::from_ref(&span), selection.count());
+    gather_rows(&[&current], &rows, &all_cols, GatherCustody::Compact, memory)
+}
+
+/// The batches of the morsels in their order, and the rows that each stage kept over all of them.
+fn gathered(morsels: Vec<FilteredMorsel>, stages: usize) -> (Vec<ColumnBatch>, Vec<usize>) {
+    let mut batches = Vec::new();
+    let mut totals = vec![0usize; stages];
+    for (batch, counts) in morsels {
+        for (total, kept) in totals.iter_mut().zip(counts) {
+            *total += kept;
+        }
+        batches.extend(batch.filter(|batch| batch.len > 0));
+    }
+    (batches, totals)
 }
 
 /// The truth of every row of a page, with the charge for its words.
@@ -339,7 +362,7 @@ impl FundedTruth {
     }
 
     fn constant(len: usize, truth: Option<bool>, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        let reservation = Self::charge(len, if truth.is_some() { 1 } else { 2 }, memory)?;
+        let reservation = Self::charge(len, step::constant_bitmaps(truth.is_some()), memory)?;
         Some(Self { rows: TruthRows::constant(len, truth), reservation })
     }
 
@@ -349,8 +372,7 @@ impl FundedTruth {
 
     fn joined(self, other: &Self, conjunctive: bool, memory: &Arc<MemoryBudget>) -> Option<Self> {
         let Self { rows, mut reservation } = self;
-        // The answer gains a bitmap of known rows where only the other side has one.
-        if rows.is_definite() && !other.rows.is_definite() {
+        if step::gains_known(rows.is_definite(), other.rows.is_definite()) {
             reservation = Self::charge(rows.len(), 2, memory)?;
         }
         Some(Self { rows: rows.joined(&other.rows, conjunctive), reservation })
@@ -390,6 +412,13 @@ struct FlatCol<'a> {
     kind: Option<FlatKind>,
     /// Present only where a row is null.
     nulls: Option<&'a NullBuffer>,
+}
+
+impl FlatCol<'_> {
+    /// A column of the null type has no cell to read.
+    fn is_absent(&self) -> bool { matches!(self.cells, Cells::Absent) }
+
+    fn has_nulls(&self) -> bool { self.nulls.is_some() }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -438,15 +467,32 @@ impl<'a> FlatScalar<'a> {
             (Value::Bool(v), FlatKind::Bool) => Some(Self::Bool(*v)),
             (Value::Utf8(v), FlatKind::Utf8) => Some(Self::Text(v)),
             (Value::Binary(v), FlatKind::Binary) => Some(Self::Bytes(v)),
-            (Value::Timestamp { value: v, unit, timezone: Some(_), .. }, FlatKind::Timestamp(exp))
-                if *unit == exp =>
-            {
-                Some(Self::Ticks(*v))
-            }
-            _ => None,
+            _ => instant_ticks(value, expected).map(Self::Ticks),
         }
     }
+
+    fn is_null(self) -> bool { matches!(self, Self::Null) }
+
+    fn ticks(self) -> Option<i64> { if let Self::Ticks(ticks) = self { Some(ticks) } else { None } }
+
+    fn float(self) -> Option<f64> { if let Self::Float(float) = self { Some(float) } else { None } }
+
+    fn boolean(self) -> Option<bool> { if let Self::Bool(boolean) = self { Some(boolean) } else { None } }
+
+    fn text(self) -> Option<&'a str> { if let Self::Text(text) = self { Some(text) } else { None } }
+
+    fn bytes(self) -> Option<&'a [u8]> { if let Self::Bytes(bytes) = self { Some(bytes) } else { None } }
 }
+
+/// The ticks of an instant in the unit of its column.
+fn instant_ticks(value: &Value, expected: FlatKind) -> Option<i64> {
+    match value {
+        Value::Timestamp { value, unit, timezone: Some(_), .. } if expected == FlatKind::Timestamp(*unit) => Some(*value),
+        _ => None,
+    }
+}
+
+fn is_sql_null(value: &Value) -> bool { matches!(value, Value::Null | Value::Undefined) }
 
 /// Whether a column of nulls declared as `kind` compares with `value` without a type error that `ProgramRun` reports.
 fn compares_with_absent(value: &Value, kind: Option<FlatKind>) -> bool {
@@ -470,99 +516,96 @@ fn values_of<T: ArrowPrimitiveType>(array: &dyn Array) -> Option<&[T::Native]> {
     Some(array.as_any().downcast_ref::<PrimitiveArray<T>>()?.values())
 }
 
-fn bind_flat_col<'a>(batch: &'a ColumnBatch, index: usize, declared: &LogicalType) -> Option<FlatCol<'a>> {
+/// The Arrow column at `index`, and the logical type its page declares, where a kernel may read its cells.
+fn arrow_column<'a>(
+    batch: &'a ColumnBatch,
+    index: usize,
+    declared: &LogicalType,
+) -> Option<(&'a dyn Array, Option<&'a LogicalType>)> {
     let Column::Arrow { array, field, logical } = batch.columns.get(index)? else {
         return None;
     };
-    if array.len() != batch.len || array.data_type() != field.data_type() || !field.metadata().is_empty() {
+    let same_type = array.data_type() == field.data_type();
+    if !step::flat_layout(array.len() == batch.len, same_type, field.metadata().len()) {
         return None;
     }
-    if matches!(without_nullability(declared), LogicalType::Nothing) {
+    let stored = logical.as_ref();
+    if !step::typed_column(is_nothing(declared), stored.is_some_and(is_nothing)) {
         return None;
     }
-    if let Some(logical) = logical
-        && matches!(without_nullability(logical), LogicalType::Nothing)
-    {
-        return None;
-    }
+    Some((array.as_ref(), stored))
+}
+
+fn is_nothing(logical: &LogicalType) -> bool { matches!(without_nullability(logical), LogicalType::Nothing) }
+
+fn bind_flat_col<'a>(batch: &'a ColumnBatch, index: usize, declared: &LogicalType) -> Option<FlatCol<'a>> {
+    let (array, stored) = arrow_column(batch, index, declared)?;
     if array.data_type() == &DataType::Null {
         return Some(FlatCol { cells: Cells::Absent, kind: FlatKind::from_logical(declared), nulls: None });
     }
     let kind = FlatKind::from_logical(declared)?;
-    if let Some(logical) = logical {
-        let col_kind = FlatKind::from_logical(logical)?;
-        if col_kind != kind {
-            return None;
-        }
+    if stored.is_some_and(|stored| FlatKind::from_logical(stored) != Some(kind)) {
+        return None;
     }
-    let array = array.as_ref();
-    let cells = match (kind, array.data_type()) {
+    let cells = flat_cells(kind, array)?;
+    Some(FlatCol { cells, kind: Some(kind), nulls: array.nulls().filter(|nulls| step::has_nulls(nulls.null_count())) })
+}
+
+fn flat_cells(kind: FlatKind, array: &dyn Array) -> Option<Cells<'_>> {
+    Some(match (kind, array.data_type()) {
         (FlatKind::Int64, DataType::Int64) => Cells::Ticks(values_of::<Int64Type>(array)?),
         (FlatKind::Float64, DataType::Float64) => Cells::Floats(values_of::<Float64Type>(array)?),
         (FlatKind::Bool, DataType::Boolean) => Cells::Bools(array.as_any().downcast_ref()?),
         (FlatKind::Utf8, DataType::Utf8) => Cells::Text(array.as_any().downcast_ref()?),
         (FlatKind::Binary, DataType::Binary) => Cells::Bytes(array.as_any().downcast_ref()?),
-        (FlatKind::Timestamp(TimeUnit::Second), DataType::Timestamp(ArrowTimeUnit::Second, Some(_))) => {
-            Cells::Ticks(values_of::<TimestampSecondType>(array)?)
-        }
-        (FlatKind::Timestamp(TimeUnit::Millisecond), DataType::Timestamp(ArrowTimeUnit::Millisecond, Some(_))) => {
-            Cells::Ticks(values_of::<TimestampMillisecondType>(array)?)
-        }
-        (FlatKind::Timestamp(TimeUnit::Microsecond), DataType::Timestamp(ArrowTimeUnit::Microsecond, Some(_))) => {
-            Cells::Ticks(values_of::<TimestampMicrosecondType>(array)?)
-        }
-        (FlatKind::Timestamp(TimeUnit::Nanosecond), DataType::Timestamp(ArrowTimeUnit::Nanosecond, Some(_))) => {
-            Cells::Ticks(values_of::<TimestampNanosecondType>(array)?)
-        }
+        (FlatKind::Timestamp(unit), DataType::Timestamp(stored, Some(_))) => Cells::Ticks(instants_of(unit, stored, array)?),
         _ => return None,
-    };
-    Some(FlatCol { cells, kind: Some(kind), nulls: array.nulls().filter(|nulls| nulls.null_count() > 0) })
+    })
+}
+
+/// The ticks of a column of instants, where the page stores them in the unit that the plan declares.
+fn instants_of<'a>(unit: TimeUnit, stored: &ArrowTimeUnit, array: &'a dyn Array) -> Option<&'a [i64]> {
+    match (unit, stored) {
+        (TimeUnit::Second, ArrowTimeUnit::Second) => values_of::<TimestampSecondType>(array),
+        (TimeUnit::Millisecond, ArrowTimeUnit::Millisecond) => values_of::<TimestampMillisecondType>(array),
+        (TimeUnit::Microsecond, ArrowTimeUnit::Microsecond) => values_of::<TimestampMicrosecondType>(array),
+        (TimeUnit::Nanosecond, ArrowTimeUnit::Nanosecond) => values_of::<TimestampNanosecondType>(array),
+        _ => None,
+    }
 }
 
 fn bind_plain_nullability_col<'a>(batch: &'a ColumnBatch, index: usize, declared: &LogicalType) -> Option<&'a dyn Array> {
-    let Column::Arrow { array, field, logical } = batch.columns.get(index)? else {
-        return None;
-    };
-    if array.len() != batch.len || array.data_type() != field.data_type() || !field.metadata().is_empty() {
-        return None;
-    }
-    if matches!(without_nullability(declared), LogicalType::Nothing) {
-        return None;
-    }
-    if let Some(logical) = logical
-        && matches!(without_nullability(logical), LogicalType::Nothing)
-    {
-        return None;
-    }
-    // Exclude unions (whose nullness lives inside child legs, not the top-level null buffer).
-    if matches!(array.data_type(), DataType::Union(..)) {
-        return None;
-    }
-    // Only allow scalar/primitive/byte/null physical arrays where `array.nulls()` is exact.
-    match array.data_type() {
+    let (array, _) = arrow_column(batch, index, declared)?;
+    exact_nulls(array.data_type()).then_some(array)
+}
+
+/// Whether `array.nulls()` is exact: so it is for the scalar, primitive, byte and null arrays. The nullness of a union lives
+/// inside its child legs, not in the top-level null buffer.
+fn exact_nulls(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
         DataType::Null
-        | DataType::Boolean
-        | DataType::Int8
-        | DataType::Int16
-        | DataType::Int32
-        | DataType::Int64
-        | DataType::UInt8
-        | DataType::UInt16
-        | DataType::UInt32
-        | DataType::UInt64
-        | DataType::Float32
-        | DataType::Float64
-        | DataType::Utf8
-        | DataType::Binary
-        | DataType::FixedSizeBinary(_)
-        | DataType::Date32
-        | DataType::Date64
-        | DataType::Timestamp(..)
-        | DataType::Time32(_)
-        | DataType::Time64(_)
-        | DataType::Duration(_) => Some(array.as_ref()),
-        _ => None,
-    }
+            | DataType::Boolean
+            | DataType::Int8
+            | DataType::Int16
+            | DataType::Int32
+            | DataType::Int64
+            | DataType::UInt8
+            | DataType::UInt16
+            | DataType::UInt32
+            | DataType::UInt64
+            | DataType::Float32
+            | DataType::Float64
+            | DataType::Utf8
+            | DataType::Binary
+            | DataType::FixedSizeBinary(_)
+            | DataType::Date32
+            | DataType::Date64
+            | DataType::Timestamp(..)
+            | DataType::Time32(_)
+            | DataType::Time64(_)
+            | DataType::Duration(_)
+    )
 }
 
 fn unwrap_literal_or_param(node: &ProgramNode, execution: &ExpressionExecution) -> Option<Value> {
@@ -606,119 +649,137 @@ fn try_eval_truth_bits(
 ) -> Result<Option<FundedTruth>> {
     execution.context.check_cancelled()?;
     let memory = execution.context.memory();
-    let len = batch.len;
-
     match node {
-        ProgramNode::Lowered(LoweredNode::Literal { value, .. }) => {
-            let truth = match value {
-                Value::Bool(b) => Some(*b),
-                Value::Null | Value::Undefined => None,
-                _ => return Ok(None),
-            };
-            Ok(FundedTruth::constant(len, truth, memory))
+        ProgramNode::Lowered(LoweredNode::Literal { value, .. }) => Ok(literal_truth(value, batch.len, memory)),
+        ProgramNode::Lowered(LoweredNode::RunConst { inner, .. })
+            if matches!(inner.as_ref(), ProgramNode::Lowered(LoweredNode::Literal { .. })) =>
+        {
+            try_eval_truth_bits(inner, batch, execution)
         }
-        ProgramNode::Lowered(LoweredNode::RunConst { inner, .. }) => {
-            if let ProgramNode::Lowered(LoweredNode::Literal { .. }) = inner.as_ref() {
-                try_eval_truth_bits(inner, batch, execution)
-            } else {
-                Ok(None)
-            }
-        }
-        ProgramNode::Lowered(LoweredNode::Column { index, data_type }) => {
-            let Some(col) = bind_flat_col(batch, *index, data_type) else {
-                return Ok(None);
-            };
-            match col.cells {
-                Cells::Absent => Ok(FundedTruth::constant(len, None, memory)),
-                Cells::Bools(cells) => {
-                    let Some(reservation) = FundedTruth::charge(len, 1 + usize::from(col.nulls.is_some()), memory) else {
-                        return Ok(None);
-                    };
-                    let rows = TruthRows::compared(bit_words(cells.values()), presence([col.nulls, None]), len);
-                    Ok(Some(FundedTruth { rows, reservation }))
-                }
-                _ => Ok(None),
-            }
-        }
+        ProgramNode::Lowered(LoweredNode::Column { index, data_type }) => Ok(column_truth(batch, *index, data_type, memory)),
         ProgramNode::Lowered(LoweredNode::Unary { op: UnaryOp::Not, input, .. }) => {
             Ok(try_eval_truth_bits(input, batch, execution)?.map(|truth| truth.map(TruthRows::negated)))
         }
-        ProgramNode::Lowered(LoweredNode::Unary { op, input, .. }) => {
-            // `IS NULL` is `IS UNKNOWN` and `IS NOT NULL` is `IS NOT UNKNOWN` of the operand's presence: a present row is
-            // known and an absent one unknown.
-            let test = match op {
-                UnaryOp::IsNull | UnaryOp::IsUnknown => Definite::IsUnknown,
-                UnaryOp::IsNotNull => Definite::IsKnown,
-                UnaryOp::IsTrue => Definite::IsTrue,
-                UnaryOp::IsFalse => Definite::IsFalse,
-                _ => return Ok(None),
-            };
-            if matches!(op, UnaryOp::IsNull | UnaryOp::IsNotNull) {
-                if let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = input.as_ref() {
-                    let Some(array) = bind_plain_nullability_col(batch, *index, data_type) else {
-                        return Ok(None);
-                    };
-                    let Some(reservation) = FundedTruth::charge(len, 1, memory) else {
-                        return Ok(None);
-                    };
-                    let there = match array.nulls() {
-                        _ if array.data_type() == &DataType::Null => vec![0u64; words_for(len)],
-                        Some(nulls) => bit_words(nulls.inner()),
-                        None => vec![!0u64; words_for(len)],
-                    };
-                    let is_there = TruthRows::compared(there, None, len);
-                    let rows = if matches!(op, UnaryOp::IsNull) { is_there.negated() } else { is_there };
-                    return Ok(Some(FundedTruth { rows, reservation }));
-                }
-                if let Some(value) = unwrap_literal_or_param(input, execution) {
-                    let present = !matches!(value, Value::Null | Value::Undefined);
-                    return Ok(FundedTruth::constant(len, present.then_some(true), memory)
-                        .map(|truth| truth.map(|rows| rows.tested(test))));
-                }
-            }
-            Ok(try_eval_truth_bits(input, batch, execution)?.map(|truth| truth.map(|rows| rows.tested(test))))
+        ProgramNode::Lowered(LoweredNode::Unary { op, input, .. }) => tested_truth(*op, input, batch, execution),
+        _ => connective_truth(node, batch, execution),
+    }
+}
+
+fn literal_truth(value: &Value, len: usize, memory: &Arc<MemoryBudget>) -> Option<FundedTruth> {
+    match value {
+        Value::Bool(truth) => FundedTruth::constant(len, Some(*truth), memory),
+        Value::Null | Value::Undefined => FundedTruth::constant(len, None, memory),
+        _ => None,
+    }
+}
+
+/// The truth of a column that stands alone as a condition.
+fn column_truth(batch: &ColumnBatch, index: usize, declared: &LogicalType, memory: &Arc<MemoryBudget>) -> Option<FundedTruth> {
+    let col = bind_flat_col(batch, index, declared)?;
+    match col.cells {
+        Cells::Absent => FundedTruth::constant(batch.len, None, memory),
+        Cells::Bools(cells) => {
+            let reservation = FundedTruth::charge(batch.len, step::column_bitmaps(col.has_nulls()), memory)?;
+            let rows = TruthRows::compared(bit_words(cells.values()), presence([col.nulls, None]), batch.len);
+            Some(FundedTruth { rows, reservation })
         }
+        _ => None,
+    }
+}
+
+/// `IS NULL` is `IS UNKNOWN` and `IS NOT NULL` is `IS NOT UNKNOWN` of the operand's presence: a present row is known and an
+/// absent one unknown.
+fn definite_test(op: UnaryOp) -> Option<Definite> {
+    match op {
+        UnaryOp::IsNull | UnaryOp::IsUnknown => Some(Definite::IsUnknown),
+        UnaryOp::IsNotNull => Some(Definite::IsKnown),
+        UnaryOp::IsTrue => Some(Definite::IsTrue),
+        UnaryOp::IsFalse => Some(Definite::IsFalse),
+        _ => None,
+    }
+}
+
+fn tested_truth(
+    op: UnaryOp,
+    input: &ProgramNode,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+) -> Result<Option<FundedTruth>> {
+    let memory = execution.context.memory();
+    let Some(test) = definite_test(op) else {
+        return Ok(None);
+    };
+    if matches!(op, UnaryOp::IsNull | UnaryOp::IsNotNull) {
+        if let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = input {
+            return Ok(column_presence(op, batch, *index, data_type, memory));
+        }
+        if let Some(value) = unwrap_literal_or_param(input, execution) {
+            let present = (!is_sql_null(&value)).then_some(true);
+            return Ok(FundedTruth::constant(batch.len, present, memory).map(|truth| truth.map(|rows| rows.tested(test))));
+        }
+    }
+    Ok(try_eval_truth_bits(input, batch, execution)?.map(|truth| truth.map(|rows| rows.tested(test))))
+}
+
+/// `IS NULL` and `IS NOT NULL` of a column, read off its null buffer.
+fn column_presence(
+    op: UnaryOp,
+    batch: &ColumnBatch,
+    index: usize,
+    declared: &LogicalType,
+    memory: &Arc<MemoryBudget>,
+) -> Option<FundedTruth> {
+    let len = batch.len;
+    let array = bind_plain_nullability_col(batch, index, declared)?;
+    let reservation = FundedTruth::charge(len, step::column_bitmaps(false), memory)?;
+    let there = match array.nulls() {
+        _ if array.data_type() == &DataType::Null => vec![0u64; words_for(len)],
+        Some(nulls) => bit_words(nulls.inner()),
+        None => vec![!0u64; words_for(len)],
+    };
+    let is_there = TruthRows::compared(there, None, len);
+    let rows = if matches!(op, UnaryOp::IsNull) { is_there.negated() } else { is_there };
+    Some(FundedTruth { rows, reservation })
+}
+
+fn connective_truth(
+    node: &ProgramNode,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+) -> Result<Option<FundedTruth>> {
+    match node {
         ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::And { left, right, .. }))
         | ProgramNode::Lowered(LoweredNode::Binary { op: BinaryOp::And, left, right, .. }) => {
-            let Some(lhs) = try_eval_truth_bits(left, batch, execution)? else {
-                return Ok(None);
-            };
-            let Some(rhs) = try_eval_truth_bits(right, batch, execution)? else {
-                return Ok(None);
-            };
-            Ok(lhs.joined(&rhs, true, memory))
+            joined_truth(left, right, true, batch, execution)
         }
         ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Or { left, right, .. }))
         | ProgramNode::Lowered(LoweredNode::Binary { op: BinaryOp::Or, left, right, .. }) => {
-            let Some(lhs) = try_eval_truth_bits(left, batch, execution)? else {
-                return Ok(None);
-            };
-            let Some(rhs) = try_eval_truth_bits(right, batch, execution)? else {
-                return Ok(None);
-            };
-            Ok(lhs.joined(&rhs, false, memory))
+            joined_truth(left, right, false, batch, execution)
         }
-        ProgramNode::Lowered(LoweredNode::Binary { op, left, right, .. })
-            if matches!(
-                op,
-                BinaryOp::Eq
-                    | BinaryOp::NotEq
-                    | BinaryOp::Lt
-                    | BinaryOp::LtEq
-                    | BinaryOp::Gt
-                    | BinaryOp::GtEq
-            ) =>
-        {
+        ProgramNode::Lowered(LoweredNode::Binary { op, left, right, .. }) => {
             eval_comparison(*op, left, right, batch, execution)
         }
-        ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::In {
-            input,
-            values,
-            negated,
-            ..
-        })) => eval_in_set(input, values, *negated, batch, execution),
+        ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::In { input, values, negated, .. })) => {
+            eval_in_set(input, values, *negated, batch, execution)
+        }
         _ => Ok(None),
     }
+}
+
+fn joined_truth(
+    left: &ProgramNode,
+    right: &ProgramNode,
+    conjunctive: bool,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+) -> Result<Option<FundedTruth>> {
+    let Some(lhs) = try_eval_truth_bits(left, batch, execution)? else {
+        return Ok(None);
+    };
+    let Some(rhs) = try_eval_truth_bits(right, batch, execution)? else {
+        return Ok(None);
+    };
+    Ok(lhs.joined(&rhs, conjunctive, execution.context.memory()))
 }
 
 fn eval_comparison(
@@ -753,19 +814,33 @@ fn eval_col_vs_scalar(
     execution: &ExpressionExecution,
 ) -> Result<Option<FundedTruth>> {
     let memory = execution.context.memory();
-    if matches!(col.cells, Cells::Absent) && !compares_with_absent(val, col.kind) {
+    if col.is_absent() && !compares_with_absent(val, col.kind) {
         return Ok(None);
     }
-    if matches!(val, Value::Null | Value::Undefined) || matches!(col.cells, Cells::Absent) {
+    if step::answer_unknown(is_sql_null(val), col.is_absent()) {
         return Ok(FundedTruth::constant(len, None, memory));
     }
     let Some(literal) = col.kind.and_then(|kind| FlatScalar::from_value(val, kind)) else {
         return Ok(None);
     };
-    let Some(reservation) = FundedTruth::charge(len, 1 + usize::from(col.nulls.is_some()), memory) else {
+    let Some(reservation) = FundedTruth::charge(len, step::column_bitmaps(col.has_nulls()), memory) else {
         return Ok(None);
     };
-    let matched = match (col.cells, literal) {
+    let Some(matched) = matched_scalar(admits, col.cells, literal, len, execution)? else {
+        return Ok(None);
+    };
+    Ok(Some(FundedTruth { rows: TruthRows::compared(matched, presence([col.nulls, None]), len), reservation }))
+}
+
+/// The rows whose cell stands to a literal as `admits` asks. `None` where the kinds have no kernel.
+fn matched_scalar(
+    admits: Admits,
+    cells: Cells<'_>,
+    literal: FlatScalar<'_>,
+    len: usize,
+    execution: &ExpressionExecution,
+) -> Result<Option<Vec<u64>>> {
+    let matched = match (cells, literal) {
         (Cells::Ticks(cells), FlatScalar::Ticks(literal)) => {
             integers_against(cells, literal, admits, || execution.context.check_cancelled())?
         }
@@ -786,7 +861,7 @@ fn eval_col_vs_scalar(
         }
         _ => return Ok(None),
     };
-    Ok(Some(FundedTruth { rows: TruthRows::compared(matched, presence([col.nulls, None]), len), reservation }))
+    Ok(Some(matched))
 }
 
 fn eval_col_vs_col(
@@ -797,23 +872,32 @@ fn eval_col_vs_col(
     execution: &ExpressionExecution,
 ) -> Result<Option<FundedTruth>> {
     let memory = execution.context.memory();
-    if let (Some(left), Some(right)) = (left.kind, right.kind)
-        && left != right
-    {
+    if !step::kinds_compare(left.kind.is_some(), right.kind.is_some(), left.kind == right.kind) {
         return Ok(None);
     }
-    if matches!(left.cells, Cells::Absent) || matches!(right.cells, Cells::Absent) {
+    if left.is_absent() || right.is_absent() {
         return Ok(FundedTruth::constant(len, None, memory));
     }
-    // The null rows of the right side, and its booleans, are words of their own while they are read.
-    let bitmaps = 1
-        + usize::from(left.nulls.is_some())
-        + usize::from(right.nulls.is_some())
-        + usize::from(matches!(right.cells, Cells::Bools(_)));
+    let bitmaps = step::pair_bitmaps(left.has_nulls(), right.has_nulls(), matches!(right.cells, Cells::Bools(_)));
     let Some(reservation) = FundedTruth::charge(len, bitmaps, memory) else {
         return Ok(None);
     };
-    let matched = match (left.cells, right.cells) {
+    let Some(matched) = matched_pairs(admits, left.cells, right.cells, len, execution)? else {
+        return Ok(None);
+    };
+    let rows = TruthRows::compared(matched, presence([left.nulls, right.nulls]), len);
+    Ok(Some(FundedTruth { rows, reservation }))
+}
+
+/// The rows whose two cells stand to each other as `admits` asks. `None` where the kinds have no kernel.
+fn matched_pairs(
+    admits: Admits,
+    left: Cells<'_>,
+    right: Cells<'_>,
+    len: usize,
+    execution: &ExpressionExecution,
+) -> Result<Option<Vec<u64>>> {
+    let matched = match (left, right) {
         (Cells::Ticks(left), Cells::Ticks(right)) => {
             integers_beside(left, right, admits, || execution.context.check_cancelled())?
         }
@@ -833,10 +917,7 @@ fn eval_col_vs_col(
         }
         _ => return Ok(None),
     };
-    Ok(Some(FundedTruth {
-        rows: TruthRows::compared(matched, presence([left.nulls, right.nulls]), len),
-        reservation,
-    }))
+    Ok(Some(matched))
 }
 
 /// The present values of an `IN` list: walked while they are few, hashed when they are many.
@@ -846,9 +927,14 @@ enum Members<T> {
 }
 
 impl<T: Eq + Hash> Members<T> {
-    fn collect(values: impl Iterator<Item = T>, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        let values: Vec<T> = values.collect();
-        if values.len() <= 8 {
+    /// The members that `read` finds a value in.
+    fn collect<'a>(
+        members: &[FlatScalar<'a>],
+        read: impl Fn(FlatScalar<'a>) -> Option<T>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Option<Self> {
+        let values: Vec<T> = members.iter().copied().filter_map(read).collect();
+        if step::few_members(values.len()) {
             return Some(Self::Few(values));
         }
         let charge = memory.try_reserve(values.len().saturating_mul(size_of::<T>() * 2))?;
@@ -874,6 +960,10 @@ impl<T: Eq + Hash> Members<T> {
 /// The bits every float SQL calls equal to `value` shares.
 fn equality_bits(value: f64) -> u64 { float_bits::numeric(value.to_bits()) }
 
+fn listed_values(candidates: &[ProgramNode], execution: &ExpressionExecution) -> Option<Vec<Value>> {
+    candidates.iter().map(|candidate| unwrap_literal_or_param(candidate, execution)).collect()
+}
+
 fn eval_in_set(
     input: &ProgramNode,
     values: &[ProgramNode],
@@ -896,70 +986,78 @@ fn eval_in_set(
     }
 
     // Collect all candidate literals/parameters first. Any non-literal candidate falls back.
-    let Some(listed) = values
-        .iter()
-        .map(|candidate| unwrap_literal_or_param(candidate, execution))
-        .collect::<Option<Vec<Value>>>()
-    else {
+    let Some(listed) = listed_values(values, execution) else {
         return Ok(None);
     };
 
-    if let Cells::Absent = col.cells {
-        if !listed.iter().all(|value| compares_with_absent(value, col.kind)) {
-            return Ok(None);
-        }
-        return Ok(FundedTruth::constant(len, None, memory));
+    if col.is_absent() {
+        let comparable = listed.iter().all(|value| compares_with_absent(value, col.kind));
+        return Ok(if comparable { FundedTruth::constant(len, None, memory) } else { None });
     }
+    eval_members(col, &listed, negated, len, execution)
+}
 
-    let Some(kind) = col.kind else { return Ok(None); };
-    let Some(members) = listed
-        .iter()
-        .map(|value| FlatScalar::from_value(value, kind))
-        .collect::<Option<Vec<FlatScalar<'_>>>>()
-    else {
+/// `IN` over a column that has cells, against a list that is not empty.
+fn eval_members(
+    col: FlatCol<'_>,
+    listed: &[Value],
+    negated: bool,
+    len: usize,
+    execution: &ExpressionExecution,
+) -> Result<Option<FundedTruth>> {
+    let Some(members) = col.kind.and_then(|kind| flat_members(listed, kind)) else {
         return Ok(None);
     };
-    let absent = members.iter().any(|member| matches!(member, FlatScalar::Null));
-    let bitmaps = 1 + usize::from(absent || col.nulls.is_some());
-    let Some(reservation) = FundedTruth::charge(len, bitmaps, memory) else {
+    let absent = members.iter().any(|member| member.is_null());
+    let bitmaps = step::member_bitmaps(absent, col.has_nulls());
+    let Some(reservation) = FundedTruth::charge(len, bitmaps, execution.context.memory()) else {
         return Ok(None);
     };
 
-    // Every member that is not null has the column's kind, so each selection below drops the nulls alone.
-    let members = members.into_iter();
-    let matched = match col.cells {
-        Cells::Absent => return Ok(None),
-        Cells::Ticks(cells) => {
-            let ticks = members.filter_map(|member| match member { FlatScalar::Ticks(v) => Some(v), _ => None });
-            let Some(set) = Members::collect(ticks, memory) else { return Ok(None); };
-            set.scan(cells, execution, |cell| cell)?
-        }
-        Cells::Floats(cells) => {
-            let bits = members
-                .filter_map(|member| match member { FlatScalar::Float(v) => Some(equality_bits(v)), _ => None });
-            let Some(set) = Members::collect(bits, memory) else { return Ok(None); };
-            set.scan(cells, execution, equality_bits)?
-        }
-        Cells::Bools(cells) => {
-            let (mut on_true, mut on_false) = (false, false);
-            for member in members {
-                if let FlatScalar::Bool(value) = member {
-                    if value { on_true = true } else { on_false = true }
-                }
-            }
-            chosen(bit_words(cells.values()), on_true, on_false)
-        }
-        Cells::Text(cells) => {
-            let texts = members.filter_map(|member| match member { FlatScalar::Text(v) => Some(v), _ => None });
-            let Some(set) = Members::collect(texts, memory) else { return Ok(None); };
-            rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled())?
-        }
-        Cells::Bytes(cells) => {
-            let bytes = members.filter_map(|member| match member { FlatScalar::Bytes(v) => Some(v), _ => None });
-            let Some(set) = Members::collect(bytes, memory) else { return Ok(None); };
-            rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled())?
-        }
+    let Some(matched) = matched_members(col.cells, &members, len, execution)? else {
+        return Ok(None);
     };
     let rows = TruthRows::within(matched, presence([col.nulls, None]), absent, len);
     Ok(Some(FundedTruth { rows: if negated { rows.negated() } else { rows }, reservation }))
+}
+
+/// The members in the kind of their column. `None` when one of them has another kind.
+fn flat_members(listed: &[Value], kind: FlatKind) -> Option<Vec<FlatScalar<'_>>> {
+    listed.iter().map(|value| FlatScalar::from_value(value, kind)).collect()
+}
+
+/// The rows whose cell is a member. Every member that is not null has the column's kind, so each reading of the members
+/// drops the nulls alone.
+fn matched_members<'a>(
+    cells: Cells<'a>,
+    members: &[FlatScalar<'a>],
+    len: usize,
+    execution: &ExpressionExecution,
+) -> Result<Option<Vec<u64>>> {
+    let memory = execution.context.memory();
+    match cells {
+        Cells::Absent => Ok(None),
+        Cells::Ticks(cells) => Members::collect(members, FlatScalar::ticks, memory)
+            .map(|set| set.scan(cells, execution, |cell| cell))
+            .transpose(),
+        Cells::Floats(cells) => Members::collect(members, |member| member.float().map(equality_bits), memory)
+            .map(|set| set.scan(cells, execution, equality_bits))
+            .transpose(),
+        Cells::Bools(cells) => {
+            let (on_true, on_false) = named_sides(members);
+            Ok(Some(chosen(bit_words(cells.values()), on_true, on_false)))
+        }
+        Cells::Text(cells) => Members::collect(members, FlatScalar::text, memory)
+            .map(|set| rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled()))
+            .transpose(),
+        Cells::Bytes(cells) => Members::collect(members, FlatScalar::bytes, memory)
+            .map(|set| rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled()))
+            .transpose(),
+    }
+}
+
+/// Whether the booleans name true, and whether they name false.
+fn named_sides(members: &[FlatScalar<'_>]) -> (bool, bool) {
+    let booleans = members.iter().filter_map(|member| member.boolean());
+    booleans.fold((false, false), |(on_true, on_false), value| step::member_sides(on_true, on_false, value))
 }

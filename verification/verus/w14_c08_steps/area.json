@@ -1,0 +1,1130 @@
+{
+  "summary": "Pure decisions for geodesic cases, head annex records, the decoded page cache, transaction outcomes, merged page layouts and spatial claims.",
+  "caller_sources": [
+    "rust/crates/geometry/src/geodesy.rs",
+    "rust/crates/log/src/scoped_head/annex_records.rs",
+    "rust/crates/read-tiers/src/decoded_cache.rs",
+    "rust/crates/tx/src/transact/outcome.rs",
+    "rust/crates/maintenance/src/merge/layout.rs",
+    "rust/crates/sql-indexes/src/spatial.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::geodesy_step::swap_points": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::meridional": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::meridian_shortest": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::coincident": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::equatorial": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::search_ends": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::bracket": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::newton_allowed": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::quadrant_turn": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::arc_quadrant": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::odd_series": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::term_degree": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::after_term": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::start_route": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::geodesy_step::slope": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+    "proof::annex_records_step::published_version": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+    "proof::annex_records_step::same_bytes": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+    "proof::annex_records_step::tagged_record": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+    "proof::annex_records_step::neutral": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+    "proof::annex_records_step::pending_agrees": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+    "proof::annex_records_step::drafts_changed": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+    "proof::decoded_cache_step::shard_slot": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::sweep_slot": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::admits": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::effective_limit": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::is_front": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::ends_after_link": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::ends_after_unlink": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::unit_emptied": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::pressure_idle": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::pressure_met": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::freed_after": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::purged_total": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::outcome_step::admission_route": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "proof::outcome_step::extends_record": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "proof::outcome_step::label_length": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "proof::outcome_step::ordinals_ascend": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "proof::outcome_step::lineage_mark_ok": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "proof::outcome_step::declared_count": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "proof::layout_step::owner": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::tree_route": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::rows_agree": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::depth_fits": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::next_depth": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::joined": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::doubled": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::trie_empty": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::visit": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::earlier": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::layout_step::closed_rows": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+    "proof::spatial_step::encoding_name_length": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::geometry_column": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::option_verdict": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::literal_tag": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::literal_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::names_radius": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::coverable": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::seeks_cover": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::posting_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::read_whole": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::registered_scalar": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::laws::opposite_quadrants_negate_both": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::laws::a_sweep_reaches_every_shard": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::laws::unlinking_undoes_linking": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::laws::an_admitted_entry_stays_admitted_under_a_larger_limit": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::laws::published_versions_follow_their_seals": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::laws::a_retired_receipt_is_never_ordinary": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::laws::ascending_ordinals_are_transitive": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::laws::a_kept_page_is_also_gathered": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::laws::the_next_cell_is_order_free": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::laws::literal_tags_read_back": "verification/verus/w14_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w14_c08_geodesy_swap_points": {
+      "defect": "Keeps an unknown second latitude in second place.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "    second_farther || second_unknown\n",
+          "replace": "    second_farther && second_unknown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "swap_points",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_meridional": {
+      "defect": "Misses a meridian that does not pass a pole.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "    at_pole || same_longitude\n",
+          "replace": "    at_pole && same_longitude\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "meridional",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_meridian_shortest": {
+      "defect": "Takes a meridian whose reduced length turned negative.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "    brief || !reversed\n",
+          "replace": "    brief || reversed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "meridian_shortest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_coincident": {
+      "defect": "Collapses every line below the rounding threshold.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "    vanishing || (rounding && (negative_distance || negative_length))\n",
+          "replace": "    vanishing || rounding\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "coincident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_equatorial": {
+      "defect": "Follows the equator past the reach of its geodesic.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "    !meridian && on_equator && within_reach\n",
+          "replace": "    !meridian && on_equator\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "equatorial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_search_ends": {
+      "defect": "Searches on past the last round.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "    bisected || converged || unknown || round == limit\n",
+          "replace": "    bisected || converged || unknown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "search_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_bracket": {
+      "defect": "Replaces the wrong end of the bracket.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "        Bracket::Upper\n",
+          "replace": "        Bracket::Lower\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "bracket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_newton_allowed": {
+      "defect": "Takes a Newton step against a falling longitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "    round < limit && rising\n",
+          "replace": "    round < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "newton_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_quadrant_turn": {
+      "defect": "Keeps the sign of the cosine in the third quadrant.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "        2 => (false, true, true),",
+          "replace": "        2 => (false, true, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "quadrant_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_arc_quadrant": {
+      "defect": "Reads a steep backward arc as a forward one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "        (true, true) => 3,",
+          "replace": "        (true, true) => 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "arc_quadrant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_odd_series": {
+      "defect": "Starts the sum of an even series at its odd term.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "    terms % 2 == 1\n",
+          "replace": "    terms % 2 == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "odd_series",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_term_degree": {
+      "defect": "Evaluates a coefficient at the wrong degree.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "-> usize {\n    (terms - order) / 2\n",
+          "replace": "-> usize {\n    (terms - order) / 3\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "term_degree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_after_term": {
+      "defect": "Reads a denominator as the next numerator.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "    offset + degree + 2\n",
+          "replace": "    offset + degree + 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "after_term",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_start_route": {
+      "defect": "Sends a short line to Newton's method.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "        StartRoute::Solved\n",
+          "replace": "        StartRoute::Sphere\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "start_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_geodesy_slope": {
+      "defect": "Divides by the vanishing cosine of a level arrival.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "find": "        Slope::Level\n",
+          "replace": "        Slope::Reduced\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
+          "function": "slope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_annex_records_published_version": {
+      "defect": "Names the seal itself as its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "find": "Some(last_seal - 1) }\n}",
+          "replace": "Some(last_seal) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "function": "published_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_annex_records_same_bytes": {
+      "defect": "Accepts a record of another length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "find": "    if stored.len() != wanted.len() {\n        return false;",
+          "replace": "    if stored.len() != wanted.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "function": "same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_annex_records_tagged_record": {
+      "defect": "Writes a control body without its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "find": "    bytes.extend_from_slice(tag);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "function": "tagged_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_annex_records_neutral": {
+      "defect": "Forgets the lineage stamps of an annex without a pending append.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "find": "    } else if pending || stamped {\n",
+          "replace": "    } else if pending {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "function": "neutral",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_annex_records_pending_agrees": {
+      "defect": "Opens a neutral record that contradicts its digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "find": "    named == held\n",
+          "replace": "    named || !held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "function": "pending_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_annex_records_drafts_changed": {
+      "defect": "Drops a new draft when no old one was let go.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "find": "    first || retired\n",
+          "replace": "    first && retired\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "function": "drafts_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_shard_slot": {
+      "defect": "Sends every key to the first shard.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    number % shards\n}\n\n/// The shard that",
+          "replace": "    let _ = (number, shards); 0\n}\n\n/// The shard that"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "shard_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_sweep_slot": {
+      "defect": "Visits one shard over and over.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    (start + offset) % shards\n",
+          "replace": "    let _ = offset; start % shards\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "sweep_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_admits": {
+      "defect": "Refuses an entry of exactly the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    limit > 0 && size <= limit\n}\n\n#[cfg_attr",
+          "replace": "    limit > 0 && size < limit\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_effective_limit": {
+      "defect": "Lets a cache outgrow the budget of its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    if requested <= parent { requested } else { parent }\n",
+          "replace": "    if requested <= parent { parent } else { requested }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "effective_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_is_front": {
+      "defect": "Takes an empty list for one that starts with the node.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "        Some(first) => first == node,\n        None => false,",
+          "replace": "        Some(first) => first == node,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "is_front",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_ends_after_link": {
+      "defect": "Leaves a list of one node without a tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "        None => (Some(node), Some(node)),",
+          "replace": "        None => (Some(node), tail),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "ends_after_link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_ends_after_unlink": {
+      "defect": "Keeps a head that has left the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "        Some(_) => head,\n        None => next,",
+          "replace": "        Some(_) => head,\n        None => head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "ends_after_unlink",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_unit_emptied": {
+      "defect": "Drops the keys of a unit that still has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "        Some(count) => count == 0,",
+          "replace": "        Some(count) => count <= 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "unit_emptied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_pressure_idle": {
+      "defect": "Sweeps an empty cache.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    target == 0 || resident == 0\n",
+          "replace": "    target == 0 && resident == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "pressure_idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_pressure_met": {
+      "defect": "Evicts on after the target was met.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    freed >= target\n",
+          "replace": "    freed > target\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "pressure_met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_freed_after": {
+      "defect": "Counts an entry that a reader still holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    if held { freed } else { freed.saturating_add(bytes) }\n",
+          "replace": "    let _ = held; freed.saturating_add(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "freed_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_decoded_cache_purged_total": {
+      "defect": "Counts only the last shard.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    total + removed\n",
+          "replace": "    let _ = total; removed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "function": "purged_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_outcome_admission_route": {
+      "defect": "Admits a retired extension as an ordinary record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "        AdmissionRoute::Retired\n",
+          "replace": "        AdmissionRoute::Ordinary\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "admission_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_outcome_extends_record": {
+      "defect": "Reads over a retired effect.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "    section || addresses || retired_receipt || retired_effect\n}\n\n/// An ended",
+          "replace": "    let _ = retired_effect; section || addresses || retired_receipt\n}\n\n/// An ended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "extends_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_outcome_label_length": {
+      "defect": "Accepts a label that is spelled out.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "    len == 0 || len == 32\n}\n\n/// Whether the losses",
+          "replace": "    len <= 32\n}\n\n/// Whether the losses"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "label_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_outcome_ordinals_ascend": {
+      "defect": "Takes the losses of one operation twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "        (Some(before), Some(after)) => before < after,",
+          "replace": "        (Some(before), Some(after)) => before <= after,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "ordinals_ascend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_outcome_lineage_mark_ok": {
+      "defect": "Lets an attachment mark a ledger twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "        Some(number) => number == 0 && !repeated,",
+          "replace": "        Some(number) => number == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "lineage_mark_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_outcome_declared_count": {
+      "defect": "Declares every list empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "    Some(len as u64)\n",
+          "replace": "    let _ = len; Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "declared_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_owner": {
+      "defect": "Gives rows of two units to one owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    if units == 1 && (empty || same) {",
+          "replace": "    if units == 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_tree_route": {
+      "defect": "Cuts a page that fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "        TreeRoute::Single\n",
+          "replace": "        TreeRoute::Gather\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "tree_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_rows_agree": {
+      "defect": "Accepts a page that lost rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    read == declared\n",
+          "replace": "    read <= declared\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "rows_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_depth_fits": {
+      "defect": "Reads a bucket behind the end of an IID.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    depth < 64\n",
+          "replace": "    depth <= 64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "depth_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_next_depth": {
+      "defect": "Puts a level at the depth of its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "        Some(depth) => depth + 1,",
+          "replace": "        Some(depth) => depth,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "next_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_joined": {
+      "defect": "Drops the right side of a sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "Some(left + right) }\n}",
+          "replace": "Some(left) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_doubled": {
+      "defect": "Charges a buffered row once.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "Some(bytes + bytes) }\n",
+          "replace": "Some(bytes) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "doubled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_trie_empty": {
+      "defect": "Drops the levels of a trie without open rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    rows == 0 && levels == 0\n",
+          "replace": "    let _ = levels; rows == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "trie_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_visit": {
+      "defect": "Skips a cell that is still to come.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "        Visit::Later\n",
+          "replace": "        Visit::Passed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_earlier": {
+      "defect": "Skips the nearer of two cells.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "        Some(cell) => if cell <= found { cell } else { found },\n        None => found,\n    }\n}\n\n/// The rows",
+          "replace": "        Some(cell) => if cell <= found { found } else { cell },\n        None => found,\n    }\n}\n\n/// The rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_layout_closed_rows": {
+      "defect": "Closes the rows that are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    rows - rest\n",
+          "replace": "    let _ = rest; rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "function": "closed_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_encoding_name_length": {
+      "defect": "Registers an encoding without a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    len > 0 && len <= 128\n",
+          "replace": "    len <= 128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "encoding_name_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_geometry_column": {
+      "defect": "Indexes a system column.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    columns == 1 && !unnamed && !reserved\n",
+          "replace": "    let _ = reserved; columns == 1 && !unnamed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "geometry_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_option_verdict": {
+      "defect": "Accepts an encoding that nobody registered.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "        OptionVerdict::UnknownEncoding\n",
+          "replace": "        OptionVerdict::Accepted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "option_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_literal_tag": {
+      "defect": "Writes a number under the tag of a text.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "        LiteralKind::Number => 2,\n",
+          "replace": "        LiteralKind::Number => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "literal_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_literal_kind": {
+      "defect": "Reads a null as a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "        3 => Some(LiteralKind::Null),\n        _",
+          "replace": "        3 => Some(LiteralKind::Number),\n        _"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "literal_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_names_radius": {
+      "defect": "Drops the radius of a claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "        Some(true)\n",
+          "replace": "        Some(false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "names_radius",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_coverable": {
+      "defect": "Bounds a nearest search by a fixed cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    bounded && !nearest\n",
+          "replace": "    let _ = nearest; bounded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "coverable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_seeks_cover": {
+      "defect": "Seeks a cover before its partition values.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    partitions == 0\n",
+          "replace": "    partitions <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "seeks_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_posting_kind": {
+      "defect": "Takes a posting of an unknown kind for a residual one.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "        PostingKind::Corrupt\n",
+          "replace": "        PostingKind::Residual\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "posting_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_read_whole": {
+      "defect": "Accepts bytes behind the end of a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    rest == 0\n",
+          "replace": "    rest <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "read_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_spatial_registered_scalar": {
+      "defect": "Leaves out both spatial scalars.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    matching || distance\n",
+          "replace": "    matching && distance\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "registered_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

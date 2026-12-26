@@ -1,0 +1,792 @@
+{
+  "summary": "Pure database read and handle, erase audit, SQL section, lifecycle desk and restore record decisions.",
+  "caller_sources": [
+    "rust/crates/database/src/read_files.rs",
+    "rust/crates/database/src/lib.rs",
+    "rust/crates/erasure/src/passes/erasure/audit.rs",
+    "rust/crates/fold-persisted/src/index/sql.rs",
+    "rust/crates/cell/src/lifecycle/desk/operations.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::read_files_step::admitted_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
+    "proof::read_files_step::reported_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
+    "proof::read_files_step::observes": "rust/crates/database/src/read_files/read_files_step.rs",
+    "proof::read_files_step::filters_events": "rust/crates/database/src/read_files/read_files_step.rs",
+    "proof::read_files_step::page_kind": "rust/crates/database/src/read_files/read_files_step.rs",
+    "proof::read_files_step::settled": "rust/crates/database/src/read_files/read_files_step.rs",
+    "proof::read_files_step::upper_end": "rust/crates/database/src/read_files/read_files_step.rs",
+    "proof::handle_step::follower_finished": "rust/crates/database/src/handle_step.rs",
+    "proof::handle_step::seat_head": "rust/crates/database/src/handle_step.rs",
+    "proof::handle_step::governing": "rust/crates/database/src/handle_step.rs",
+    "proof::handle_step::holds_writer": "rust/crates/database/src/handle_step.rs",
+    "proof::handle_step::kept_refusal": "rust/crates/database/src/handle_step.rs",
+    "proof::content_step::remembered": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::verdict": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::joined": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::searches_units": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::unit_bound": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::searched_whole": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::out_of_reach": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::owes_reading": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::shown_through": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::walk_exceeded": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::bears_value": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::sql_step::maintained": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::is_kept": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::vector_width": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::transaction_position": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::own_position": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::read_cut": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::holds_text": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::asked_from": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::place_charge": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::operations_step::names_local_loss": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+    "proof::operations_step::storage_described": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+    "proof::operations_step::moved_generation": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+    "proof::operations_step::held_placement": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+    "proof::record_step::expected_cap": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+    "proof::record_step::keeps_fork": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+    "proof::record_step::recorded_time": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+    "proof::record_step::review_at": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+    "proof::record_step::first_kept": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+    "proof::record_step::lapsed": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+    "proof::laws::bounded_search_is_by_unit": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::a_reading_that_holds_outranks_all": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::admission_is_monotone": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::a_kept_fork_answers_the_request": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::admission_round_trip": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::restricted_reader_learns_nothing": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::lost_writer_is_told_once": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::an_unread_object_keeps_the_erase_open": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::only_a_bounded_search_stops_early": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::own_write_is_read": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::a_kept_kind_is_known": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::a_closed_placement_holds_no_pool": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::answers_end_below_every_floor": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w14_c02_read_files_step_admitted_bytes": {
+      "defect": "Admits all of memory for every byte limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "find": "{ bytes as usize }",
+          "replace": "{ usize::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "function": "admitted_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_read_files_step_reported_bytes": {
+      "defect": "Reports no bytes for any reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "find": "    bytes as u64\n}",
+          "replace": "    { let _ = bytes; 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "function": "reported_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_read_files_step_observes": {
+      "defect": "Tells a restricted reader of the storage reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "find": "    unrestricted && enabled\n}\n\n/// Whether each",
+          "replace": "    { let _ = unrestricted; enabled }\n}\n\n/// Whether each"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "function": "observes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_read_files_step_filters_events": {
+      "defect": "Holds only the events of an unrestricted reader against its scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "find": "    !unrestricted\n}",
+          "replace": "    unrestricted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "function": "filters_events",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_read_files_step_page_kind": {
+      "defect": "Exchanges a signed page with a changed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "find": "if signed { PageKind::Signed }",
+          "replace": "if !signed { PageKind::Signed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "function": "page_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_read_files_step_settled": {
+      "defect": "Counts a finished feed read as refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "find": "Ok(bytes) => (Ended::Complete, bytes),",
+          "replace": "Ok(bytes) => (Ended::Refused, bytes),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_read_files_step_upper_end": {
+      "defect": "Reads past the end of a bounded range.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "find": "        Some(at) => at,",
+          "replace": "        Some(_) => open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "function": "upper_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_handle_step_follower_finished": {
+      "defect": "Goes on following a faulted replica.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "    ended || faulted\n}\n\n/// Only",
+          "replace": "    { let _ = faulted; ended }\n}\n\n/// Only"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "function": "follower_finished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_handle_step_seat_head": {
+      "defect": "Replays the log over a refusal of a writer that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "if no_writer { SeatHead::Replayed }",
+          "replace": "if !no_writer { SeatHead::Replayed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "function": "seat_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_handle_step_governing": {
+      "defect": "Puts the clock bounds of the own log before those of the followed replica.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "Some(bounds) => Some(bounds),",
+          "replace": "Some(_) => own,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "function": "governing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_handle_step_holds_writer": {
+      "defect": "Names a handle without an epoch a writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "    epoch.is_some()\n}",
+          "replace": "    epoch.is_none()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "function": "holds_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_handle_step_kept_refusal": {
+      "defect": "Drops the refusal of a writer that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "if no_writer { None } else { Some(error) }",
+          "replace": "if no_writer { Some(error) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "function": "kept_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_remembered": {
+      "defect": "Remembers an object that holds a subject as clean.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "    } else if held {\n        Some(Read::Holds)",
+          "replace": "    } else if held {\n        Some(Read::Clean)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "remembered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_verdict": {
+      "defect": "Calls an object clean that holds a subject.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "if holds { Read::Holds } else { Read::Clean }\n}",
+          "replace": "if holds { Read::Clean } else { Read::Clean }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_joined": {
+      "defect": "Ends an erase over an object that was left unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "(Read::Unread, _) | (_, Read::Unread) => Read::Unread,",
+          "replace": "(Read::Unread, _) | (_, Read::Unread) => Read::Clean,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_searches_units": {
+      "defect": "Leaves a file unsearched whose rows no ledger entry names.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "    attached || unnamed.is_some()\n}",
+          "replace": "    { let _ = unnamed; attached }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "searches_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_unit_bound": {
+      "defect": "Bounds the search for an attached unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "if !attached && below != u64::MAX { Some(below) }",
+          "replace": "if below != u64::MAX { Some(below) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "unit_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_searched_whole": {
+      "defect": "Calls a bounded search whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "Some(below) => below == u64::MAX,",
+          "replace": "Some(below) => below != u64::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "searched_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_out_of_reach": {
+      "defect": "Skips a file whose table a subject reaches.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "    !units && !reached\n}",
+          "replace": "    { let _ = reached; !units }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "out_of_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_owes_reading": {
+      "defect": "Keeps an erase open for a row that a subject names.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "    (whole || before) && !named\n}",
+          "replace": "    { let _ = named; whole || before }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "owes_reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_shown_through": {
+      "defect": "Hides the later times of a file without a cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "        None => i64::MAX,\n    }\n}\n\n/// Whether a walk",
+          "replace": "        None => 0,\n    }\n}\n\n/// Whether a walk"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "shown_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_walk_exceeded": {
+      "defect": "Refuses a walk that met exactly as many objects as a chain can make.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "Some(limit) => seen > limit,",
+          "replace": "Some(limit) => seen >= limit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "walk_exceeded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_content_step_bears_value": {
+      "defect": "Reads a coarse record as one that says more.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "Some(coarse) => !coarse,",
+          "replace": "Some(coarse) => coarse,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "bears_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_sql_step_maintained": {
+      "defect": "Keeps spatial sections for a vector declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "    } else if vector {\n        Maintained::Vector",
+          "replace": "    } else if vector {\n        Maintained::Spatial"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "maintained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_sql_step_is_kept": {
+      "defect": "Keeps sections for a declaration that has none here.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "Maintained::Nothing => false,",
+          "replace": "Maintained::Nothing => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "is_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_sql_step_vector_width": {
+      "defect": "Refuses the widest vector that the codec holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "if dimensions <= u16::MAX as u32 {",
+          "replace": "if dimensions < u16::MAX as u32 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "vector_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_sql_step_transaction_position": {
+      "defect": "Refuses a position to the first transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "if id >= 0 { Some(id as u64) } else { None }\n}\n\n/// The position of an event",
+          "replace": "if id > 0 { Some(id as u64) } else { None }\n}\n\n/// The position of an event"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "transaction_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_sql_step_own_position": {
+      "defect": "Gives an event of another write a position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "if same_time && same_write { transaction_position(id) }",
+          "replace": "if same_time { let _ = same_write; transaction_position(id) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "own_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_sql_step_read_cut": {
+      "defect": "Reads below the own write of the reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "if own > basis { own } else { basis }",
+          "replace": "if own > basis { basis } else { basis }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "read_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_sql_step_holds_text": {
+      "defect": "Holds statistics of a dropped declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "    !dropped && search\n}",
+          "replace": "    { let _ = dropped; search }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "holds_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_sql_step_asked_from": {
+      "defect": "Leaves the early history of an erased row in place.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "if erases { i64::MIN } else { lower }\n}",
+          "replace": "{ let _ = erases; lower }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "asked_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_sql_step_place_charge": {
+      "defect": "Charges nothing for the place itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "entry.saturating_mul(2).saturating_add(place) as u64",
+          "replace": "{ let _ = place; entry.saturating_mul(2) as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "place_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_operations_step_names_local_loss": {
+      "defect": "Takes a loss birth of another cell for one of this cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "find": "    same_cell && declared\n}\n\n/// Whether a pool",
+          "replace": "    { let _ = same_cell; declared }\n}\n\n/// Whether a pool"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "function": "names_local_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_operations_step_storage_described": {
+      "defect": "Compares files with a pool that says half of where its own lie.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "find": "    domain && class\n}\n\n/// The generation",
+          "replace": "    domain || class\n}\n\n/// The generation"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "function": "storage_described",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_operations_step_moved_generation": {
+      "defect": "Moves an admitted route back to the first generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "find": "Some(generation) => generation,",
+          "replace": "Some(_) => first,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "function": "moved_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_operations_step_held_placement": {
+      "defect": "Reads a refusal as a closed placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "find": "if closed { Ok(None) } else { Err(error) }",
+          "replace": "if !closed { Ok(None) } else { Err(error) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "function": "held_placement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_record_step_expected_cap": {
+      "defect": "Names a cap time for a restore to the beginning.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "find": "if position > 0 { cut_time } else { None }",
+          "replace": "{ let _ = position; cut_time }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "function": "expected_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_record_step_keeps_fork": {
+      "defect": "Takes a record that keeps no fork for one that keeps the named fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "find": "            None => false,\n        },",
+          "replace": "            None => true,\n        },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "function": "keeps_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_record_step_recorded_time": {
+      "defect": "Reports the earliest time for a cut that no batch wrote.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "find": "if time == i64::MIN { None } else { Some(time) }",
+          "replace": "if time == i64::MIN { Some(time) } else { Some(time) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "function": "recorded_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_record_step_review_at": {
+      "defect": "Looks at a restore again at once when the clock is near its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "find": "{ now + wait } else { i64::MAX }",
+          "replace": "{ now + wait } else { now }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "function": "review_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_record_step_first_kept": {
+      "defect": "Ends answers that one of the floors still keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "find": "if floor <= other { floor } else { other }",
+          "replace": "if floor <= other { other } else { floor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "function": "first_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c02_record_step_lapsed": {
+      "defect": "Keeps the answers of a batch that lapsed at the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "find": "if time <= limit { Some(time) } else { None }",
+          "replace": "if time < limit { Some(time) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

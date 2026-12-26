@@ -34,6 +34,8 @@ pub(crate) mod proto {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_step;
 pub(crate) mod request;
 pub(crate) mod fences;
 pub(crate) mod kept_fields;
@@ -64,7 +66,18 @@ pub(crate) fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) ->
 }
 
 pub(crate) fn required<T>(field: Option<T>, name: &str) -> Result<T> {
-    field.ok_or_else(|| invalid(format!("A tx outcome record leaves out {name}")))
+    field.ok_or_else(|| left_out(name))
+}
+
+fn left_out(name: &str) -> Anomaly { invalid(format!("A tx outcome record leaves out {name}")) }
+
+/// Both bounds of `of`, refusing the first that the record leaves out.
+fn bounds(lower: Option<i64>, upper: Option<i64>, of: &str) -> Result<(i64, i64)> {
+    use family_step::MissingBound;
+    family_step::bounds(lower, upper).map_err(|missing| match missing {
+        MissingBound::Lower => left_out(&format!("{of}'s lower bound")),
+        MissingBound::Upper => left_out(&format!("{of}'s upper bound")),
+    })
 }
 
 /// What a stored word says, refusing one that says nothing with `refusal`.
@@ -78,7 +91,7 @@ pub(crate) fn each_once<I, T, C: FromIterator<T>>(
 ) -> Result<C> {
     let count = items.len();
     let once: C = items.into_iter().map(read).collect::<Result<C>>()?;
-    if held(&once) != count {
+    if !family_step::named_once(count, held(&once)) {
         return Err(invalid(format!("A tx outcome record names one of {name} twice")));
     }
     Ok(once)
@@ -91,7 +104,7 @@ pub(crate) fn array<const N: usize>(bytes: Vec<u8>, name: &str) -> Result<[u8; N
 
 /// A count or ordinal carried as a `uint64`, as the `usize` it indexes with.
 pub(crate) fn index(value: u64, name: &str) -> Result<usize> {
-    usize::try_from(value).map_err(|_| invalid(format!("A tx outcome record's {name} exceeds this platform's range")))
+    family_step::index_of(value).ok_or_else(|| invalid(format!("A tx outcome record's {name} exceeds this platform's range")))
 }
 
 pub(crate) fn decode<M: prost::Message + Default>(bytes: &[u8]) -> Result<M> {
@@ -137,8 +150,8 @@ pub(crate) fn interval(valid: Interval) -> proto::ValidInterval {
 
 pub(crate) fn interval_of(valid: Option<proto::ValidInterval>) -> Result<Interval> {
     let valid = required(valid, "a valid-time interval")?;
-    Interval::new(Timestamp(required(valid.lower, "an interval's lower bound")?), Timestamp(required(valid.upper, "an interval's upper bound")?))
-        .map_err(|error| invalid(error.message.unwrap_or_default()))
+    let (lower, upper) = bounds(valid.lower, valid.upper, "an interval")?;
+    Interval::new(Timestamp(lower), Timestamp(upper)).map_err(|error| invalid(error.message.unwrap_or_default()))
 }
 
 pub(crate) fn cut(basis: Cut) -> proto::Cut {
@@ -169,8 +182,9 @@ fn time_unit_of(unit: Option<i32>) -> Result<TimeUnit> {
 /// A message field prost boxes where its message reaches itself, read as the message either way.
 fn unboxed<T>(value: impl Into<Box<T>>) -> T { *value.into() }
 
-fn narrow<S, T: TryFrom<S>>(value: S, name: &str) -> Result<T> {
-    T::try_from(value).map_err(|_| invalid(format!("A tx outcome record's {name} is out of its type's range")))
+/// A number as its type holds it, refusing one that the type does not.
+fn narrow<T>(held: Option<T>, name: &str) -> Result<T> {
+    held.ok_or_else(|| invalid(format!("A tx outcome record's {name} is out of its type's range")))
 }
 
 pub(crate) fn fields(cells: &StructFields<Value>) -> proto::Fields {
@@ -222,7 +236,9 @@ pub(crate) fn value_of(value: &Value) -> proto::Value {
         }),
         Value::Date(date) => Kind::Date(proto::DateValue {
             epoch_day: Some(date.date().epoch_day()),
-            unit: Some((match date.unit() { DateUnit::Day => proto::DateUnit::Day, DateUnit::Millisecond => proto::DateUnit::Millisecond }) as i32),
+            unit: Some(family_step::date_code(
+                matches!(date.unit(), DateUnit::Millisecond), proto::DateUnit::Day as i32, proto::DateUnit::Millisecond as i32,
+            )),
         }),
         Value::DateDay(value) => Kind::DateDay(*value),
         Value::DateMilli(value) => Kind::DateMilli(*value),
@@ -265,21 +281,52 @@ pub(crate) fn value_of(value: &Value) -> proto::Value {
 /// Whether a decoder reads back the message [`value_of`] writes of `value` at `room`. Each step counts the messages
 /// between a value and the ones it holds.
 pub(crate) fn nests_within(value: &Value, room: nesting::Room) -> bool {
+    use family_step::Shape;
     match value {
-        Value::List(items) | Value::FixedSizeList(items) =>
-            room.below(2).is_some_and(|room| items.iter().all(|item| nests_within(&*item, room))),
-        Value::Set(items) => room.below(2).is_some_and(|room| items.iter().all(|item| nests_within(item, room))),
-        Value::Map { entries, .. } => room.below(3)
-            .is_some_and(|room| entries.iter().all(|(key, value)| nests_within(key, room) && nests_within(value, room))),
-        Value::Struct(cells) => room.below(3).is_some_and(|room| cells.values().all(|value| nests_within(value, room))),
+        Value::List(items) | Value::FixedSizeList(items) => each_nests(items.iter(), Shape::Items, room),
+        Value::Set(items) => each_nests(items, Shape::Items, room),
+        Value::Map { entries, .. } => each_nests(entries.iter().flat_map(|(key, value)| [key, value]), Shape::Entries, room),
+        Value::Struct(cells) => each_nests(cells.values(), Shape::Entries, room),
         Value::Undefined | Value::Null | Value::Decimal(_) | Value::Date(_) | Value::Time { .. } | Value::Timestamp { .. }
         | Value::Duration { .. } | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. }
-        | Value::IntervalMonthDayMicro { .. } | Value::TimestampTzRange(_) => room.below(1).is_some(),
+        | Value::IntervalMonthDayMicro { .. } | Value::TimestampTzRange(_) => room.below(family_step::levels(Shape::Leaf)).is_some(),
         Value::Bool(_) | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) | Value::U8(_) | Value::U16(_)
         | Value::U32(_) | Value::U64(_) | Value::F16(_) | Value::F32(_) | Value::F64(_) | Value::Utf8(_) | Value::Binary(_)
         | Value::FixedSizeBinary(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::IntervalYearMonth(_)
         | Value::Keyword(_) | Value::Uuid(_) | Value::Uri(_) | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) => true,
     }
+}
+
+/// Whether each of `values` nests within what a message of `shape` leaves of `room`.
+fn each_nests(
+    values: impl IntoIterator<Item = impl std::ops::Deref<Target = Value>>, shape: family_step::Shape, room: nesting::Room,
+) -> bool {
+    room.below(family_step::levels(shape)).is_some_and(|room| values.into_iter().all(|value| nests_within(&*value, room)))
+}
+
+fn decimal_of(decimal: proto::DecimalValue) -> Result<DecimalValue> {
+    Ok(DecimalValue {
+        unscaled: required(decimal.unscaled, "a decimal's coefficient")?,
+        precision: required(decimal.precision, "a decimal's precision")?,
+        scale: required(decimal.scale, "a decimal's scale")?,
+        bit_width: narrow(family_step::u16_of(required(decimal.bit_width, "a decimal's bit width")?), "decimal bit width")?,
+    })
+}
+
+fn date_of(date: proto::DateValue) -> Result<CalendarDate> {
+    let millisecond = known(
+        family_step::date_said(required(date.unit, "a date's unit")?, proto::DateUnit::Day as i32, proto::DateUnit::Millisecond as i32),
+        "A tx outcome record names no date unit",
+    )?;
+    let day = CivilDate::from_epoch_day(required(date.epoch_day, "a date's epoch day")?)
+        .map_err(|error| invalid(error.message.unwrap_or_default()))?;
+    Ok(CalendarDate::new(day, if millisecond { DateUnit::Millisecond } else { DateUnit::Day }))
+}
+
+fn period_of(range: proto::TimestampTzRange) -> Result<Period> {
+    let (lower, upper) = bounds(range.lower, range.upper, "a range")?;
+    Period::new(Some(lower), Some(upper))
+        .ok_or_else(|| invalid("A tx outcome record holds a range that does not start before it ends"))
 }
 
 /// The value [`value_of`] carried.
@@ -289,41 +336,27 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
         Kind::Undefined(_) => Value::Undefined,
         Kind::Null(_) => Value::Null,
         Kind::Bool(value) => Value::Bool(value),
-        Kind::I8(value) => Value::I8(narrow(value, "i8")?),
-        Kind::I16(value) => Value::I16(narrow(value, "i16")?),
+        Kind::I8(value) => Value::I8(narrow(family_step::i8_of(value), "i8")?),
+        Kind::I16(value) => Value::I16(narrow(family_step::i16_of(value), "i16")?),
         Kind::I32(value) => Value::I32(value),
         Kind::I64(value) => Value::I64(value),
-        Kind::U8(value) => Value::U8(narrow(value, "u8")?),
-        Kind::U16(value) => Value::U16(narrow(value, "u16")?),
+        Kind::U8(value) => Value::U8(narrow(family_step::u8_of(value), "u8")?),
+        Kind::U16(value) => Value::U16(narrow(family_step::u16_of(value), "u16")?),
         Kind::U32(value) => Value::U32(value),
         Kind::U64(value) => Value::U64(value),
-        Kind::F16(bits) => Value::F16(narrow(bits, "f16")?),
+        Kind::F16(bits) => Value::F16(narrow(family_step::u16_of(bits), "f16")?),
         Kind::F32(bits) => Value::F32(f32::from_bits(bits)),
         Kind::F64(bits) => Value::F64(f64::from_bits(bits)),
         Kind::Utf8(value) => Value::Utf8(value),
         Kind::Binary(value) => Value::Binary(value),
         Kind::FixedSizeBinary(value) => Value::FixedSizeBinary(value),
-        Kind::Decimal(decimal) => Value::Decimal(DecimalValue {
-            unscaled: required(decimal.unscaled, "a decimal's coefficient")?,
-            precision: required(decimal.precision, "a decimal's precision")?,
-            scale: required(decimal.scale, "a decimal's scale")?,
-            bit_width: narrow(required(decimal.bit_width, "a decimal's bit width")?, "decimal bit width")?,
-        }),
-        Kind::Date(date) => {
-            let unit = match proto::DateUnit::try_from(required(date.unit, "a date's unit")?) {
-                Ok(proto::DateUnit::Day) => DateUnit::Day,
-                Ok(proto::DateUnit::Millisecond) => DateUnit::Millisecond,
-                Ok(proto::DateUnit::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no date unit")),
-            };
-            let day = CivilDate::from_epoch_day(required(date.epoch_day, "a date's epoch day")?)
-                .map_err(|error| invalid(error.message.unwrap_or_default()))?;
-            Value::Date(CalendarDate::new(day, unit))
-        }
+        Kind::Decimal(decimal) => Value::Decimal(decimal_of(decimal)?),
+        Kind::Date(date) => Value::Date(date_of(date)?),
         Kind::DateDay(value) => Value::DateDay(value),
         Kind::DateMilli(value) => Value::DateMilli(value),
         Kind::Time(time) => Value::Time {
             value: required(time.value, "a time's value")?, unit: time_unit_of(time.unit)?,
-            bit_width: narrow(required(time.bit_width, "a time's bit width")?, "time bit width")?,
+            bit_width: narrow(family_step::u8_of(required(time.bit_width, "a time's bit width")?), "time bit width")?,
         },
         Kind::Timestamp(timestamp) => Value::timestamp(required(timestamp.value, "a timestamp's value")?, time_unit_of(timestamp.unit)?, timestamp.timezone)
             .map_err(|error| invalid(error.message.unwrap_or_default()))?,
@@ -357,10 +390,7 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
             sorted: required(map.sorted, "whether a map is sorted")?,
         },
         Kind::FixedSizeList(list) => Value::FixedSizeList(ListValue::from(values_of(Some(list))?)),
-        Kind::TimestampTzRange(range) => Value::TimestampTzRange(
-            Period::new(Some(required(range.lower, "a range's lower bound")?), Some(required(range.upper, "a range's upper bound")?))
-                .ok_or_else(|| invalid("A tx outcome record holds a range that does not start before it ends"))?,
-        ),
+        Kind::TimestampTzRange(range) => Value::TimestampTzRange(period_of(range)?),
         Kind::Struct(cells) => Value::Struct(fields_of(Some(cells))?),
     })
 }

@@ -1,0 +1,98 @@
+//! Where a long word is cut, what a folded letter becomes, and which words give no token.
+//!
+//! `verification/verus/w14_c06_steps` mounts this file.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The longest token in bytes. The crate gives it out as `MAX_TOKEN_BYTES`.
+pub(crate) const TOKEN_BYTES: usize = 65_530;
+
+/// What the lowercase of a letter becomes under full case folding.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Folded {
+    /// Sharp s, which folds to two letters.
+    DoubleS,
+    /// The sigma of a word's end, which folds to the one inside a word.
+    Sigma,
+    Same,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A token of `length` bytes takes `width` more.
+pub open spec fn fits(length: int, width: int) -> bool { length + width <= 65_530 }
+
+/// A word gives no token: it is empty, or a listed stop word of an analyzer that drops these.
+pub open spec fn silent(empty: bool, filters: bool, listed: bool) -> bool { empty || (filters && listed) }
+
+}
+
+/// Where a character of `width` bytes goes after `length` bytes of a token: whether the token ends before it, and how long the
+/// token with the character is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires length <= 65_530, 1 <= width <= 4,
+    ensures
+        out.0 == !fits(length as int, width as int),
+        out.1 == if out.0 { width as int } else { length + width },
+        1 <= out.1 <= 65_530,
+))]
+pub(crate) fn placed(length: usize, width: usize) -> (bool, usize) {
+    if width > TOKEN_BYTES - length { (true, width) } else { (false, length + width) }
+}
+
+/// How many bytes of the rest of an ASCII word its next token takes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= rest, out <= 65_530,
+        rest > 0 ==> out > 0,
+        out < rest ==> out == 65_530,
+))]
+pub(crate) fn ascii_token(rest: usize) -> usize {
+    if rest > TOKEN_BYTES { TOKEN_BYTES } else { rest }
+}
+
+/// Whether bytes of a word are left for another token.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (rest > 0)))]
+pub(crate) fn has_rest(rest: usize) -> bool { rest != 0 }
+
+/// The fold of the lowercase letter with this code point.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is DoubleS <==> letter == 0xDF,
+        out is Sigma <==> letter == 0x3C2,
+))]
+pub(crate) fn folded(letter: u32) -> Folded {
+    if letter == 0xDF {
+        Folded::DoubleS
+    } else if letter == 0x3C2 {
+        Folded::Sigma
+    } else {
+        Folded::Same
+    }
+}
+
+/// Whether the character with this code point ends an elided article: the straight apostrophe or the typographic one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (letter == 0x27 || letter == 0x2019)))]
+pub(crate) fn is_apostrophe(letter: u32) -> bool { letter == 0x27 || letter == 0x2019 }
+
+/// Whether a word gives no token.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == silent(empty, filters, listed)))]
+pub(crate) fn gives_none(empty: bool, filters: bool, listed: bool) -> bool {
+    if empty { true } else { filters && listed }
+}
+
+/// The count after one more token. Each token takes a byte of its text or more, so no count reaches the last number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires tokens < usize::MAX,
+    ensures out == tokens + 1,
+))]
+pub(crate) fn counted(tokens: usize) -> usize { tokens + 1 }
+
+/// Whether a text gave no token.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (tokens == 0)))]
+pub(crate) fn none_counted(tokens: usize) -> bool { tokens == 0 }

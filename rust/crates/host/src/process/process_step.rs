@@ -1,0 +1,94 @@
+//! Limits, roles and routing decisions of the processes a host starts.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn least(value: int, limit: int) -> int { if value <= limit { value } else { limit } }
+
+pub open spec fn compacting(threads: usize) -> bool { threads > 0 }
+}
+
+/// A followed read goes on only while the name leads to the same database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (current == followed),
+))]
+pub(super) fn still_serves(current: u128, followed: u128) -> bool {
+    current == followed
+}
+
+/// A router lists each eligible endpoint once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (eligible && !listed),
+))]
+pub(super) fn endpoint_joins(eligible: bool, listed: bool) -> bool {
+    eligible && !listed
+}
+
+/// A node starts when it writes nothing or the cell admits its build to write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (reads_only || admitted),
+))]
+pub(super) fn may_start(reads_only: bool, admitted: bool) -> bool {
+    reads_only || admitted
+}
+
+/// The databases a node may hold open, as its envelope states them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == least(most as int, u32::MAX as int),
+))]
+pub(super) fn open_limit(most: usize) -> u32 {
+    if most <= u32::MAX as usize { most as u32 } else { u32::MAX }
+}
+
+/// The cache of a cut view in the address space of this process.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == least(bytes as int, usize::MAX as int),
+))]
+pub(super) fn view_cache_bytes(bytes: u64) -> usize {
+    if bytes <= usize::MAX as u64 { bytes as usize } else { usize::MAX }
+}
+
+/// A node whose pool has workers compacts nothing itself.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if local { configured } else { 0 },
+))]
+pub(super) fn compaction_threads(local: bool, configured: usize) -> usize {
+    if local { configured } else { 0 }
+}
+
+/// A node with a compaction thread is told of merges that are too small.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> compacting(threads),
+))]
+pub(super) fn compacts(threads: usize) -> bool {
+    threads > 0
+}
+
+/// A node binds its client port when it speaks one of the client protocols.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (pgwire || grpc),
+))]
+pub(super) fn serves_clients(pgwire: bool, grpc: bool) -> bool {
+    pgwire || grpc
+}
+
+/// A member record stands for this process while it names its address and does not drain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_address && !draining),
+))]
+pub(super) fn member_stands(same_address: bool, draining: bool) -> bool {
+    same_address && !draining
+}
+
+/// A byte count of this process as the pool and its governor state it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == bytes as int,
+))]
+pub(super) fn wide_bytes(bytes: usize) -> u64 {
+    bytes as u64
+}

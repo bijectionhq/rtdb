@@ -1,5 +1,8 @@
 //! SQL row images for the shared retained-event fold.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sql_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_catalog::Admission;
@@ -26,47 +29,57 @@ use rtdb_value::{
     value::Value,
 };
 
+use self::sql_step::Maintained;
 use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, replay_events, version_of}, repaired_sections_at, section_missing};
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 
 pub fn maintained_kind(kind: &KindId) -> bool {
-    *kind == ORDERED_KIND || *kind == SEARCH_KIND || *kind == VECTOR_KIND || *kind == SPATIAL_KIND
+    sql_step::is_kept(projection_of(kind))
+}
+
+fn projection_of(kind: &KindId) -> Maintained {
+    sql_step::maintained(*kind == ORDERED_KIND, *kind == SEARCH_KIND, *kind == VECTOR_KIND, *kind == SPATIAL_KIND)
 }
 
 /// The signed-section projections a SQL declaration maintains under a table incarnation.
 pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<IndexTarget<'static>>> {
-    let spatial = declaration.kind == SPATIAL_KIND;
-    let kinds: Vec<_> = if declaration.kind == ORDERED_KIND {
-        vec![Kind::Ordered(Ordered::SqlRows { columns: declaration.columns.clone() })]
-    } else if declaration.kind == SEARCH_KIND {
-        let analyzer = SearchSpec::decode(&declaration.spec)?.analyzer;
-        declaration.columns.iter().map(|column| Kind::SqlText { column: column.clone(), analyzer }).collect()
-    } else if declaration.kind == VECTOR_KIND {
-        VectorSpec::validate_partition_columns(&declaration.partition_columns)?;
-        let spec = VectorSpec::decode(&declaration.spec)?;
-        let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
-        let dimensions = u16::try_from(spec.dimensions).map_err(|_| invalid_record())?;
-        vec![Kind::Vector {
-            column: column.clone(), dimensions, encoding: VectorEncoding::SqlCosine, router: RouterScheme::LearnedPerPlace,
-        }]
-    } else if spatial {
-        SpatialSpec::decode(&declaration.spec)?;
-        let [column] = declaration.columns.as_slice() else {
-            return Err(rtdb_geometry::spatial_read::invalid("A spatial index requires one geometry column"));
-        };
-        vec![Kind::Spatial {
-            column: column.clone(), encoding: SpatialEncoding::SqlCover { spec: declaration.spec.clone() },
-        }]
-    } else {
-        return Ok(Vec::new());
+    let (kinds, partitions) = match projection_of(&declaration.kind) {
+        Maintained::Ordered => (vec![Kind::Ordered(Ordered::SqlRows { columns: declaration.columns.clone() })], Vec::new()),
+        Maintained::Search => (text_projections(declaration)?, Vec::new()),
+        Maintained::Vector => (vec![vector_projection(declaration)?], Vec::new()),
+        Maintained::Spatial => (vec![spatial_projection(declaration)?], declaration.partition_columns.clone()),
+        Maintained::Nothing => return Ok(Vec::new()),
     };
     kinds.into_iter().map(|kind| {
-        let partitions = if spatial { declaration.partition_columns.clone() } else { Vec::new() };
+        let partitions = partitions.clone();
         let projection = Projection { kind, filters: Vec::new(), partitions, sums: Vec::new(), typed_recipe: None };
         projection.validate()?;
         Ok(IndexTarget::unrouted(declaration.table.clone(), generation, projection))
     }).collect()
+}
+
+fn text_projections(declaration: &IndexDeclaration) -> Result<Vec<Kind>> {
+    let analyzer = SearchSpec::decode(&declaration.spec)?.analyzer;
+    Ok(declaration.columns.iter().map(|column| Kind::SqlText { column: column.clone(), analyzer }).collect())
+}
+
+fn vector_projection(declaration: &IndexDeclaration) -> Result<Kind> {
+    VectorSpec::validate_partition_columns(&declaration.partition_columns)?;
+    let spec = VectorSpec::decode(&declaration.spec)?;
+    let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
+    let dimensions = sql_step::vector_width(spec.dimensions).ok_or_else(invalid_record)?;
+    Ok(Kind::Vector {
+        column: column.clone(), dimensions, encoding: VectorEncoding::SqlCosine, router: RouterScheme::LearnedPerPlace,
+    })
+}
+
+fn spatial_projection(declaration: &IndexDeclaration) -> Result<Kind> {
+    SpatialSpec::decode(&declaration.spec)?;
+    let [column] = declaration.columns.as_slice() else {
+        return Err(rtdb_geometry::spatial_read::invalid("A spatial index requires one geometry column"));
+    };
+    Ok(Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::SqlCover { spec: declaration.spec.clone() } })
 }
 
 /// Sections maintained for this SQL table, including hidden stages with a live lease.
@@ -91,17 +104,20 @@ pub fn maintained_targets(
 pub fn begun_text_sections(
     previous: Option<&crate::meta::BranchTable>, next: &crate::meta::BranchTable, time: i64,
 ) -> BTreeSet<SectionKey> {
-    let sections = |definition: &crate::meta::BranchTable| definition.maintained_sql_indexes(time)
-        .filter(|declaration| !definition.dropped && declaration.kind == SEARCH_KIND)
-        .flat_map(|declaration| targets(declaration, definition.generation).unwrap_or_default())
-        .map(|target| (target.key, target.projection)).collect::<BTreeMap<_, _>>();
-    let mut begun = sections(next);
+    let mut begun = text_sections(next, time);
     if begun.is_empty() { return BTreeSet::new(); }
-    let kept = previous.map(sections).unwrap_or_default();
+    let kept = previous.map(|definition| text_sections(definition, time)).unwrap_or_default();
     for key in kept.keys() { begun.remove(key); }
     let others: Vec<_> = begun.iter().flat_map(|(key, projection)| projection.other_identities().into_iter()
         .map(|identity| SectionKey { identity, ..key.clone() })).filter(|other| !kept.contains_key(other)).collect();
     begun.into_keys().chain(others).collect()
+}
+
+fn text_sections(definition: &crate::meta::BranchTable, time: i64) -> BTreeMap<SectionKey, Projection> {
+    definition.maintained_sql_indexes(time)
+        .filter(|declaration| sql_step::holds_text(definition.dropped, declaration.kind == SEARCH_KIND))
+        .flat_map(|declaration| targets(declaration, definition.generation).unwrap_or_default())
+        .map(|target| (target.key, target.projection)).collect()
 }
 
 /// The text projections that `previous` declares and `next`, the definition that replaces it, does not, by every name that a
@@ -111,7 +127,7 @@ pub fn ended_text_sections(
     previous: Option<&crate::meta::BranchTable>, next: &crate::meta::BranchTable,
 ) -> BTreeSet<SectionKey> {
     let names = |definition: &crate::meta::BranchTable| definition.maintained_sql_indexes(i64::MIN)
-        .filter(|declaration| !definition.dropped && declaration.kind == SEARCH_KIND)
+        .filter(|declaration| sql_step::holds_text(definition.dropped, declaration.kind == SEARCH_KIND))
         .flat_map(|declaration| targets(declaration, definition.generation).unwrap_or_default())
         .flat_map(|target| target.projection.other_identities().into_iter().chain([target.key.identity])
             .map(|identity| SectionKey { identity, ..target.key.clone() }).collect::<Vec<_>>())
@@ -136,9 +152,10 @@ impl<'a> SqlImage<'a> {
     ) -> Result<Option<Self>> {
         let StoredOperation::Put(cells) = &event.operation else { return Ok(None); };
         let at = written_basis(event).map(|basis| basis.position()).or_else(|| {
-            let private = private.filter(|tx| event.system_from == tx.system_time)?;
-            let position = event.position.filter(|event| event.transaction == private.tx_id)?;
-            u64::try_from(position.transaction.0).ok()
+            let (own, position) = (private?, event.position?);
+            sql_step::own_position(
+                event.system_from == own.system_time, position.transaction == own.tx_id, position.transaction.0,
+            )
         });
         if crate::census::predates_generation(key.generation, at) {
             return Ok(None);
@@ -153,28 +170,39 @@ impl<'a> SqlImage<'a> {
 pub fn detached_ordered(meta: &DbHead, table: &TableRef, cut: rtdb_value::coord::TimedCut) -> Result<BTreeSet<[u8; 32]>> {
     let definitions = &meta.index().definitions;
     let Some(history) = definitions.tables.get(table) else { return Ok(BTreeSet::new()); };
-    let ordered = |definition: &crate::meta::BranchTable| -> Result<BTreeSet<[u8; 32]>> {
-        let mut identities = BTreeSet::new();
-        for index in definition.indexes.values() {
-            for target in targets(&index.declaration(table, definition.generation), definition.generation)? {
-                identities.insert(target.key.identity);
-            }
-        }
-        Ok(identities)
-    };
     let basis = meta.lookup_basis(cut.basis);
     let mut previous = BTreeSet::new();
     for entry in history.iter().take_while(|entry| entry.basis.order(basis).is_some_and(|order| order.is_lt())) {
-        if !entry.definition.dropped { previous.extend(ordered(&entry.definition)?); }
+        previous.extend(declared_identities(table, &entry.definition)?);
     }
     if let Some(active) = definitions.definition(table, basis).filter(|definition| !definition.dropped) {
-        let mut protected = ordered(active)?;
-        for declaration in active.maintained_sql_indexes(cut.system_time.0).filter(|decl| decl.kind == ORDERED_KIND) {
-            protected.extend(targets(declaration, active.generation)?.into_iter().map(|target| target.key.identity));
-        }
+        let protected = protected_identities(table, active, cut.system_time.0)?;
         previous.retain(|identity| !protected.contains(identity));
     }
     Ok(previous)
+}
+
+/// The sections of the indexes that `definition` declares. A dropped one declares none.
+fn declared_identities(table: &TableRef, definition: &crate::meta::BranchTable) -> Result<BTreeSet<[u8; 32]>> {
+    let mut identities = BTreeSet::new();
+    if definition.dropped { return Ok(identities); }
+    for index in definition.indexes.values() {
+        for target in targets(&index.declaration(table, definition.generation), definition.generation)? {
+            identities.insert(target.key.identity);
+        }
+    }
+    Ok(identities)
+}
+
+/// The sections that `active` declares, and the ordered ones that it maintains at `time`.
+fn protected_identities(
+    table: &TableRef, active: &crate::meta::BranchTable, time: i64,
+) -> Result<BTreeSet<[u8; 32]>> {
+    let mut protected = declared_identities(table, active)?;
+    for declaration in active.maintained_sql_indexes(time).filter(|decl| decl.kind == ORDERED_KIND) {
+        protected.extend(targets(declaration, active.generation)?.into_iter().map(|target| target.key.identity));
+    }
+    Ok(protected)
 }
 
 /// Locates a retained or staged SQL put using the same identity and locality cells as apply.
@@ -318,7 +346,7 @@ fn captured_places(
         let (place, _) = split_ordered_place(&entry.key).ok_or_else(|| section_missing(table))?;
         range.0 = successor(&ordered_place(&place));
         if owns_sql_place(partition, table, &place) {
-            admission.charge((2 * size_of::<Vec<u8>>() + place.capacity()) as u64)?;
+            admission.charge(sql_step::place_charge(size_of::<Vec<u8>>(), place.capacity()))?;
             places.push(place);
         }
     }
@@ -386,8 +414,8 @@ impl OwnerSectionSource for CapturedOwnerSections<'_> {
         let class = snapshot.placement(&key.table);
         let derivation = CapturedDerivation { target: &self.target, class, private };
         let overlay_cut = snapshot.tx_basis().filter(|_| snapshot.has_overlays())
-            .and_then(|tx| u64::try_from(tx.tx_id.0).ok());
-        let cut = partition.cut().basis.position().max(overlay_cut.unwrap_or(0));
+            .and_then(|tx| sql_step::transaction_position(tx.tx_id.0));
+        let cut = sql_step::read_cut(partition.cut().basis.position(), overlay_cut);
         let memory = budget.reservation().budget();
         repaired_sections_at(snapshot, self.storage, key, range, cut, Repair { memory, derivation: &derivation }).await
     }
@@ -424,7 +452,7 @@ impl WrittenRows {
     ) -> Result<Self> {
         let erases = |event: &StoredEvent| matches!(event.operation, StoredOperation::Erase);
         let times: Vec<(Iid, i64)> = events.iter()
-            .map(|event| (event.iid, if erases(event) { Timestamp::MIN.0 } else { event.valid_time.lower().0 })).collect();
+            .map(|event| (event.iid, sql_step::asked_from(erases(event), event.valid_time.lower().0))).collect();
         let erased: BTreeSet<Iid> = events.iter().filter(|event| erases(event)).map(|event| event.iid).collect();
         let mut asked = BTreeMap::<Iid, i64>::new();
         least_times(&mut asked, &times, at.0);

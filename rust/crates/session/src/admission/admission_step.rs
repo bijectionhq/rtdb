@@ -1,0 +1,89 @@
+//! Pure decisions of database admission: what a refusal tells, and what an admitted reader may see.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A check that failed keeps its own refusal. One that passed may still be stopped, and then nothing is told.
+pub(crate) open spec fn gated<E>(checked: Result<(), E>, passes: bool) -> Result<(), Option<E>> {
+    match checked {
+        Err(refused) => Err(Some(refused)),
+        Ok(()) => if passes { Ok(()) } else { Err(None) },
+    }
+}
+
+} // verus!
+
+/// The read labels of a projected reader. A reader of public rows alone holds none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if public_only { none } else { held },
+))]
+pub(crate) fn visible_reads<T>(public_only: bool, held: T, none: T) -> T {
+    if public_only { none } else { held }
+}
+
+/// A closed node refuses before a cancelled request does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == gated(open, !cancelled),
+))]
+pub(crate) fn lookup_gate<E>(open: Result<(), E>, cancelled: bool) -> Result<(), Option<E>> {
+    match open {
+        Err(refused) => Err(Some(refused)),
+        Ok(()) => if cancelled { Err(None) } else { Ok(()) },
+    }
+}
+
+/// A capability answers a named request when it is current and holds every right that the request needs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == gated(current, holds_rights),
+))]
+pub(crate) fn request_answer<E>(current: Result<(), E>, holds_rights: bool) -> Result<(), Option<E>> {
+    match current {
+        Err(refused) => Err(Some(refused)),
+        Ok(()) => if holds_rights { Ok(()) } else { Err(None) },
+    }
+}
+
+/// Only the refusal of a read-only grant is told as it is. Any other would show that the database exists.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        read_only ==> out == refused,
+        !read_only ==> out is None,
+))]
+pub(crate) fn told_refusal<E>(refused: Option<E>, read_only: bool) -> Option<E> {
+    if read_only { refused } else { None }
+}
+
+/// A permit moves on only with both a current capability and the scope of the attachment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (capability is Some && scope is Some),
+        out matches Some(pair) ==> capability == Some(pair.0) && scope == Some(pair.1),
+))]
+pub(crate) fn attached_scope<C, S>(capability: Option<C>, scope: Option<S>) -> Option<(C, S)> {
+    match (capability, scope) {
+        (Some(capability), Some(scope)) => Some((capability, scope)),
+        _ => None,
+    }
+}
+
+/// The answer of a wait that a cancellation can cut short, which leaves nothing to tell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match answer {
+        Some(Ok(value)) => Ok(value),
+        Some(Err(refused)) => Err(Some(refused)),
+        None => Err(None),
+    },
+))]
+pub(crate) fn uncancelled<T, E>(answer: Option<Result<T, E>>) -> Result<T, Option<E>> {
+    match answer {
+        Some(Ok(value)) => Ok(value),
+        Some(Err(refused)) => Err(Some(refused)),
+        None => Err(None),
+    }
+}

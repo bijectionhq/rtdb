@@ -17,6 +17,10 @@ use {
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod outcome_step;
+use outcome_step::AdmissionRoute;
+
 impl TransactionRecord {
     /// The record's `rtdb.tx.TransactionRecord` message. An admitted transaction needs its request, and its
     /// receipt carries no adapter evidence: the submit frame the record carries restores it.
@@ -34,30 +38,13 @@ impl TransactionRecord {
         let (fingerprint, payload, tail) = recorded::split_record(bytes)
             .ok_or_else(|| family::invalid("Malformed transaction fingerprint or receipt field"))?;
         let message: proto::TransactionRecord = family::decode(tail)?;
-        use proto::effect::Kind;
-        if message.text_erase.is_some() || message.row_addresses.is_some()
-            || message.receipt_namespace.as_deref() == Some(crate::anchors::anchor_namespace().as_slice())
-            || message.receipt_namespace.as_deref() == Some(crate::hold_copies::hold_copy_namespace().as_slice())
-            || message.effects.iter().any(|effect| matches!(effect.kind, Some(Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_))))
-        {
-            return Err(rtdb_format::log_record::extension_unsupported());
-        }
-        if message.authority.is_some() {
-            return Err(invalid_record());
-        }
+        refuse_extensions(&message)?;
         if message.fingerprint.is_some() || message.receipt.is_some() {
             return Err(family::invalid("Repeated or out-of-order transaction fingerprint or receipt"));
         }
         let mut metadata = message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default();
         let mut receipt = receipt_of(required(payload, "a receipt")?)?;
-        if receipt.adapter.is_some() {
-            return Err(invalid_record());
-        }
-        if let Some(frame) = &message.adapter_frame {
-            let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_typed::submit::batch_digest(frame));
-            receipt.adapter = Some(evidence);
-            check_adapter_receipt(&receipt)?;
-        }
+        adopt_frame(&mut receipt, message.adapter_frame.as_deref())?;
         let request = RecordedRequest::from_log(required(message.recorded_request, "a record's request")?);
         // Both bare shares and entry batches carry the same source. Replay still checks
         // the request fingerprint, seat, frame and selected effects before adoption.
@@ -68,20 +55,8 @@ impl TransactionRecord {
         })?);
         let dated_units = message.dated_units.into_iter()
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
-        // One encoding per set: strictly ascending, so every replica's receipt row and fold digest agree.
-        let receipt_units = family::listed(message.receipt_units_count, message.receipt_units, "the units of a receipt")?;
-        if !receipt_units.is_sorted_by(|left, right| left < right) {
-            return Err(invalid_record());
-        }
-        let receipt_units = receipt_units.into_iter().collect();
-        // Each names a label by its digest, or is the unknown label. No record spells one, because it outlives an erase.
-        let ended_labels = family::listed(message.ended_labels_count, message.ended_labels, "the ended labels")?;
-        if !ended_labels.is_sorted_by(|left, right| left < right)
-            || ended_labels.iter().any(|label| !matches!(label.len(), 0 | 32))
-        {
-            return Err(invalid_record());
-        }
-        let ended_labels = ended_labels.into_iter().collect();
+        let receipt_units = receipt_units_of(message.receipt_units_count, message.receipt_units)?;
+        let ended_labels = ended_labels_of(message.ended_labels_count, message.ended_labels)?;
         let held_losses = held_losses_of(family::listed(message.held_losses_count, message.held_losses, "the losses of the holds")?)?;
         let tx = ResolvedTransact {
             fingerprint: required(fingerprint, "a record's fingerprint")?.try_into()
@@ -109,6 +84,52 @@ impl TransactionRecord {
     }
 }
 
+fn refuse_extensions(message: &proto::TransactionRecord) -> Result<()> {
+    use proto::effect::Kind;
+    let retired_receipt = message.receipt_namespace.as_deref() == Some(crate::anchors::anchor_namespace().as_slice())
+        || message.receipt_namespace.as_deref() == Some(crate::hold_copies::hold_copy_namespace().as_slice());
+    let retired_effect = message.effects.iter()
+        .any(|effect| matches!(effect.kind, Some(Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_))));
+    if outcome_step::extends_record(message.text_erase.is_some(), message.row_addresses.is_some(), retired_receipt, retired_effect) {
+        return Err(rtdb_format::log_record::extension_unsupported());
+    }
+    if message.authority.is_some() {
+        return Err(invalid_record());
+    }
+    Ok(())
+}
+
+/// Restores the adapter evidence of a receipt, which states none itself, from the submit frame of its record.
+fn adopt_frame(receipt: &mut Receipt, frame: Option<&[u8]>) -> Result<()> {
+    if receipt.adapter.is_some() {
+        return Err(invalid_record());
+    }
+    if let Some(frame) = frame {
+        let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_typed::submit::batch_digest(frame));
+        receipt.adapter = Some(evidence);
+        check_adapter_receipt(receipt)?;
+    }
+    Ok(())
+}
+
+/// One encoding per set: strictly ascending, so every replica's receipt row and fold digest agree.
+fn receipt_units_of(count: Option<u64>, units: Vec<Vec<u8>>) -> Result<BTreeSet<Vec<u8>>> {
+    let units = family::listed(count, units, "the units of a receipt")?;
+    if !units.is_sorted_by(|left, right| left < right) {
+        return Err(invalid_record());
+    }
+    Ok(units.into_iter().collect())
+}
+
+/// Each names a label by its digest, or is the unknown label. No record spells one, because it outlives an erase.
+fn ended_labels_of(count: Option<u64>, labels: Vec<Vec<u8>>) -> Result<BTreeSet<Vec<u8>>> {
+    let labels = family::listed(count, labels, "the ended labels")?;
+    if !labels.is_sorted_by(|left, right| left < right) || labels.iter().any(|label| !outcome_step::label_length(label.len())) {
+        return Err(invalid_record());
+    }
+    Ok(labels.into_iter().collect())
+}
+
 fn held_losses_message(ordinal: u32, losses: &HeldLosses) -> proto::HeldErasureLosses {
     let LossRecord { counted, lines, omitted, copies, outside, unfound, unfound_omitted, digested: _ } = losses.clone().into();
     proto::HeldErasureLosses {
@@ -123,7 +144,7 @@ fn held_losses_message(ordinal: u32, losses: &HeldLosses) -> proto::HeldErasureL
 /// One encoding per map, as for the units: strictly ascending operations, each with its losses in their one form.
 fn held_losses_of(messages: Vec<proto::HeldErasureLosses>) -> Result<BTreeMap<u32, HeldLosses>> {
     // One without an ordinal sorts below the first operation, and is refused below.
-    if !messages.is_sorted_by(|left, right| left.ordinal < right.ordinal) { return Err(invalid_record()); }
+    if !messages.is_sorted_by(|left, right| outcome_step::ordinals_ascend(left.ordinal, right.ordinal)) { return Err(invalid_record()); }
     messages.into_iter().map(|message| {
         let LossCounts { omitted, copies, outside, unfound_omitted } = kept_fields::losses(&message);
         let record = LossRecord {
@@ -174,21 +195,21 @@ impl ResolvedTransact {
 
 
     pub(super) fn validate_admission(&self) -> Result<()> {
-        if self.receipt_namespace == Some(crate::request::resolution_namespace()) {
-            return super::decide::resolve::validate_admission(self);
+        let named = |namespace: [u8; 32]| self.receipt_namespace == Some(namespace);
+        match outcome_step::admission_route(
+            named(crate::request::resolution_namespace()), named(crate::request::held_copies_namespace()),
+            named(crate::typed::routers::router_namespace()),
+            named(crate::anchors::anchor_namespace()) || named(crate::hold_copies::hold_copy_namespace()),
+        ) {
+            AdmissionRoute::Resolution => super::decide::resolve::validate_admission(self),
+            AdmissionRoute::HeldCopies => super::decide::held_copies::validate_admission(self),
+            AdmissionRoute::Router => super::decide::router::validate_admission(self),
+            AdmissionRoute::Retired => Err(rtdb_format::log_record::extension_unsupported()),
+            AdmissionRoute::Ordinary => self.validate_request(),
         }
-        if self.receipt_namespace == Some(crate::request::held_copies_namespace()) {
-            return super::decide::held_copies::validate_admission(self);
-        }
-        if self.receipt_namespace == Some(crate::typed::routers::router_namespace()) {
-            return super::decide::router::validate_admission(self);
-        }
-        if self.receipt_namespace == Some(crate::anchors::anchor_namespace()) {
-            return Err(rtdb_format::log_record::extension_unsupported());
-        }
-        if self.receipt_namespace == Some(crate::hold_copies::hold_copy_namespace()) {
-            return Err(rtdb_format::log_record::extension_unsupported());
-        }
+    }
+
+    fn validate_request(&self) -> Result<()> {
         if self.request.is_some() {
             // The whole of it, so a record that carries more than its answer keeps is refused here.
             let key = &self.decoded_request().map_err(|_| invalid_record())?.key;
@@ -231,9 +252,9 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         row_addresses: None,
         authority: None,
         dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
-        receipt_units_count: Some(tx.receipt_units.len() as u64),
-        ended_labels_count: Some(tx.ended_labels.len() as u64),
-        held_losses_count: Some(tx.held_losses.len() as u64),
+        receipt_units_count: outcome_step::declared_count(tx.receipt_units.len()),
+        ended_labels_count: outcome_step::declared_count(tx.ended_labels.len()),
+        held_losses_count: outcome_step::declared_count(tx.held_losses.len()),
         receipt_units: tx.receipt_units.iter().cloned().collect(),
         ended_labels: tx.ended_labels.iter().cloned().collect(),
         recorded_request: Some(request.as_bytes().to_vec()),
@@ -564,13 +585,7 @@ impl ResolvedTransact {
     /// written as its type holds it, and the decoder takes every value of that type.
     pub(super) fn check_carried(&self) -> Result<()> {
         let room = family::nesting::Room::at(5).ok_or_else(invalid_record)?;
-        let opens = self.effects.iter().all(|carried| match carried {
-            Effect::Put { cells, .. } => cells.values().all(|value| family::nests_within(value, room)),
-            Effect::CountGroup { .. } | Effect::EraseVersions { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
-            | Effect::FoldExpired { .. } => effect_of(effect(carried)).is_ok_and(|read| read == *carried),
-            Effect::Delete { .. } | Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Place { .. }
-            | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::CensusIndex { .. } => true,
-        }) && self.receipt.cancelled_deadlines.iter()
+        let opens = self.effects.iter().all(|carried| opens_again(carried, room)) && self.receipt.cancelled_deadlines.iter()
             .all(|ended| cancelled_deadline_of(cancelled_deadline(ended)).is_ok_and(|read| read == *ended));
         if !opens { return Err(invalid_record()); }
         if let Outcome::Refused { error } = &self.receipt.outcome {
@@ -578,6 +593,16 @@ impl ResolvedTransact {
             decode_refusal(code, &details)?;
         }
         Ok(())
+    }
+}
+
+fn opens_again(carried: &Effect, room: family::nesting::Room) -> bool {
+    match carried {
+        Effect::Put { cells, .. } => cells.values().all(|value| family::nests_within(value, room)),
+        Effect::CountGroup { .. } | Effect::EraseVersions { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
+        | Effect::FoldExpired { .. } => effect_of(effect(carried)).is_ok_and(|read| read == *carried),
+        Effect::Delete { .. } | Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Place { .. }
+        | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::CensusIndex { .. } => true,
     }
 }
 
@@ -672,6 +697,22 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
     proto::Effect { kind: Some(kind) }
 }
 
+/// The mark of each issuer that a lineage attachment stands on.
+fn lineage_basis(
+    marks: Vec<proto::effect::lineage_attach::LedgerMark>,
+) -> Result<BTreeMap<rtdb_value::coord::DatabaseId, rtdb_value::coord::Version>> {
+    use rtdb_value::coord::{DatabaseId, Version};
+    let mut basis = BTreeMap::new();
+    for mark in marks {
+        let issuer = DatabaseId(array(required(mark.ledger, "a lineage ledger")?, "lineage ledger")?);
+        let through = Version(required(mark.mark, "the lineage mark")?);
+        if !outcome_step::lineage_mark_ok(mark.partition, basis.insert(issuer, through).is_some()) {
+            return Err(invalid_record());
+        }
+    }
+    Ok(basis)
+}
+
 /// The effect [`effect`] carried.
 pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
     use proto::effect::Kind;
@@ -762,18 +803,11 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
         Kind::LineageAttach(attach) => {
             use proto::effect::lineage_attach::Route;
             use rtdb_typed::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
-            use rtdb_value::coord::{DatabaseId, Version};
+            use rtdb_value::coord::DatabaseId;
 
             let unit = attach.unit.as_deref().and_then(BoundUnit::from_bytes).ok_or_else(invalid_record)?;
             let descendant = DatabaseId(array(required(attach.descendant, "the attaching descendant")?, "attaching descendant")?);
-            let mut basis = std::collections::BTreeMap::new();
-            for mark in attach.marks {
-                let issuer = DatabaseId(array(required(mark.ledger, "a lineage ledger")?, "lineage ledger")?);
-                let through = Version(required(mark.mark, "the lineage mark")?);
-                if mark.partition != Some(0) || basis.insert(issuer, through).is_some() {
-                    return Err(invalid_record());
-                }
-            }
+            let basis = lineage_basis(attach.marks)?;
             let witness = match Route::try_from(attach.route) {
                 Ok(Route::Birth) => AdoptionWitness::Birth(basis),
                 Ok(Route::Probe) => AdoptionWitness::Probe(basis),

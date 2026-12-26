@@ -1,3 +1,7 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_files_step;
+
+use self::read_files_step::{Ended, PageKind};
 use super::read_capture::{CapturedHead, HeadAt};
 
 use std::{collections::BTreeSet, sync::Arc};
@@ -22,13 +26,12 @@ pub struct ReadBudget(pub(crate) Admission);
 
 impl ReadBudget {
     pub fn new(bytes: u64) -> Result<Self> {
-        Self::bounded(&MemoryBudget::new(usize::try_from(bytes).unwrap_or(usize::MAX)), bytes)
+        Self::bounded(&MemoryBudget::new(read_files_step::admitted_bytes(bytes)), bytes)
     }
 
     /// A read's admission charged to `memory` and its ancestors, refusing past `bytes` or once `memory` has no room.
     pub fn bounded(memory: &Arc<MemoryBudget>, bytes: u64) -> Result<Self> {
-        let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
-        Admission::typed_read(&memory.scope_of_read(bytes)).map(Self)
+        Admission::typed_read(&memory.scope_of_read(read_files_step::admitted_bytes(bytes))).map(Self)
     }
 
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
@@ -42,7 +45,7 @@ impl ReadBudget {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.0.reservation().budget() }
 
-    pub fn limit_bytes(&self) -> u64 { self.0.reservation().budget().limit_bytes() as u64 }
+    pub fn limit_bytes(&self) -> u64 { read_files_step::reported_bytes(self.0.reservation().budget().limit_bytes()) }
 }
 
 impl rtdb_typed::read::Admission for ReadBudget {
@@ -69,6 +72,17 @@ struct FeedObservation {
     kind: &'static str,
     outcome: &'static str,
     retained_bytes: usize,
+}
+
+impl FeedObservation {
+    fn finish(&mut self, read: std::result::Result<usize, &rtdb_value::error::Anomaly>) {
+        let (ended, retained_bytes) = read_files_step::settled(read);
+        self.outcome = match ended {
+            Ended::Complete => "complete",
+            Ended::Refused => "refused",
+        };
+        self.retained_bytes = retained_bytes;
+    }
 }
 
 impl Drop for FeedObservation {
@@ -130,7 +144,7 @@ impl DatabaseFiles {
 
     /// Creates a read budget funded strictly from an isolated analytical [`MemoryBudget`].
     pub fn analytical_budget(&self, memory: &Arc<MemoryBudget>) -> Result<ReadBudget> {
-        ReadBudget::bounded(memory, memory.limit_bytes() as u64)
+        ReadBudget::bounded(memory, read_files_step::reported_bytes(memory.limit_bytes()))
     }
 
     pub async fn point_histories(
@@ -160,9 +174,8 @@ impl DatabaseFiles {
     /// One observed view shares the captured read's cache, admission and cancellation.
     /// No storage counters enter a change frame or a restricted reader's diagnostics.
     fn feed_storage(&self, scope: &ReaderScope, kind: &'static str) -> (Arc<BufferPool>, FeedObservation) {
-        let (storage, io) = if matches!(scope, ReaderScope::Unrestricted)
-            && tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG)
-        {
+        let enabled = tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG);
+        let (storage, io) = if read_files_step::observes(matches!(scope, ReaderScope::Unrestricted), enabled) {
             let (storage, io) = self.0.observe_io();
             (storage, Some(io))
         } else {
@@ -178,19 +191,18 @@ impl DatabaseFiles {
     ) -> Result<ReadSet> {
         let (storage, mut observation) = self.feed_storage(scope, "keyed");
         let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
-        let reads = (!matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
+        let reads = read_files_step::filters_events(matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
             reader.within(window, reads).points(entities).await
         }.await;
-        observation.outcome = if result.is_ok() { "complete" } else { "refused" };
-        observation.retained_bytes = result.as_ref().map_or(0, |points| points.bytes());
+        observation.finish(result.as_ref().map(|points| points.bytes()));
         result
     }
 
     fn range_keys(table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> BTreeSet<ReadKey> {
         ranges.iter().map(|(lo, hi)| ReadKey::Range {
-            table: table.clone(), lo: lo.clone(), hi: hi.clone().unwrap_or_default(),
+            table: table.clone(), lo: lo.clone(), hi: read_files_step::upper_end(hi.clone(), Vec::new()),
         }).collect()
     }
 
@@ -202,13 +214,12 @@ impl DatabaseFiles {
     ) -> Result<persisted::FeedRanges> {
         let (storage, mut observation) = self.feed_storage(scope, "range");
         let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
-        let reads = (!matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
+        let reads = read_files_step::filters_events(matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
             reader.within(Some(window), reads).ranges(ranges, cells).await
         }.await;
-        observation.outcome = if result.is_ok() { "complete" } else { "refused" };
-        observation.retained_bytes = result.as_ref().map_or(0, |ranges| ranges.bytes());
+        observation.finish(result.as_ref().map(|ranges| ranges.bytes()));
         result
     }
 
@@ -219,15 +230,18 @@ impl DatabaseFiles {
         window: persisted::FeedWindow, cells: Option<rtdb_domain::cell::CellRange>,
         columns: Option<&BTreeSet<String>>, scope: &ReaderScope, budget: &mut ReadBudget,
     ) -> Result<persisted::FeedRanges> {
-        let (storage, mut observation) = self.feed_storage(scope, if rows.signed.is_some() { "signed" } else { "changed" });
+        let kind = match read_files_step::page_kind(rows.signed.is_some()) {
+            PageKind::Signed => "signed",
+            PageKind::Changed => "changed",
+        };
+        let (storage, mut observation) = self.feed_storage(scope, kind);
         let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
-        let reads = (!matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
+        let reads = read_files_step::filters_events(matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
             reader.within(Some(window), reads).named(rows, ranges, cells).await
         }.await;
-        observation.outcome = if result.is_ok() { "complete" } else { "refused" };
-        observation.retained_bytes = result.as_ref().map_or(0, |ranges| ranges.bytes());
+        observation.finish(result.as_ref().map(|ranges| ranges.bytes()));
         result
     }
 

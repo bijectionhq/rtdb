@@ -8,10 +8,15 @@ use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, LaneRetirement, LaneWork, Layout, observed_through, stale_layout}},
     submit::reaction::{AdmittedInterest, ReactionAddress, ReactionFiring, ReactionLaneLookup},
 };
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, hash::Digest, id::Iid};
+use rtdb_value::{coord::Version, error::Result, hash::Digest, id::Iid};
 use uuid::Uuid;
 
 use super::{KeyNamespace, DueTarget, RowDeadlineIndex, RowDeadlineTimer, TreeEdits, enrollments::edit_reaction_layout, invalid, strictly_after};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod lanes_step;
+use lanes_step::LaneStart;
 
 const ORIGIN_FORMAT: u32 = 1;
 const PROGRESS_FORMAT: u32 = 2;
@@ -41,6 +46,44 @@ pub trait LaneHistory: Send + Sync {
 pub trait LaneCursors: LaneHistory {
     /// Refuses a cursor that names no owed prefix of `lane`.
     async fn require_cursor(&self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor) -> Result<()>;
+}
+
+/// The pending lanes of one enrollment by the key of their place's progress. A wake of an older layout has no lane in this one
+/// and is `None`.
+type WaitingLanes = BTreeMap<Vec<u8>, BTreeSet<Option<u32>>>;
+
+/// The lowest version that the pending lanes read so far stand at.
+struct LaneHold {
+    origin: LaneOrigin,
+    floor: Version,
+    held: Option<Version>,
+}
+
+impl LaneHold {
+    /// Whether the search goes on, since no lane at or below the floor can hold more.
+    fn above(&self) -> bool { lanes_step::above_floor(self.held.map(|held| held.0), self.floor.0) }
+
+    fn take(&mut self, layout: Layout, lanes: &BTreeSet<Option<u32>>, progress: &LaneProgress<WriterChangeCursor>) -> Result<()> {
+        for start in lanes {
+            let after = match start {
+                Some(start) => progress.lane(layout, *start)
+                    .ok_or_else(|| invalid("A keyed reaction wake names no lane of its layout"))?.retained_after(),
+                None => progress.retained_after(),
+            };
+            let after = self.origin.holds_after(after).version();
+            self.held = Some(Version(lanes_step::lower_hold(self.held.map(|held| held.0), after.0)));
+        }
+        Ok(())
+    }
+
+    /// Takes the lanes of `waiting`, whose places all stand at `progress`, while the search goes on.
+    fn take_each(&mut self, layout: Layout, waiting: &WaitingLanes, progress: &LaneProgress<WriterChangeCursor>) -> Result<()> {
+        for lanes in waiting.values() {
+            if !self.above() { break; }
+            self.take(layout, lanes, progress)?;
+        }
+        Ok(())
+    }
 }
 
 impl RowDeadlineIndex<'_> {
@@ -118,13 +161,23 @@ impl RowDeadlineIndex<'_> {
             return Err(invalid("The reaction is not enrolled for keyed Changes"));
         };
         let key = keyed.key().clone();
-        if entry.interest.table.table_ref() != address.row().table
-            || entry.interest.members.as_ref().is_some_and(|members| !members.admits(place))
-            || layout.generation > at
-        {
+        let same_table = entry.interest.table.table_ref() == address.row().table;
+        let admitted = entry.interest.members.as_ref().map(|members| members.admits(place));
+        if !lanes_step::enrolled(same_table, admitted, layout.generation.0, at.0) {
             return Err(invalid("The lane is outside its reaction enrollment"));
         }
         Ok((entry, key, layout))
+    }
+
+    /// The progress that a lane of `entry` starts from.
+    async fn started_progress(
+        &self, roots: RowDeadlineRoots, entry: &AdmittedInterest, start: LaneStart<LaneProgress<WriterChangeCursor>>,
+    ) -> Result<LaneProgress<WriterChangeCursor>> {
+        match start {
+            LaneStart::Stored(progress) => Ok(progress),
+            LaneStart::Enrollment => self.initial_progress(roots, entry).await,
+            LaneStart::Lost => Err(invalid("A keyed reaction wake has no place progress")),
+        }
     }
 
     /// The first posting materializes progress in the same reservation that arms its lane.
@@ -170,15 +223,9 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
         let address = firing.address();
         let (entry, key, layout) = self.keyed_at(roots, address, Some(principal), at).await?;
-        let progress = match self.stored_reaction_progress(roots, address, at).await? {
-            Some(progress) => progress,
-            None => {
-                if self.reaction_firing_slot(roots, firing).await?.is_some() {
-                    return Err(invalid("A keyed reaction wake has no place progress"));
-                }
-                self.initial_progress(roots, &entry).await?
-            }
-        };
+        let stored = self.stored_reaction_progress(roots, address, at).await?;
+        let pending = stored.is_none() && self.reaction_firing_slot(roots, firing).await?.is_some();
+        let progress = self.started_progress(roots, &entry, lanes_step::lane_start(stored, pending)).await?;
         let lane = firing.current_lane(layout, &progress)?;
         Ok(ReactionLaneLookup { key, lane })
     }
@@ -193,15 +240,12 @@ impl RowDeadlineIndex<'_> {
         let predecessor = at.previous().ok_or_else(|| invalid("Invalid reaction lane version"))?;
         let (entry, key, layout) = self.keyed_at(roots, address, Some(principal), predecessor).await?;
         let (guard, _) = commit.firing();
-        if guard.layout_generation != layout.generation { return Err(stale_layout()); }
+        if !lanes_step::current_layout(guard.layout_generation.0, layout.generation.0) { return Err(stale_layout()); }
         let lane_address = address.lane(layout.generation, guard.start);
         let pending = self.slots(roots, lane_address.row()).await?;
         let slot = pending.get(REACTION_PURPOSE);
-        let prior = match self.stored_reaction_progress(roots, address, predecessor).await? {
-            Some(progress) => progress,
-            None if slot.is_none() => self.initial_progress(roots, &entry).await?,
-            None => return Err(invalid("A keyed reaction wake has no place progress")),
-        };
+        let stored = self.stored_reaction_progress(roots, address, predecessor).await?;
+        let prior = self.started_progress(roots, &entry, lanes_step::lane_start(stored, slot.is_some())).await?;
         let (lane, moved) = LanePublication::judge(layout, &prior, commit, at, &pending)?;
         history.require_cursor(&key, &lane, commit.through()).await?;
         let Some(moved) = moved else {
@@ -226,7 +270,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<RowDeadlineRoots> {
         let predecessor = at.previous().ok_or_else(|| invalid("Invalid reaction lane version"))?;
         let (_, _, layout) = self.keyed_at(roots, address, None, predecessor).await?;
-        if retirement.lane.layout_generation != layout.generation { return Err(stale_layout()); }
+        if !lanes_step::current_layout(retirement.lane.layout_generation.0, layout.generation.0) { return Err(stale_layout()); }
         let lane_address = address.lane(layout.generation, retirement.lane.start);
         let slot = self.slots(roots, lane_address.row()).await?.get(REACTION_PURPOSE);
         let prior = self.stored_reaction_progress(roots, address, predecessor).await?
@@ -275,7 +319,7 @@ impl RowDeadlineIndex<'_> {
         let end = ReactionAddress::layout_prefix(entry.interest.id, layout.generation);
         let mut found = Vec::new();
         self.visit_fired(roots.fired, RowRange { table: Some(&table), start: &start, end: Some(&end) }, after, |fired| {
-            if fired.role != REACTION_PURPOSE || ReactionAddress::lane_parts(&fired.row.row_key).is_none() {
+            if !lanes_step::keyed_wake(fired.role == REACTION_PURPOSE, ReactionAddress::lane_parts(&fired.row.row_key).is_some()) {
                 return Err(invalid("The superseded reaction index has an invalid keyed slot"));
             }
             found.push((fired.key(), timer(DueTarget::Unsharded, &fired.row, Slot::FiredPending(fired.slot))));
@@ -323,9 +367,9 @@ impl RowDeadlineIndex<'_> {
         let mut progress = stored.clone();
         for &start in starts {
             let lane = progress.lane(layout, start).ok_or_else(|| invalid("A keyed reaction wake names no lane of its layout"))?;
-            if lane.guard().revised_at >= at { continue; }
-            // The enrollment knew the definition of its own commit.
-            let Some(through) = goes_on_from(lane.retained_after().version().max(entry.enrolled_at)) else { continue; };
+            if lanes_step::moved_by(lane.guard().revised_at.0, at.0) { continue; }
+            let known = lanes_step::known_from(lane.retained_after().version().0, entry.enrolled_at.0);
+            let Some(through) = goes_on_from(Version(known)) else { continue; };
             progress = progress.passed(&lane, WriterChangeCursor::commit(through));
         }
         if progress == stored || self.superseded_wake(roots, &entry, layout, address).await? { return Ok(roots); }
@@ -336,7 +380,7 @@ impl RowDeadlineIndex<'_> {
     async fn superseded_wake(
         &self, roots: RowDeadlineRoots, entry: &AdmittedInterest, layout: Layout, address: &ReactionAddress,
     ) -> Result<bool> {
-        if layout.generation == entry.enrolled_at { return Ok(false); }
+        if !lanes_step::divided_again(layout.generation.0, entry.enrolled_at.0) { return Ok(false); }
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(false); };
         let id = entry.interest.id;
         let (start, end) = (ReactionAddress::lane_prefix(id), ReactionAddress::layout_prefix(id, layout.generation));
@@ -345,8 +389,8 @@ impl RowDeadlineIndex<'_> {
         let mut found = false;
         rtdb_cow_tree::visit(&self.pages, &root, older, self.memory, |row| {
             let (row, slots): (RowAddress, Slots) = decode_value(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-            found = slots.get(REACTION_PURPOSE).is_some()
-                && ReactionAddress::parts(&row.row_key).is_some_and(|(pending, _)| pending == place);
+            let same_place = ReactionAddress::parts(&row.row_key).map(|(pending, _)| pending == place);
+            found = lanes_step::waits_here(slots.get(REACTION_PURPOSE).is_some(), same_place);
             Ok(!found)
         }).await?;
         Ok(found)
@@ -360,60 +404,52 @@ impl RowDeadlineIndex<'_> {
     /// The search ends at the first lane that does not stand above `floor`, since no lower one can hold more.
     pub async fn reaction_history_after(&self, roots: RowDeadlineRoots, at: Version, floor: Version) -> Result<Option<Version>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
-        let origin = self.lane_origin(roots).await?;
-        let mut held = None;
+        let mut hold = LaneHold { origin: self.lane_origin(roots).await?, floor, held: None };
         for enrollment in self.reaction_enrollments(roots).await? {
             let Some(layout) = enrollment.layout() else { continue; };
             let mut waiting = self.waiting_lanes(&root, &enrollment, layout).await?;
             if waiting.is_empty() { continue; }
-            let mut hold = |lanes: &BTreeSet<Option<u32>>, progress: &LaneProgress<WriterChangeCursor>| {
-                for start in lanes {
-                    let after = match start {
-                        Some(start) => progress.lane(layout, *start)
-                            .ok_or_else(|| invalid("A keyed reaction wake names no lane of its layout"))?.retained_after(),
-                        None => progress.retained_after(),
-                    };
-                    let after = origin.holds_after(after).version();
-                    held = Some(held.map_or(after, |prior: Version| prior.min(after)));
-                }
-                Ok::<_, Anomaly>(held.is_none_or(|held| held > floor))
-            };
-            let mut above = true;
-            if waiting.len() <= READ_ALONE {
-                let mut unread = BTreeMap::new();
-                for (key, lanes) in waiting {
-                    let row = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key.clone()), self.memory).await?;
-                    match row.first() {
-                        Some(row) => above = above && hold(&lanes, &decoded_progress(&row.value, at)?)?,
-                        None => { unread.insert(key, lanes); }
-                    }
-                }
-                waiting = unread;
-            } else {
-                rtdb_cow_tree::visit_prefix(&self.pages, &root, progress_prefix(enrollment.interest.id), self.memory, |row| {
-                    if let Some(lanes) = waiting.remove(&row.key) { above = hold(&lanes, &decoded_progress(&row.value, at)?)?; }
-                    Ok(above && !waiting.is_empty())
-                }).await?;
-            }
+            self.hold_stored(&root, enrollment.interest.id, layout, at, &mut waiting, &mut hold).await?;
             // Every wake is staged with the progress of its place. Without it the lane holds from the start of the enrollment.
-            if above && !waiting.is_empty() {
+            if lanes_step::search_on(hold.above(), waiting.len()) {
                 let initial = self.initial_progress(roots, &enrollment).await?;
-                for lanes in waiting.values() { above = above && hold(lanes, &initial)?; }
+                hold.take_each(layout, &waiting, &initial)?;
             }
-            if !above { return Ok(held); }
+            if !hold.above() { break; }
         }
-        Ok(held)
+        Ok(hold.held)
     }
 
-    /// The pending wakes of one keyed enrollment, by the key of their place's progress. A wake of an older layout has no lane in
-    /// this one and is `None`.
+    /// Holds the lanes of `waiting` whose place has stored progress, and leaves the others there.
+    async fn hold_stored(
+        &self, root: &RootRef, id: Uuid, layout: Layout, at: Version, waiting: &mut WaitingLanes, hold: &mut LaneHold,
+    ) -> Result<()> {
+        if lanes_step::reads_alone(waiting.len(), READ_ALONE) {
+            for (key, lanes) in std::mem::take(waiting) {
+                let row = rtdb_cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key.clone()), self.memory).await?;
+                match row.first() {
+                    Some(row) if hold.above() => hold.take(layout, &lanes, &decoded_progress(&row.value, at)?)?,
+                    Some(_) => {}
+                    None => { waiting.insert(key, lanes); }
+                }
+            }
+            return Ok(());
+        }
+        rtdb_cow_tree::visit_prefix(&self.pages, root, progress_prefix(id), self.memory, |row| {
+            if let Some(lanes) = waiting.remove(&row.key) { hold.take(layout, &lanes, &decoded_progress(&row.value, at)?)?; }
+            Ok(lanes_step::search_on(hold.above(), waiting.len()))
+        }).await?;
+        Ok(())
+    }
+
+    /// The pending wakes of one keyed enrollment.
     async fn waiting_lanes(
         &self, root: &RootRef, enrollment: &AdmittedInterest, layout: Layout,
-    ) -> Result<BTreeMap<Vec<u8>, BTreeSet<Option<u32>>>> {
+    ) -> Result<WaitingLanes> {
         let table = enrollment.interest.table.table_ref();
         let (start, end) = rtdb_value::index_key::prefix_range(ReactionAddress::lane_prefix(enrollment.interest.id));
         let range = RowRange { table: Some(&table), start: &start, end: (!end.is_empty()).then_some(end.as_slice()) };
-        let mut waiting = BTreeMap::<_, BTreeSet<_>>::new();
+        let mut waiting = WaitingLanes::new();
         let mut charge = self.memory.reserve(0)?;
         rtdb_cow_tree::visit(&self.pages, root, range.fired_keys(), self.memory, |row| {
             let (row, slots): (RowAddress, Slots) = decode_value(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
@@ -425,7 +461,7 @@ impl RowDeadlineIndex<'_> {
             charged.extend(WAITING_LANE_BYTES)?;
             let address = ReactionAddress::try_from(row).map_err(invalid)?;
             waiting.entry(progress_key(self.progress_place(&address)?)).or_default()
-                .insert((generation == layout.generation).then_some(start));
+                .insert(lanes_step::lane_in_layout(generation.0, layout.generation.0, start));
             Ok(true)
         }).await?;
         Ok(waiting)
@@ -477,13 +513,13 @@ fn decoded_progress(value: &[u8], at: Version) -> Result<LaneProgress<WriterChan
 
 fn progress_prefix(id: Uuid) -> Vec<u8> {
     let mut key = KeyNamespace::ReactionLaneProgress.key();
-    key.extend_from_slice(id.as_bytes());
+    lanes_step::extend_key(&mut key, id.as_bytes());
     key
 }
 
 fn progress_key((id, place): (Uuid, Iid)) -> Vec<u8> {
     let mut key = progress_prefix(id);
-    key.extend_from_slice(&place.0);
+    lanes_step::extend_key(&mut key, &place.0);
     key
 }
 

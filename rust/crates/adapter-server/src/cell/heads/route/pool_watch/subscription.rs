@@ -18,6 +18,9 @@ use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WatchedHead, subsc
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opening;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod subscription_step;
 
 #[derive(Clone, PartialEq, Message)]
 struct Resume {
@@ -169,9 +172,7 @@ impl PoolWatch {
         let resume = Resume::decode(request.resume_cursor).map_err(|_| unusable_cursor("Invalid subscription cursor"))?;
         let prior = resume.position.as_ref().map(|position| DecodedWatchPosition::decode(&self.pool, position))
             .transpose().map_err(|_| unusable_cursor("Invalid subscription pool position"))?;
-        if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
-            || cursor.committed.as_ref().is_some_and(|committed| !committed.told().is_ok_and(|committed| committed.position <= from)))
-        {
+        if resume.database.as_ref().is_some_and(|cursor| !cursor_matches(cursor, &request.database_id, from)) {
             return Err(unusable_cursor("The subscription cursor does not match the starting cut"));
         }
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
@@ -186,18 +187,13 @@ impl PoolWatch {
     }
 }
 
+fn cursor_matches(cursor: &proto::PoolWatchDatabaseCursor, database: &Bytes, from: u64) -> bool {
+    let committed = cursor.committed.as_ref().map(|committed| committed.told().ok().map(|committed| committed.position));
+    subscription_step::cursor_matches(cursor.database_id == *database, committed, from)
+}
+
 fn database_interval(start: Vec<u8>) -> FeedInterval {
-    let end = if start.len() < MAX_FEED_KEY {
-        let mut end = start.clone();
-        end.push(0);
-        Some(end)
-    } else {
-        start.iter().rposition(|byte| *byte < u8::MAX).map(|index| {
-            let mut end: Vec<u8> = start.iter().copied().take(index + 1).collect();
-            if let Some(last) = end.last_mut() { *last += 1; }
-            end
-        })
-    };
+    let end = subscription_step::interval_end(&start, MAX_FEED_KEY);
     FeedInterval { start, end }
 }
 
@@ -246,7 +242,9 @@ impl Subscriber {
                 Err(error) => return Err(watch_subscription_refusal(&error)),
             }
             // A read without a sampled position starts at the feed's tail, past whatever committed since `from`.
-            let opening = self.prior.as_ref().and_then(|prior| prior.cursor.as_ref()).is_none_or(FeedPosition::is_empty);
+            let opening = subscription_step::opens_at_tail(
+                self.prior.as_ref().and_then(|prior| prior.cursor.as_ref()).map(FeedPosition::is_empty),
+            );
             let request = PoolWatchSelection {
                 pool: rtdb_cell_records::records::Pool::new(watch.pool.clone()),
                 intervals: vec![self.interval.clone()],
@@ -305,7 +303,7 @@ impl Subscriber {
             .map_err(|error| watch_subscription_refusal(&error))? else { return Ok(()) };
         self.line = Some(line);
         if let Some(committed) = self.resume.database.as_ref().and_then(|cursor| cursor.committed.as_ref())
-            && self.version(told(committed)?)? > self.reported.position()
+            && subscription_step::past_cut(self.version(told(committed)?)?, self.reported.position())
         {
             return Err(watch_subscription_refusal(&unusable_cursor("The subscription cursor does not match the starting cut")));
         }
@@ -336,7 +334,7 @@ impl Subscriber {
     fn stamp(&mut self, first: Option<proto::refusal::feed_item_position::Cell>) -> Outcome<()> {
         if let Some(last) = self.pending.back_mut() {
             let limit = crate::protocol::watch::watch_resume_bytes();
-            if self.resume.encoded_len() > limit && let Some(item) = first {
+            if let Some(item) = subscription_step::oversized_item(self.resume.encoded_len(), limit, first) {
                 return Err(cell_item_bytes_refusal(item, limit));
             }
             last.resume_cursor = self.resume.encode_for_session()?;
@@ -348,8 +346,10 @@ impl Subscriber {
         let retained = self.resume.encoded_len()
             + self.scope.as_ref().map_or(0, Message::encoded_len)
             + self.pending.iter().map(Message::encoded_len).sum::<usize>();
-        self.retained = Some(self.memory.reserve(4 * retained + self.pending.capacity() * std::mem::size_of::<proto::SubscriptionEvent>())
-            .map_err(|_| watch_bytes_refusal())?);
+        let charge = subscription_step::retained_charge(
+            retained, self.pending.capacity(), std::mem::size_of::<proto::SubscriptionEvent>(),
+        ).ok_or_else(watch_bytes_refusal)?;
+        self.retained = Some(self.memory.reserve(charge).map_err(|_| watch_bytes_refusal())?);
         Ok(())
     }
 
@@ -358,47 +358,27 @@ impl Subscriber {
     /// in a row could not give ends it with their refusal.
     async fn read_head(&mut self, node: &NodeHeads, watch: &PoolWatch) -> Outcome<()> {
         let now = watch.monotonic.now();
-        if now < self.head_due {
-            return Ok(());
-        }
+        if now < self.head_due { return Ok(()); }
         self.head_due = now.saturating_add(HEAD_READ_PERIOD);
         let target = AccessTarget::FeedOf { id: *self.database.as_bytes(), birth_key: &self.interval.start };
         let capability = watch.admit(node, &self.principal, &watch.pool, target).map_err(forbidden)?;
         let verifier = node.access.feed_verifier(&watch.pool).await
             .map_err(|error| watch_subscription_refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let (change, unread) = match node.access.read_feed_head(&watch.pool, self.database).await {
-            Ok(Some(change)) => (Some(change), None),
-            Ok(None) => (None, Some(Reason::Unavailable(Empty {}))),
-            Err(error) => (None, Some(watch_subscription_refusal(&error))),
-        };
+        let head = node.access.read_feed_head(&watch.pool, self.database).await.map_err(|error| watch_subscription_refusal(&error));
+        let (change, unread) = subscription_step::head_answer(head, Reason::Unavailable(Empty {}));
         if change.is_some() { self.read_line(node, watch).await?; }
         // Every position of the log lies above a starting cut in the history the database began with.
-        let from = self.line.and_then(|line| line.lsn(Version(self.reported.position()))).map_or(0, |at| at.0);
+        let from = subscription_step::log_start(self.line.and_then(|line| line.lsn(Version(self.reported.position()))).map(|at| at.0));
         let reserved = self.memory.reserve(2 * CHANGE_BYTES).map_err(|_| watch_bytes_refusal())?;
         let cursors = database_cursors(self.resume.database.iter().cloned().collect());
         let mut changes = PageChanges::default();
-        let read = HeadRead {
-            reader: super::FeedReader {
-                node, principal: &self.principal, capability: &capability, verifier: &verifier,
-                ranges: std::slice::from_ref(&self.interval),
-            },
-            database: self.database, from, by_id: false,
+        let reader = super::FeedReader {
+            node, principal: &self.principal, capability: &capability, verifier: &verifier, ranges: std::slice::from_ref(&self.interval),
         };
+        let read = HeadRead { reader, database: self.database, from, by_id: false };
         let settled = watch.settle_head(&read, change, &mut self.heads, &cursors, &mut changes).await;
-        match settled {
-            Ok(()) => {}
-            Err(Reason::IncompleteHistory(incomplete)) => {
-                self.rescan(Reason::IncompleteHistory(incomplete));
-                return Ok(());
-            }
-            Err(reason) => return Err(forbidden(reason)),
-        }
-        // Only the range owners answered for a whole period, and an event of a subscription carries no claim of completeness.
-        // The subscriber resumes from its last event, so what is still queued is not lost.
-        if let Some(reason) = unread && self.heads.unread() {
-            return Err(forbidden(reason));
-        }
+        if !self.head_settled(settled, unread)? { return Ok(()); }
         if let Some(change) = changes.by_database.remove(&self.database_id) {
             self.take(change.value)?;
             self.stamp(changes.first)?;
@@ -406,6 +386,25 @@ impl Subscriber {
         }
         drop(reserved);
         Ok(())
+    }
+
+    /// Whether the subscription goes on after its head was read and settled.
+    fn head_settled(&mut self, settled: Outcome<()>, unread: Option<Reason>) -> Outcome<bool> {
+        match settled {
+            Ok(()) => {}
+            Err(Reason::IncompleteHistory(incomplete)) => {
+                self.rescan(Reason::IncompleteHistory(incomplete));
+                return Ok(false);
+            }
+            Err(reason) => return Err(forbidden(reason)),
+        }
+        // Only the range owners answered for a whole period, and an event of a subscription carries no claim of completeness.
+        // The subscriber resumes from its last event, so what is still queued is not lost.
+        let repeated = unread.is_some() && self.heads.unread();
+        match subscription_step::repeated_refusal(unread, repeated) {
+            Some(reason) => Err(forbidden(reason)),
+            None => Ok(true),
+        }
     }
 
     /// Waits, bounded, until the keeper reports an advance past the subscription's feed position or the database's head
@@ -463,57 +462,71 @@ impl Subscriber {
     }
 
     fn changed(&mut self, change: proto::PoolWatchChange) -> Outcome<()> {
-        use proto::pool_watch_lifecycle::Kind;
-
         for event in change.lifecycle {
-            if event.kind() == Kind::Restored {
-                self.rescan(Reason::IncompleteHistory(Empty {}));
-                return Ok(());
-            }
-            let Some(head) = event.head else { continue };
-            if let Some(WatchedHead::Ended(ended)) = head.head {
-                let through = head.cut.map(|cut| self.cut(cut)).transpose()?;
-                self.ended = true;
-                let successor = match ended.cause {
-                    Some(Cause::Lost(loss)) => loss.successor.map(|destination| destination.database_id).unwrap_or_default(),
-                    _ => Bytes::new(),
-                };
-                self.emit(Event::Ended(proto::SubscriptionEnded { through, successor_database_id: successor }));
-                return Ok(());
-            }
-            if let Some((scope, cut)) = head.scope.zip(head.cut)
-                && (self.line.is_none() || self.version(told(&cut)?)? >= self.reported.position())
-            {
-                self.rescope(scope);
-            }
+            if self.lifecycle_ends(event)? { return Ok(()); }
         }
         if let Some(scope) = change.scope {
             self.rescope(scope);
         }
-        // Without a line and a sealed batch the database has only the history it began with.
-        let held = change.cursor.and_then(|cursor| cursor.last);
-        if let Some(committed) = change.committed.filter(|_| self.line.is_some() || held.is_some()) {
+        self.committed(change.committed, change.cursor.and_then(|cursor| cursor.last))
+    }
+
+    /// Reports one event of the database's life, and answers whether the subscription ends with it.
+    fn lifecycle_ends(&mut self, event: proto::PoolWatchLifecycle) -> Outcome<bool> {
+        if event.kind() == proto::pool_watch_lifecycle::Kind::Restored {
+            self.rescan(Reason::IncompleteHistory(Empty {}));
+            return Ok(true);
+        }
+        let Some(head) = event.head else { return Ok(false) };
+        if let Some(WatchedHead::Ended(ended)) = head.head {
+            let through = head.cut.map(|cut| self.cut(cut)).transpose()?;
+            self.ended = true;
+            self.emit(Event::Ended(proto::SubscriptionEnded { through, successor_database_id: successor(ended.cause) }));
+            return Ok(true);
+        }
+        if let Some((scope, cut)) = head.scope.zip(head.cut)
+            && (self.line.is_none() || self.version(told(&cut)?)? >= self.reported.position())
+        {
+            self.rescope(scope);
+        }
+        Ok(false)
+    }
+
+    /// Reports what `committed` adds, with the seal `held` where that shows it.
+    fn committed(&mut self, committed: Option<proto::Cut>, held: Option<proto::SealEvidence>) -> Outcome<()> {
+        if let Some(committed) = subscription_step::own_commit(self.line.is_some(), held.is_some(), committed) {
             let at = Lsn(told(&committed)?);
             let through = self.cut(committed)?;
             let version = told(&through)?;
             if self.reported.report(version).is_none() { return Ok(()); }
             // A seal names log positions alone. Where they are not the versions it would not show `through`.
-            let sealed = held.filter(|_| version == at.0).filter(|evidence| {
-                decode(evidence, None).is_ok_and(|(_, seal)| seal.is_some_and(|seal| seal.holds(at) && seal.commit >= at))
-            });
+            let sealed = held.filter(|_| version == at.0).filter(|evidence| seal_shows(evidence, at));
             self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), sealed }));
         }
         Ok(())
     }
 
     fn rescope(&mut self, scope: proto::ServingScope) {
-        if self.scope.as_ref().is_some_and(|prior| prior != &scope) {
+        if subscription_step::scope_moved(self.scope.as_ref().map(|prior| *prior == scope)) {
             self.emit(Event::Rescoped(proto::SubscriptionRescoped {
                 scope: Some(scope.clone()), pool: String::new(), successor_database_id: Bytes::new(),
             }));
         }
         self.scope = Some(scope);
     }
+}
+
+/// The database that goes on from one that was lost.
+fn successor(cause: Option<Cause>) -> Bytes {
+    match cause {
+        Some(Cause::Lost(loss)) => loss.successor.map(|destination| destination.database_id).unwrap_or_default(),
+        _ => Bytes::new(),
+    }
+}
+
+fn seal_shows(evidence: &proto::SealEvidence, at: Lsn) -> bool {
+    decode(evidence, None)
+        .is_ok_and(|(_, seal)| seal.is_some_and(|seal| subscription_step::seal_shows(seal.holds(at), seal.commit.0, at.0)))
 }
 
 /// The position of a cut that this node made or the resume cursor brought. Without it the subscription ends, and is never at zero.

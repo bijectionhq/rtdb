@@ -30,6 +30,10 @@ use uuid::Uuid;
 
 use crate::pipeline::{AppendAuthority, WriterCore};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hold_step;
+use hold_step::{Missed, PageSource};
+
 /// Passive reader of the versions protected by a family hold (§2.10-H.2.1).
 /// Each capture opens the family members under their own record protection and drops the readers after use.
 #[derive(Clone)]
@@ -433,19 +437,22 @@ impl FamilyCapture {
         let mut page = head.meta.restores().to_vec();
         let mut older = Vec::new();
         for link in head.meta.restore_links() {
-            if page.is_empty() {
-                page = std::mem::take(&mut older);
-            }
+            turn_page(&mut page, &mut older)?;
             let restore = page.pop().filter(|restore| restore.link() == link).ok_or_else(hold_fence::fenced)?;
             match self.capture_undone_cut(member, &restore, masks, units, admission).await {
                 Ok((undone, before)) => {
                     captured.extend(undone);
                     older = before;
                 }
-                // Collection deletes the restored root and its files only below the floor, and every older marker lies lower still.
-                Err(error) if error.is(&Kind::NotFound(NotFoundKind::MissingObject)) && link.below_floor(floor) => break,
-                Err(error) if error.is(&Kind::NotFound(NotFoundKind::MissingObject)) => return Err(hold_fence::fenced()),
-                Err(error) => return Err(error),
+                Err(error) => {
+                    // Collection deletes the restored root and its files only below the floor, and every older marker lies lower still.
+                    let missing = error.is(&Kind::NotFound(NotFoundKind::MissingObject));
+                    match hold_step::missed(missing, link.below_floor(floor)) {
+                        Missed::Collected => break,
+                        Missed::Fenced => return Err(hold_fence::fenced()),
+                        Missed::Failed => return Err(error),
+                    }
+                }
             }
         }
         Ok(())
@@ -465,10 +472,12 @@ impl FamilyCapture {
         let ColdRoot::Root(root) = image.decode()? else {
             return Err(hold_fence::fenced());
         };
-        if root.through.0 != restore.through
-            || root.root_publish.root != restore.root
-            || root.root_publish.frontier.0 >= restore.at
-        {
+        if !hold_step::went_back_over(
+            root.through.0 == restore.through,
+            root.root_publish.root == restore.root,
+            root.root_publish.frontier.0,
+            restore.at,
+        ) {
             return Err(hold_fence::fenced());
         }
         let object = rtdb_fold_persisted::catalog::roots::root(member, &root.root_publish);
@@ -478,7 +487,7 @@ impl FamilyCapture {
             &self.catalogs,
         )
         .await?;
-        if before.meta.last_restore_marker().map(|marker| marker.0) != restore.previous_marker {
+        if !hold_step::follows_marker(before.meta.last_restore_marker().map(|marker| marker.0), restore.previous_marker) {
             return Err(hold_fence::fenced());
         }
         let mut undone = Vec::new();
@@ -490,10 +499,7 @@ impl FamilyCapture {
         )
         .await?;
         // Copies below the rewind cut belong to the surviving incarnation.
-        undone.retain(|version| {
-            restore.position < version.source.version.version
-                && version.source.version.version < restore.at
-        });
+        undone.retain(|version| hold_step::undone(restore.position, version.source.version.version, restore.at));
         Ok((undone, before.meta.restores().to_vec()))
     }
 
@@ -612,6 +618,18 @@ impl FamilyCapture {
             return Err(hold_fence::fenced());
         }
         Ok(state)
+    }
+}
+
+/// Goes on to the restores that the root before kept, once every restore of this page was read.
+fn turn_page<T>(page: &mut Vec<T>, older: &mut Vec<T>) -> Result<()> {
+    match hold_step::page_source(page.len(), older.len()) {
+        PageSource::Current => Ok(()),
+        PageSource::Older => {
+            *page = std::mem::take(older);
+            Ok(())
+        }
+        PageSource::Missing => Err(hold_fence::fenced()),
     }
 }
 

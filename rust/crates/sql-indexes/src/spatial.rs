@@ -23,6 +23,10 @@ use crate::common::{
     read_text, write_bytes,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_step;
+use spatial_step::{LiteralKind, OptionVerdict, PostingKind};
+
 /// Passive registry of named geometry encodings; `tagged-wkb-v1` is built in and application encodings register via Pass A.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GeometryEncodings {
@@ -40,7 +44,7 @@ impl GeometryEncodings {
 
     pub fn register(&mut self, name: impl Into<String>) -> Result<()> {
         let name = name.into();
-        if name.is_empty() || name.len() > 128 {
+        if !spatial_step::encoding_name_length(name.len()) {
             return Err(Anomaly::from_code(crate::errors::spatial::INVALID_ENCODING, "Geometry encoding name is invalid"));
         }
         self.names.insert(name);
@@ -58,6 +62,31 @@ impl Default for SpatialSpecCodec {
 
 impl SpatialSpecCodec {
     pub fn new(encodings: GeometryEncodings) -> Self { Self { encodings } }
+
+    /// The encoding that the options name, or the built-in one.
+    fn encoding(&self, options: &BTreeMap<String, Value>) -> Result<String> {
+        let mut encoding = TAGGED_WKB_V1.to_owned();
+        for (option, value) in options {
+            let name = match value {
+                Value::Utf8(name) => Some(name),
+                _ => None,
+            };
+            let registered = name.is_some_and(|name| self.encodings.contains(name));
+            match (spatial_step::option_verdict(option == "encoding", name.is_some(), registered), name) {
+                (OptionVerdict::Accepted, Some(name)) => encoding = name.clone(),
+                (OptionVerdict::UnknownOption, _) => {
+                    return Err(Anomaly::from_code(crate::errors::spatial::UNKNOWN_OPTION, format!("Unknown spatial index option: {option}")));
+                }
+                (OptionVerdict::UnknownEncoding, Some(name)) => {
+                    return Err(Anomaly::from_code(crate::errors::spatial::UNKNOWN_ENCODING, format!("Unknown geometry encoding: {name}")));
+                }
+                (OptionVerdict::NotText, _) | (_, None) => {
+                    return Err(Anomaly::from_code(crate::errors::spatial::INVALID_OPTION, "Spatial encoding option must be a string"));
+                }
+            }
+        }
+        Ok(encoding)
+    }
 }
 
 impl IndexSpec for SpatialSpecCodec {
@@ -72,28 +101,13 @@ impl IndexSpec for SpatialSpecCodec {
         options: &BTreeMap<String, Value>,
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
-        if !matches!(columns, [column] if !column.is_empty() && !SystemColumn::is_reserved_name(column)) {
+        let unnamed = columns.iter().any(String::is_empty);
+        let reserved = columns.iter().any(|column| SystemColumn::is_reserved_name(column));
+        if !spatial_step::geometry_column(columns.len(), unnamed, reserved) {
             return Err(Anomaly::from_code(crate::errors::spatial::INVALID_COLUMNS, "A spatial index requires one stored geometry column"));
         }
         SpatialSpec::validate_partition_columns(partition_columns)?;
-        let mut encoding = TAGGED_WKB_V1.to_owned();
-        for (key, value) in options {
-            match key.as_str() {
-                "encoding" => {
-                    let Value::Utf8(name) = value else {
-                        return Err(Anomaly::from_code(crate::errors::spatial::INVALID_OPTION, "Spatial encoding option must be a string"));
-                    };
-                    if !self.encodings.contains(name) {
-                        return Err(Anomaly::from_code(crate::errors::spatial::UNKNOWN_ENCODING, format!("Unknown geometry encoding: {name}")));
-                    }
-                    encoding = name.clone();
-                }
-                unknown => {
-                    return Err(Anomaly::from_code(crate::errors::spatial::UNKNOWN_OPTION, format!("Unknown spatial index option: {unknown}")));
-                }
-            }
-        }
-        SpatialSpec { encoding }.encode()
+        SpatialSpec { encoding: self.encoding(options)? }.encode()
     }
 
     fn render(&self, spec: &[u8]) -> Result<BTreeMap<String, String>> {
@@ -153,29 +167,31 @@ fn resolve<'a>(
 fn encode_operand(operand: &Operand, out: &mut Vec<u8>) {
     encode_fixed(operand, out, |literal, out| match literal {
         SpatialLiteral::Binary(bytes) => {
-            out.push(0);
+            out.push(spatial_step::literal_tag(LiteralKind::Binary));
             write_bytes(bytes, out);
         }
         SpatialLiteral::Text(text) => {
-            out.push(1);
+            out.push(spatial_step::literal_tag(LiteralKind::Text));
             write_bytes(text.as_bytes(), out);
         }
         SpatialLiteral::Number(number) => {
-            out.push(2);
+            out.push(spatial_step::literal_tag(LiteralKind::Number));
             out.extend_from_slice(&number.to_be_bytes());
         }
-        SpatialLiteral::Null => out.push(3),
+        SpatialLiteral::Null => out.push(spatial_step::literal_tag(LiteralKind::Null)),
     });
 }
 
 fn decode_operand(bytes: &mut &[u8]) -> Result<Operand> {
-    decode_fixed(bytes, |bytes| Ok(match read_array::<1>(bytes)? {
-        [0] => SpatialLiteral::Binary(read_bytes(bytes)?.to_vec()),
-        [1] => SpatialLiteral::Text(read_text(bytes)?),
-        [2] => SpatialLiteral::Number(f64::from_be_bytes(read_array(bytes)?)),
-        [3] => SpatialLiteral::Null,
-        _ => return Err(invalid_claim()),
-    }))
+    decode_fixed(bytes, |bytes| {
+        let [tag] = read_array::<1>(bytes)?;
+        Ok(match spatial_step::literal_kind(tag).ok_or_else(invalid_claim)? {
+            LiteralKind::Binary => SpatialLiteral::Binary(read_bytes(bytes)?.to_vec()),
+            LiteralKind::Text => SpatialLiteral::Text(read_text(bytes)?),
+            LiteralKind::Number => SpatialLiteral::Number(f64::from_be_bytes(read_array(bytes)?)),
+            LiteralKind::Null => SpatialLiteral::Null,
+        })
+    })
 }
 
 /// The operands of a claimed spatial predicate, resolved at read time.
@@ -203,8 +219,8 @@ impl SpatialClaimPayload {
         }
         let region = decode_operand(&mut bytes)?;
         let operation = decode_operand(&mut bytes)?;
-        let radius = if bytes.is_empty() { None } else { Some(decode_operand(&mut bytes)?) };
-        if !bytes.is_empty() {
+        let radius = if spatial_step::read_whole(bytes.len()) { None } else { Some(decode_operand(&mut bytes)?) };
+        if !spatial_step::read_whole(bytes.len()) {
             return Err(invalid_claim());
         }
         Ok(Self { region, operation, radius })
@@ -212,29 +228,20 @@ impl SpatialClaimPayload {
 
     /// The payload of a `spatial_match(column, region, operation[, radius])` conjunct over `column`.
     fn of(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> Option<Self> {
-        match expr {
-            Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::SpatialMatch => {
-                let (Expr::Column { id, .. }, region, operation, radius) = (match args.as_slice() {
-                    [value, region, operation] => (value, region, operation, None),
-                    [value, region, operation, radius] => (value, region, operation, Some(radius)),
-                    _ => return None,
-                }) else {
-                    return None;
-                };
-                if context.column_name(*id) != Some(column) {
-                    return None;
-                }
-                Some(Self {
-                    region: operand(region)?,
-                    operation: operand(operation)?,
-                    radius: match radius {
-                        None => None,
-                        Some(radius) => Some(operand(radius)?),
-                    },
-                })
-            }
-            _ => None,
+        let Expr::Call { dispatch, args, .. } = expr else { return None; };
+        if dispatch.scalar_id() != ScalarId::SpatialMatch {
+            return None;
         }
+        let names_radius = spatial_step::names_radius(args.len())?;
+        let [Expr::Column { id, .. }, region, operation, rest @ ..] = args.as_slice() else { return None; };
+        if context.column_name(*id) != Some(column) {
+            return None;
+        }
+        Some(Self {
+            region: operand(region)?,
+            operation: operand(operation)?,
+            radius: if names_radius { Some(operand(rest.first()?)?) } else { None },
+        })
     }
 }
 
@@ -264,26 +271,32 @@ fn cover(
     let (Some(SpatialLiteral::Binary(region)), Some(SpatialLiteral::Text(operation))) =
         (resolve(&payload.region, partition)?, resolve(&payload.operation, partition)?)
     else { return Ok(None); };
-    let radius = match &payload.radius {
-        None => None,
-        Some(operand) => match resolve(operand, partition)? {
-            Some(SpatialLiteral::Null) => None,
-            Some(SpatialLiteral::Number(number)) => Some(number),
-            _ => return Ok(None),
-        }
-    };
+    let Some(radius) = radius_of(payload, partition)? else { return Ok(None); };
     let Ok(predicate) = Predicate::parse(operation, radius, false) else { return Ok(None); };
-    if predicate.cover_predicate().is_none() || matches!(predicate, Predicate::Nearest { .. }) {
+    if !spatial_step::coverable(predicate.cover_predicate().is_some(), matches!(predicate, Predicate::Nearest { .. })) {
         return Ok(None);
     }
-    let Some(_work_reservation) = partition.memory.try_reserve(WORK_BYTES) else { return Ok(None); };
+    Ok(region_cover(region, predicate, partition))
+}
+
+/// The radius of a claim, where null names none. None if its operand is no radius at all.
+fn radius_of(payload: &SpatialClaimPayload, partition: &PartitionReadContext<'_>) -> Result<Option<Option<f64>>> {
+    let Some(operand) = &payload.radius else { return Ok(Some(None)); };
+    Ok(match resolve(operand, partition)? {
+        Some(SpatialLiteral::Null) => Some(None),
+        Some(SpatialLiteral::Number(number)) => Some(Some(number)),
+        _ => None,
+    })
+}
+
+/// The cover of `region` within the budget of one read. Without one the read visits every key.
+fn region_cover(region: &[u8], predicate: Predicate, partition: &PartitionReadContext<'_>) -> Option<Vec<rtdb_geometry::KeyRange>> {
+    let _work_reservation = partition.memory.try_reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    let Ok(region) = Location::decode(region, &mut work) else { return Ok(None); };
-    if predicate.validate_region(&region).is_err() { return Ok(None); }
-    let Ok(prepared) = predicate.prepare_geometry(region.geometry, &mut work, |_, _| Ok(())) else {
-        return Ok(None);
-    };
-    Ok(predicate.cover(&prepared, &mut work).ok().flatten())
+    let region = Location::decode(region, &mut work).ok()?;
+    predicate.validate_region(&region).ok()?;
+    let prepared = predicate.prepare_geometry(region.geometry, &mut work, |_, _| Ok(())).ok()?;
+    predicate.cover(&prepared, &mut work).ok().flatten()
 }
 
 /// A contiguous key range per covered cell interval, followed by the residual prefix.
@@ -300,6 +313,17 @@ fn spatial_ranges<'cover>(
     }).chain(whole).chain(residual)
 }
 
+/// The one range that holds every range of `cover` in the home place.
+fn home_range(cover: Option<&[rtdb_geometry::KeyRange]>) -> KeyRange {
+    spatial_ranges(b"", cover).fold(None::<KeyRange>, |hull, range| {
+        Some(match hull {
+            None => range,
+            Some((lo, hi)) => (lo.min(range.0), hi.max(range.1)),
+        })
+    // The range without a cover holds every other, should there be none to hull.
+    }).unwrap_or_else(|| prefix_range(ordered_place(b"")))
+}
+
 fn spatial_entries<'read, 'section>(
     read: &'read IndexRead<'section>,
     places: &'read [Vec<u8>],
@@ -314,20 +338,18 @@ fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geom
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL spatial section key");
     let mut rest = posting_key(entry)?;
     for _ in 0..partitions { KeyCodec::decode_atom(&mut rest)?; }
-    match rest.split_first().ok_or_else(corrupt)? {
-        (&GEOMETRY_RESIDUAL, id) => {
-            let (_, rest) = split_ordered_place(id).ok_or_else(corrupt)?;
-            if !rest.is_empty() { return Err(corrupt()); }
-            Ok(true)
-        }
-        (&COVERING_GEOMETRY, posting) => {
+    let (marker, posting) = rest.split_first().ok_or_else(corrupt)?;
+    let (key, id) = match spatial_step::posting_kind(*marker, GEOMETRY_RESIDUAL, COVERING_GEOMETRY) {
+        PostingKind::Residual => (None, posting),
+        PostingKind::Covering => {
             let (key, id) = split_instant(posting).ok_or_else(corrupt)?;
-            let (_, rest) = split_ordered_place(id).ok_or_else(corrupt)?;
-            if !rest.is_empty() { return Err(corrupt()); }
-            Ok(cover.is_none_or(|ranges| rtdb_geometry::holds_key(ranges, key)))
+            (Some(key), id)
         }
-        _ => Err(corrupt()),
-    }
+        PostingKind::Corrupt => return Err(corrupt()),
+    };
+    let (_, rest) = split_ordered_place(id).ok_or_else(corrupt)?;
+    if !spatial_step::read_whole(rest.len()) { return Err(corrupt()); }
+    Ok(key.is_none_or(|key| cover.is_none_or(|ranges| rtdb_geometry::holds_key(ranges, key))))
 }
 
 fn nominate(
@@ -359,14 +381,8 @@ impl IndexReader for SpatialReader {
         let cover = cover(&payload, partition)?;
         let partitions = declaration.partition_columns.len();
         // Partition values precede the geometry key. A spatial predicate alone cannot bind those prefixes.
-        let (seek_cover, filter_cover) = if partitions == 0 { (cover.as_deref(), None) } else { (None, cover.as_deref()) };
-        let home_range = spatial_ranges(b"", seek_cover).fold(None::<KeyRange>, |hull, range| {
-            Some(match hull {
-                None => range,
-                Some((lo, hi)) => (lo.min(range.0), hi.max(range.1)),
-            })
-        // The range without a cover holds every other, should there be none to hull.
-        }).unwrap_or_else(|| prefix_range(ordered_place(b"")));
+        let (seek_cover, filter_cover) = if spatial_step::seeks_cover(partitions) { (cover.as_deref(), None) } else { (None, cover.as_deref()) };
+        let home_range = home_range(seek_cover);
         let held = capture(partition, declaration, 0, &home_range).await?;
         let read = held.read();
         let mut candidates = Candidates::new(partition.memory)?;
@@ -396,9 +412,8 @@ pub fn scalar_defs() -> Vec<rtdb_lang::FunctionDef> {
     rtdb_lang::functions::spatial::defs()
         .into_iter()
         .filter(|def| {
-            matches!(
-                def.id,
-                rtdb_lang::ScalarId::SpatialMatch | rtdb_lang::ScalarId::SpatialDistance
+            spatial_step::registered_scalar(
+                def.id == rtdb_lang::ScalarId::SpatialMatch, def.id == rtdb_lang::ScalarId::SpatialDistance,
             )
         })
         .collect()

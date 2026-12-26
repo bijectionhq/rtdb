@@ -1,0 +1,179 @@
+//! What an answer on the wire may carry together, and the bounds of its statistics and ranks.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+#![allow(clippy::manual_range_contains, reason = "Verus reads the two comparisons.")]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn placed(rank: Option<u32>, window: u32) -> bool {
+    rank matches Some(rank) ==> 1 <= rank <= window
+}
+
+/// One slot for each component, each filled slot within the window, and at least one filled.
+pub open spec fn ranked(ranks: Seq<Option<u32>>, components: nat, window: u32) -> bool {
+    &&& ranks.len() == components
+    &&& exists|i: int| 0 <= i < ranks.len() && #[trigger] ranks[i] is Some
+    &&& forall|i: int| 0 <= i < ranks.len() ==> placed(#[trigger] ranks[i], window)
+}
+}
+
+/// Whether the read asked for no witness. `None` where the answer says so and still carries something to present.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        unasked == 0 ==> out == Some(false),
+        unasked > 0 && unasked == stated && !recorded ==> out == Some(true),
+        unasked > 0 && (unasked != stated || recorded) ==> out is None,
+))]
+pub(super) fn unwitnessed(unasked: usize, stated: usize, recorded: bool) -> Option<bool> {
+    if unasked == 0 {
+        Some(false)
+    } else if unasked != stated || recorded {
+        None
+    } else {
+        Some(true)
+    }
+}
+
+/// Whether an empty range states its witness exactly when it reports absence. No row has version zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (match first_occupied {
+        Some(version) => version > 0 && !witnessed,
+        None => witnessed || unasked,
+    }),
+))]
+pub(super) fn empty_range_sound(first_occupied: Option<u64>, witnessed: bool, unasked: bool) -> bool {
+    match first_occupied {
+        Some(version) => version > 0 && !witnessed,
+        None => witnessed || unasked,
+    }
+}
+
+/// Whether a part that only some answers have is absent from every other one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (carried && !belongs),
+))]
+pub(super) fn part_belongs(carried: bool, belongs: bool) -> bool {
+    !carried || belongs
+}
+
+/// Whether an ordered answer carries no evidence of a ranked or a summary read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (summary || ranked_resume || ranked_meta),
+))]
+pub(super) fn ordered_only(summary: bool, ranked_resume: bool, ranked_meta: bool) -> bool {
+    !summary && !ranked_resume && !ranked_meta
+}
+
+/// Whether rows come as a columnar stream or one by one. `None` where an answer has both.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> (stream > 0 && repeated > 0),
+        out == Some(true) <==> (stream > 0 && repeated == 0),
+))]
+pub(super) fn streamed(stream: usize, repeated: usize) -> Option<bool> {
+    if stream == 0 {
+        Some(false)
+    } else if repeated == 0 {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (documents < 0 || length < 0),
+))]
+pub(super) fn corpus_sound(documents: i128, length: i128) -> bool {
+    documents >= 0 && length >= 0
+}
+
+/// Whether a term is in no more documents than there are.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (0 <= frequency <= documents),
+))]
+pub(super) fn frequency_sound(frequency: i128, documents: i128) -> bool {
+    0 <= frequency && frequency <= documents
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (terms > most),
+))]
+pub(super) fn terms_fit(terms: usize, most: usize) -> bool {
+    terms <= most
+}
+
+/// Whether a fusion has components to fuse, and no more than it may have.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (2 <= components <= most),
+))]
+pub(super) fn components_sound(components: usize, most: usize) -> bool {
+    2 <= components && components <= most
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ranked(ranks@, components as nat, window),
+))]
+pub(super) fn ranks_sound(ranks: &[Option<u32>], components: usize, window: u32) -> bool {
+    if ranks.len() != components {
+        return false;
+    }
+    let mut filled = false;
+    let mut next = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= ranks@.len(),
+            ranks@.len() == components,
+            filled <==> exists|i: int| 0 <= i < next && #[trigger] ranks@[i] is Some,
+            forall|i: int| 0 <= i < next ==> placed(#[trigger] ranks@[i], window),
+        decreases ranks@.len() - next,
+    ))]
+    while next < ranks.len() {
+        if let Some(rank) = ranks[next] {
+            if rank < 1 || rank > window {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(!placed(ranks@[next as int], window)); }
+                return false;
+            }
+            filled = true;
+        }
+        next += 1;
+    }
+    filled
+}
+
+/// Whether a hit that is not committed yet names no database that it came from.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (position == 0 && names_database),
+))]
+pub(super) fn origin_sound(position: u64, names_database: bool) -> bool {
+    position != 0 || !names_database
+}
+
+/// Whether each left row of a join page has its right page, and the page ends where the join resumes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!left_resumes && left == right && right <= most),
+))]
+pub(super) fn join_paired(left_resumes: bool, left: usize, right: usize, most: usize) -> bool {
+    !left_resumes && left == right && right <= most
+}
+
+/// Whether a vector page excludes no more candidates than it examined.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (beyond <= examined),
+))]
+pub(super) fn exclusion_sound(beyond: u64, examined: u64) -> bool {
+    beyond <= examined
+}
+
+/// Whether a vector page can have taken its route. A flat scan and a fallback are exact, and only a read that a router may
+/// serve has a router or a fallback from one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> ((scans && !exact) || (routed && !allows_router)),
+))]
+pub(super) fn route_sound(scans: bool, routed: bool, exact: bool, allows_router: bool) -> bool {
+    (!scans || exact) && (!routed || allows_router)
+}

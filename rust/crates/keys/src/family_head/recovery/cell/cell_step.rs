@@ -1,0 +1,206 @@
+//! What a certified Cell point holds, which cuts a pass admits, and when a regional loss is the declared one.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Where the prefixes and regions of a database certificate stand against the Cell that names it.
+#[derive(Clone, Copy)]
+pub(crate) struct Place {
+    /// Its own prefix lies under the prefix of the Cell.
+    pub(crate) under: bool,
+    /// Its own prefix is the one of the Cell.
+    pub(crate) whole: bool,
+    pub(crate) locator_under: bool,
+    pub(crate) source_served: bool,
+    pub(crate) partner_served: bool,
+}
+
+/// How a declared loss stands against the certified cut that it names.
+#[derive(Clone, Copy)]
+pub(crate) struct Declared {
+    pub(crate) unnamed: bool,
+    pub(crate) of_source: bool,
+    pub(crate) unplaced: bool,
+    pub(crate) in_place: bool,
+    pub(crate) to_partner: bool,
+    pub(crate) of_cut: bool,
+}
+
+/// What rules a replacement birth out against the certified point of its source.
+#[derive(Clone, Copy)]
+pub(crate) struct Birth {
+    /// It names no replacement database.
+    pub(crate) unnamed: bool,
+    /// The certified point already holds the replacement.
+    pub(crate) known: bool,
+    /// It names no birth digest.
+    pub(crate) blank: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn later(a: i64, b: i64) -> i64 { if a >= b { a } else { b } }
+
+pub(crate) open spec fn admits_place(place: Place) -> bool {
+    place.under && !place.whole && place.locator_under && place.source_served && place.partner_served
+}
+
+pub(crate) open spec fn is_loss(loss: Declared) -> bool {
+    !loss.unnamed && loss.of_source && !loss.unplaced && !loss.in_place && loss.to_partner && loss.of_cut
+}
+
+pub(crate) open spec fn is_birth(birth: Birth) -> bool {
+    !birth.unnamed && !birth.known && !birth.blank
+}
+
+pub(crate) open spec fn open_loss(recorded: Option<(bool, i64)>, expires: i64) -> bool {
+    match recorded {
+        None => true,
+        Some((same, held)) => same && held < expires,
+    }
+}
+}
+
+/// Whether a literal prefix of a regional grant admits `byte`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((97 <= byte && byte <= 122) || (65 <= byte && byte <= 90) || (48 <= byte && byte <= 57)
+        || byte == 47 || byte == 95 || byte == 126 || byte == 45),
+))]
+pub(crate) fn prefix_byte(byte: u8) -> bool {
+    match byte {
+        b'/' | b'_' | b'~' | b'-' => true,
+        _ => (b'0' <= byte && byte <= b'9') || (b'A' <= byte && byte <= b'Z') || (b'a' <= byte && byte <= b'z'),
+    }
+}
+
+/// Whether a cut lies in no future: neither past its bucket nor past `now`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (covered <= bucket && bucket <= now),
+    out ==> covered <= now,
+))]
+pub(crate) fn cut_settled(covered: i64, bucket: i64, now: i64) -> bool {
+    !(covered > bucket || bucket > now)
+}
+
+/// Whether a restore may still select a cut of this version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (version >= floor)))]
+pub(crate) fn cut_retained(version: u64, floor: u64) -> bool {
+    floor <= version
+}
+
+/// Whether a point names its Cell and two regions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (cell && source && partner && !same_region)))]
+pub(crate) fn coordinates_named(cell: bool, source: bool, partner: bool, same_region: bool) -> bool {
+    if same_region { false } else { cell && source && partner }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admits_place(place)))]
+pub(crate) fn place_admitted(place: Place) -> bool {
+    !place.whole && place.under && place.locator_under && place.source_served && place.partner_served
+}
+
+/// The time that selects the bucket of a new image: the later of the census and the commit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == later(census, recorded),
+    out >= census && out >= recorded,
+))]
+pub(crate) fn bucket_time(census: i64, recorded: i64) -> i64 {
+    if census < recorded { recorded } else { census }
+}
+
+/// Whether a cut is the image that a pass asks for. `parked` says of a parked database whether the cut is its parked one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (exact && placed && match parked { Some(same) => same, None => timely }),
+))]
+pub(crate) fn image_admitted(exact: bool, parked: Option<bool>, timely: bool, placed: bool) -> bool {
+    let selected = match parked {
+        Some(same) => same,
+        None => timely,
+    };
+    selected && placed && exact
+}
+
+/// Whether a pass certifies a cut: a new image, or the unchanged cut of the point before when none is parked.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (admitted || (!parked && unchanged))))]
+pub(crate) fn cut_certified(admitted: bool, parked: bool, unchanged: bool) -> bool {
+    if parked { admitted } else { admitted || unchanged }
+}
+
+/// Whether a pass certified nothing although its census names a database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (certified == 0 && census > 0)))]
+pub(crate) fn pass_empty(certified: usize, census: usize) -> bool {
+    census != 0 && certified == 0
+}
+
+/// The census that certified the cut of a database. `behind` is what the point says of one that its pass did not certify.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    behind matches Some(kept) ==> out == kept,
+    behind is None ==> out == if held { Some(census) } else { None::<i64> },
+))]
+pub(crate) fn census_time(behind: Option<Option<i64>>, held: bool, census: i64) -> Option<i64> {
+    match behind {
+        Some(kept) => kept,
+        None => if held { Some(census) } else { None },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> is_loss(loss)))]
+pub(crate) fn loss_declared(loss: Declared) -> bool {
+    !(loss.unnamed || loss.unplaced || loss.in_place) && loss.of_source && loss.to_partner && loss.of_cut
+}
+
+/// Whether a Cell still serves the generation that a writer names. A retired Cell serves none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (serving == Some(expected))))]
+pub(crate) fn writer_serves(serving: Option<u64>, expected: u64) -> bool {
+    match serving {
+        Some(generation) => generation == expected,
+        None => false,
+    }
+}
+
+/// Whether a loss is still to be admitted: none is recorded, or the same one with an earlier end of its grant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> open_loss(recorded, expires)))]
+pub(crate) fn loss_unrecorded(recorded: Option<(bool, i64)>, expires: i64) -> bool {
+    match recorded {
+        Some((same, held)) => if same { expires > held } else { false },
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> is_birth(birth)))]
+pub(crate) fn birth_certified(birth: Birth) -> bool {
+    !(birth.unnamed || birth.known || birth.blank)
+}
+
+/// Whether a digest names nothing: each of its bytes is zero.
+#[allow(clippy::indexing_slicing, reason = "The loop reads below the fixed length.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (forall|at: int| 0 <= at < 32 ==> #[trigger] digest@[at] == 0),
+))]
+pub(crate) fn digest_blank(digest: &[u8; 32]) -> bool {
+    let mut next: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= 32,
+            forall|at: int| 0 <= at < next ==> #[trigger] digest@[at] == 0,
+        decreases 32 - next,
+    ))]
+    while next < 32 {
+        if digest[next] != 0 {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(digest@[next as int] != 0); }
+            return false;
+        }
+        next += 1;
+    }
+    true
+}
+
+/// Whether an installation is at the Cell, the database and the birth that its binding names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (cell && database && birth)))]
+pub(crate) fn installation_bound(cell: bool, database: bool, birth: bool) -> bool {
+    if cell { database && birth } else { false }
+}

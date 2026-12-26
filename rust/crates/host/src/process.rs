@@ -73,6 +73,11 @@ use rtdb_net::{NetAddress, NetStream};
 use rtdb_net::Network;
 use rtdb_cell::zone_peers;
 
+#[cfg_attr(not(feature = "servers"), allow(dead_code, reason = "Only a node with client servers asks for these."))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod process_step;
+use process_step as step;
+
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 
@@ -348,13 +353,13 @@ pub(crate) fn resolved_analytical_endpoints(
     if let Some(directory) = directory {
         let snapshot = directory.snapshot();
         for endpoint in &snapshot.endpoints {
-            if endpoint.is_eligible() && !endpoints.contains(&endpoint.uri) {
+            if step::endpoint_joins(endpoint.is_eligible(), endpoints.contains(&endpoint.uri)) {
                 endpoints.push(endpoint.uri.clone());
             }
         }
     }
     for uri in configured {
-        if !endpoints.contains(uri) {
+        if step::endpoint_joins(true, endpoints.contains(uri)) {
             endpoints.push(uri.clone());
         }
     }
@@ -522,7 +527,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     ) -> Result<()> {
         let agent = self.agent()?;
         let (current, _) = agent.residency().reads().admit(name, principal.tenant_member(), principal.capability()).await?;
-        if current != database {
+        if !step::still_serves(u128::from_be_bytes(current.0), u128::from_be_bytes(database.0)) {
             return Err(Anomaly::gone("The followed database no longer serves under this name"));
         }
         Ok(())
@@ -861,7 +866,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     }
     let store_admitted = admission.admitted();
     // A stateless reader writes nothing, so its build needs no admission.
-    if !stateless_analytical && !*store_admitted.borrow() {
+    if !step::may_start(stateless_analytical, *store_admitted.borrow()) {
         return Err(Anomaly::from_code(crate::errors::STORE_NOT_ADMITTED, "The cell does not admit this build to write"));
     }
     let access = rtdb_cell::head_access::HeadAccess::new(
@@ -870,9 +875,9 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     );
     let pool_limits = rtdb_cell_membership::pool_envelope::PoolLimits {
         max_nodes,
-        max_open_per_node: u32::try_from(agent.admission.max_open).unwrap_or(u32::MAX),
+        max_open_per_node: step::open_limit(agent.admission.max_open),
         quota_bytes: limits.quota_bytes,
-        max_record_bytes: limits.max_record_bytes as u64,
+        max_record_bytes: step::wide_bytes(limits.max_record_bytes),
     };
     let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
@@ -962,8 +967,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(crate::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
-    if !settings.local_compaction { settings.configuration.compactor.threads = 0; }
-    if settings.configuration.compactor.threads > 0 { crate::maintenance::warn_of_small_merges(&settings.memory); }
+    settings.configuration.compactor.threads = step::compaction_threads(settings.local_compaction, settings.configuration.compactor.threads);
+    if step::compacts(settings.configuration.compactor.threads) { crate::maintenance::warn_of_small_merges(&settings.memory); }
     // Validates the adjusted configuration; the budget itself was sized before the databases were built.
     settings.configuration.node_options(settings.allocation_limit_bytes)?;
     let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
@@ -1002,7 +1007,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(feature = "servers")]
     let demand = Arc::new(PoolReadDemand::new(effects.monotonic().now(), settings.follower_read_target, settings.agent.admission.max_open));
     #[cfg(feature = "servers")]
-    let qos = rtdb_budget::qos::SharedQosGovernor::for_memory(settings.memory.limit_bytes() as u64);
+    let qos = rtdb_budget::qos::SharedQosGovernor::for_memory(step::wide_bytes(settings.memory.limit_bytes()));
     #[cfg(feature = "servers")]
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), qos, agent: Default::default(), demand: Arc::clone(&demand),
@@ -1103,7 +1108,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let views = rtdb_cell::cut_views::CutViews::new(
                     pool.clone(), own_log.clone(), databases.opener().clone(),
                     Arc::clone(&databases.opener().settings().memory),
-                    usize::try_from(databases.opener().settings().cache_bytes).unwrap_or(usize::MAX),
+                    step::view_cache_bytes(databases.opener().settings().cache_bytes),
                     settings.agent.admission.max_open,
                 );
                 #[cfg(feature = "servers")]
@@ -1162,7 +1167,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     let peer = settings.network.bind(settings.peer.into()).await?;
     let peer_address = peer.local_addr();
     #[cfg(feature = "servers")]
-    let client = if pgwire.is_some() || grpc.is_some() {
+    let client = if step::serves_clients(pgwire.is_some(), grpc.is_some()) {
         let client_bind = match peer_address.as_memory() {
             Some(name) => NetAddress::memory(format!("{name}-client")),
             None => settings.client.into(),
@@ -1284,7 +1289,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             let peer = addr;
             loop {
                 let record = registers.control_records().read_member(&pool, &node).await?.map(|tagged| tagged.value);
-                if record.is_some_and(|record| record.addr() == peer && !record.draining()) {
+                if record.is_some_and(|record| step::member_stands(record.addr() == peer, record.draining())) {
                     if !require_summary
                         || matches!(
                             registers.control_records().read_membership_summary(&pool, None).await?,
@@ -1671,7 +1676,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting"))?;
         let (current, _) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
-        if current != database {
+        if !step::still_serves(u128::from_be_bytes(current.0), u128::from_be_bytes(database.0)) {
             return Err(Anomaly::gone("The followed database no longer serves under this name"));
         }
         Ok(())
@@ -1752,7 +1757,7 @@ async fn stateless_analytical_node(
                     own_log.clone(),
                     opener.clone(),
                     Arc::clone(&analytical_memory),
-                    usize::try_from(cache_bytes).unwrap_or(usize::MAX),
+                    step::view_cache_bytes(cache_bytes),
                     settings.agent.admission.max_open,
                 );
                 let _ = adapter.views.set(views.clone());
@@ -1861,7 +1866,7 @@ async fn stateless_analytical_node(
         driver.ready_with(Box::pin(async move {
             loop {
                 let record = registers.control_records().read_member(&pool, &node).await?.map(|tagged| tagged.value);
-                if record.is_some_and(|record| record.addr() == expected_addr && !record.draining()) {
+                if record.is_some_and(|record| step::member_stands(record.addr() == expected_addr, record.draining())) {
                     return Ok(addresses);
                 }
                 monotonic.sleep(MEMBERSHIP_POLL).await;

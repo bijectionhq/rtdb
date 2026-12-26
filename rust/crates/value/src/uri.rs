@@ -4,6 +4,10 @@ use std::hash::{Hash, Hasher};
 use unicode_normalization::UnicodeNormalization;
 use crate::error::{Anomaly, Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod uri_step;
+use uri_step::{self as step, AuthorityShape, Component, Fold, Scan};
+
 /// Validated components of a Java URI spelling, borrowed without normalization or name resolution.
 /// Parsing allocates no component storage; decoded accessors allocate at most the raw component's byte length.
 #[derive(Clone, Copy, Debug)]
@@ -28,45 +32,22 @@ impl<'a> UriParts<'a> {
     /// Opaque URIs have no path or query; absent and empty components remain distinct.
     /// The input must be representable as UTF-8; isolated UTF-16 surrogates need a wider carrier.
     pub fn parse(text: &'a str) -> Result<Self> {
-        let (body, fragment) = text.split_once('#').map_or((text, None), |(body, fragment)| (body, Some(fragment)));
-        let mut parts = Self { text, scheme: None, user_info: None, host: None, port: None, body: UriBody::Hierarchical { authority: None, path: "", query: None }, fragment };
-        let mut rest = body;
-        if let Some((scheme, after)) = body.split_once(':')
-            && !scheme.contains(['/', '?']) {
-                if !scheme.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-                    || !scheme.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte)) {
-                    return Err(invalid("Illegal scheme name"));
-                }
-                parts.scheme = Some(scheme);
-                rest = after;
-                if !rest.starts_with('/') {
-                    if rest.is_empty() { return Err(invalid("Expected scheme-specific part")); }
-                    check(rest, Component::Uric)?;
-                    if let Some(fragment) = fragment { check(fragment, Component::Uric)?; }
-                    parts.body = UriBody::Opaque(rest);
-                    return Ok(parts);
-                }
-            }
-        let mut raw_authority = None;
-        if let Some(authority_and_path) = rest.strip_prefix("//") {
-            let authority;
-            (authority, rest) = split_before(authority_and_path, ['/', '?']);
-            if authority.is_empty() {
-                if rest.is_empty() && fragment.is_none() { return Err(invalid("Expected authority")); }
-            } else {
-                raw_authority = Some(authority);
-                let (user_info, host, port) = authority_parts(authority)?;
-                parts.user_info = user_info;
-                parts.host = host;
-                parts.port = port;
-            }
-        }
-        let (path, query) = rest.split_once('?').map_or((rest, None), |(path, query)| (path, Some(query)));
+        let (body, fragment) = split_off(text, '#');
+        let (scheme, rest) = scheme_part(body)?;
+        if scheme.is_some() && !rest.starts_with('/') { return Self::opaque(text, scheme, rest, fragment); }
+        let (authority, (user_info, host, port), rest) = authority_part(rest, fragment)?;
+        let (path, query) = split_off(rest, '?');
         check(path, Component::Path)?;
-        if let Some(query) = query { check(query, Component::Uric)?; }
-        if let Some(fragment) = fragment { check(fragment, Component::Uric)?; }
-        parts.body = UriBody::Hierarchical { authority: raw_authority, path, query };
-        Ok(parts)
+        check_uric(query)?;
+        check_uric(fragment)?;
+        Ok(Self { text, scheme, user_info, host, port, body: UriBody::Hierarchical { authority, path, query }, fragment })
+    }
+
+    fn opaque(text: &'a str, scheme: Option<&'a str>, value: &'a str, fragment: Option<&'a str>) -> Result<Self> {
+        if value.is_empty() { return Err(invalid("Expected scheme-specific part")); }
+        check(value, Component::Uric)?;
+        check_uric(fragment)?;
+        Ok(Self { text, scheme, user_info: None, host: None, port: None, body: UriBody::Opaque(value), fragment })
     }
 
     /// Bounds normalization scratch and the returned ASCII string, excluding the borrowed input.
@@ -91,16 +72,14 @@ impl<'a> UriParts<'a> {
 
     /// Applies Java URI.toASCIIString: Unicode 16 NFC followed by UTF-8 percent encoding.
     /// ASCII input keeps its spelling; callers admit `ascii_allocation_bound` before encoding.
-    #[allow(clippy::indexing_slicing, reason = "Half a byte is below sixteen.")]
     pub fn to_ascii_string(&self) -> String {
         if self.text.is_ascii() { return self.text.into(); }
-        const HEX: &[u8; 16] = b"0123456789ABCDEF";
         let mut text = String::new();
         for character in self.text.nfc() {
             let mut bytes = [0;4];
             for byte in character.encode_utf8(&mut bytes).bytes() {
                 if byte.is_ascii() { text.push(char::from(byte)); }
-                else { text.push('%'); text.push(char::from(HEX[usize::from(byte >> 4)])); text.push(char::from(HEX[usize::from(byte & 15)])); }
+                else { let (high, low) = step::escape_digits(byte); text.extend(['%', char::from(high), char::from(low)]); }
             }
         }
         text
@@ -170,21 +149,18 @@ enum AuthorityForm<'a> {
     Server { user: Option<Folded<'a>>, host: Folded<'a>, port: Option<i32> },
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Fold { Case, EscapeHex }
-
 /// A component as its folded bytes. A place in the form has one fold, so the bytes alone are compared.
 #[derive(Clone, Copy, Debug)]
 struct Folded<'a> { text: &'a str, fold: Fold }
 
 impl<'a> Folded<'a> {
     fn bytes(self) -> impl Iterator<Item = u8> + 'a {
+        // A parsed component holds only complete escapes.
         let mut escaped = 0u8;
-        self.text.bytes().map(move |byte| match self.fold {
-            Fold::Case => byte.to_ascii_lowercase(),
-            // A parsed component holds only complete escapes.
-            Fold::EscapeHex if escaped > 0 => { escaped -= 1; byte.to_ascii_uppercase() }
-            Fold::EscapeHex => { if byte == b'%' { escaped = 2; } byte }
+        self.text.bytes().map(move |byte| {
+            let (left, folded) = step::fold_byte(self.fold, escaped, byte);
+            escaped = left;
+            folded
         })
     }
 }
@@ -211,39 +187,64 @@ impl Hash for Folded<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Component { Path, Uric, User, Registry, Server }
-
-fn ascii_allowed(byte: u8, component: Component) -> bool {
-    byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) || match component {
-        Component::Path => b":@&=+$,;/".contains(&byte),
-        Component::Uric => b";/?:@&=+$,[]".contains(&byte),
-        Component::User => b";:&=+$,".contains(&byte),
-        Component::Registry => b";:@&=+$,".contains(&byte),
-        Component::Server => b";:@&=+$,[]%".contains(&byte),
-    }
+/// `text` before the first `mark` and what follows the mark, if it has one.
+fn split_off(text: &str, mark: char) -> (&str, Option<&str>) {
+    text.split_once(mark).map_or((text, None), |(before, after)| (before, Some(after)))
 }
 
+/// The scheme of `body` and what follows it. A `:` after a `/` or a `?` ends no scheme.
+fn scheme_part(body: &str) -> Result<(Option<&str>, &str)> {
+    let Some((scheme, rest)) = body.split_once(':').filter(|(scheme, _)| !scheme.contains(['/', '?'])) else {
+        return Ok((None, body));
+    };
+    if !scheme.starts_with(|first: char| first.is_ascii_alphabetic()) || !scheme.bytes().all(step::scheme_byte) {
+        return Err(invalid("Illegal scheme name"));
+    }
+    Ok((Some(scheme), rest))
+}
+
+/// The authority of a hierarchical part, its server components, and the path and query after it.
+fn authority_part<'a>(rest: &'a str, fragment: Option<&str>) -> Result<(Option<&'a str>, Authority<'a>, &'a str)> {
+    let Some(marked) = rest.strip_prefix("//") else { return Ok((None, (None, None, None), rest)); };
+    let (authority, rest) = split_before(marked, ['/', '?']);
+    if !authority.is_empty() { return Ok((Some(authority), authority_parts(authority)?, rest)); }
+    if rest.is_empty() && fragment.is_none() { return Err(invalid("Expected authority")); }
+    Ok((None, (None, None, None), rest))
+}
+
+/// The bytes that `component` admits from the start of `text`.
 fn scan(text: &str, component: Component) -> Result<usize> {
     let mut offset = 0;
     while let Some(&byte) = text.as_bytes().get(offset) {
-        if ascii_allowed(byte, component) { offset += 1; }
-        else if byte == b'%' {
-            if text.as_bytes().get(offset + 1..offset + 3).is_none_or(|pair| !pair.iter().all(u8::is_ascii_hexdigit)) {
-                return Err(invalid("Malformed escape pair"));
-            }
-            offset += 3;
-        } else if byte >= 128 {
-            let character = text.get(offset..).and_then(|rest| rest.chars().next()).ok_or_else(|| invalid("Missing URI character"))?;
-            if matches!(character as u32, 0x80..=0x9f | 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000) { break; }
-            offset += character.len_utf8();
-        } else { break; }
+        let width = unit_width(text, offset, step::scan_byte(byte, component))?;
+        if width == 0 { break; }
+        offset += width;
     }
     Ok(offset)
 }
 
+/// The bytes of the unit at `offset`, or zero when the scan stops there.
+fn unit_width(text: &str, offset: usize, scan: Scan) -> Result<usize> {
+    match scan {
+        Scan::Take => Ok(1),
+        Scan::Escape => match text.as_bytes().get(offset + 1..offset + 3) {
+            Some(&[high, low]) if step::escaped_byte(high, low).is_some() => Ok(3),
+            _ => Err(invalid("Malformed escape pair")),
+        },
+        Scan::Scalar => {
+            let character = text.get(offset..).and_then(|rest| rest.chars().next()).ok_or_else(|| invalid("Missing URI character"))?;
+            Ok(if step::separator(u32::from(character)) { 0 } else { character.len_utf8() })
+        }
+        Scan::Stop => Ok(0),
+    }
+}
+
 fn check(text: &str, component: Component) -> Result<()> {
     if scan(text, component)? == text.len() { Ok(()) } else { Err(invalid("Illegal URI character")) }
+}
+
+fn check_uric(text: Option<&str>) -> Result<()> {
+    text.map_or(Ok(()), |text| check(text, Component::Uric))
 }
 
 /// `text` before the first of `marks`, and from that mark on. Without a mark the second part is empty.
@@ -254,82 +255,81 @@ fn split_before<const N: usize>(text: &str, marks: [char; N]) -> (&str, &str) {
 type Authority<'a> = (Option<&'a str>, Option<&'a str>, Option<i32>);
 fn authority_parts(text: &str) -> Result<Authority<'_>> {
     let registry = scan(text, Component::Registry)? == text.len();
-    let server = scan(text, Component::Server)? == text.len();
-    if server
-        && let Some((user, host, port)) = server_parts(text) { return Ok((user, Some(host), port)); }
-    if registry { Ok((None, None, None)) } else { Err(invalid("Malformed authority")) }
+    let server = if scan(text, Component::Server)? == text.len() { server_parts(text) } else { None };
+    match (step::authority_shape(server.is_some(), registry), server) {
+        (AuthorityShape::Server, Some((user, host, port))) => Ok((user, Some(host), port)),
+        (AuthorityShape::Registry, _) => Ok((None, None, None)),
+        (AuthorityShape::Server, None) | (AuthorityShape::Malformed, _) => Err(invalid("Malformed authority")),
+    }
 }
 
 fn server_parts(text: &str) -> Option<(Option<&str>, &str, Option<i32>)> {
-    let (user, rest) = if let Some((user, rest)) = text.split_once('@') {
-        if scan(user, Component::User).ok()? != user.len() { return None; }
-        (Some(user), rest)
-    } else { (None, text) };
-    let (host, port) = if let Some(bracketed) = rest.strip_prefix('[') {
-        let (address, port) = bracketed.split_once(']')?;
-        let address = if let Some((address, scope)) = address.split_once('%') {
-            if scope.is_empty() || !scope.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.".contains(&byte)) { return None; }
-            address
-        } else { address };
-        if !ipv6(address) { return None; }
-        (rest.strip_suffix(port)?, port)
-    } else {
-        let (host, port) = split_before(rest, [':']);
-        if !ipv4(host) && !hostname(host) { return None; }
-        (host, port)
+    let (user, rest) = match text.split_once('@') {
+        Some((user, rest)) => (Some(user), rest),
+        None => (None, text),
     };
-    let port = if port.is_empty() || port == ":" { None } else {
-        let digits = port.strip_prefix(':')?;
-        if !digits.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
-        Some(digits.bytes().try_fold(0i32, |value, byte| value.checked_mul(10)?.checked_add(i32::from(byte - b'0')))?)
-    };
-    Some((user, host, port))
+    if user.is_some_and(|user| check(user, Component::User).is_err()) { return None; }
+    let (host, port) = if rest.starts_with('[') { bracketed_host(rest)? } else { named_host(rest)? };
+    Some((user, host, port_number(port)?))
+}
+
+/// A bracketed IPv6 host with its scope, and what follows it.
+fn bracketed_host(text: &str) -> Option<(&str, &str)> {
+    let (address, port) = text.strip_prefix('[')?.split_once(']')?;
+    let (address, scope) = split_off(address, '%');
+    if scope.is_some_and(|scope| scope.is_empty() || !scope.bytes().all(step::scope_byte)) || !ipv6(address) { return None; }
+    Some((text.strip_suffix(port)?, port))
+}
+
+/// An IPv4 address or a host name, and what follows it.
+fn named_host(text: &str) -> Option<(&str, &str)> {
+    let (host, port) = split_before(text, [':']);
+    (ipv4(host) || hostname(host)).then_some((host, port))
+}
+
+/// The port that `text` names after its colon, if any.
+fn port_number(text: &str) -> Option<Option<i32>> {
+    if text.is_empty() || text == ":" { return Some(None); }
+    text.strip_prefix(':')?.bytes().try_fold(0, step::port_digit).map(Some)
 }
 
 fn hostname(text: &str) -> bool {
     let text = text.strip_suffix('.').unwrap_or(text);
-    let multiple = text.contains('.');
-    let mut final_label = "";
-    for label in text.split('.') {
-        if !label.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-            || !label.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
-            || !label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') { return false; }
-        final_label = label;
-    }
-    !multiple || final_label.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+    let lettered = text.rsplit('.').next().is_some_and(|label| label.starts_with(|first: char| first.is_ascii_alphabetic()));
+    text.split('.').all(label) && step::labels_end(text.contains('.'), lettered)
+}
+
+fn label(text: &str) -> bool {
+    text.starts_with(|first: char| first.is_ascii_alphanumeric()) && text.ends_with(|last: char| last.is_ascii_alphanumeric())
+        && text.bytes().all(step::label_byte)
 }
 
 fn ipv4(text: &str) -> bool {
-    let mut count = 0;
-    for part in text.split('.') {
-        if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) { return false; }
-        if part.bytes().try_fold(0u8, |value, byte| value.checked_mul(10)?.checked_add(byte - b'0')).is_none() { return false; }
-        count += 1;
-        if count > 4 { return false; }
-    }
-    count == 4
+    text.split('.').count() == 4
+        && text.split('.').all(|part| !part.is_empty() && part.bytes().try_fold(0, step::octet_digit).is_some())
 }
 
 fn ipv6(text: &str) -> bool {
-    if text.is_empty() { return false; }
     let (left, right) = text.split_once("::").map_or((text, None), |(left, right)| (left, Some(right)));
     if right.is_some_and(|right| right.contains("::")) { return false; }
-    let mut groups = 0;
-    for (side, is_last) in [(left, right.is_none()), (right.unwrap_or(""), true)] {
-        if side.is_empty() { continue; }
-        let mut parts = side.split(':').peekable();
-        while let Some(part) = parts.next() {
-            if part.contains('.') {
-                if !is_last || parts.peek().is_some() || !ipv4(part) { return false; }
-                groups += 2;
-            } else {
-                if part.is_empty() || part.len() > 4 || !part.bytes().all(|byte| byte.is_ascii_hexdigit()) { return false; }
-                groups += 1;
-            }
-            if groups > 8 { return false; }
-        }
-    }
-    if right.is_some() { groups < 8 } else { groups == 8 }
+    side_groups(left, right.is_none(), 0)
+        .and_then(|groups| right.map_or(Some(groups), |right| side_groups(right, true, groups)))
+        .is_some_and(|groups| step::groups_complete(groups, right.is_some()))
+}
+
+/// `groups` and those of one side of a `::`. Only the last part of the address may be a dotted IPv4 one.
+fn side_groups(side: &str, is_last: bool, groups: u8) -> Option<u8> {
+    if side.is_empty() { return Some(groups); }
+    let parts = side.split(':').count();
+    side.split(':').zip(1..).try_fold(groups, |groups, (part, place)| part_groups(part, is_last && place == parts, groups))
+}
+
+fn part_groups(part: &str, closes: bool, groups: u8) -> Option<u8> {
+    let dotted = part.contains('.');
+    let valid = if dotted { closes && ipv4(part) } else {
+        step::group_width(part.len()) && part.bytes().all(|byte| step::hex_digit(byte).is_some())
+    };
+    if valid { step::groups_added(groups, dotted) } else { None }
 }
 
 fn decode(text: &str) -> Cow<'_, str> {
@@ -356,8 +356,7 @@ fn decode(text: &str) -> Cow<'_, str> {
 fn escape(text: &str) -> Option<(u8, &str)> {
     let (escape, after) = text.split_at_checked(3)?;
     let &[b'%', high, low] = escape.as_bytes() else { return None; };
-    Some(((hex(high) << 4) | hex(low), after))
+    Some((step::escaped_byte(high, low)?, after))
 }
 
-fn hex(byte: u8) -> u8 { match byte { b'0'..=b'9' => byte - b'0', b'a'..=b'f' => byte - b'a' + 10, _ => byte - b'A' + 10 } }
 fn invalid(reason: &str) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_URI, reason) }

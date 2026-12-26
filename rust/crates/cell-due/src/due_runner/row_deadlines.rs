@@ -21,6 +21,9 @@ use super::row_step::{
 };
 use crate::selected_move::SelectedMove;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_deadlines_step;
+
 /// `pool` is the caller's, for a database that has no route yet.
 pub async fn arm(registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
     let timer = registers.deadlines().timer_names(cell.as_str(), db).await?.timer(row);
@@ -321,7 +324,7 @@ impl NamedCopies {
             pending.push((slot.row, slot.role, slot.slot.armed.event_id));
             Ok(true)
         }).await?;
-        if armed.is_empty() && pending.is_empty() { return Ok(Self::default()); }
+        if row_deadlines_step::names_nothing(armed.len(), pending.len()) { return Ok(Self::default()); }
         let names = index.names().await?;
         let armed: Vec<_> = armed.iter().map(|deadline| names.timer(deadline)).collect();
         let timers = armed.iter().map(|timer| {
@@ -516,8 +519,8 @@ async fn named_or_cleared(index: &RowDeadlineIndex<'_>, roots: [RowDeadlineRoots
 /// Clears the timers and fired entries a moved head does not name, and answers whether all of them are gone.
 async fn clear_unnamed(registers: &DueStore, unnamed: &[&ListedDeadline], unfired: &[&ListedFired]) -> Result<bool> {
     let mut gone = true;
-    for listed in unfired { gone &= registers.fired_dues().forget_listed(listed).await?; }
-    for listed in unnamed { gone &= registers.timers().clear_listed(listed).await?; }
+    for listed in unfired { gone = row_deadlines_step::all_gone(gone, registers.fired_dues().forget_listed(listed).await?); }
+    for listed in unnamed { gone = row_deadlines_step::all_gone(gone, registers.timers().clear_listed(listed).await?); }
     Ok(gone)
 }
 
@@ -727,6 +730,19 @@ pub async fn convert_reaction_due(
     Err(rtdb_log::log_error(Refusal::Busy))
 }
 
+/// Converts each wake of a page and answers the first failure, which holds back no other wake.
+async fn convert_page(
+    registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener, page: &[RowDeadlineTimer],
+) -> Result<Option<Anomaly>> {
+    let mut failure = None;
+    for due in event_timers(registers, log.db.cell.as_str(), db, page).await? {
+        if let Err(error) = convert_reaction_due(registers, log, pool, db, opener, &due).await {
+            failure.get_or_insert(error);
+        }
+    }
+    Ok(failure)
+}
+
 pub async fn convert_reaction_firings(
     registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener,
     enrollment: uuid::Uuid, generation: rtdb_value::coord::Version,
@@ -737,18 +753,13 @@ pub async fn convert_reaction_firings(
         else { return Ok(super::FireOutcome::Superseded); };
     let index = RowDeadlineIndex::new(registers.deadlines(), &opener.settings().memory, log.db.cell.as_str(), db);
     let Some(entry) = index.reaction_enrollment(roots, enrollment).await? else { return Ok(super::FireOutcome::Superseded); };
-    if entry.layout().is_none_or(|layout| layout.generation < generation) {
+    if row_deadlines_step::layout_behind(entry.layout().map(|layout| layout.generation.0), generation.0) {
         return Ok(super::FireOutcome::Superseded);
     }
     let limit = const { std::num::NonZeroUsize::new(32).unwrap() };
     let page = index.superseded_reaction_firings(roots, &entry, None, limit).await?;
     let page: Vec<_> = page.into_iter().map(|(_, due)| due).collect();
-    let mut failure = None;
-    for due in event_timers(registers, log.db.cell.as_str(), db, &page).await? {
-        if let Err(error) = convert_reaction_due(registers, log, pool, db, opener, &due).await {
-            failure.get_or_insert(error);
-        }
-    }
+    let failure = convert_page(registers, log, pool, db, opener, &page).await?;
     // A committed conversion removes its exact fired key, so retry and takeover resume at the next outstanding key.
     match (pass_ends(failure.is_some(), page.len(), limit.get()), failure) {
         (_, Some(error)) => Err(error),

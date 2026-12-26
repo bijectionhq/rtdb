@@ -9,6 +9,11 @@ use super::*;
 use crate::head_annex::{ControlDigest, ControlKind, NeutralDigest};
 use crate::held_votes::{self, KeptVotes, VoteLedger};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod annex_records_step;
+use annex_records_step::Neutral;
+
 const NEUTRAL: &[u8] = format_tag::named(b"rtdb/annex-neutral/v1\0");
 const PREPARATIONS: &[u8] = format_tag::named(b"rtdb/seal-preparations/v1\0");
 
@@ -180,16 +185,21 @@ impl ScopedHeadRegisters {
         Err(RegisterError::Busy)
     }
 
+    /// The stored votes, and the condition under which a put replaces what was read.
+    async fn read_votes(&self, key: &str) -> Result<(VoteLedger, Condition), RegisterError> {
+        match self.store.get(key).await {
+            Ok(Some((bytes, tag))) => Ok((VoteLedger::decode(&bytes).ok_or_else(malformed)?, Condition::Matches(tag))),
+            // A principal that cannot list the bucket reads a missing object as denied. The put below only creates.
+            Ok(None) | Err(RegisterError::Denied { .. }) => Ok((VoteLedger::empty(), Condition::Absent)),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Stores `kept` unless the segment's stored set already reaches as far.
     pub(crate) async fn keep_votes(&self, segment: &SegmentRef, kept: &KeptVotes) -> Result<(), RegisterError> {
         let key = held_votes::ledger_key(segment.db());
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let (mut ledger, condition) = match self.store.get(&key).await {
-                Ok(Some((bytes, tag))) => (VoteLedger::decode(&bytes).ok_or_else(malformed)?, Condition::Matches(tag)),
-                // A principal that cannot list the bucket reads a missing object as denied. The put below only creates.
-                Ok(None) | Err(RegisterError::Denied { .. }) => (VoteLedger::empty(), Condition::Absent),
-                Err(error) => return Err(error),
-            };
+            let (mut ledger, condition) = self.read_votes(&key).await?;
             if !ledger.keep(segment.id, kept) { return Ok(()); }
             let put = put_if_exact(self.store.as_ref(), &key, ledger.encode(), condition).await;
             match draft_step::swapped(told(&put), false) {
@@ -214,7 +224,7 @@ impl ScopedHeadRegisters {
             Some((bytes, _)) => {
                 let (base, _) = restore::select(&bytes, true).ok_or_else(malformed)?;
                 let (_, _, _, _, last_seal) = decode(base).ok_or_else(malformed)?;
-                HeadVersion(last_seal.0.checked_sub(1).ok_or_else(malformed)?)
+                HeadVersion(annex_records_step::published_version(last_seal.0).ok_or_else(malformed)?)
             }
         };
         let digest = rtdb_value::ordered_hex::hex_bytes(&digest);
@@ -222,12 +232,12 @@ impl ScopedHeadRegisters {
             let retired = records.retire(published);
             if !draft_step::may_prepare(records.retired_before, predecessor.0) { return Err(RegisterError::Lost); }
             let drafts = records.drafts.entry(predecessor.0).or_default();
-            match draft_step::once(drafts.get(&digest).map(|record| record.as_slice() == body)) {
-                draft_step::Once::Again => Ok(retired),
+            match draft_step::once(drafts.get(&digest).map(|record| annex_records_step::same_bytes(record, body))) {
+                draft_step::Once::Again => Ok(annex_records_step::drafts_changed(false, retired)),
                 draft_step::Once::Conflict => Err(malformed()),
                 draft_step::Once::First => {
                     drafts.insert(digest.clone(), body.to_vec());
-                    Ok(true)
+                    Ok(annex_records_step::drafts_changed(true, retired))
                 }
             }
         }).await
@@ -299,14 +309,14 @@ impl ScopedHeadRegisters {
         let key = control_record_key(db, digest);
         let (bytes, _) = self.store.get(&key).await?.ok_or_else(|| RegisterError::unprovisioned(&key))?;
         let found: Digest32 = Sha256::digest(&bytes).into();
-        if found != digest { return Err(malformed()); }
+        if !annex_records_step::same_bytes(&found, &digest) { return Err(malformed()); }
         Ok(bytes)
     }
 
     pub(crate) async fn prepare_control(
         &self, db: &DbRef, kind: ControlKind, body: Bytes,
     ) -> Result<ControlDigest, RegisterError> {
-        let bytes = [control_tag(kind), body.as_ref()].concat();
+        let bytes = annex_records_step::tagged_record(control_tag(kind), &body);
         let digest = self.create_annex_record(db, bytes.into()).await?;
         Ok(ControlDigest { kind, digest })
     }
@@ -336,21 +346,22 @@ impl ScopedHeadRegisters {
         if let Some(neutral) = annex.neutral_digest {
             let bytes = self.open_annex_record(db, neutral.digest).await?;
             annex.open_neutral(format_tag::body(NEUTRAL, &bytes).ok_or_else(malformed)?).ok_or_else(malformed)?;
-            if neutral.pending_append != annex.row_deadline_append.is_some() { return Err(malformed()); }
+            if !annex_records_step::pending_agrees(neutral.pending_append, annex.row_deadline_append.is_some()) { return Err(malformed()); }
         }
         Ok(annex)
     }
 
     pub(crate) async fn encode_annex(&self, db: &DbRef, annex: &mut HeadAnnex) -> Result<Bytes, RegisterError> {
-        if annex.control_digest.is_some() {
-            annex.neutral_digest = if annex.row_deadline_append.is_some() || !annex.lineage_stamps.is_empty() {
+        let pending = annex.row_deadline_append.is_some();
+        match annex_records_step::neutral(annex.control_digest.is_some(), pending, !annex.lineage_stamps.is_empty()) {
+            Neutral::Keep => {}
+            Neutral::Record => {
                 let mut bytes = NEUTRAL.to_vec();
                 annex.append_neutral(&mut bytes);
                 let digest = self.create_annex_record(db, bytes.into()).await?;
-                Some(NeutralDigest { digest, pending_append: annex.row_deadline_append.is_some() })
-            } else {
-                None
-            };
+                annex.neutral_digest = Some(NeutralDigest { digest, pending_append: pending });
+            }
+            Neutral::Clear => annex.neutral_digest = None,
         }
         annex.encode().map_err(|refusal| RegisterError::Refused {
             code: crate::errors::REFUSED_INCORRECT.name.to_owned(),

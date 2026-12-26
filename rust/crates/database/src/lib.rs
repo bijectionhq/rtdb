@@ -34,6 +34,8 @@ pub mod visibility;
 
 mod adapter;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod handle_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_choice;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_source;
@@ -57,6 +59,7 @@ use uuid::Uuid;
 
 use self::{
     confirmed_head::ConfirmedHead,
+    handle_step::SeatHead,
     head_choice::{Health, health, retained_cut},
     head_source::Source,
     read_capture::UnopenedHead,
@@ -188,7 +191,7 @@ impl DatabaseHandle {
         let applied = self.followed().map(|followed| followed.replica.watch_head());
         async move {
             if let Some(mut applied) = applied {
-                let _ = applied.wait_for(|applied| applied.ended || applied.fault.is_some()).await;
+                let _ = applied.wait_for(|applied| handle_step::follower_finished(applied.ended, applied.fault.is_some())).await;
             }
         }
     }
@@ -242,18 +245,13 @@ impl DatabaseHandle {
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
     /// governing this database handle across its active replica or writer log.
     pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
-        self.followed()
-            .and_then(|followed| followed.replica.fleet_clock_bounds())
-            .or_else(|| self.writes.fleet_clock_bounds())
+        let followed = self.followed().and_then(|followed| followed.replica.fleet_clock_bounds());
+        handle_step::governing(followed, self.writes.fleet_clock_bounds())
     }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn status(&self) -> AttachmentHealth {
         let status = self.writes.status();
-        let writer = match status.role {
-            Role::Writer(epoch) => Some(epoch.0),
-            Role::Follower => None,
-        };
-        match health(status.failure.clone(), status.recovery_refused(), writer) {
+        match health(status.failure.clone(), status.recovery_refused(), role_epoch(status.role)) {
             Health::Failed(failure) => AttachmentHealth::Failed(failure),
             Health::WritesStopped(refused) => AttachmentHealth::WritesStopped { refused },
             Health::Writing(writer_epoch) => AttachmentHealth::Writing { writer_epoch, unflushed_bytes: status.unflushed_bytes },
@@ -278,11 +276,12 @@ impl DatabaseHandle {
             Source::Viewed(head) => return Ok(head.clone()),
             Source::Seat => {}
         }
-        match ConfirmedHead::of(&self.writes).await {
-            Err(error) if error.is(&Kind::Route(RouteRefusal::NoWriter)) => {
-                Self::replayed(&self.writes).await
-            }
-            reply => reply.map(ConfirmedHead::into_head),
+        let reply = ConfirmedHead::of(&self.writes).await;
+        let no_writer = reply.as_ref().is_err_and(lost_writer);
+        match handle_step::seat_head(reply, no_writer) {
+            SeatHead::Confirmed(head) => Ok(head.into_head()),
+            SeatHead::Replayed => Self::replayed(&self.writes).await,
+            SeatHead::Refused(error) => Err(error),
         }
     }
 
@@ -340,10 +339,7 @@ impl DatabaseHandle {
     }
 
     pub async fn local_writer_epoch(&self) -> Option<u64> {
-        match self.writes.status().role {
-            Role::Follower => None,
-            Role::Writer(epoch) => Some(epoch.0),
-        }
+        role_epoch(self.writes.status().role)
     }
 
     /// Wakes a waiter as the writer applies, or as a followed database's replica applies, a new log position.
@@ -393,7 +389,7 @@ impl DatabaseHandle {
     }
 
     pub async fn is_writer(&self) -> bool {
-        matches!(self.writes.status().role, Role::Writer(_))
+        handle_step::holds_writer(role_epoch(self.writes.status().role))
     }
 }
 
@@ -403,10 +399,19 @@ impl Drop for DatabaseHandle {
     }
 }
 
+fn role_epoch(role: Role) -> Option<u64> {
+    match role {
+        Role::Writer(epoch) => Some(epoch.0),
+        Role::Follower => None,
+    }
+}
+
+fn lost_writer(error: &Anomaly) -> bool { error.is(&Kind::Route(RouteRefusal::NoWriter)) }
+
 fn not_held(error: Anomaly) -> Anomaly {
-    if error.is(&Kind::Route(RouteRefusal::NoWriter)) {
-        Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, "This node no longer holds the database")
-    } else {
-        error
+    let no_writer = lost_writer(&error);
+    match handle_step::kept_refusal(error, no_writer) {
+        Some(error) => error,
+        None => Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, "This node no longer holds the database"),
     }
 }

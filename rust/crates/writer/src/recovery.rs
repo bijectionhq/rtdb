@@ -23,10 +23,13 @@ use rtdb_fold_persisted::durable_roots::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod older_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recovery_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 #[allow(clippy::expect_used, reason = "Verus proves that nothing here panics.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail;
+use recovery_step::WalkMode;
 use step::{Link, Step};
 use tail::FencedTail;
 
@@ -71,9 +74,10 @@ impl Won {
         log: DatabaseLog, writer: Box<dyn Writer>, store: &UnitStore, won: Versioned<Head>, way: Option<&Way>,
     ) -> Result<Self> {
         let current = writer.segment();
-        if &won != writer.installed_head() || current.db() != &log.db || won.pool != log.db.pool
-            || !current.consistent() || won.value != Head::hot(current.genesis.clone())
-        {
+        if !recovery_step::capability_admitted(
+            &won == writer.installed_head(), current.db() == &log.db, won.pool == log.db.pool,
+            current.consistent(), won.value == Head::hot(current.genesis.clone()),
+        ) {
             return Err(rtdb_log::no_writer());
         }
         let (root, tail) = walk_by(&log, store, current, None, way).await?;
@@ -92,7 +96,7 @@ pub struct Way {
 
 impl Way {
     /// Whether this look was at the head at `version`.
-    pub fn is_of(&self, version: HeadVersion) -> bool { self.version == version }
+    pub fn is_of(&self, version: HeadVersion) -> bool { recovery_step::same_version(self.version.0, version.0) }
 
     /// The way of a `Cold` head, which carries its own root.
     pub(crate) fn parked(version: HeadVersion) -> Self { Self { version, segments: Vec::new() } }
@@ -107,7 +111,7 @@ impl Way {
             Kept::Held(_) | Kept::Forgotten => false,
             Kept::Lapsed => {
                 let (root, _) = walk_for_read(log, store, &segment).await?;
-                root.through >= segment.genesis.predecessor_end()
+                recovery_step::covers(root.through.0, segment.genesis.predecessor_end().0)
             }
         };
         kept.require_sealable(log, covered)?;
@@ -129,6 +133,14 @@ enum Kept {
 }
 
 impl Kept {
+    /// The last record that a quorum holds.
+    fn last(self) -> Option<Lsn> {
+        match self {
+            Self::Held(last) => last,
+            Self::Lapsed | Self::Forgotten => None,
+        }
+    }
+
     fn require_sealable(self, log: &DatabaseLog, covered: bool) -> Result<()> {
         let segment = match self {
             Self::Held(_) => step::Hot::Held,
@@ -181,11 +193,8 @@ pub(crate) async fn look(log: &DatabaseLog, store: &UnitStore, version: HeadVers
     let (root, tail) = walk_for_read(log, store, segment).await?;
     let kept = kept(log, segment).await?;
     let below = segment.genesis.predecessor_end();
-    kept.require_sealable(log, root.through >= below)?;
-    let through = match kept {
-        Kept::Held(Some(last)) => last.max(below),
-        Kept::Held(None) | Kept::Lapsed | Kept::Forgotten => below,
-    };
+    kept.require_sealable(log, recovery_step::covers(root.through.0, below.0))?;
+    let through = Lsn(recovery_step::look_through(kept.last().map(|last| last.0), below.0));
     let segments = tail.iter().chain([segment]).cloned().collect();
     Ok(Looked { root, tail, through, way: Way { version, segments } })
 }
@@ -197,13 +206,6 @@ pub async fn keep_parked_root(store: &UnitStore, db: Uuid, parked: &Versioned<He
     let Some(image) = ColdImage::of_cold_head(&parked.value) else { return Ok(()) };
     if !matches!(image.basis, RootBasis::Checkpoint(_)) || !matches!(image.decode()?, ColdRoot::Root(_)) { return Ok(()); }
     put_cold_if_missing(store, db, parked.version.0, &image).await
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WalkMode {
-    WriterRecovery,
-    ReadOnly,
-    Recorded,
 }
 
 /// The root a writer of `current` opens from and the fenced segments above it, oldest first ([`Won::failover`]).
@@ -364,7 +366,9 @@ async fn walk_through_mode(
 
 /// Whether `error` says that nothing the walk can reach stands in for the damaged root. Any other refusal is its own.
 fn unanswered(error: &Anomaly, damaged: &Anomaly) -> bool {
-    error.code == damaged.code || [crate::errors::ROOT_MISSING, crate::errors::GENESIS_MISSING].contains(&error.code)
+    recovery_step::nothing_stands_in(
+        error.code == damaged.code, error.code == crate::errors::ROOT_MISSING, error.code == crate::errors::GENESIS_MISSING,
+    )
 }
 
 /// A root of another fold encoder is whole, and only a build with that encoder may open the database, so its refusal stays.
@@ -391,7 +395,7 @@ async fn walk_from(
         let end = segment.genesis.predecessor_end();
         let predecessor = &segment.genesis.predecessor;
         let listed = newest.as_ref().map(|image| image.through.0);
-        let other = newest.as_ref().is_some_and(|image| names(predecessor, image) == Some(false));
+        let other = recovery_step::known_other(newest.as_ref().and_then(|image| names(predecessor, image)));
         let link = match predecessor {
             Predecessor::Segment { .. } => Link::Segment,
             Predecessor::Checkpoint(cp) => Link::Parked(cp.through.0),
@@ -406,7 +410,7 @@ async fn walk_from(
             (Step::ReadParked, _, Predecessor::Checkpoint(cp)) => {
                 match object_at(store, log.database(), cp.through, RootNamed::Checkpoint(&cp.reference())).await {
                     Ok(image) => parked = image,
-                    Err(error) if listed.is_none_or(|listed| listed < end.0) && error.is(&Kind::NotFound(NotFoundKind::MissingObject)) => {
+                    Err(error) if recovery_step::parked_root_missing(listed, end.0, error.is(&Kind::NotFound(NotFoundKind::MissingObject))) => {
                         return Err(missing());
                     }
                     Err(error) => return Err(error),
@@ -449,16 +453,16 @@ async fn walk_from(
         let owner = image.basis.checkpoint().map(|cp| (cp.genesis().id(), cp.through));
         if !admits_replay(segment.id, segment.genesis.base, segment.genesis.last_allowed, image.through, owner) {
             // A successor can publish between the head read and an unbounded listing.
-            if through.is_none() && owner.is_some_and(|(id, at)| id != segment.id && at == image.through) {
+            if recovery_step::overtaken(through.is_some(), owner.map(|(id, at)| (id == segment.id, at.0)), image.through.0) {
                 return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another segment published beyond the observed replay head"));
             }
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The replay image skips positions outside its segment"));
         }
         check_fenced_image(log, &segment.genesis, image)?;
-        if names(predecessor, image) == Some(false) {
+        if recovery_step::known_other(names(predecessor, image)) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
         }
-        if mode == WalkMode::WriterRecovery {
+        if recovery_step::sweeps_covered(mode) {
             walk_covered_predecessors(log, store, &segment, Some(&mut tail)).await?;
         }
         break image.clone();
@@ -634,12 +638,14 @@ impl Withdrawn {
 /// has no digest to compare, so only an image on the empty basis stands for it.
 pub(crate) fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
     match predecessor {
-        Predecessor::Empty if image.through.0 == 0 => Some(image.basis == RootBasis::Empty),
-        Predecessor::Root { digest, through, chain, basis } if *through == image.through => {
-            Some(root_digest(&image.root) == *digest && *chain == image.chain() && basis == &image.basis)
+        Predecessor::Empty => recovery_step::empty_named(image.through.0, image.basis == RootBasis::Empty),
+        Predecessor::Root { digest, through, chain, basis } if recovery_step::names_position(through.0, image.through.0) => {
+            Some(recovery_step::root_named(root_digest(&image.root) == *digest, *chain == image.chain(), basis == &image.basis))
         }
-        Predecessor::Checkpoint(checkpoint) if checkpoint.through == image.through => {
-            Some(checkpoint.names(&image.root) && image.basis.checkpoint().is_some_and(|cp| cp.reference() == checkpoint.reference()))
+        Predecessor::Checkpoint(checkpoint) if recovery_step::names_position(checkpoint.through.0, image.through.0) => {
+            Some(recovery_step::checkpoint_named(
+                checkpoint.names(&image.root), image.basis.checkpoint().map(|cp| cp.reference() == checkpoint.reference()),
+            ))
         }
         _ => None,
     }

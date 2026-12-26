@@ -6,7 +6,7 @@
 use std::{borrow::Cow, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, OffsetSizeTrait, RecordBatch, RecordBatchOptions, cast::AsArray, make_array};
-use arrow_buffer::{ArrowNativeType, BooleanBuffer, NullBuffer};
+use arrow_buffer::{ArrowNativeType, BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::{ArrayData, ByteView, MAX_INLINE_VIEW_LEN};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -20,6 +20,11 @@ use crate::{
     under_null::{cells_are_clear, ends_clean, leg_rows, marks_are_clear, offsets_are_clear, shown_runs, zero_outside},
     values::layout_error,
 };
+
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rows_only_step;
+use rows_only_step::{self as step, ViewStep};
 
 /// The page with nothing in its buffers but its rows, and what its copies were charged. A writer keeps the charges as long as
 /// the page. A column that is clear already is lent, not copied.
@@ -121,7 +126,8 @@ fn texts_are_cut<O: OffsetSizeTrait>(column: &ArrayData) -> Result<bool> {
 }
 
 fn items_are_cut<O: OffsetSizeTrait>(column: &ArrayData) -> Result<bool> {
-    Ok(item_bounds::<O>(column)? == (0, first_child(column)?.len()))
+    let (first, last) = item_bounds::<O>(column)?;
+    Ok(step::items_are_whole(first, last, first_child(column)?.len()))
 }
 
 fn with_columns(page: &RecordBatch, columns: Vec<ArrayRef>) -> Result<RecordBatch> {
@@ -130,12 +136,11 @@ fn with_columns(page: &RecordBatch, columns: Vec<ArrayRef>) -> Result<RecordBatc
 }
 
 fn copy_bound(field: &Field, column: &ArrayRef) -> Result<usize> {
-    let base = field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(column.len().checked_mul(64)?))
-        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
+    let base = step::base_charge(field.size(), column.len()).ok_or_else(size_error)?;
     if matches!(field.data_type(), DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(..)) {
         let cells = (0..column.len()).try_fold(base, |bytes, row| {
             let cell = crate::estimate_event_copy_cell_bytes(field, column.as_ref(), row)?;
-            cell.checked_mul(4).and_then(|cell| bytes.checked_add(cell)).ok_or_else(size_error)
+            step::cell_charge(bytes, cell).ok_or_else(size_error)
         });
         // The estimate knows the layouts of stored events. Another layout pays for the whole column.
         if cells.is_ok() { return cells; }
@@ -146,7 +151,7 @@ fn copy_bound(field: &Field, column: &ArrayRef) -> Result<usize> {
     } else {
         column.get_array_memory_size()
     };
-    held.checked_mul(4).and_then(|bytes| base.checked_add(bytes)).ok_or_else(size_error)
+    step::cell_charge(base, held).ok_or_else(size_error)
 }
 
 fn bits(flags: &BooleanBuffer) -> Result<Bits<'_>> {
@@ -155,63 +160,89 @@ fn bits(flags: &BooleanBuffer) -> Result<Bits<'_>> {
 
 /// A bitmap that begins inside a byte is moved by its writer, which leaves nothing behind the rows.
 fn nothing_behind(flags: &BooleanBuffer) -> bool {
-    flags.offset() % 8 != 0 || ends_clean(flags.values(), flags.offset() + flags.len())
+    step::begins_inside_byte(flags.offset()) || ends_clean(flags.values(), flags.offset() + flags.len())
 }
 
 /// `parents` marks the rows that every parent shows. A row that a parent hides is null in the child as well.
 fn holds_only(column: &ArrayData, parents: Option<&NullBuffer>) -> Result<bool> {
-    let rows = column.len();
-    let parents = parents.filter(|parents| parents.null_count() != 0);
-    if parents.is_some_and(|parents| parents.len() != rows) { return Err(layout_error()); }
+    let parents = parents.filter(|parents| step::hides_rows(parents.null_count()));
+    if parents.is_some_and(|parents| !step::rows_agree(parents.len(), column.len())) { return Err(layout_error()); }
     match column.data_type() {
-        DataType::Null => return Ok(true),
-        DataType::Union(fields, mode) => return legs_hold_only(column, fields.iter().map(|(leg, _)| leg), *mode, parents),
-        DataType::RunEndEncoded(ends, _) => return match ends.data_type() {
-            DataType::Int16 => runs_hold_only::<i16>(column, parents),
-            DataType::Int32 => runs_hold_only::<i32>(column, parents),
-            DataType::Int64 => runs_hold_only::<i64>(column, parents),
-            _ => Err(layout_error()),
-        },
-        _ => {}
+        DataType::Null => Ok(true),
+        DataType::Union(fields, mode) => legs_hold_only(column, fields.iter().map(|(leg, _)| leg), *mode, parents),
+        DataType::RunEndEncoded(ends, _) => encoded_holds_only(ends.data_type(), column, parents),
+        _ => shown_hold_only(column, parents),
     }
+}
+
+fn encoded_holds_only(ends: &DataType, column: &ArrayData, parents: Option<&NullBuffer>) -> Result<bool> {
+    match ends {
+        DataType::Int16 => runs_hold_only::<i16>(column, parents),
+        DataType::Int32 => runs_hold_only::<i32>(column, parents),
+        DataType::Int64 => runs_hold_only::<i64>(column, parents),
+        _ => Err(layout_error()),
+    }
+}
+
+/// [`holds_only`] for a column with a bitmap of its own.
+fn shown_hold_only(column: &ArrayData, parents: Option<&NullBuffer>) -> Result<bool> {
     let own = column.nulls();
-    if let Some(own) = own && !nothing_behind(own.inner()) { return Ok(false); }
-    if let Some(parents) = parents {
-        let Some(own) = own else { return Ok(false); };
-        if !marks_are_clear(bits(own.inner())?, rows, bits(parents.inner())?) { return Ok(false); }
-    }
-    let nulls = own.filter(|nulls| nulls.null_count() != 0);
+    if !nulls_hold_only(own, column.len(), parents)? { return Ok(false); }
+    values_hold_only(column, own.filter(|nulls| step::hides_rows(nulls.null_count())))
+}
+
+/// Whether the bitmap ends with the rows and hides each row that a parent hides.
+fn nulls_hold_only(own: Option<&NullBuffer>, rows: usize, parents: Option<&NullBuffer>) -> Result<bool> {
+    if own.is_some_and(|own| !nothing_behind(own.inner())) { return Ok(false); }
+    let Some(parents) = parents else { return Ok(true); };
+    let Some(own) = own else { return Ok(false); };
+    Ok(marks_are_clear(bits(own.inner())?, rows, bits(parents.inner())?))
+}
+
+fn values_hold_only(column: &ArrayData, nulls: Option<&NullBuffer>) -> Result<bool> {
     match column.data_type() {
-        DataType::Boolean => {
-            let values = BooleanBuffer::new(first_buffer(column)?.clone(), column.offset(), rows);
-            if !nothing_behind(&values) { return Ok(false); }
-            nulls.map_or(Ok(true), |nulls| Ok(marks_are_clear(bits(&values)?, rows, bits(nulls.inner())?)))
-        }
+        DataType::Boolean => booleans_hold_only(column, nulls),
         DataType::Utf8 | DataType::Binary => texts_hold_only::<i32>(column, nulls),
         DataType::LargeUtf8 | DataType::LargeBinary => texts_hold_only::<i64>(column, nulls),
         DataType::List(_) | DataType::Map(..) => lists_hold_only::<i32>(column, nulls),
         DataType::LargeList(_) => lists_hold_only::<i64>(column, nulls),
         DataType::ListView(_) => list_views_hold_only::<i32>(column, nulls),
         DataType::LargeListView(_) => list_views_hold_only::<i64>(column, nulls),
-        DataType::FixedSizeList(_, width) => {
-            let width = usize::try_from(*width).map_err(|_| layout_error())?;
-            let start = column.offset().checked_mul(width).ok_or_else(size_error)?;
-            let items = first_child(column)?.slice(start, rows.checked_mul(width).ok_or_else(size_error)?);
-            holds_only(&items, nulls.map(|nulls| nulls.expand(width)).as_ref())
-        }
-        DataType::Struct(_) => {
-            for child in column.child_data() {
-                if !holds_only(child, nulls)? { return Ok(false); }
-            }
-            Ok(true)
-        }
+        _ => other_values_hold_only(column, nulls),
+    }
+}
+
+fn other_values_hold_only(column: &ArrayData, nulls: Option<&NullBuffer>) -> Result<bool> {
+    match column.data_type() {
+        DataType::FixedSizeList(_, width) => fixed_lists_hold_only(*width, column, nulls),
+        DataType::Struct(_) => children_hold_only(column, nulls),
         DataType::Utf8View | DataType::BinaryView => views_hold_only(column, nulls),
         DataType::Dictionary(..) => Ok(cells_hold_only(column, nulls)? && dictionary_holds_only(column)?),
         _ => cells_hold_only(column, nulls),
     }
 }
 
-fn first_buffer(column: &ArrayData) -> Result<&arrow_buffer::Buffer> { column.buffers().first().ok_or_else(layout_error) }
+fn booleans_hold_only(column: &ArrayData, nulls: Option<&NullBuffer>) -> Result<bool> {
+    let values = BooleanBuffer::new(first_buffer(column)?.clone(), column.offset(), column.len());
+    if !nothing_behind(&values) { return Ok(false); }
+    nulls.map_or(Ok(true), |nulls| Ok(marks_are_clear(bits(&values)?, column.len(), bits(nulls.inner())?)))
+}
+
+fn fixed_lists_hold_only(width: i32, column: &ArrayData, nulls: Option<&NullBuffer>) -> Result<bool> {
+    let width = usize::try_from(width).map_err(|_| layout_error())?;
+    let start = step::scaled(column.offset(), width).ok_or_else(size_error)?;
+    let items = first_child(column)?.slice(start, step::scaled(column.len(), width).ok_or_else(size_error)?);
+    holds_only(&items, nulls.map(|nulls| nulls.expand(width)).as_ref())
+}
+
+fn children_hold_only(column: &ArrayData, nulls: Option<&NullBuffer>) -> Result<bool> {
+    for child in column.child_data() {
+        if !holds_only(child, nulls)? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn first_buffer(column: &ArrayData) -> Result<&Buffer> { column.buffers().first().ok_or_else(layout_error) }
 
 fn first_child(column: &ArrayData) -> Result<&ArrayData> { column.child_data().first().ok_or_else(layout_error) }
 
@@ -223,8 +254,7 @@ fn cells_hold_only(column: &ArrayData, nulls: Option<&NullBuffer>) -> Result<boo
         DataType::Dictionary(key, _) => key.primitive_width(),
         data_type => data_type.primitive_width(),
     }.ok_or_else(layout_error)?;
-    let start = column.offset().checked_mul(width).ok_or_else(size_error)?;
-    let end = column.len().checked_mul(width).and_then(|length| start.checked_add(length)).ok_or_else(size_error)?;
+    let (start, end) = step::cell_span(column.offset(), width, column.len()).ok_or_else(size_error)?;
     let cells = first_buffer(column)?.get(start..end).ok_or_else(layout_error)?;
     Ok(cells_are_clear(cells, width, column.len(), bits(nulls.inner())?))
 }
@@ -244,7 +274,7 @@ fn lists_hold_only<O: OffsetSizeTrait>(column: &ArrayData, nulls: Option<&NullBu
     if !texts_hold_only::<O>(column, nulls)? { return Ok(false); }
     let offsets = row_offsets::<O>(column)?;
     let (Some(first), Some(last)) = (offsets.first(), offsets.last()) else { return Err(layout_error()); };
-    let length = last.as_usize().checked_sub(first.as_usize()).ok_or_else(layout_error)?;
+    let length = step::item_count(first.as_usize(), last.as_usize()).ok_or_else(layout_error)?;
     holds_only(&first_child(column)?.slice(first.as_usize(), length), None)
 }
 
@@ -256,11 +286,14 @@ fn list_views_hold_only<O: OffsetSizeTrait>(column: &ArrayData, nulls: Option<&N
     let mut end = 0usize;
     for (row, (offset, size)) in offsets.iter().zip(sizes).enumerate() {
         let hidden = nulls.is_some_and(|nulls| nulls.is_null(row));
-        if offset.as_usize() != end || (hidden && size.as_usize() != 0) { return Ok(false); }
-        end = end.checked_add(size.as_usize()).ok_or_else(size_error)?;
+        end = match step::list_view_step(offset.as_usize(), size.as_usize(), end, hidden) {
+            ViewStep::Next(next) => next,
+            ViewStep::Misplaced => return Ok(false),
+            ViewStep::Overflow => return Err(size_error()),
+        };
     }
     let items = first_child(column)?;
-    Ok(end == items.len() && holds_only(items, None)?)
+    Ok(step::rows_agree(end, items.len()) && holds_only(items, None)?)
 }
 
 /// The texts of a view lie in its buffers in the order of the rows, without a gap.
@@ -268,18 +301,24 @@ fn views_hold_only(column: &ArrayData, nulls: Option<&NullBuffer>) -> Result<boo
     if !cells_hold_only(column, nulls)? { return Ok(false); }
     let (_, texts) = column.buffers().split_first().ok_or_else(layout_error)?;
     let views = column.buffer::<u128>(0).get(..column.len()).ok_or_else(layout_error)?;
+    let Some((buffer, end)) = texts_end(views, texts)? else { return Ok(false); };
+    Ok(step::texts_are_whole(buffer, end, texts.get(buffer).map(Buffer::len), texts.len()))
+}
+
+/// The buffer and the place in it where the last text of `views` ends. `None` where they leave a gap.
+fn texts_end(views: &[u128], texts: &[Buffer]) -> Result<Option<(usize, usize)>> {
     let (mut buffer, mut end) = (0usize, 0usize);
     for view in views {
         let view = ByteView::from(*view);
         if view.length <= MAX_INLINE_VIEW_LEN { continue; }
-        if end != 0 && texts.get(buffer).is_some_and(|text| text.len() == end) { (buffer, end) = (buffer + 1, 0); }
-        if view.buffer_index as usize != buffer || view.offset as usize != end { return Ok(false); }
-        end = end.checked_add(view.length as usize).ok_or_else(size_error)?;
+        (buffer, end) = step::text_cursor(buffer, end, texts.get(buffer).map(Buffer::len));
+        end = match step::text_view_step(view.buffer_index as usize, view.offset as usize, view.length as usize, buffer, end) {
+            ViewStep::Next(next) => next,
+            ViewStep::Misplaced => return Ok(None),
+            ViewStep::Overflow => return Err(size_error()),
+        };
     }
-    Ok(match texts.get(buffer) {
-        Some(text) => text.len() == end && buffer + 1 == texts.len(),
-        None => end == 0 && texts.is_empty(),
-    })
+    Ok(Some((buffer, end)))
 }
 
 /// Every entry of the dictionary is named by a row.
@@ -292,42 +331,48 @@ fn dictionary_holds_only(column: &ArrayData) -> Result<bool> {
         for (row, key) in keys.into_iter().enumerate() {
             if array.is_valid(row) { *named.get_mut(key).ok_or_else(layout_error)? = true; }
         }
-        if named.contains(&false) { return Ok(false); }
+        if !step::all_named(&named) { return Ok(false); }
     }
     holds_only(entries, None)
 }
 
 fn legs_hold_only(column: &ArrayData, legs: impl Iterator<Item = i8>, mode: UnionMode, parents: Option<&NullBuffer>) -> Result<bool> {
-    let rows = column.len();
-    let tags = column.buffer::<i8>(0).get(..rows).ok_or_else(layout_error)?;
+    let tags = column.buffer::<i8>(0).get(..column.len()).ok_or_else(layout_error)?;
     let hidden = parents.map(|parents| bits(parents.inner())).transpose()?;
     // A row that a parent hides names the first leg, as the copy of nested cells writes it.
     for (position, (leg, child)) in legs.zip(column.child_data()).enumerate() {
-        let flags = if mode == UnionMode::Dense {
-            let places = column.buffer::<i32>(1).get(..rows).ok_or_else(layout_error)?;
-            let Some(flags) = leg_rows(tags, places, leg, hidden, position == 0) else { return Ok(false); };
-            if flags.len() != child.len() { return Ok(false); }
-            flags
+        let shown = if mode == UnionMode::Dense {
+            dense_leg(column, tags, leg, hidden, position == 0)?.filter(|flags| step::rows_agree(flags.len(), child.len()))
         } else {
-            let mut flags = Vec::with_capacity(rows);
-            for (row, tag) in tags.iter().enumerate() {
-                let seen = parents.is_none_or(|parents| parents.is_valid(row));
-                if !seen && (*tag == leg) != (position == 0) { return Ok(false); }
-                flags.push(seen && *tag == leg);
-            }
-            flags
+            sparse_leg(tags, leg, parents, position == 0)
         };
-        let child = if mode == UnionMode::Dense { child.clone() } else { child.slice(column.offset(), rows) };
+        let Some(flags) = shown else { return Ok(false); };
+        let child = if mode == UnionMode::Dense { child.clone() } else { child.slice(column.offset(), column.len()) };
         if !holds_only(&child, Some(&NullBuffer::from(flags)))? { return Ok(false); }
     }
     Ok(true)
+}
+
+/// Which children of the leg a row shows. `None` where they do not follow the rows.
+fn dense_leg(column: &ArrayData, tags: &[i8], leg: i8, hidden: Option<Bits<'_>>, first: bool) -> Result<Option<Vec<bool>>> {
+    let places = column.buffer::<i32>(1).get(..column.len()).ok_or_else(layout_error)?;
+    Ok(leg_rows(tags, places, leg, hidden, first))
+}
+
+/// Which rows show the leg. `None` where a hidden row names another leg than the first.
+fn sparse_leg(tags: &[i8], leg: i8, parents: Option<&NullBuffer>, first: bool) -> Option<Vec<bool>> {
+    let mut flags = Vec::with_capacity(tags.len());
+    for (row, tag) in tags.iter().enumerate() {
+        flags.push(step::sparse_row(parents.is_none_or(|parents| parents.is_valid(row)), *tag == leg, first)?);
+    }
+    Some(flags)
 }
 
 fn runs_hold_only<E: ArrowNativeType>(column: &ArrayData, parents: Option<&NullBuffer>) -> Result<bool> {
     let [ends, values] = column.child_data() else { return Err(layout_error()); };
     let Some(parents) = parents else { return holds_only(values, None); };
     let ends = ends.buffer::<E>(0).get(..ends.len()).ok_or_else(layout_error)?;
-    if ends.len() != values.len() { return Err(layout_error()); }
+    if !step::rows_agree(ends.len(), values.len()) { return Err(layout_error()); }
     let runs = shown_runs(ends, column.offset(), column.len(), bits(parents.inner())?, |end| end.as_usize()).ok_or_else(layout_error)?;
     holds_only(values, Some(&NullBuffer::from(runs)))
 }

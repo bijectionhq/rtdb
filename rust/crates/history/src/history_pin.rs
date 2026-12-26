@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use vstd::prelude::*;
 
 use crate::{history_pin_step, pin_charge};
+#[path = "history_pin_bound_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_pin_bound_step;
 use rtdb_value::budget::count_admits_one;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, lapse::{WitnessedLower, WitnessedUpper}, timestamp::Timestamp};
 
@@ -810,7 +813,7 @@ fn fits_window(time: i64, expires: i64, most: i64) -> bool {
 /// The refusal names the latest end that the pin can have. If the end asked for is not after the pinned time, it also names the
 /// earliest one that `witnessed` admits.
 pub fn check_window(pin: HistoryPinState, witnessed: Option<WitnessedLower>) -> Result<()> {
-    let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
+    let most = history_pin_bound_step::bounded_window(MAX_HISTORY_WINDOW.as_micros());
     if fits_window(pin.time.0, pin.expires.0, most) { return Ok(()); }
     let early = pin_charge::window_early(pin.expires.0, pin.time.0);
     let refusal = Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
@@ -1185,7 +1188,7 @@ pub fn fold_cursor_pin<'a>(
 pub fn placement_stands_until(
     expires: Timestamp, held: Option<HistoryPinState>, fences: impl IntoIterator<Item = Timestamp>,
 ) -> Timestamp {
-    let fence = fences.into_iter().map(|fence| fence.0).min();
+    let fence = fences.into_iter().fold(None, |held, fence| Some(history_pin_bound_step::earlier_fence(held, fence.0)));
     Timestamp(pin_charge::stands_until(expires.0, held.map(|held| held.expires.0), fence))
 }
 
