@@ -32912,6 +32912,8 @@
         "rtdb_geometry::arcs::owners::pair_of": "rust/crates/geometry/src/arcs/owners.rs",
         "rtdb_geometry::arcs::owners::still_stands": "rust/crates/geometry/src/arcs/owners.rs",
         "rtdb_geometry::arcs::point::Point::vertex": "rust/crates/geometry/src/arcs/point.rs",
+        "rtdb_geometry::arcs::point::VertexChain::corner": "rust/crates/geometry/src/arcs/point.rs",
+        "rtdb_geometry::arcs::point::VertexChain::count": "rust/crates/geometry/src/arcs/point.rs",
         "rtdb_geometry::arcs::seam::Ends::is_cut": "rust/crates/geometry/src/arcs/seam.rs",
         "rtdb_geometry::arcs::seam::Ends::new": "rust/crates/geometry/src/arcs/seam.rs",
         "rtdb_geometry::arcs::seam::Ends::pole": "rust/crates/geometry/src/arcs/seam.rs",
@@ -33436,6 +33438,18 @@
           "file": "rust/crates/geometry/src/arcs/point.rs",
           "find": "Self { approx: v, exact: None, filtered: true } }",
           "replace": "Self { approx: v, exact: None, filtered: false } }"
+        },
+        "a_ring_loses_its_vertices": {
+          "function": "rtdb_geometry::arcs::point::VertexChain::count",
+          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "find": "fn count(&self) -> usize { self.0.len() }",
+          "replace": "fn count(&self) -> usize { 0 }"
+        },
+        "every_corner_is_the_first": {
+          "function": "rtdb_geometry::arcs::point::VertexChain::corner",
+          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "find": "Point::vertex(self.0[i])",
+          "replace": "Point::vertex(self.0[0])"
         },
         "an_edge_that_touches_a_parallel_misses_the_box": {
           "function": "rtdb_geometry::predicates::latitudes::overlap",

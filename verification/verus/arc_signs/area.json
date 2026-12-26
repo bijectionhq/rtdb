@@ -11,6 +11,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::point::Point::vertex": "rust/crates/geometry/src/arcs/point.rs",
+    "proof::point::VertexChain::count": "rust/crates/geometry/src/arcs/point.rs",
+    "proof::point::VertexChain::corner": "rust/crates/geometry/src/arcs/point.rs",
+    "proof::laws::corners_follow_the_stored_ring": "verification/verus/arc_signs/laws.rs",
     "proof::signs::swapped": "rust/crates/geometry/src/arcs/signs.rs",
     "proof::signs::four_turns": "rust/crates/geometry/src/arcs/signs.rs",
     "proof::signs::crossing": "rust/crates/geometry/src/arcs/signs.rs",
@@ -33,6 +37,74 @@
     "proof::laws::arcs_with_a_common_vertex_meet": "verification/verus/arc_signs/laws.rs"
   },
   "controls": {
+    "a_stored_vertex_loses_its_filter": {
+      "defect": "A stored direction with no construction error is treated as an unfiltered construction.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "find": "Self { approx: v, exact: None, filtered: true } }",
+          "replace": "Self { approx: v, exact: None, filtered: false } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "function": "vertex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ring_loses_its_vertices": {
+      "defect": "The chain reports an empty ring for every stored slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "find": "fn count(&self) -> usize { self.0.len() }",
+          "replace": "fn count(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_corner_is_the_first": {
+      "defect": "The chain repeats the first direction for every requested index.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "find": "Point::vertex(self.0[i])",
+          "replace": "Point::vertex(self.0[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/point.rs",
+          "function": "corner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_corner_is_compared_to_the_start": {
+      "defect": "The law compares the requested corner with the first stored direction.",
+      "mutate": [
+        {
+          "file": "verification/verus/arc_signs/laws.rs",
+          "find": "let expected = Point::<X>::vertex(vertices[i]);",
+          "replace": "let expected = Point::<X>::vertex(vertices[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arc_signs/laws.rs",
+          "function": "corners_follow_the_stored_ring",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "one_turn_is_not_tested": {
       "defect": "Two arcs cross also where one of them ends before the other.",
       "mutate": [

@@ -7,14 +7,21 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::{Vector, signs::Chains};
+use super::signs::Chains;
 #[cfg(verus_keep_ghost)]
 use super::signs::Listed;
+
+/// A direction from the centre of the auxiliary sphere, of any positive length.
+pub type Vector = [f64; 3];
+
+/// The ordered directions of a ring, with the closing arc implicit.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct VertexChain<'a>(pub(crate) &'a [Vector]);
 
 /// A direction: an admitted binary64 vertex, or an exact construction from
 /// vertices (an arc crossing, a sample inside a cell). Its binary64
 /// approximation filters predicates.
-#[derive(Clone, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Point<X> {
     pub(super) approx: Vector,
@@ -32,8 +39,10 @@ impl<X> Point<X> {
     pub(crate) closed spec fn at(v: Vector) -> Self { Point { approx: v, exact: None, filtered: true } }
 }
 
-impl<X> Listed<Point<X>> for [Vector] {
-    open spec fn chain(&self) -> Seq<Point<X>> { Seq::new(self@.len(), |i: int| Point::at(self@[i])) }
+impl<'a, X> Listed<Point<X>> for VertexChain<'a> {
+    open spec fn chain(&self) -> Seq<Point<X>> {
+        Seq::new(self.0@.len(), |i: int| Point::at(self.0@[i]))
+    }
 }
 
 }
@@ -46,8 +55,8 @@ impl<X> Point<X> {
 
 // The contracts of both functions are those of `Chains`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<X> Chains<Point<X>> for [Vector] {
-    fn count(&self) -> usize { self.len() }
+impl<'a, X> Chains<Point<X>> for VertexChain<'a> {
+    fn count(&self) -> usize { self.0.len() }
 
-    fn corner(&self, i: usize) -> Point<X> { Point::vertex(self[i]) }
+    fn corner(&self, i: usize) -> Point<X> { Point::vertex(self.0[i]) }
 }

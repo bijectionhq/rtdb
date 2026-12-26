@@ -1,9 +1,22 @@
+use crate::point::{Point, Vector, VertexChain};
 use crate::signs::{
-    MeetPoint, OrientOps, Space, crosses, meet, named, on, ordered, orient_ops, space_axioms, swapped, vertex_crosses,
+    Chains, MeetPoint, OrientOps, Space, crosses, meet, named, on, ordered, orient_ops, space_axioms, swapped, vertex_crosses,
 };
 use vstd::prelude::*;
 
 verus! {
+
+/// The sequence read by the crossing predicate has the stored length and direction at every index.
+fn corners_follow_the_stored_ring<'a, X>(vertices: &'a [Vector], i: usize)
+    requires i < vertices@.len(),
+{
+    let ring = VertexChain(vertices);
+    let n = <VertexChain<'a> as Chains<Point<X>>>::count(&ring);
+    assert(n == vertices@.len());
+    let actual: Point<X> = ring.corner(i);
+    let expected = Point::<X>::vertex(vertices[i]);
+    assert(actual == expected);
+}
 
 /// Which arc is named first changes nothing.
 proof fn crossing_is_symmetric<P>(s: Space<P>, a: int, b: int, c: int, d: int)

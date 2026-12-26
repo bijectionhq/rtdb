@@ -3269,6 +3269,7 @@ rust/crates/geometry/src/arcs.rs	seam_cuts	verus	keep	r-w4-query	A ring that is 
 rust/crates/geometry/src/arcs.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	inferred	active
 rust/crates/geometry/src/arcs/arc_step.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	design	active
 rust/crates/geometry/src/arcs/owners.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+rust/crates/geometry/src/arcs/point.rs	arc_signs	verus	keep	r-w4-query	The closed chain preserves each stored vertex and its order in the crossing predicate (arc_signs)	design	active
 rust/crates/geometry/src/arcs/seam.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
 rust/crates/geometry/src/arcs/signs.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
 rust/crates/geometry/src/bounds_generated.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active

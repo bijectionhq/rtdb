@@ -52,8 +52,8 @@ use crate::{
     TOLERANCE,
 };
 
-/// A direction from the centre of the auxiliary sphere, of any positive length.
-pub type Vector = [f64; 3];
+pub use point::Vector;
+use point::VertexChain;
 pub(crate) type Exact = [Rational; 3];
 
 const F1: f64 = 1.0 - geodesy::FLATTENING;
@@ -1295,7 +1295,8 @@ impl Ring {
         work: &mut GeometryWork,
     ) -> Result<Rel, GeometryRefusal> {
         let (reference, k) = Self::reference(self.geographic, p);
-        let (_, placed) = signs::located(p, &reference, self.left[k], self.vertices.as_slice(), work, &orient_ops())?;
+        let vertices = VertexChain(&self.vertices);
+        let (_, placed) = signs::located(p, &reference, self.left[k], &vertices, work, &orient_ops())?;
         Ok(match placed {
             None => Rel::Boundary,
             Some(true) => Rel::Inside,
@@ -1374,7 +1375,7 @@ pub(crate) fn left_contains(
     reference: Vector,
     work: &mut GeometryWork,
 ) -> Result<bool, GeometryRefusal> {
-    Ok(signs::has_on_its_left(&Point::vertex(reference), vertices, work, &orient_ops())?.1)
+    Ok(signs::has_on_its_left(&Point::vertex(reference), &VertexChain(vertices), work, &orient_ops())?.1)
 }
 
 /// Crossing parity of the arc from `reference` to p with arc ab, by S2's
