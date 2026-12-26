@@ -37,11 +37,26 @@ pub(super) fn counted(count: i64, delta: i64) -> Result<i64, Refusal> {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: whole_answer = RTDB.Query.Aggregates.countFits
+pub open spec fn count_fits(prior: int, delta: int) -> bool {
+    0 <= prior + delta && prior + delta <= 9223372036854775807
+}
+
+pub open spec fn copies_before(entry: Option<i64>) -> int {
+    match entry { Some(rows) => rows as int, None => 0 }
+}
+
+}
+
 /// The multiplicity after all changes of a batch, whose sum may lie outside of what a count holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Ok(next) ==> next == prior + delta,
         out is Ok == (0 <= prior + delta <= i64::MAX),
+        out is Ok == count_fits(prior as int, delta as int),
 ))]
 pub(super) fn next_count(prior: i64, delta: i128) -> Result<i64, Refusal> {
     match (prior as i128).checked_add(delta) {
@@ -56,6 +71,41 @@ pub(super) fn next_count(prior: i64, delta: i128) -> Result<i64, Refusal> {
         },
         None => Err(Refusal::Overflow),
     }
+}
+
+/// The complete edit of one key in the sparse dependency map.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum CountPatch {
+    Unchanged,
+    Remove,
+    Store(i64),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok == (delta == 0 || count_fits(copies_before(entry), delta as int)),
+        (out == Ok(CountPatch::Unchanged)) <==> delta == 0,
+        (out == Ok(CountPatch::Remove)) <==> delta != 0 && copies_before(entry) + delta == 0,
+        out matches Ok(CountPatch::Store(rows)) ==> rows > 0 && rows == copies_before(entry) + delta,
+))]
+pub(super) fn count_patch(entry: Option<i64>, delta: i128) -> Result<CountPatch, Refusal> {
+    if delta == 0 { return Ok(CountPatch::Unchanged); }
+    let prior = match entry { Some(rows) => rows, None => 0 };
+    let rows = next_count(prior, delta)?;
+    if rows == 0 { Ok(CountPatch::Remove) } else { Ok(CountPatch::Store(rows)) }
+}
+
+/// Only a successful observation of the complete candidate can replace the seed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == accepted,
+        *final(seed) == if accepted { candidate } else { *old(seed) },
+))]
+pub(super) fn install_patch<T>(seed: &mut T, candidate: T, accepted: bool) -> bool {
+    if !accepted { return false; }
+    *seed = candidate;
+    true
 }
 
 /// The rows that a relation holds, copies counted, against the most that it may hold.

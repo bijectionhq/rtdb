@@ -4643,8 +4643,8 @@ rust/crates/typed/src/liveness.rs	rust/crates/typed	kernel	3	1	2	0	0	0	0	0	0	0	3
 rust/crates/typed/src/maintained.rs	rust/crates/typed	kernel+test	97	0	0	7	0	0	0	69	18	3	0	0	-
 rust/crates/typed/src/maintained/bags.rs	rust/crates/typed	kernel	7	6	0	0	0	0	0	0	0	1	6	0	counted_bag;keyed_bags;shown_rows
 rust/crates/typed/src/maintained/byte_sums.rs	rust/crates/typed	kernel	3	3	0	0	0	0	0	0	0	0	3	0	byte_budget
-rust/crates/typed/src/maintained/counts.rs	rust/crates/typed	kernel	11	10	0	0	0	0	0	0	0	1	10	0	counted_bag;decimal_sum;failed_pairs;join_change;keyed_bags;maintained_total;shown_rows
-rust/crates/typed/src/maintained/coverage.rs	rust/crates/typed	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-
+rust/crates/typed/src/maintained/counts.rs	rust/crates/typed	kernel	14	12	0	0	0	0	0	0	0	2	12	0	counted_bag;decimal_sum;failed_pairs;join_change;keyed_bags;maintained_total;shown_rows
+rust/crates/typed/src/maintained/coverage.rs	rust/crates/typed	kernel+test	4	0	0	0	0	0	0	1	3	0	0	0	-
 rust/crates/typed/src/maintained/decimal_sum.rs	rust/crates/typed	kernel	11	11	0	0	0	0	0	0	0	0	11	0	decimal_sum
 rust/crates/typed/src/maintained/failed_pairs.rs	rust/crates/typed	kernel	3	3	0	0	0	0	0	0	0	0	3	0	failed_pairs
 rust/crates/typed/src/maintained/fused_top_k.rs	rust/crates/typed	kernel+test	91	0	0	12	0	0	0	62	12	5	0	0	-

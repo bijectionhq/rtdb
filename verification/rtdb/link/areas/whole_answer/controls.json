@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_last_removal_is_refused",
+    "file": "rust/crates/typed/src/maintained/counts.rs",
+    "find": "0 <= prior + delta && prior + delta <= 9223372036854775807",
+    "replace": "0 < prior + delta && prior + delta <= 9223372036854775807",
+    "theorem": "link_count_fits"
+  },
+  {
     "name": "a_bad_term_looks_like_wrong_width",
     "file": "rust/crates/typed/src/query/group_page_step.rs",
     "find": "else { Some(Misshapen::Term) }",

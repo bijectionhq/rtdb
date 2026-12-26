@@ -52,6 +52,17 @@ namespace RTDB.Query.Aggregates
 
 /-! ### Complete group pages -/
 
+/-- A consolidated signed change must leave a representable multiplicity. -/
+def countFits (prior delta : Int) : Prop :=
+  -prior ≤ delta ∧ delta ≤ 9223372036854775807 - prior
+
+theorem a_count_can_be_reversed (prior delta : Int)
+    (held : 0 ≤ prior ∧ prior ≤ 9223372036854775807) (fits : countFits prior delta) :
+    0 ≤ prior + delta ∧ prior + delta ≤ 9223372036854775807 ∧
+      countFits (prior + delta) (-delta) := by
+  unfold countFits at *
+  omega
+
 inductive GroupIssue where
   | unknownTerm
   | arity

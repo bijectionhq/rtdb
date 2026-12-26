@@ -96005,7 +96005,9 @@
         "rtdb_typed::maintained::counts::advance": "rust/crates/typed/src/maintained/counts.rs",
         "rtdb_typed::maintained::counts::checked_add_u64": "rust/crates/typed/src/maintained/counts.rs",
         "rtdb_typed::maintained::counts::checked_mul_u64": "rust/crates/typed/src/maintained/counts.rs",
+        "rtdb_typed::maintained::counts::count_patch": "rust/crates/typed/src/maintained/counts.rs",
         "rtdb_typed::maintained::counts::counted": "rust/crates/typed/src/maintained/counts.rs",
+        "rtdb_typed::maintained::counts::install_patch": "rust/crates/typed/src/maintained/counts.rs",
         "rtdb_typed::maintained::counts::next_count": "rust/crates/typed/src/maintained/counts.rs",
         "rtdb_typed::maintained::decimal_sum::DecimalAccumulator::by_scale": "rust/crates/typed/src/maintained/decimal_sum.rs",
         "rtdb_typed::maintained::decimal_sum::DecimalAccumulator::change": "rust/crates/typed/src/maintained/decimal_sum.rs",
@@ -97915,6 +97917,18 @@
           "file": "rust/crates/typed/src/submit/page.rs",
           "find": "    operations == 1 && guards == 0 && !alternative && !within\n",
           "replace": "    operations == 1 && !alternative && !within\n"
+        },
+        "a_last_dependency_lingers": {
+          "function": "rtdb_typed::maintained::counts::count_patch",
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "if rows == 0 { Ok(CountPatch::Remove) }",
+          "replace": "if rows == 0 { Ok(CountPatch::Unchanged) }"
+        },
+        "a_rejected_patch_replaces_the_seed": {
+          "function": "rtdb_typed::maintained::counts::install_patch",
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "    if !accepted { return false; }\n    *seed = candidate;",
+          "replace": "    *seed = candidate;\n    if !accepted { return false; }"
         },
         "a_page_shows_no_pair_and_no_more": {
           "function": "rtdb_typed::maintained::joined_buckets::bucket_page",

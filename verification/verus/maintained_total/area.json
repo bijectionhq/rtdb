@@ -2,6 +2,7 @@
   "summary": "A maintained decimal sum adds each term exactly, at the scale that it shares with the total, and refuses where 384 signed bits do not hold the answer. A count of rows never wraps and never falls below zero. Every touched group is asked for its next answer, and each one that shows another answer is told. The deltas of a publication are empty exactly where every shown group stays equal, and the answer to a batch says whether readers may read, have to wait, or need the state built again.",
   "caller_sources": [
     "rust/crates/typed/src/maintained.rs",
+    "rust/crates/typed/src/maintained/coverage.rs",
     "rust/crates/typed/src/maintained/relational.rs"
   ],
   "flags": [
@@ -10,6 +11,8 @@
   "required_functions": {
     "proof::counts::counted": "rust/crates/typed/src/maintained/counts.rs",
     "proof::counts::next_count": "rust/crates/typed/src/maintained/counts.rs",
+    "proof::counts::count_patch": "rust/crates/typed/src/maintained/counts.rs",
+    "proof::counts::install_patch": "rust/crates/typed/src/maintained/counts.rs",
     "proof::counts::advance": "rust/crates/typed/src/maintained/counts.rs",
     "proof::counts::checked_add_u64": "rust/crates/typed/src/maintained/counts.rs",
     "proof::counts::checked_mul_u64": "rust/crates/typed/src/maintained/counts.rs",
@@ -58,6 +61,16 @@
     "proof::counts::HeldRows::take": "rust/crates/typed/src/maintained/counts.rs"
   },
   "controls": {
+    "a_last_dependency_lingers": {
+      "defect": "The last removal leaves the previous multiplicity in the dependency map.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/counts.rs", "find": "if rows == 0 { Ok(CountPatch::Remove) }", "replace": "if rows == 0 { Ok(CountPatch::Unchanged) }"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/counts.rs", "function": "count_patch", "category": "postcondition not satisfied"}]
+    },
+    "a_rejected_patch_replaces_the_seed": {
+      "defect": "A rejected observation still replaces the captured root.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/counts.rs", "find": "    if !accepted { return false; }\n    *seed = candidate;", "replace": "    *seed = candidate;\n    if !accepted { return false; }"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/counts.rs", "function": "install_patch", "category": "postcondition not satisfied"}]
+    },
     "a_batch_takes_one_row_too_many": {
       "defect": "A batch may take one row more than there is, and the count falls below zero.",
       "mutate": [

@@ -7,6 +7,14 @@ namespace RTDB.Link.whole_answer
 
 open RTDB.Query
 
+theorem link_count_fits (prior delta : Int) :
+    count_fits prior delta ↔ Aggregates.countFits prior delta := by
+  unfold count_fits Aggregates.countFits
+  omega
+
+#print axioms link_count_fits
+#print axioms Aggregates.a_count_can_be_reversed
+
 def groupIssueOf : Misshapen → Aggregates.GroupIssue
   | .Term => .unknownTerm
   | .Arity => .arity

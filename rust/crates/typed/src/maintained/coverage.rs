@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use imbl::OrdMap;
 
-use super::counts::next_count;
+use super::counts::{CountPatch, count_patch, install_patch};
 
 /// Publish the new dependencies only when their observation is accepted.
 /// Missing evidence and a certified empty change have different outcomes.
@@ -18,24 +18,34 @@ pub fn patch_counts<K: Ord + Clone>(
     let Some(deltas) = deltas else { return false; };
     let mut next = inputs.clone();
     for (key, delta) in deltas {
-        if delta == 0 { continue; }
-        let prior = inputs.get(&key).copied().unwrap_or_default();
-        let Ok(rows) = next_count(prior, delta) else { return false; };
-        if rows == 0 {
-            next.remove(&key);
-        } else {
-            next.insert(key, rows);
+        let Ok(edit) = count_patch(inputs.get(&key).copied(), delta) else { return false; };
+        match edit {
+            CountPatch::Unchanged => {}
+            CountPatch::Remove => { next.remove(&key); }
+            CountPatch::Store(rows) => { next.insert(key, rows); }
         }
     }
-    if !accept(&next) { return false; }
-    *inputs = next;
-    true
+    let accepted = accept(&next);
+    install_patch(inputs, next, accepted)
 }
 
 #[cfg(test)]
 mod tests {
     use super::patch_counts;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_full_count_can_leave_and_an_absent_count_can_fill_but_never_underflow() {
+        let seed = imbl::ordmap! { 1 => i64::MAX };
+        let mut inputs = seed.clone();
+        let full = i128::from(i64::MAX);
+        assert!(!patch_counts(&mut inputs, Some([(1, -full), (2, -1)].into()), |_| panic!()));
+        assert!(inputs.ptr_eq(&seed));
+        assert!(patch_counts(&mut inputs, Some([(1, -full), (2, full), (3, 0)].into()), |next| {
+            next == &imbl::ordmap! { 2 => i64::MAX }
+        }));
+        assert_eq!(inputs, imbl::ordmap! { 2 => i64::MAX });
+    }
 
     #[test]
     fn replacement_keeps_the_new_dependencies_even_when_the_count_is_quiet() {

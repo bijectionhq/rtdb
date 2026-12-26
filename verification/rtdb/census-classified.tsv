@@ -32781,6 +32781,7 @@ rust/crates/typed/src/maintained.rs	unkeyed_mut	shell	join side and peer travers
 rust/crates/typed/src/maintained.rs	valid_limits	shell	group admission and publication adapter over maintained_step and checked counts
 rust/crates/typed/src/maintained.rs	with_bounds	shell	group admission and publication adapter over maintained_step and checked counts
 rust/crates/typed/src/maintained.rs	with_limit	shell	group admission and publication adapter over maintained_step and checked counts
+rust/crates/typed/src/maintained/coverage.rs	patch_counts	shell	Requires complete evidence, applies count_patch edits to a private map and passes the observation of that map to install_patch.
 rust/crates/typed/src/maintained/fused_top_k.rs	all_legs_complete	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed/src/maintained/fused_top_k.rs	apply_batch	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed/src/maintained/fused_top_k.rs	charge	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
