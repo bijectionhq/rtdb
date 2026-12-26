@@ -446,6 +446,22 @@ impl Cell {
             rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default(), 64 << 20)
     }
 
+    /// A builder of the domain's jobs with `memory` bytes of its own, as a worker has.
+    pub fn jobs_within(&self, memory: usize) -> rtdb_maintenance::jobs::DomainJobs {
+        Self::domain_jobs(&self.storage, self.domain.clone(), self.collection.clone(), rtdb_budget::memory::MemoryBudget::new(memory))
+    }
+
+    fn domain_jobs(
+        storage: &DatabaseOpener, units: UnitStore, collection: Arc<TestCollection>, memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> rtdb_maintenance::jobs::DomainJobs {
+        let settings = storage.settings();
+        rtdb_maintenance::jobs::DomainJobs::new(
+            storage.domain(), units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection,
+            Default::default(), memory, Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
+            rtdb_fold_core::erasure::ErasurePolicy::new(settings.erase_inflight), storage.masking_marks().cloned(),
+        )
+    }
+
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
     pub fn past_lease(&self) {
         self.lease.advance(rtdb_unit_store::keyrings::L_KEY);
@@ -499,7 +515,7 @@ impl Cell {
         let storage = DatabaseOpener::new(OpenerParts {
             replication: logkeeper_contract::Replication::Standard,
             interpreters: rtdb_writer::OpenerInterpreters::aligned(),
-            domain: domain.clone(),
+            domain,
             units: units.clone(),
             keys: keys.clone(),
             settings: settings.clone(),
@@ -512,12 +528,7 @@ impl Cell {
                 ..PoolPorts::isolated()
             },
         }).expect("fresh root cache");
-        let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
-            domain, units.clone(), Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
-            Default::default(), Arc::clone(&settings.memory),
-            Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
-            rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), storage.masking_marks().cloned(),
-        ));
+        let jobs = Arc::new(Self::domain_jobs(&storage, units.clone(), collection.clone(), Arc::clone(&settings.memory)));
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));

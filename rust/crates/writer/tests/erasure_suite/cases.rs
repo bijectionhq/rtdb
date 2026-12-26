@@ -68,8 +68,12 @@ macro_rules! writer_case_helpers {
 
         /// Runs once every compaction `writer`'s root offers.
         pub(crate) async fn compact_all(cell: &Cell, db_id: Uuid, writer: &WriterHandle) {
+            compact_all_on(&cell.jobs, cell, db_id, writer).await;
+        }
+
+        /// [`compact_all`], built by `worker`.
+        pub(crate) async fn compact_all_on(worker: &rtdb_maintenance::jobs::DomainJobs, cell: &Cell, db_id: Uuid, writer: &WriterHandle) {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-            let worker = &cell.jobs;
             let cancellation = tokio_util::sync::CancellationToken::new();
             for request in cell.jobs.compaction_requests(db_id, writer.job_root().await.unwrap().unwrap()).await.unwrap() {
                 if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {

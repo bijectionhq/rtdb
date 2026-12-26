@@ -3951,23 +3951,28 @@ async fn ids_in_pages(writer: &WriterHandle, limit: usize, bytes: usize, pages: 
     found
 }
 
-/// Files of just under 2 MiB, program parts of 1 MiB and results of 256 KiB lie between small rows of one place, each large
-/// one with a copy.
-#[tokio::test]
-async fn large_rows_among_small_ones_are_read_erased_and_merged_within_the_smallest_budgets() {
-    const LARGE: [(u64, usize); 6] = [
-        (40, (2 << 20) - 1_024), (41, (2 << 20) - 1_024), (120, 1 << 20), (121, 1 << 20), (200, 256 << 10), (201, 256 << 10),
-    ];
-    const ROWS: u64 = 300;
+const LARGE_ROWS: [(u64, usize); 6] = [
+    (40, (2 << 20) - 1_024), (41, (2 << 20) - 1_024), (120, 1 << 20), (121, 1 << 20), (200, 256 << 10), (201, 256 << 10),
+];
+const MIXED_ROWS: u64 = 300;
+
+async fn flushed_mixed_rows() -> (Cell, WriterHandle) {
     let cell = Cell::with_memory(256 << 20);
     cell.at(1_000);
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
-    let large = |row: &u64| LARGE.iter().any(|(at, _)| at == row);
-    writer.transact(put_noise(1, (0..ROWS).filter(|row| !large(row)).map(|row| (row, 200 + row as usize * 2)))).await.unwrap();
-    for (key, row) in (2..).zip(LARGE) { writer.transact(put_noise(key, [row])).await.unwrap(); }
+    let large = |row: &u64| LARGE_ROWS.iter().any(|(at, _)| at == row);
+    writer.transact(put_noise(1, (0..MIXED_ROWS).filter(|row| !large(row)).map(|row| (row, 200 + row as usize * 2)))).await.unwrap();
+    for (key, row) in (2..).zip(LARGE_ROWS) { writer.transact(put_noise(key, [row])).await.unwrap(); }
     writer.flush().await.unwrap().expect("live rows are due");
+    (cell, writer)
+}
 
+/// Files of just under 2 MiB, program parts of 1 MiB and results of 256 KiB lie between small rows of one place, each large
+/// one with a copy.
+#[tokio::test]
+async fn large_rows_among_small_ones_are_read_erased_and_merged_within_the_smallest_budgets() {
+    let (cell, writer) = flushed_mixed_rows().await;
     let bounded = async |writer: &WriterHandle| {
         for data in published_data(writer).await {
             let pages = page_bytes(&cell.node(Arc::clone(&cell.keyrings)), &data.key).await;
@@ -3978,7 +3983,7 @@ async fn large_rows_among_small_ones_are_read_erased_and_merged_within_the_small
         }
     };
     let expect = async |writer: &WriterHandle, gone: &[u64]| {
-        let standing: Vec<_> = (0..ROWS).filter(|row| !gone.contains(row)).map(place).collect();
+        let standing: Vec<_> = (0..MIXED_ROWS).filter(|row| !gone.contains(row)).map(place).collect();
         for bytes in [rtdb_format::page_limit::SMALLEST_READ_BUDGET, 256 << 20] {
             assert_eq!(ids_in_pages(writer, 256, bytes, 64).await, standing);
             assert_eq!(ids_in_pages(writer, 1, bytes, 1).await, standing[..1]);
@@ -3999,6 +4004,26 @@ async fn large_rows_among_small_ones_are_read_erased_and_merged_within_the_small
     assert!(published_data(&writer).await.iter().all(|data| !before.contains(&data.key)), "the merge replaced the flushed file");
     bounded(&writer).await;
     expect(&writer, &[7, 40]).await;
+}
+
+/// A worker with its own 64 MiB allowance must merge overlapping versions of the large rows.
+#[tokio::test]
+async fn a_worker_of_64_mib_merges_large_rows_with_their_new_versions() {
+    let (cell, writer) = flushed_mixed_rows().await;
+    cell.at(2_000);
+    for (key, row) in (10..).zip(LARGE_ROWS.into_iter().step_by(2)) { writer.transact(put_noise(key, [row])).await.unwrap(); }
+    writer.flush().await.unwrap().expect("live rows are due");
+    writer.retained_root(None).await.unwrap();
+    let before: Vec<_> = published_data(&writer).await.into_iter().map(|data| data.key).collect();
+
+    assert!(before.len() >= 2, "both flushes must supply input files");
+    compact_all_on(&cell.jobs_within(64 << 20), &cell, DATABASE, &writer).await;
+    writer.retained_root(None).await.unwrap();
+    let after = published_data(&writer).await;
+    assert!(!after.is_empty());
+    assert!(after.iter().all(|data| !before.contains(&data.key)), "the merge replaced every input file");
+    let standing: Vec<_> = (0..MIXED_ROWS).map(place).collect();
+    assert_eq!(ids_in_pages(&writer, 256, rtdb_format::page_limit::SMALLEST_READ_BUDGET, 64).await, standing);
 }
 
 /// A parent with row 1 under a root a fork child was born on, which erased that row and was then disposed.

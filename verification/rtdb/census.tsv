@@ -5402,11 +5402,11 @@ rust/crates/writer/src/speculation/durable.rs	rust/crates/writer	kernel	1	1	0	0	
 rust/crates/writer/src/speculation/order.rs	rust/crates/writer	kernel+test	21	17	0	0	0	0	0	0	2	2	14	0	retained_watch_ack
 rust/crates/writer/src/speculation/promotion.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	retained_watch_ack
 rust/crates/writer/src/speculation/speculation_step.rs	rust/crates/writer	kernel	17	17	0	0	0	0	0	0	0	0	17	0	w11_awmhc_steps
-rust/crates/writer/tests/erasure_suite/cases.rs	rust/crates/writer	test	17	0	0	0	0	0	0	0	17	0	0	0	-
+rust/crates/writer/tests/erasure_suite/cases.rs	rust/crates/writer	test	18	0	0	0	0	0	0	0	18	0	0	0	-
 rust/crates/writer/tests/erasure_suite/cell_logs.rs	rust/crates/writer	test	48	0	0	0	0	0	0	0	48	0	0	0	-
 rust/crates/writer/tests/erasure_suite/differential.rs	rust/crates/writer	test	7	0	0	0	0	0	0	0	7	0	0	0	-
-rust/crates/writer/tests/erasure_suite/erasure.rs	rust/crates/writer	test	275	0	0	0	0	0	0	0	275	0	0	0	-
-rust/crates/writer/tests/erasure_suite/test_support.rs	rust/crates/writer	test	81	0	0	0	0	0	0	0	81	0	0	0	-
+rust/crates/writer/tests/erasure_suite/erasure.rs	rust/crates/writer	test	277	0	0	0	0	0	0	0	277	0	0	0	-
+rust/crates/writer/tests/erasure_suite/test_support.rs	rust/crates/writer	test	83	0	0	0	0	0	0	0	83	0	0	0	-
 rust/crates/writer/tests/vopr_sync.rs	rust/crates/writer	test	17	0	0	0	0	0	0	0	17	0	0	0	-
 rust/crates/xtdb-wire/src/arrow_json.rs	rust/crates/xtdb-wire	out-of-scope	28	0	0	0	0	0	0	0	28	0	0	0	-
 rust/crates/xtdb-wire/src/codec.rs	rust/crates/xtdb-wire	out-of-scope+test	72	0	0	0	0	0	0	0	72	0	0	0	-
