@@ -75818,11 +75818,14 @@
         "rtdb_session::node_runtime::node_step::open_memory": "rust/crates/session/src/node_runtime/node_step.rs",
         "rtdb_session::node_runtime::node_step::opening": "rust/crates/session/src/node_runtime/node_step.rs",
         "rtdb_session::node_runtime::node_step::owner_place": "rust/crates/session/src/node_runtime/node_step.rs",
+        "rtdb_session::node_runtime::registry::lease_step::duration_parts": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::expires": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::idle_limit_reached": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::lapses": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+        "rtdb_session::node_runtime::registry::lease_step::opened": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::presented": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::released": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+        "rtdb_session::node_runtime::registry::lease_step::renew": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::reservation_bytes": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::portable::floor_step::floor_named": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::portable::floor_step::lets_go": "rust/crates/session/src/portable/floor_step.rs",
@@ -76381,6 +76384,24 @@
           "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
           "find": "lapses(users, idle_limit_reached(since, now, limit_ns))",
           "replace": "lapses(users, idle_limit_reached(now, since, limit_ns))"
+        },
+        "session_lease_drops_fractional_seconds": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::duration_parts",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "seconds != 0 || nanos != 0 || total == 0",
+          "replace": "seconds != 0 || total == 0"
+        },
+        "session_lease_forgets_first_user": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::opened",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "users: presented(0, acquired)",
+          "replace": "users: presented(0, false)"
+        },
+        "session_lease_keeps_first_deadline": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::renew",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "lease.limit = lease.idle;",
+          "replace": "lease.idle = lease.limit;"
         },
         "session_lease_undercharges_entry": {
           "function": "rtdb_session::node_runtime::registry::lease_step::reservation_bytes",

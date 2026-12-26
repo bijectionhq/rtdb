@@ -1,5 +1,5 @@
 {
-  "summary": "The handle of a session or prepared statement reserves its identity plus 256 bytes without wrapping. It ends at its idle limit only while no request uses it, and a release ends one use. Idle time clips clock reversals and saturates at the signed microsecond ceiling. Clock readings, duration conversion and the lock around each step are premises.",
+  "summary": "A handle reserves its identity plus 256 bytes without wrapping. Opening uses the first limit. A presentation renews the clock and switches to the idle limit even without acquiring. Expiry requires no user, and the notice retains fractional seconds. Clock sampling, formatting and lock discipline are premises.",
   "caller_sources": [
     "rust/crates/session/src/node_runtime/registry.rs"
   ],
@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lease_step::duration_parts": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+    "proof::lease_step::opened": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+    "proof::lease_step::renew": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::expires": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::reservation_bytes": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::idle_limit_reached": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
@@ -14,9 +17,78 @@
     "proof::lease_step::presented": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::released": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::laws::an_acquired_handle_stays": "verification/verus/handle_lease/laws.rs",
+    "proof::laws::a_look_renews_until_the_full_idle_limit": "verification/verus/handle_lease/laws.rs",
     "proof::laws::a_release_leaves_the_other_user": "verification/verus/handle_lease/laws.rs"
   },
   "controls": {
+    "session_lease_forgets_first_user": {
+      "defect": "The first request is unprotected while the session it opened is active.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "users: presented(0, acquired)",
+          "replace": "users: presented(0, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_lease_keeps_first_deadline": {
+      "defect": "A lookup leaves the first deadline in force and overwrites the idle limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "lease.limit = lease.idle;",
+          "replace": "lease.idle = lease.limit;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "renew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_lease_drops_fractional_seconds": {
+      "defect": "An idle notice omits the fraction following an integral number of minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "seconds != 0 || nanos != 0 || total == 0",
+          "replace": "seconds != 0 || total == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "duration_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lookup_checks_the_opening_instant": {
+      "defect": "The elapsed time before renewal is counted against the new deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/handle_lease/laws.rs",
+          "find": "expires(lease.users, lease.since, now, lease.limit)",
+          "replace": "expires(lease.users, opened_at, now, lease.limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/handle_lease/laws.rs",
+          "function": "a_look_renews_until_the_full_idle_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "session_lease_undercharges_entry": {
       "defect": "The first unrepresentable reservation is admitted by omitting one byte of registry storage.",
       "mutate": [

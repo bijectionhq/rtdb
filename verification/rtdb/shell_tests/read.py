@@ -4,6 +4,23 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_session_registry_expires_before_renewal(self):
+        for law, original, mutant in (
+            ("a duplicate cannot replace a live handle or an expiry notice",
+             "first, idle, acquired);", "idle, first, acquired);"),
+            ("one clock sample expires the handle before a presentation can renew it",
+             "renew(&mut live.lease, now, acquire);", "renew(&mut live.lease, now, false);"),
+            ("one clock sample expires the handle before a presentation can renew it",
+             "self.expire(entry, now);\n        match entry", "match entry"),
+            ("only a released user restarts the lease clock",
+             "released(live.lease.users)", "released(1)"),
+            ("expiry keeps the duration and reservation of the handle it closes",
+             "expires(live.lease.users,", "expires(0,"),
+            ("expiry keeps the duration and reservation of the handle it closes",
+             "after: live.lease.limit,", "after: live.lease.idle,"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_temporal_scan_consumes_the_captured_admission(self):
         for law, original, replacement in (
             ("the selector preserves inclusive and exclusive ends",

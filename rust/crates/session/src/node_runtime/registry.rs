@@ -4,12 +4,12 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_step;
-use lease_step::{expires, idle_limit_reached, presented, released, reservation_bytes};
+use lease_step::{Lease, duration_parts, expires, idle_limit_reached, opened, released, renew, reservation_bytes};
 
 pub trait Leased: Send + Sync {
     fn close(&self);
 }
-struct Live<V> { value: Arc<V>, since: Timestamp, limit: Duration, idle: Duration, users: usize, _reservation: Arc<MemoryReservation> }
+struct Live<V> { value: Arc<V>, lease: Lease<Timestamp, Duration>, _reservation: Arc<MemoryReservation> }
 enum Entry<V> {
     Live(Live<V>),
     Expired { at: Timestamp, after: Duration, _reservation: Arc<MemoryReservation> },
@@ -29,8 +29,11 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         let bytes = reservation_bytes(key_bytes).ok_or_else(|| Anomaly::from_code(crate::errors::LEASE_SIZE, "Lease identity exceeds addressable memory"))?;
         let reservation = self.memory.reserve(bytes)?;
         let mut entries = self.entries();
-        if entries.contains_key(&key) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_HANDLE, "Generated Flight handle already exists")); }
-        entries.insert(key, Entry::Live(Live { value, since: (self.clock)(), limit: first, idle, users: presented(0, acquired), _reservation: reservation }));
+        let std::collections::btree_map::Entry::Vacant(slot) = entries.entry(key) else {
+            return Err(Anomaly::from_code(crate::errors::DUPLICATE_HANDLE, "Generated Flight handle already exists"));
+        };
+        let lease = opened((self.clock)(), first, idle, acquired);
+        slot.insert(Entry::Live(Live { value, lease, _reservation: reservation }));
         self.live.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         Ok(())
     }
@@ -40,15 +43,19 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         let Some(entry) = entries.get_mut(key) else { return Lookup::Unknown; };
         self.expire(entry, now);
         match entry {
-            Entry::Live(live) => { live.since = now; live.limit = live.idle; live.users = presented(live.users, acquire); Lookup::Found(Arc::clone(&live.value)) }
+            Entry::Live(live) => {
+                renew(&mut live.lease, now, acquire);
+                Lookup::Found(Arc::clone(&live.value))
+            }
             Entry::Expired { after, .. } => Lookup::Expired(*after),
         }
     }
     pub fn release(&self, key: &K) {
         if let Some(Entry::Live(live)) = self.entries().get_mut(key) {
             // A release without its acquisition renews nothing and ends no other user's hold.
-            let Some(users) = released(live.users) else { return; };
-            live.users = users; live.since = (self.clock)();
+            let Some(users) = released(live.lease.users) else { return; };
+            live.lease.users = users;
+            live.lease.since = (self.clock)();
         }
     }
     pub fn take(&self, key: &K) -> Lookup<V> {
@@ -106,23 +113,23 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
 /// Expires a live entry that nobody uses at its idle limit.
 fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp) -> bool {
     if let Entry::Live(live) = entry
-        && expires(live.users, live.since.0, now.0, live.limit.as_nanos())
+        && expires(live.lease.users, live.lease.since.0, now.0, live.lease.limit.as_nanos())
     {
         live.value.close();
-        *entry = Entry::Expired { at: now, after: live.limit, _reservation: Arc::clone(&live._reservation) };
+        *entry = Entry::Expired { at: now, after: live.lease.limit, _reservation: Arc::clone(&live._reservation) };
         return true;
     }
     false
 }
 
 pub fn lease_duration(value: Duration) -> String {
-    let seconds = value.as_secs(); let hours = seconds / 3600; let minutes = seconds % 3600 / 60; let seconds = seconds % 60;
+    let (hours, minutes, tail) = duration_parts(value.as_secs(), value.subsec_nanos());
     let mut output = "PT".to_owned();
     if hours != 0 { output.push_str(&format!("{hours}H")); }
     if minutes != 0 { output.push_str(&format!("{minutes}M")); }
-    if seconds != 0 || value.subsec_nanos() != 0 || output == "PT" {
+    if let Some((seconds, nanos)) = tail {
         output.push_str(&seconds.to_string());
-        if value.subsec_nanos() != 0 { output.push('.'); output.push_str(format!("{:09}", value.subsec_nanos()).trim_end_matches('0')); }
+        if nanos != 0 { output.push('.'); output.push_str(format!("{nanos:09}").trim_end_matches('0')); }
         output.push('S');
     }
     output
@@ -240,7 +247,51 @@ mod tests {
         }
     }
     #[test]
+    fn a_duplicate_handle_replaces_neither_a_live_entry_nor_its_notice() {
+        let clock = Arc::new(TestClock(AtomicI64::new(0)));
+        let memory = MemoryBudget::new(4096);
+        let registry = Registry::new(clock.source(), memory.clone());
+        let limit = Duration::from_micros(1);
+        let insert = || registry.insert(7, Arc::new(Resource(AtomicUsize::new(0))), limit, limit, false, 8);
+        insert().unwrap();
+        assert_eq!(insert().unwrap_err().code, crate::errors::DUPLICATE_HANDLE);
+        assert_eq!((registry.len(), memory.used_bytes()), (1, 264));
+        clock.0.store(1, Ordering::Relaxed);
+        registry.sweep();
+        assert_eq!(insert().unwrap_err().code, crate::errors::DUPLICATE_HANDLE);
+        assert_eq!((registry.len(), memory.used_bytes()), (0, 264));
+        assert!(matches!(registry.lookup(&7, true), Lookup::Expired(after) if after == limit));
+        clock.0.store(2, Ordering::Relaxed);
+        registry.sweep();
+        insert().unwrap();
+        assert_eq!((registry.len(), memory.used_bytes()), (1, 264));
+    }
+
+    #[test]
+    fn a_lookup_without_a_hold_renews_and_an_unmatched_release_does_not() {
+        let clock = Arc::new(TestClock(AtomicI64::new(0)));
+        let registry = Registry::new(clock.source(), MemoryBudget::new(4096));
+        let resource = Arc::new(Resource(AtomicUsize::new(0)));
+        let idle = Duration::from_micros(20);
+        registry.insert(7, resource.clone(), idle, Duration::from_micros(5), false, 8).unwrap();
+        clock.0.store(4, Ordering::Relaxed);
+        assert!(matches!(registry.lookup(&7, false), Lookup::Found(_)));
+        clock.0.store(23, Ordering::Relaxed);
+        registry.sweep();
+        assert_eq!(registry.len(), 1);
+        registry.release(&7);
+        clock.0.store(24, Ordering::Relaxed);
+        assert!(matches!(registry.take(&7), Lookup::Expired(after) if after == idle));
+        registry.retire(&7);
+        assert_eq!(resource.0.load(Ordering::Relaxed), 1);
+        assert!(matches!(registry.lookup(&7, true), Lookup::Expired(after) if after == idle));
+    }
+
+    #[test]
     fn idle_duration_uses_java_iso_format() {
+        assert_eq!(lease_duration(Duration::ZERO), "PT0S");
+        assert_eq!(lease_duration(Duration::from_secs(3600)), "PT1H");
+        assert_eq!(lease_duration(Duration::new(3600, 1)), "PT1H0.000000001S");
         assert_eq!(lease_duration(Duration::from_secs(1800)), "PT30M"); assert_eq!(lease_duration(Duration::from_millis(1250)), "PT1.25S"); assert_eq!(lease_duration(Duration::from_secs(3661)), "PT1H1M1S");
     }
 }

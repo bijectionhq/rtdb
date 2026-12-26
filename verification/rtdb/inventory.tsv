@@ -5949,8 +5949,8 @@ rust/crates/session/src/key_births/settle_step.rs	transaction_basis	verus	keep	r
 rust/crates/session/src/node_runtime.rs	attachment_access	verus	keep	r-w1-core	Whom an attachment admits, the audience of its birth, and whether its node may write.	inferred	active
 rust/crates/session/src/node_runtime.rs	w18_c10_steps	verus	keep	r-w1-core	W18-C10: Pure decisions for join-order plans, directory answers, node openings, text phrases, derived codecs and read allocations. (w18_c10_steps)	inferred	active
 rust/crates/session/src/node_runtime/node_step.rs	w18_c10_steps	verus	keep	r-w1-core	W18-C10: Pure decisions for join-order plans, directory answers, node openings, text phrases, derived codecs and read allocations. (w18_c10_steps)	design	active
-rust/crates/session/src/node_runtime/registry.rs	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
-rust/crates/session/src/node_runtime/registry/lease_step.rs	handle_lease	verus	keep	r-w4-query	A lease charges the entry and identity without wrapping and expires only after its full idle limit with no active user (handle_lease)	design	active
+rust/crates/session/src/node_runtime/registry.rs	handle_lease	verus	keep	r-w4-query	A vacant slot receives a lease. An unexpired lookup renews it at the clock sample used to test expiry.	design	active
+rust/crates/session/src/node_runtime/registry/lease_step.rs	handle_lease	verus	keep	r-w4-query	A lease charges its identity without wrapping and expires only without a user. Presentation switches from the first to the idle limit and expiry notices preserve fractional seconds.	design	active
 rust/crates/session/src/portable.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/session/src/portable.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	inferred	active
 rust/crates/session/src/portable/floor_step.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
@@ -11648,6 +11648,7 @@ verification/rtdb/shells/seated-trim.json	-	shell	retire	s3e	GONE-WITH-MECHANISM
 verification/rtdb/shells/section-coverage.json	-	shell	keep	r-shard-xact	SQL ordered reads use the claimed range and captured temporal bounds [rtdb-tx, rtdb-fold-persisted, rtdb-typed, rtdb-ordered-index, rtdb-index]	design	active
 verification/rtdb/shells/segment-unit-filter.json	-	shell	keep	r-w2-fold	every flushed data page supplies its attached units [rtdb-erasure, rtdb-maintenance, rtdb-fold-persisted, rtdb-writer, rtdb-fold-core]	design	active
 verification/rtdb/shells/series-slots.json	-	shell	keep	math-core-rtdb-coverage	A series read hides a row by the base and the seen deltas that name it (masked_at), and shows the standing slot of its cut (standing), so Slot.openAt of RTDB.Erase.SeriesInstant decides what production returns.	design	active
+verification/rtdb/shells/session-state.json	-	shell	keep	r-w4-query	Session handle acquisition, renewal and expiry project the current lease and preserve the reservation in the expired notice [rtdb-session]	design	active
 verification/rtdb/shells/shard-areas.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-arm-observations.json	-	shell	keep	r-shard-xact	owner witness collection uses only the requested guard round (SHARD-v2 R38, R43) [rtdb-tx]	design	active
 verification/rtdb/shells/shard-calibration.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

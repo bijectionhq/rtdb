@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/session/src/node_runtime/registry.rs"
+      ],
+      "require": {
+        "a duplicate cannot replace a live handle or an expiry notice": "(?s)Entry::Vacant\\(slot\\) = entries\\.entry\\(key\\) else \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::DUPLICATE_HANDLE,[^;]+;\\s*\\};\\s*let lease = opened\\(\\(self\\.clock\\)\\(\\), first, idle, acquired\\);\\s*slot\\.insert\\(Entry::Live\\(Live \\{ value, lease, _reservation: reservation \\}\\)\\);",
+        "one clock sample expires the handle before a presentation can renew it": "pub fn lookup\\([^{]+\\{\\s*let now = \\(self\\.clock\\)\\(\\);\\s*let mut entries = self\\.entries\\(\\);\\s*let Some\\(entry\\) = entries\\.get_mut\\(key\\) else \\{ return Lookup::Unknown; \\};\\s*self\\.expire\\(entry, now\\);\\s*match entry \\{\\s*Entry::Live\\(live\\) => \\{\\s*renew\\(&mut live\\.lease, now, acquire\\);\\s*Lookup::Found\\(Arc::clone\\(&live\\.value\\)\\)\\s*\\}\\s*Entry::Expired \\{ after, \\.\\. \\} => Lookup::Expired\\(\\*after\\)",
+        "only a released user restarts the lease clock": "let Some\\(users\\) = released\\(live\\.lease\\.users\\) else \\{ return; \\};\\s*live\\.lease\\.users = users;\\s*live\\.lease\\.since = \\(self\\.clock\\)\\(\\);",
+        "expiry keeps the duration and reservation of the handle it closes": "expires\\(live\\.lease\\.users, live\\.lease\\.since\\.0, now\\.0, live\\.lease\\.limit\\.as_nanos\\(\\)\\)\\s*\\{\\s*live\\.value\\.close\\(\\);\\s*\\*entry = Entry::Expired \\{ at: now, after: live\\.lease\\.limit, _reservation: Arc::clone\\(&live\\._reservation\\) \\};"
+      }
+    }
+  ]
+}

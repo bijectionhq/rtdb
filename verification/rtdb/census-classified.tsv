@@ -9006,6 +9006,7 @@ rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the 
 rust/crates/domain/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
 rust/crates/domain/src/claim.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
 rust/crates/session/src/connection/open_write.rs	new	shell	initializes a newly staged write with no client observation
+rust/crates/session/src/node_runtime/registry.rs	new	shell	initializes the empty map and live count with the supplied budget and clock
 rust/crates/value/src/claim.rs	encoded_len	shell	claim-reads checks that JSON writes into scratch storage complete before measuring the bytes
 rust/crates/value/src/claim.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
 rust/crates/domain/src/names.rs	admitted	shell	operator-names checks all four grammar calls, their typed refusals and the unmodified accepted names
@@ -26179,7 +26180,7 @@ rust/crates/session/src/node_runtime.rs	attach_hosted	shell	ensure_open decides;
 rust/crates/session/src/node_runtime.rs	attached	shell	asks the catalog for the name
 rust/crates/session/src/node_runtime.rs	build_query_admission	shell	builds the catalog of one database and passes it to QueryAdmission::new
 rust/crates/session/src/node_runtime.rs	cancelled	shell	builds one refusal
-rust/crates/session/src/node_runtime.rs	close_without_run	shell	shuts the node down and closes the catalog; open callees: close (session/src/node_runtime/registry.rs)
+rust/crates/session/src/node_runtime.rs	close_without_run	shell	shuts the node down and closes the catalog
 rust/crates/session/src/node_runtime.rs	closed	shell	builds one refusal
 rust/crates/session/src/node_runtime.rs	database_id	shell	takes the id of the database that the catalog gives
 rust/crates/session/src/node_runtime.rs	default_statement_timeout	shell	limits decides on the configured timeout
@@ -26214,10 +26215,17 @@ rust/crates/session/src/node_runtime/database.rs	cancel	shell	passes the call on
 rust/crates/session/src/node_runtime/database.rs	closed	shell	constructs DATABASE_CLOSED with fixed wording
 rust/crates/session/src/node_runtime/database.rs	submitted_bytes	shell	one atomic load
 rust/crates/session/src/node_runtime/metrics.rs	overflow	shell	constructs METRIC_ALLOCATION with fixed wording
+rust/crates/session/src/node_runtime/registry.rs	close	shell	drains the registry and clears its count under the same lock, then closes the detached live resources
 rust/crates/session/src/node_runtime/registry.rs	expire	shell	expires decides the live transition, which closes the resource, retains its reservation and decrements the count once
+rust/crates/session/src/node_runtime/registry.rs	insert	shell	charges reservation_bytes and installs the lease from opened in a vacant map slot under the registry lock
+rust/crates/session/src/node_runtime/registry.rs	lease_duration	shell	renders duration_parts with ISO suffixes and a trimmed decimal fraction
 rust/crates/session/src/node_runtime/registry.rs	len	shell	one atomic load
+rust/crates/session/src/node_runtime/registry.rs	live	shell	clones the resources carried by live entries without presenting them
+rust/crates/session/src/node_runtime/registry.rs	lookup	shell	expires the located entry at one clock sample and applies renew to the live variant at that same sample
 rust/crates/session/src/node_runtime/registry.rs	release	shell	released computes the remaining users and permits the clock update only for a matched acquisition
+rust/crates/session/src/node_runtime/registry.rs	retire	shell	removes and closes only a live resource under the lock, retaining existing expiry notices
 rust/crates/session/src/node_runtime/registry.rs	sweep	shell	applies expire under the mutex and uses idle_limit_reached to drop elapsed notices
+rust/crates/session/src/node_runtime/registry.rs	take	shell	applies expire before transferring a live resource to the claimant and leaves an expiry notice in the map
 rust/crates/session/src/portable.rs	basis_for	shell	looks the database up in the floor
 rust/crates/session/src/portable.rs	digest	shell	encodes the floor and takes its digest
 rust/crates/session/src/portable.rs	forget	shell	removes the database from the versions map
@@ -26261,7 +26269,7 @@ rust/crates/session/src/serving/viewed_query_delivery.rs	check	shell	passes the 
 rust/crates/session/src/serving/viewed_query_delivery.rs	still_reads	shell	passes the call on with its own arguments; open callees: still_reads (session/src/restart.rs)
 rust/crates/session/src/session.rs	answer_release	shell	passes the call on with its own arguments; open callees: answer_release (session/src/connection/attached_connection.rs)
 rust/crates/session/src/session.rs	authorize_write	shell	the service decides; open callees: authorize_write (session/src/admission.rs)
-rust/crates/session/src/session.rs	close	shell	passes the call on with its own arguments; open callees: close (session/src/node_runtime/registry.rs)
+rust/crates/session/src/session.rs	close	shell	passes the call on with its own arguments
 rust/crates/session/src/session.rs	database_id	shell	passes the call on with its own arguments
 rust/crates/session/src/session.rs	grant_retained_delivery	shell	admit_retained_statement decides; then the read gives its grant
 rust/crates/session/src/session.rs	query_context	shell	takes the basis of the session and passes it to the service; open callees: read_basis (session/src/session/state.rs), application_name (session/src/session/state.rs)

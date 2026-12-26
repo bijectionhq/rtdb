@@ -7,6 +7,39 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The clock sample, deadline and use count change together on presentation.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Lease<Instant, Limit> {
+    pub(super) since: Instant,
+    pub(super) limit: Limit,
+    pub(super) idle: Limit,
+    pub(super) users: usize,
+}
+
+/// Opening with a user still starts the first limit. Only presentation replaces it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.since == now, out.limit == first, out.idle == idle,
+    out.users == if acquired { 1usize } else { 0usize },
+))]
+pub(super) fn opened<I, D>(now: I, first: D, idle: D, acquired: bool) -> Lease<I, D> {
+    Lease { since: now, limit: first, idle, users: presented(0, acquired) }
+}
+
+/// A lookup renews the lease even when the caller takes no hold on the handle.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    final(lease).since == now,
+    final(lease).limit == old(lease).idle, final(lease).idle == old(lease).idle,
+    !acquire ==> final(lease).users == old(lease).users,
+    acquire && old(lease).users < usize::MAX ==> final(lease).users == old(lease).users + 1,
+    acquire && old(lease).users == usize::MAX ==> final(lease).users == usize::MAX,
+    acquire ==> final(lease).users > 0,
+))]
+pub(super) fn renew<I, D: Copy>(lease: &mut Lease<I, D>, now: I, acquire: bool) {
+    lease.since = now;
+    lease.limit = lease.idle;
+    lease.users = presented(lease.users, acquire);
+}
+
 /// The reservation covers both the identity and the registry entry, including its expiry notice.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(bytes) ==> bytes == key_bytes + 256,
@@ -55,3 +88,15 @@ pub(super) fn presented(users: usize, acquires: bool) -> usize { if acquires { u
     0 < users ==> out == Some((users - 1) as usize),
 ))]
 pub(super) fn released(users: usize) -> Option<usize> { users.checked_sub(1) }
+
+/// Whole hours and minutes need no seconds field unless the entire duration is zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == total / 3_600, out.1 == (total % 3_600) / 60,
+    out.2 is None <==> total > 0 && total % 60 == 0 && nanos == 0,
+    out.2 matches Some(parts) ==> parts.0 == total % 60 && parts.1 == nanos,
+))]
+pub(super) fn duration_parts(total: u64, nanos: u32) -> (u64, u64, Option<(u64, u32)>) {
+    let seconds = total % 60;
+    let tail = if seconds != 0 || nanos != 0 || total == 0 { Some((seconds, nanos)) } else { None };
+    (total / 3_600, total % 3_600 / 60, tail)
+}
