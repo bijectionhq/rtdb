@@ -64,3 +64,12 @@ pub(super) fn redeem(position: u64, floor: u64, before: u64, after: u64, usable:
 pub(super) fn may_hold(size: usize, limit: usize, usable: bool) -> bool {
     size <= limit && usable
 }
+
+/// Both redemption and purge read exactly the listed size or refuse to open it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> size as int <= limit as int,
+    out matches Some(n) ==> n as int == size as int,
+))]
+pub(super) fn read_size(size: u64, limit: usize) -> Option<usize> {
+    if size > limit as u64 { None } else { Some(size as usize) }
+}

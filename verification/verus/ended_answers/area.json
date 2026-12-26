@@ -16,7 +16,9 @@
     "proof::laws::nothing_ended_is_left_behind": "verification/verus/ended_answers/laws.rs",
     "proof::laws::a_purge_reads_what_stands": "verification/verus/ended_answers/laws.rs",
     "proof::ended::redeem": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-    "proof::ended::may_hold": "rust/crates/reclaim-ledger/src/held_answers/ended.rs"
+    "proof::ended::may_hold": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "proof::ended::read_size": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "proof::laws::retired_answers_cannot_return": "verification/verus/ended_answers/laws.rs"
   },
   "controls": {
     "the_answer_at_the_floor_is_deleted": {
@@ -185,6 +187,40 @@
         {
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
           "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oversized_read": {
+      "defect": "An oversized body is read after clamping its listed size.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "if size > limit as u64 { None } else { Some(size as usize) }",
+          "replace": "if size > limit as u64 { Some(limit) } else { Some(size as usize) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "read_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_readback_floor": {
+      "defect": "A redemption uses the initial zero floor after retirement.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "find": "redeem(cut, floor, before, after, usable)",
+          "replace": "redeem(cut, 0, before, after, usable)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "function": "retired_answers_cannot_return",
           "category": "postcondition not satisfied"
         }
       ]

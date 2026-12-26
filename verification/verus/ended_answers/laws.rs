@@ -1,6 +1,6 @@
 //! No answer that a reader may still redeem is deleted by the floor.
 
-use super::ended::{Fate, fate};
+use super::ended::{Fate, Redemption, fate, redeem};
 use vstd::prelude::*;
 
 verus! {
@@ -25,6 +25,16 @@ fn a_purge_reads_what_stands(cut: Option<u64>, floor: u64) -> (seen: bool)
     ensures seen,
 {
     matches!(fate(cut, floor, true), Fate::Retire | Fate::Ask(_))
+}
+
+/// A floor pass and a redemption at a later, nondecreasing floor cannot both succeed for the same cut.
+fn retired_answers_cannot_return(cut: u64, collected: u64, floor: u64, before: u64, after: u64, usable: bool)
+    -> (returned: bool)
+    requires collected <= floor,
+    ensures !returned,
+{
+    matches!(fate(Some(cut), collected, false), Fate::Retire)
+        && matches!(redeem(cut, floor, before, after, usable), Redemption::Return)
 }
 
 }

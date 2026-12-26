@@ -114,7 +114,7 @@ impl HeldAnswers {
         if handle.position < before.floor { return Err(ended(before.floor)); }
         let key = self.key(handle)?;
         let size = match self.custody.head_fresh(&key).await {
-            Ok(head) => usize::try_from(head.size).ok().filter(|size| *size <= MAX_STORED_ANSWER_BYTES)
+            Ok(head) => ended::read_size(head.size, MAX_STORED_ANSWER_BYTES)
                 .ok_or_else(AnswerReadToken::invalid)?,
             Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),
             Err(error) => return Err(error.into()),
@@ -158,7 +158,7 @@ impl HeldAnswers {
     }
 
     async fn remove(&self, key: &ObjectKey, position: u64, size: u64, matches: &impl Fn(AnswerHandle, &[u8]) -> Result<bool>) -> Result<bool> {
-        let Some(size) = usize::try_from(size).ok().filter(|size| *size <= MAX_STORED_ANSWER_BYTES) else { return Ok(true) };
+        let Some(size) = ended::read_size(size, MAX_STORED_ANSWER_BYTES) else { return Ok(true) };
         let stored = match self.custody.read_exact(key, size).await {
             Ok(stored) => stored,
             Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => return Ok(true),
@@ -221,6 +221,14 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use rtdb_unit_store::unit_store::UnitStore;
+
+    #[test]
+    fn read_size_preserves_the_sealed_limit_and_refuses_larger_lengths() {
+        let limit = MAX_STORED_ANSWER_BYTES;
+        assert_eq!(ended::read_size(limit as u64, limit), Some(limit));
+        assert_eq!(ended::read_size(limit as u64 + 1, limit), None);
+        assert_eq!(ended::read_size(u64::MAX, limit), None);
+    }
 
     fn home_of(custody: EphemeralCustody, database: Uuid) -> HeldAnswers {
         HeldAnswers::new(custody, database, rtdb_keys::memory::object_name_key())

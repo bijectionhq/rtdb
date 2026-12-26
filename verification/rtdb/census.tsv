@@ -3326,8 +3326,8 @@ rust/crates/reclaim-ledger/src/collection/staged_payload.rs	rust/crates/reclaim-
 rust/crates/reclaim-ledger/src/collection/trim.rs	rust/crates/reclaim-ledger	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
 rust/crates/reclaim-ledger/src/collection/validation.rs	rust/crates/reclaim-ledger	kernel	4	4	0	0	0	0	0	0	0	0	4	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/winners.rs	rust/crates/reclaim-ledger	kernel	4	3	1	0	0	0	0	0	0	0	4	0	segment_collection
-rust/crates/reclaim-ledger/src/held_answers.rs	rust/crates/reclaim-ledger	kernel+test	37	0	0	1	0	9	0	6	20	1	0	0	-
-rust/crates/reclaim-ledger/src/held_answers/ended.rs	rust/crates/reclaim-ledger	kernel	5	3	0	0	0	0	0	0	0	2	3	0	ended_answers
+rust/crates/reclaim-ledger/src/held_answers.rs	rust/crates/reclaim-ledger	kernel+test	38	0	0	1	0	9	0	6	21	1	0	0	-
+rust/crates/reclaim-ledger/src/held_answers/ended.rs	rust/crates/reclaim-ledger	kernel	6	4	0	0	0	0	0	0	0	2	4	0	ended_answers
 rust/crates/reclaim-ledger/src/receipt_seals.rs	rust/crates/reclaim-ledger	kernel	13	0	0	0	0	9	0	4	0	0	0	0	-
 rust/crates/reclaim-ledger/src/recovery.rs	rust/crates/reclaim-ledger	kernel	4	0	0	0	0	0	0	4	0	0	0	0	-
 rust/crates/reclaim-ledger/src/root_history.rs	rust/crates/reclaim-ledger	kernel+test	20	0	0	4	0	1	0	4	11	0	0	0	-
