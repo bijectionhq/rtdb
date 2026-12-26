@@ -32,6 +32,23 @@ class ProtocolsShellTests(ShellCase):
             "history-evidence-requests", "A census counter cannot reuse a group name",
             "groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok()", ("false",))
 
+    def test_audit_row_and_struct_fields_have_distinct_scopes(self):
+        values = "Typed audit values use their canonical writers and retain every list slot"
+        typed = "A typed struct counts only the exact named members it emits"
+        arrow = "An Arrow struct counts the admitted members in canonical name order"
+        rows = "Both audit row encoders check the first byte of each original column name"
+        for law, original, mutant in (
+            (values, "encoder.write_point(lon.0, lat.0)", "encoder.write_point(lat.0, lon.0)"),
+            (values, "encode_typed_value(encoder, v);", "if !v.is_null() { encode_typed_value(encoder, v); }"),
+            (typed, "Scope::Member, name, value, value.is_null()", "Scope::Member, name, value, false"),
+            (typed, "encoder.begin_struct(non_null.len())", "encoder.begin_struct(fields.len())"),
+            (arrow, "Scope::Member, field.name().as_str(), col", "Scope::Column(Some(95)), field.name().as_str(), col"),
+            (arrow, "entries.sort_unstable_by(|left, right| left.0.cmp(right.0));", ""),
+            (rows, "named_field(scope, name, value, value.is_null())", "named_field(audit_step::Scope::Member, name, value, value.is_null())"),
+            (rows, "named_field(scope, name, col, col.is_null(row))", "named_field(scope, name, col, col.is_null(0))"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_purge_seal_binds_both_names_and_the_final_byte(self):
         write = "A purge seal writes its activation cell pool and receipt in that order"
         read = "The purge reader checks arity and the final digest before releasing either name"

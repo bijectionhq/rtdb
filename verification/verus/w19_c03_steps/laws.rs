@@ -5,6 +5,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A present underscore member survives nesting while the same name at row level is suppressed.
+fn row_and_member_agree_outside_the_system_namespace(
+    first: Option<u8>, name: &str, value: i64, null: bool,
+) {
+    let column = audit_step::named_field(audit_step::Scope::Column(first), name, value, null);
+    let member = audit_step::named_field(audit_step::Scope::Member, name, value, null);
+    assert((column != member) <==> (first == Some(95u8) && !null));
+    assert(column is Some ==> member == Some((name, value)));
+    assert(null ==> column is None && member is None);
+}
+
 /// A mismatch at any digest position withholds the descriptor and reports its exact key.
 fn a_changed_digest_rejects_the_descriptor(expected: [u8; 32], observed: [u8; 32], at: usize, key: u64, bytes: Vec<u8>)
     requires at < 32, expected@[at as int] != observed@[at as int],

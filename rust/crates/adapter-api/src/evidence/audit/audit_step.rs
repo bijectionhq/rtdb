@@ -40,6 +40,29 @@ pub(super) fn is_written(reserved: bool, null: bool) -> bool {
     !reserved && !null
 }
 
+/// System names are reserved only at the row boundary.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Scope {
+    Column(Option<u8>),
+    Member,
+}
+
+/// The typed and Arrow encoders count and emit the same admitted name and value together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if null || scope == Scope::Column(Some(95u8)) {
+        None
+    } else {
+        Some((name, value))
+    },
+))]
+pub(super) fn named_field<T>(scope: Scope, name: &str, value: T, null: bool) -> Option<(&str, T)> {
+    let reserved = match scope {
+        Scope::Column(first) => is_reserved(first),
+        Scope::Member => false,
+    };
+    if is_written(reserved, null) { Some((name, value)) } else { None }
+}
+
 /// When a row begins to hold. One that states no time holds from the first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

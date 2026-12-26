@@ -38,7 +38,7 @@ rust/crates/adapter-api/src/evidence/answer.rs	verify_register	shell	the stateme
 rust/crates/adapter-api/src/evidence/answer.rs	verify_unproven	shell	the statement's verify decides
 rust/crates/adapter-api/src/evidence/audit.rs	answer_rows	shell	picks the row stream by the kind of answer, and refuses a kind without one
 rust/crates/adapter-api/src/evidence/audit.rs	canonical_arrow_row_bytes	shell	writes the header and the columns of a row; audit_step::begins_at and stated_time give its times
-rust/crates/adapter-api/src/evidence/audit.rs	canonical_row_bytes	shell	writes the columns of a row that audit_step::is_written admits
+rust/crates/adapter-api/src/evidence/audit.rs	canonical_row_bytes	shell	writes the columns that named_field retains for the row and its actual null markers
 rust/crates/adapter-api/src/evidence/audit.rs	cells	shell	reads an array as the type of its column
 rust/crates/adapter-api/src/evidence/audit.rs	column	shell	finds a column by its name
 rust/crates/adapter-api/src/evidence/audit.rs	decode_catalog_path	shell	copies the fields of a wire path
@@ -51,14 +51,14 @@ rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_bytes	shell	writes on
 rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_cell	shell	picks the writer of a cell by the type of its column
 rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_items	shell	writes each item of a list in its order
 rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_number	shell	writes one cell by the type of its column; audit_step::written_scale decides on a decimal
-rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_struct	shell	writes the fields of a struct that hold a value, by name
+rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_struct	shell	sorts the named_field members by name and passes their exact count and values to the canonical encoder
+rust/crates/adapter-api/src/evidence/audit.rs	encode_typed_value	shell	dispatches each typed variant to its canonical writer, recursing in list order and counting only the named_field members of a struct
 rust/crates/adapter-api/src/evidence/audit.rs	extract_ipc_rows	shell	gives the canonical bytes of each row of a stream
-rust/crates/adapter-api/src/evidence/audit.rs	is_reserved	shell	hands the first byte of a name to audit_step::is_reserved, which decides
 rust/crates/adapter-api/src/evidence/audit.rs	take16	shell	reads 16 bytes, and refuses another length
 rust/crates/adapter-api/src/evidence/audit.rs	take32	shell	reads 32 bytes, and refuses another length
 rust/crates/adapter-api/src/evidence/audit.rs	time_cell	shell	reads one time and whether it is null
 rust/crates/adapter-api/src/evidence/audit.rs	verify_audited_read_page	shell	verify_read_audit decides; audit_step::wire_number numbers the answers and the rows
-rust/crates/adapter-api/src/evidence/audit.rs	written_columns	shell	gathers the columns that audit_step::is_written admits, by name
+rust/crates/adapter-api/src/evidence/audit.rs	written_columns	shell	passes each column name and the current Arrow null marker to named_field and orders the result by name
 rust/crates/adapter-api/src/evidence/certificate.rs	birth_cut_frame	shell	anchor_matches and birth_end decide the named cut against the opened birth point
 rust/crates/adapter-api/src/evidence/certificate.rs	birth_frame	shell	birth_inputs, anchor_matches and birth_root decide around the sealed frame and import verifier
 rust/crates/adapter-api/src/evidence/certificate.rs	certified_read_page	shell	check_scan_page and verify_wire decide; dispatches by the kind of read

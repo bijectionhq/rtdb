@@ -158,7 +158,9 @@ fn encode_typed_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
             }
         }
         Value::Struct(fields) => {
-            let non_null: Vec<(&String, &Value)> = fields.iter().filter(|(_, v)| !v.is_null()).collect();
+            let non_null: Vec<_> = fields.iter().filter_map(|(name, value)| {
+                audit_step::named_field(audit_step::Scope::Member, name, value, value.is_null())
+            }).collect();
             encoder.begin_struct(non_null.len());
             for (name, val) in non_null {
                 encoder.write_column_name(name);
@@ -168,21 +170,19 @@ fn encode_typed_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
     }
 }
 
-/// Whether `name` is a column of the system.
-fn is_reserved(name: &str) -> bool {
-    audit_step::is_reserved(name.as_bytes().first().copied())
-}
-
 /// The canonical bytes of a typed [`Row`] and its `_origin` version, as [`canonical_arrow_row_bytes`] gives them for the row
 /// of an answer.
 pub fn canonical_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
     let mut encoder = CanonicalRowEncoder::new();
     let units: Vec<&[u8]> = row.units.iter().map(Vec::as_slice).collect();
     encoder.write_header(&row.id, &row.place, &units, row.valid.from, row.valid.to, row.expires, origin);
-    let non_null: Vec<(&String, &Value)> = row
+    let non_null: Vec<_> = row
         .columns
         .iter()
-        .filter(|(name, value)| audit_step::is_written(is_reserved(name), value.is_null()))
+        .filter_map(|(name, value)| {
+            let scope = audit_step::Scope::Column(name.as_bytes().first().copied());
+            audit_step::named_field(scope, name, value, value.is_null())
+        })
         .collect();
     encoder.write_column_count(non_null.len());
     for (name, value) in non_null {
@@ -263,7 +263,7 @@ fn encode_arrow_struct(encoder: &mut CanonicalRowEncoder, array: &StructArray, f
         .enumerate()
         .filter_map(|(idx, field)| {
             let col = array.column(idx).as_ref();
-            (!col.is_null(row)).then_some((field.name().as_str(), col))
+            audit_step::named_field(audit_step::Scope::Member, field.name().as_str(), col, col.is_null(row))
         })
         .collect();
     entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
@@ -284,7 +284,8 @@ fn written_columns(batch: &RecordBatch, row: usize) -> Vec<(&str, &dyn Array)> {
         .enumerate()
         .filter_map(|(idx, field)| {
             let (name, col) = (field.name().as_str(), batch.column(idx).as_ref());
-            audit_step::is_written(is_reserved(name), col.is_null(row)).then_some((name, col))
+            let scope = audit_step::Scope::Column(name.as_bytes().first().copied());
+            audit_step::named_field(scope, name, col, col.is_null(row))
         })
         .collect();
     declared.sort_unstable_by(|left, right| left.0.cmp(right.0));
@@ -427,6 +428,42 @@ mod tests {
                 ("loc".to_owned(), Value::Point { lon: F64(2.35), lat: F64(48.85) }),
             ]),
         }
+    }
+
+    #[test]
+    fn both_audit_encoders_keep_nested_underscores_and_drop_null_members_in_name_order() {
+        use std::sync::Arc;
+        use arrow_array::ArrayRef;
+        use arrow_schema::Field;
+
+        let column = |name: &str, value: Option<i64>| {
+            let field = Arc::new(Field::new(name, DataType::Int64, true));
+            let array: ArrayRef = Arc::new(Int64Array::from(vec![value]));
+            (field, array)
+        };
+        let arrow = StructArray::from(vec![column("z", Some(2)), column("missing", None), column("_x", Some(1))]);
+        let typed = Value::Struct(BTreeMap::from([
+            ("missing".into(), Value::Null), ("_x".into(), Value::Int64(1)), ("z".into(), Value::Int64(2)),
+        ]));
+        let mut expected = CanonicalRowEncoder::new();
+        expected.begin_struct(2);
+        expected.write_column_name("_x");
+        expected.write_i64(1);
+        expected.write_column_name("z");
+        expected.write_i64(2);
+        let expected = expected.finish();
+        let mut from_arrow = CanonicalRowEncoder::new();
+        encode_arrow_cell(&mut from_arrow, &arrow, 0).unwrap();
+        let mut from_typed = CanonicalRowEncoder::new();
+        encode_typed_value(&mut from_typed, &typed);
+        assert_eq!(from_arrow.finish(), expected);
+        assert_eq!(from_typed.finish(), expected);
+
+        let mut row = test_row();
+        let without_system = canonical_row_bytes(&row, 7);
+        row.columns.insert("_x".into(), Value::Int64(1));
+        row.columns.insert("missing".into(), Value::Null);
+        assert_eq!(canonical_row_bytes(&row, 7), without_system);
     }
 
     #[test]

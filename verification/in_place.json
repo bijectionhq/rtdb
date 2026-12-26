@@ -13,6 +13,7 @@
         "rtdb_adapter_api::evidence::audit::audit_step::is_reserved": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
         "rtdb_adapter_api::evidence::audit::audit_step::is_tree": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
         "rtdb_adapter_api::evidence::audit::audit_step::is_written": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+        "rtdb_adapter_api::evidence::audit::audit_step::named_field": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
         "rtdb_adapter_api::evidence::audit::audit_step::stated_time": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
         "rtdb_adapter_api::evidence::audit::audit_step::wire_number": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
         "rtdb_adapter_api::evidence::audit::audit_step::written_scale": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
@@ -2266,6 +2267,18 @@
           "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
           "find": "    !reserved && !null\n",
           "replace": "    !reserved\n"
+        },
+        "w19_c03_audit_keep_null": {
+          "function": "rtdb_adapter_api::evidence::audit::audit_step::named_field",
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "if is_written(reserved, null) { Some((name, value)) }",
+          "replace": "if is_written(reserved, false) { Some((name, value)) }"
+        },
+        "w19_c03_audit_nested_name": {
+          "function": "rtdb_adapter_api::evidence::audit::audit_step::named_field",
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "        Scope::Member => false,",
+          "replace": "        Scope::Member => true,"
         },
         "w19_c03_audit_stated_time": {
           "function": "rtdb_adapter_api::evidence::audit::audit_step::stated_time",

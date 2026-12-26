@@ -23,6 +23,7 @@
     "proof::audit_step::is_tree": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
     "proof::audit_step::is_reserved": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
     "proof::audit_step::is_written": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+    "proof::audit_step::named_field": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
     "proof::audit_step::begins_at": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
     "proof::audit_step::stated_time": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
     "proof::audit_step::wire_number": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
@@ -64,6 +65,7 @@
     "proof::laws::a_reservation_ignores_the_order_of_rows": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::a_reservation_never_shrinks": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::a_parquet_replacement_is_whole": "verification/verus/w19_c03_steps/laws.rs",
+    "proof::laws::row_and_member_agree_outside_the_system_namespace": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::an_empty_tree_has_one_root": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::a_smaller_tree_stands": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::a_covered_floor_stays_covered": "verification/verus/w19_c03_steps/laws.rs"
@@ -197,6 +199,32 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w19_c03_audit_nested_name": {
+      "defect": "Suppress a nested member as though it were a system column.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+        "find": "        Scope::Member => false,",
+        "replace": "        Scope::Member => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+        "function": "named_field",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c03_audit_keep_null": {
+      "defect": "Include a null member in the count and payload.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+        "find": "if is_written(reserved, null) { Some((name, value)) }",
+        "replace": "if is_written(reserved, false) { Some((name, value)) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+        "function": "named_field",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w19_c03_audit_begins_at": {
       "defect": "Lets a row without a stated time begin at the epoch.",
