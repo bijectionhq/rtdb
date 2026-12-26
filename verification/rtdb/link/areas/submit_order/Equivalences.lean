@@ -36,6 +36,24 @@ theorem scope_readback (held : Option Nat) (tuples : Nat) :
   rw [link_scope_admitted, link_held_through]
   exact Submission.scoped_submission held tuples
 
+theorem link_binds_target (database key blinded fenced : Bool) :
+    binds_target database key blinded fenced ↔ Submission.publicationTarget database key blinded fenced := by
+  cases blinded <;> cases fenced <;> simp [binds_target, Submission.publicationTarget, and_assoc]
+
+theorem link_has_second_arm (condition : Bool) (edits : Nat) :
+    has_second_arm condition edits ↔ Submission.carriesAlternative condition edits := by
+  cases condition <;> simp [has_second_arm, Submission.carriesAlternative]
+
+theorem link_has_no_terminal (primary second : Nat) :
+    has_no_terminal primary second ↔ Submission.noTerminal primary second := by
+  simp [has_no_terminal, Submission.noTerminal]
+
+theorem publication_split (left right : Bool) (a b c d : Nat) :
+    (has_second_arm (left || right) (b + d) ↔ has_second_arm left b ∨ has_second_arm right d) ∧
+    (has_no_terminal (a + c) (b + d) ↔ has_no_terminal a b ∧ has_no_terminal c d) := by
+  simp only [link_has_second_arm, link_has_no_terminal]
+  exact ⟨Submission.split_alternative left right b d, Submission.split_terminal a b c d⟩
+
 theorem link_is_alone (operations guards : Nat) (alternative timed : Bool) :
     is_alone operations guards alternative timed ↔ Submission.isolated operations guards alternative timed := by
   cases alternative <;> cases timed <;> simp [is_alone, Submission.isolated, and_assoc]
@@ -62,6 +80,13 @@ theorem link_binds_later (primary alternative conditional binds : Bool) :
 #print axioms scope_readback
 #print axioms link_binds_later
 #print axioms Submission.a_single_arm_never_defers
+#print axioms link_binds_target
+#print axioms link_has_second_arm
+#print axioms link_has_no_terminal
+#print axioms Submission.unique_publication_target
+#print axioms Submission.split_alternative
+#print axioms Submission.split_terminal
+#print axioms publication_split
 #print axioms link_is_alone
 #print axioms link_is_filled
 #print axioms link_tells_only_its_cut

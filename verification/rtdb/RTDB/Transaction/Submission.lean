@@ -37,6 +37,35 @@ theorem scoped_submission (held : Option Nat) (tuples : Nat) :
        | some position => 0 < position ∧ 0 < tuples) := by
   cases held <;> simp [scopeFrame, scopePosition]
 
+def publicationTarget (sameDatabase sameKey blinded fenced : Bool) : Prop :=
+  sameDatabase = true ∧ sameKey = true ∧ blinded = false ∧ fenced = false
+
+/-- Two accepted targets of one submission agree on both its database and retry identity. -/
+theorem unique_publication_target {D K : Type} [DecidableEq D] [DecidableEq K]
+    (request first second : D × K) (blinded fenced : Bool)
+    (one : publicationTarget (decide (request.1 = first.1)) (decide (request.2 = first.2)) blinded fenced)
+    (two : publicationTarget (decide (request.1 = second.1)) (decide (request.2 = second.2)) blinded fenced) :
+    first = second ∧ blinded = false ∧ fenced = false := by
+  simp [publicationTarget] at one two
+  exact ⟨Prod.ext (one.1.symm.trans two.1) (one.2.1.symm.trans two.2.1), one.2.2⟩
+
+def carriesAlternative (condition : Bool) (edits : Nat) : Prop :=
+  condition = true ∨ 0 < edits
+
+/-- The deciding condition and its edits may travel in different publication parts. -/
+theorem split_alternative (left right : Bool) (before after : Nat) :
+    carriesAlternative (left || right) (before + after) ↔
+      carriesAlternative left before ∨ carriesAlternative right after := by
+  cases left <;> cases right <;> simp [carriesAlternative] <;> omega
+
+def noTerminal (primary second : Nat) : Prop := primary + second = 0
+
+/-- No regrouping across parts may hide an erase from either arm. -/
+theorem split_terminal (a b c d : Nat) :
+    noTerminal (a + c) (b + d) ↔ noTerminal a b ∧ noTerminal c d := by
+  unfold noTerminal
+  omega
+
 def isolated (operations guards : Nat) (alternative timed : Bool) : Prop :=
   operations = 1 ∧ guards = 0 ∧ alternative = false ∧ timed = false
 

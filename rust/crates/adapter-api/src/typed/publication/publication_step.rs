@@ -17,7 +17,10 @@ pub open spec fn first_of(one: Option<bool>, other: Option<bool>) -> Option<bool
 }
 
 /// Whether a target names this submission, and the submission asks for nothing that a publication cannot keep.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_database && same_key && !blinded && !fenced))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_database && same_key && !blinded && !fenced),
+))]
+// lean-link: submit_order = RTDB.Transaction.Submission.publicationTarget
 pub(super) fn binds_target(same_database: bool, same_key: bool, blinded: bool, fenced: bool) -> bool {
     same_database && same_key && !blinded && !fenced
 }
@@ -41,13 +44,19 @@ pub(super) fn owes_description(known: Option<bool>) -> bool {
 }
 
 /// Whether a part states a second arm.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> condition || edits > 0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (condition || edits > 0),
+))]
+// lean-link: submit_order = RTDB.Transaction.Submission.carriesAlternative
 pub(super) fn has_second_arm(condition: bool, edits: usize) -> bool {
     condition || edits > 0
 }
 
 /// Whether neither arm of a submission erases, so that the publication ends without a terminal part.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> primary == 0 && second == 0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (primary == 0 && second == 0),
+))]
+// lean-link: submit_order = RTDB.Transaction.Submission.noTerminal
 pub(super) fn has_no_terminal(primary: usize, second: usize) -> bool {
     primary == 0 && second == 0
 }

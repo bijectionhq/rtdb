@@ -28,6 +28,27 @@
     "theorem": "link_scope_admitted"
   },
   {
+    "name": "publication_ignores_the_retry_key",
+    "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "find": "out == (same_database && same_key && !blinded && !fenced)",
+    "replace": "out == (same_database && !blinded && !fenced)",
+    "theorem": "link_binds_target"
+  },
+  {
+    "name": "publication_loses_a_condition_only_part",
+    "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "find": "out == (condition || edits > 0)",
+    "replace": "out == (edits > 0)",
+    "theorem": "link_has_second_arm"
+  },
+  {
+    "name": "publication_loses_an_alternative_erase",
+    "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "find": "out == (primary == 0 && second == 0)",
+    "replace": "out == (primary == 0)",
+    "theorem": "link_has_no_terminal"
+  },
+  {
     "name": "binding_waits_without_an_alternative",
     "file": "rust/crates/typed/src/judge/arm.rs",
     "find": "out == (primary && alternative && conditional && binds)",
