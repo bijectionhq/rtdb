@@ -106,6 +106,44 @@ pub(crate) fn carry_nanos(second: i64, nano: i64, remainder: i64) -> Option<(i64
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ClockStep {
+    Overflow,
+    WrongDirection,
+    Move((i64, i64)),
+}
+
+/// Apply elapsed nanoseconds after the calendar move and check progress against the original instant.
+/// The intermediate whole second must fit before the fractional carry is applied.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= at.1 < 1_000_000_000,
+    ensures ({
+        let base = calendar as int + (elapsed as int) / 1_000_000_000;
+        let target = calendar * 1_000_000_000 + at.1 + elapsed;
+        let original = at.0 * 1_000_000_000 + at.1;
+        &&& (out is Overflow) <==> (base < i64::MIN || base > i64::MAX
+            || target >= (i64::MAX as int + 1) * 1_000_000_000)
+        &&& (out is WrongDirection) <==> (!(out is Overflow)
+            && if way is Ascending { target <= original } else { target >= original })
+        &&& out matches ClockStep::Move(next) ==> (0 <= next.1 < 1_000_000_000
+            && next.0 * 1_000_000_000 + next.1 == target)
+    }),
+))]
+pub(crate) fn clock_step(way: Direction, at: (i64, i64), calendar: i64, elapsed: i64) -> ClockStep {
+    let Some(whole) = elapsed.checked_div_euclid(1_000_000_000) else { return ClockStep::Overflow };
+    let Some(rest) = elapsed.checked_rem_euclid(1_000_000_000) else { return ClockStep::Overflow };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_fundamental_div_mod(elapsed as int, 1_000_000_000);
+        vstd::arithmetic::div_mod::lemma_mod_bound(elapsed as int, 1_000_000_000);
+    }
+    let Some(second) = calendar.checked_add(whole) else { return ClockStep::Overflow };
+    let Some(next) = carry_nanos(second, at.1, rest) else { return ClockStep::Overflow };
+    if advances(way, at, next) { ClockStep::Move(next) } else { ClockStep::WrongDirection }
+}
+
 /// Why a series has no count.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -265,6 +303,18 @@ impl IntegerSeries {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elapsed_time_can_undo_calendar_progress() {
+        use ClockStep::{Move, Overflow, WrongDirection};
+        use Direction::{Ascending, Descending};
+        assert_eq!(clock_step(Descending, (0, 0), 0, -1), Move((-1, 999_999_999)));
+        assert_eq!(clock_step(Ascending, (0, 0), 1, -1_000_000_000), WrongDirection);
+        assert_eq!(clock_step(Ascending, (0, 0), 1, -1_000_000_001), WrongDirection);
+        assert_eq!(clock_step(Ascending, (0, 2), 1, -1), Move((1, 1)));
+        assert_eq!(clock_step(Ascending, (0, 1), i64::MAX, 999_999_999), Overflow);
+        assert_eq!(clock_step(Descending, (0, 1), i64::MIN, -1), Overflow);
+    }
 
     #[test]
     fn growth_stops_at_the_list_limit_and_carries_stop_at_the_last_second() {

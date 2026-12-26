@@ -1,5 +1,5 @@
 {
-  "summary": "GENERATE_SERIES over integers has exactly the members that a walk from the start by the step meets before the end, with the end where it is inclusive and stepped on. A step of zero and more members than INTEGER counts are refused, and each member is computed without wrapping. Temporal series reserve at most the remaining list capacity and preserve subsecond time through carries.",
+  "summary": "GENERATE_SERIES over integers has exactly the members that a walk from the start by the step meets before the end, with the end where it is inclusive and stepped on. A step of zero and more members than INTEGER counts are refused, and each member is computed without wrapping. Temporal series reserve at most the remaining list capacity and preserve subsecond time through carries. After a caller-supplied calendar move, elapsed nanoseconds must produce strict progress from the original point in the requested direction.",
   "caller_sources": [
     "rust/crates/lang/src/series.rs"
   ],
@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::series_members::clock_step": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::direction": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::advances": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::calendar_step": "rust/crates/lang/src/series_members.rs",
@@ -21,6 +22,32 @@
     "proof::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs"
   },
   "controls": {
+    "clock_ignores_calendar": {
+      "defect": "Apply the clock component to the original second and discard the calendar move.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "find": "calendar.checked_add(whole)",
+        "replace": "at.0.checked_add(whole)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "function": "clock_step",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "clock_rejects_forward": {
+      "defect": "Reject a valid step and advance on a reversed or stationary step.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "find": "if advances(way, at, next) { ClockStep::Move(next) }",
+        "replace": "if !advances(way, at, next) { ClockStep::Move(next) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "function": "clock_step",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "integer_series_new_wrong": {
       "defect": "Misclassify a zero step as excess length.",
       "mutate": [{

@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use crate::{EvalContext, errors::{self, overflow}, series_members::{
-    CalendarStep, Direction, Uncounted, advances, calendar_step, carry_nanos, direction, growth,
+    CalendarStep, ClockStep, Direction, Uncounted, calendar_step, clock_step, direction, growth,
 }};
 
 fn mismatch() -> Anomaly {
@@ -323,14 +323,11 @@ impl TemporalSeries {
                     } else {
                         second
                     };
-                    let next = stepped
-                        .checked_add(stride.nanos.div_euclid(1_000_000_000))
-                        .and_then(|second| carry_nanos(second, nano, stride.nanos.rem_euclid(1_000_000_000)))
-                        .ok_or_else(overflow)?;
-                    if !advances(self.direction, *current, next) {
-                        return Err(mismatch());
-                    }
-                    *current = next;
+                    *current = match clock_step(self.direction, *current, stepped, stride.nanos) {
+                        ClockStep::Overflow => return Err(overflow()),
+                        ClockStep::WrongDirection => return Err(mismatch()),
+                        ClockStep::Move(next) => next,
+                    };
                 }
                 scope.reserve(timezone.as_ref().map_or(0, String::len))?;
                 Value::timestamp(value, *unit, timezone.clone())?
