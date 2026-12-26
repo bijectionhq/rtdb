@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_first_commit_uses_the_birth_time",
+    "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "find": "{ cursor == 0 }",
+    "replace": "{ cursor <= 1 }",
+    "theorem": "link_starts_at_birth_spec"
+  },
+  {
+    "name": "the_head_requires_a_missing_timestamp",
+    "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "find": "{ head != upper }",
+    "replace": "{ head == upper }",
+    "theorem": "link_reads_batch_time_spec"
+  },
+  {
+    "name": "the_current_cut_furnishes_its_own_predecessor",
+    "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "find": "earlier + 1 == position",
+    "replace": "earlier == position",
+    "theorem": "link_position_before_spec"
+  },
+  {
     "name": "a_retained_read_uses_the_head_past_its_requested_end",
     "file": "rust/crates/database/src/feeds/line_point.rs",
     "find": "if cursor < requested { Some(requested) } else { None }",

@@ -695,6 +695,27 @@ def liesThrough (own : Option Nat) (ownTime : Int) (cut : Option Nat) (cutTime :
 def retainedUpper (cursor requested head : Nat) : Option Nat :=
   if cursor < min requested head then some (min requested head) else none
 
+def atBirth (cursor : Nat) : Prop := cursor = 0
+
+def needsClock (upper head : Nat) : Prop := upper ≠ head
+
+def adjacentCut (position earlier : Nat) : Prop := earlier = position - 1
+
+/-- Every resumed batch has a predecessor no earlier than the cursor.
+    A missing time needs a lookup exactly when this page stops short of the head. -/
+theorem a_retained_pair_respects_the_cursor (cursor requested head position earlier : Nat)
+    (selected : retainedUpper cursor requested head = some position)
+    (pair : adjacentCut position earlier) :
+    cursor ≤ earlier ∧ earlier < position ∧ ¬ atBirth position ∧
+      (needsClock position head ↔ requested < head) := by
+  unfold retainedUpper at selected
+  split at selected
+  · simp only [Option.some.injEq] at selected
+    unfold adjacentCut at pair
+    unfold atBirth needsClock
+    omega
+  · cases selected
+
 /-- Every recorded write after the cursor and within both bounds is read, even at a tied time. -/
 theorem retained_writes_at_a_tie (cursor requested head written : Nat) (time : Int) :
     (∃ last, retainedUpper cursor requested head = some last ∧

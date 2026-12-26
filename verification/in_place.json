@@ -24599,6 +24599,8 @@
         "rtdb_database::replica::replica_step::replica_following": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::target_catch_up_aborts": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::wait_cut_ready": "rust/crates/database/src/replica/replica_step.rs",
+        "rtdb_database::retained_batches::batch_step::batch_clock": "rust/crates/database/src/retained_batches/batch_step.rs",
+        "rtdb_database::retained_batches::batch_step::cut_pair": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::retained_batches::batch_step::event_charge": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::retained_batches::batch_step::position_before": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::retained_batches::batch_step::reads_batch_time": "rust/crates/database/src/retained_batches/batch_step.rs",
@@ -24803,6 +24805,18 @@
           "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
           "find": "if plan_limit <= usize::MAX - 1024 {\n        plan_limit + 1024\n    } else {\n        usize::MAX\n    }",
           "replace": "plan_limit"
+        },
+        "batch_read_clock_error": {
+          "function": "rtdb_database::retained_batches::batch_step::batch_clock",
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Ok(None) => Ok(minimum),\n        Err(error) => Err(error),",
+          "replace": "Ok(None) => Ok(minimum),\n        Err(_) => Ok(minimum),"
+        },
+        "batch_read_cut_order": {
+          "function": "rtdb_database::retained_batches::batch_step::cut_pair",
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Ok(before) => Ok((cut, before)),",
+          "replace": "Ok(before) => Ok((before, cut)),"
         },
         "batch_read_event_charge": {
           "function": "rtdb_database::retained_batches::batch_step::event_charge",

@@ -10,6 +10,23 @@ namespace RTDB.Link.feed_told
 
 open RTDB.Read
 
+theorem link_starts_at_birth_spec (cursor : Nat) :
+    starts_at_birth_spec cursor ↔ FeedCopy.atBirth cursor := by
+  simp [starts_at_birth_spec, FeedCopy.atBirth]
+
+theorem link_reads_batch_time_spec (upper head : Nat) :
+    reads_batch_time_spec upper head ↔ FeedCopy.needsClock upper head := by
+  simp [reads_batch_time_spec, FeedCopy.needsClock] <;> omega
+
+theorem link_position_before_spec (position earlier : Nat) :
+    position_before_spec position earlier ↔ FeedCopy.adjacentCut position earlier := by
+  by_cases birth : position = 0 <;>
+    simp [position_before_spec, FeedCopy.adjacentCut, birth] <;> omega
+
+#print axioms link_starts_at_birth_spec
+#print axioms link_reads_batch_time_spec
+#print axioms link_position_before_spec
+
 theorem link_deleted (shown ended : Bool) : deleted shown ended ↔ FeedTold.deleted shown ended = true := by
   cases shown <;> cases ended <;> simp [deleted, FeedTold.deleted]
 

@@ -329,6 +329,21 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 
+    def test_retained_batch_cut_pair_mutants(self):
+        for law, original, mutant in (
+            ("the retained clocks come from the captured head and its clipped upper cut",
+             "storage.recorded_time(head, upper).await?", "storage.recorded_time(head, after).await?"),
+            ("the retained clocks come from the captured head and its clipped upper cut",
+             "batch_step::reads_batch_time(upper, current.basis.position())", "batch_step::reads_batch_time(upper, upper)"),
+            ("the retained cut pair uses both batch keys at one admitted database",
+             "[position, batch_step::position_before(position)]", "[position, position]"),
+            ("the retained cut pair uses both batch keys at one admitted database",
+             "batch_step::cut_pair(position, cut(position), &cut)", "batch_step::cut_pair(position, cut(0), &cut)"),
+            ("the retained cut pair uses both batch keys at one admitted database",
+             "batch_step::batch_clock(times.batch_time(position), Timestamp::MIN)", "batch_step::batch_clock(times.batch_time(0), Timestamp::MIN)"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_batch_change_images_follow_order_and_visibility(self):
         for law, original, mutant in (
             ("the batch partitions the same entity by the full sorted precedence key",

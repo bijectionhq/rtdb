@@ -5,23 +5,79 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (after == 0)))]
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: feed_told = RTDB.Read.FeedCopy.atBirth
+pub open spec fn starts_at_birth_spec(cursor: u64) -> bool { cursor == 0 }
+
+// lean-link: feed_told = RTDB.Read.FeedCopy.needsClock
+pub open spec fn reads_batch_time_spec(upper: u64, head: u64) -> bool { head != upper }
+
+// lean-link: feed_told = RTDB.Read.FeedCopy.adjacentCut
+pub open spec fn position_before_spec(position: u64, earlier: u64) -> bool {
+    if position == 0 { earlier == 0 } else { earlier + 1 == position }
+}
+
+pub(super) open spec fn prior(position: u64) -> u64 {
+    if position == 0 { 0 } else { (position - 1) as u64 }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == starts_at_birth_spec(after)))]
 pub(super) fn starts_at_birth(after: u64) -> bool {
     after == 0
 }
 
 /// When there is no recorded time, only the captured head can use the minimum time.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (upper != head)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reads_batch_time_spec(upper, head)))]
 pub(super) fn reads_batch_time(upper: u64, head: u64) -> bool {
     upper != head
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == prior(position),
+    position_before_spec(position, out),
     position == 0 ==> out == 0,
     position > 0 ==> out + 1 == position,
 ))]
 pub(super) fn position_before(position: u64) -> u64 {
     position.saturating_sub(1)
+}
+
+/// An absent batch time supplies the minimum. A failed read cannot stand in for absence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match recorded {
+        Err(error) => Err(error),
+        Ok(None) => Ok(minimum),
+        Ok(Some(time)) => Ok(time),
+    },
+))]
+pub(super) fn batch_clock<T, E>(recorded: Result<Option<T>, E>, minimum: T) -> Result<T, E> {
+    match recorded {
+        Ok(Some(time)) => Ok(time),
+        Ok(None) => Ok(minimum),
+        Err(error) => Err(error),
+    }
+}
+
+/// A failed current cut prevents the previous read. A successful pair keeps both cuts in order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires current is Ok ==> call_requires(read, (prior(position),)),
+    ensures
+        current matches Err(error) ==> out == Err(error),
+        current matches Ok(cut) ==> match out {
+            Ok((now, before)) => now == cut && call_ensures(read, (prior(position),), Ok(before)),
+            Err(error) => call_ensures(read, (prior(position),), Err(error)),
+        },
+))]
+pub(super) fn cut_pair<C, E, F: FnOnce(u64) -> Result<C, E>>(
+    position: u64, current: Result<C, E>, read: F,
+) -> Result<(C, C), E> {
+    let cut = match current { Ok(cut) => cut, Err(error) => return Err(error) };
+    match read(position_before(position)) {
+        Ok(before) => Ok((cut, before)),
+        Err(error) => Err(error),
+    }
 }
 
 /// If the interval ends at a restore, its marker takes precedence over one the cursor has crossed.
@@ -48,6 +104,18 @@ pub(super) open spec fn charged(payload: int) -> int {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == charged(document + key)))]
 pub(super) fn event_charge(document: usize, key: usize) -> u64 {
     (document.saturating_add(key) as u64).saturating_add(128)
+}
+
+#[cfg(test)]
+#[test]
+fn a_batch_keeps_cut_order_and_propagates_the_first_failure() {
+    assert_eq!(batch_clock(Ok::<_, u8>(Some(4)), 0), Ok(4));
+    assert_eq!(batch_clock(Ok::<_, u8>(None), 0), Ok(0));
+    assert_eq!(batch_clock(Err(3), 0), Err(3));
+    assert_eq!(cut_pair(0, Ok(0), |position| Ok::<_, u8>(position)), Ok((0, 0)));
+    assert_eq!(cut_pair(u64::MAX, Ok(u64::MAX), |position| Ok::<_, u8>(position)), Ok((u64::MAX, u64::MAX - 1)));
+    assert_eq!(cut_pair(8, Err::<u64, _>(3), |_| unreachable!()), Err(3));
+    assert_eq!(cut_pair(8, Ok(8), |position| Err(position)), Err(7));
 }
 
 #[cfg(test)]

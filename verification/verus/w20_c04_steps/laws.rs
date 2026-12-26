@@ -5,15 +5,25 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_missing_current_cut_keeps_its_refusal<C, E, F: FnOnce(u64) -> Result<C, E>>(
+    position: u64, refusal: E, read: F,
+) {
+    let pair = batch_step::cut_pair(position, Err(refusal), read);
+    assert(pair == Err(refusal));
+}
+
 /// A batch read through the captured head follows its before image even at the last possible position.
 fn a_batch_lies_after_the_position_before_it(cursor: u64, requested: u64, head: u64, tx: Option<i64>) {
     if let Some(position) = line_point::retained_upper(cursor, requested, head) {
         let written = line_point::recorded_version(Some(position), tx);
         let prior = batch_step::position_before(position);
         let read = batch_step::reads_batch_time(position, head);
+        let birth = batch_step::starts_at_birth(position);
         assert(written == Some(position));
         assert(cursor <= prior < position && position <= head);
+        assert(!birth && prior + 1 == position);
         assert(read == (position < head));
+        assert(read == (requested < head));
     }
 }
 

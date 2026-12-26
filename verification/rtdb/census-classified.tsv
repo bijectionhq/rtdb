@@ -8854,6 +8854,7 @@ rust/crates/database/src/replica.rs	unmasked	shell	thin orchestration/IO shell d
 rust/crates/database/src/replica.rs	verified	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	verify_for	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	withheld	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/retained_batches.rs	batch_cuts	shell	Reads both position_before keys under the same head and passes the results to batch_clock and cut_pair.
 rust/crates/database/src/retained_batches.rs	bound	shell	Asks the captured fold for the restore bound on the requested positions.
 rust/crates/database/src/retained_batches.rs	check_resume	shell	delegates resume validation to the folded metadata
 rust/crates/database/src/retained_batches.rs	coverage	shell	Translates the fold's restore coverage to the corresponding optional marker.

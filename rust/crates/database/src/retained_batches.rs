@@ -201,10 +201,11 @@ async fn batch_cuts(
     let times = storage.read_under(head, &keys, admission).await?;
     let database_id = head.cut().basis.database_id();
     let cut = |position: u64| -> Result<Cut> {
-        Ok(Cut { basis: Basis::new(database_id, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
+        let system_time = batch_step::batch_clock(times.batch_time(position), Timestamp::MIN)?;
+        Ok(Cut { basis: Basis::new(database_id, position), system_time })
     };
     for position in positions {
-        found.insert(position, (cut(position)?, cut(batch_step::position_before(position))?));
+        found.insert(position, batch_step::cut_pair(position, cut(position), &cut)?);
     }
     Ok(found)
 }

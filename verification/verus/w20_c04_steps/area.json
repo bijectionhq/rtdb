@@ -46,6 +46,9 @@
     "proof::lease_step::counted_end": "rust/crates/blob/src/read_lease/lease_step.rs",
     "proof::lease_step::ends_sooner": "rust/crates/blob/src/read_lease/lease_step.rs",
     "proof::line_point::retained_upper": "rust/crates/database/src/feeds/line_point.rs",
+    "proof::batch_step::batch_clock": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::batch_step::cut_pair": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::laws::a_missing_current_cut_keeps_its_refusal": "verification/verus/w20_c04_steps/laws.rs",
     "proof::batch_step::starts_at_birth": "rust/crates/database/src/retained_batches/batch_step.rs",
     "proof::batch_step::reads_batch_time": "rust/crates/database/src/retained_batches/batch_step.rs",
     "proof::batch_step::position_before": "rust/crates/database/src/retained_batches/batch_step.rs",
@@ -226,6 +229,24 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "batch_read_clock_error": {
+      "defect": "A failed batch-time lookup becomes the minimum time.",
+      "mutate": [{
+        "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+        "find": "Ok(None) => Ok(minimum),\n        Err(error) => Err(error),",
+        "replace": "Ok(None) => Ok(minimum),\n        Err(_) => Ok(minimum),"
+      }],
+      "expect": [{"file": "rust/crates/database/src/retained_batches/batch_step.rs", "function": "batch_clock", "category": "postcondition not satisfied"}]
+    },
+    "batch_read_cut_order": {
+      "defect": "A retained batch answers with its previous cut in place of its current cut.",
+      "mutate": [{
+        "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+        "find": "Ok(before) => Ok((cut, before)),",
+        "replace": "Ok(before) => Ok((before, cut)),"
+      }],
+      "expect": [{"file": "rust/crates/database/src/retained_batches/batch_step.rs", "function": "cut_pair", "category": "postcondition not satisfied"}]
     },
     "batch_read_event_charge": {
       "defect": "The entity key is left uncharged.",
