@@ -5,6 +5,36 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A projection can establish its primary order, but never the source row identity.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ProjectionOrder { Unproven, Primary }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Primary <==> survives,
+))]
+pub(crate) fn projection_order(survives: bool) -> ProjectionOrder {
+    if survives { ProjectionOrder::Primary } else { ProjectionOrder::Unproven }
+}
+
+/// Check the evidence before polling the input for a bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if order is Primary { Some(input) } else { None },
+))]
+pub(crate) fn bound_source<T>(order: ProjectionOrder, input: T) -> Option<T> {
+    match order {
+        ProjectionOrder::Primary => Some(input),
+        ProjectionOrder::Unproven => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (key, None::<I>, direction),
+))]
+pub(crate) fn primary_only<K, I, D>(key: K, _iid: Option<I>, direction: D) -> (K, Option<I>, D) {
+    (key, None, direction)
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum RecordCharge<S> {
     Borrowed(Option<S>),

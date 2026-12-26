@@ -23771,7 +23771,7 @@ rust/crates/query-operators/src/cross.rs	product	shell	Translates batch_shape::p
 rust/crates/query-operators/src/cross.rs	size_error	shell	Attaches CROSS_JOIN_SIZE to a rejected product.
 rust/crates/query-operators/src/cursors.rs	next_batch	shell	Takes the sole page, projects the next input, or gathers spans under coalesce, gather_inventory and gather_extent.
 rust/crates/query-operators/src/cursors.rs	projected_bound	shell	Forwards the primary order only with permission and clears IID provenance under the sort-cutoff shell law.
-rust/crates/query-operators/src/cursors.rs	remaining	shell	Delegates the projection bound to projected_bound with the stored preservation flag.
+rust/crates/query-operators/src/cursors.rs	remaining	shell	Delegates the bound to projected_bound with the stored projection order.
 rust/crates/query-operators/src/cursors.rs	skip_complete_pages	shell	Forwards the unchanged row count to the input cursor.
 rust/crates/query-operators/src/effect.rs	execute_effect	shell	Awaits a positive sleep_duration through the monotonic clock under both cancellation tokens and reports unavailable ports or extensions.
 rust/crates/query-operators/src/effect.rs	next_batch	shell	Evaluates arguments in row order, resolves a per-leg overload through the catalog, awaits the effect and appends the packed results.
@@ -23842,7 +23842,7 @@ rust/crates/query-operators/src/expressions.rs	project_struct_columns	shell	reco
 rust/crates/query-operators/src/expressions.rs	project_whole_column	shell	reads_in_place decides; duplicates the column
 rust/crates/query-operators/src/expressions.rs	queue	shell	queue_bytes decides the charge; gives the first morsel and keeps the others
 rust/crates/query-operators/src/expressions.rs	record_child	shell	field_stands decides
-rust/crates/query-operators/src/expressions.rs	remaining	shell	gives the bound of the input; a filter with waiting morsels has none
+rust/crates/query-operators/src/expressions.rs	remaining	shell	Forwards the input bound except for queued filter morsels and delegates expression projections to projected_bound.
 rust/crates/query-operators/src/expressions.rs	skip_complete_pages	shell	passes the call to the input
 rust/crates/query-operators/src/expressions.rs	struct_child	shell	child_stands decides; shares the array
 rust/crates/query-operators/src/expressions.rs	take_pending	shell	takes the next morsel that waits and releases the charge after the last

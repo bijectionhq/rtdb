@@ -73686,6 +73686,9 @@
         "rtdb_query_operators::batch_shape::binding_step": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::replay_binding": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::route_page": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::bound_source": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::primary_only": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::projection_order": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::cross_pair": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
@@ -74730,6 +74733,24 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "None => ReplayPage::Spill(page),",
           "replace": "None => ReplayPage::Buffer(page, held),"
+        },
+        "projection_reads_unordered_input": {
+          "function": "rtdb_query_operators::batch_shape::bound_source",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "ProjectionOrder::Unproven => None,",
+          "replace": "ProjectionOrder::Unproven => Some(input),"
+        },
+        "projection_keeps_source_iid": {
+          "function": "rtdb_query_operators::batch_shape::primary_only",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "    (key, None, direction)\n}",
+          "replace": "    (key, _iid, direction)\n}"
+        },
+        "projection_inverts_permission": {
+          "function": "rtdb_query_operators::batch_shape::projection_order",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "if survives { ProjectionOrder::Primary }",
+          "replace": "if !survives { ProjectionOrder::Primary }"
         },
         "coalesce_loses_prefix": {
           "function": "rtdb_query_operators::batch_shape::coalesce",

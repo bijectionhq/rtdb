@@ -17,14 +17,14 @@
     {
       "paths": ["rust/crates/query-operators/src/cursors.rs"],
       "require": {
-        "a position projection cannot certify a source IID": "(?s)let mut bound = input\\.remaining\\(\\)\\?;\\s*bound\\.iid = None;\\s*Some\\(bound\\).*?projected_bound\\(self\\.input\\.as_ref\\(\\), self\\.preserving_remaining\\)"
+        "a position projection cannot certify a source IID": "(?s)let bound = bound_source\\(order, input\\)\\?\\.remaining\\(\\)\\?;\\s*let \\(key, iid, direction\\) = primary_only\\(bound\\.key, bound\\.iid, bound\\.direction\\);\\s*Some\\(OrderBound \\{ key, iid, direction \\}\\).*?order: ProjectionOrder::Unproven.*?self\\.order = projection_order\\(preserve\\);.*?projected_bound\\(self\\.input\\.as_ref\\(\\), self\\.order\\)"
       }
     },
     {
       "paths": ["rust/crates/query-operators/src/expressions.rs"],
       "require": {
         "queued residuals withhold the input bound": "if self\\.pending\\.is_empty\\(\\) \\{ self\\.input\\.remaining\\(\\) \\} else \\{ None \\}",
-        "expression projection also drops the IID": "crate::cursors::projected_bound\\(self\\.input\\.as_ref\\(\\), self\\.preserving_remaining\\)"
+        "expression projection also drops the IID": "(?s)order: ProjectionOrder::Unproven,.*?order: ProjectionOrder::Unproven,.*?self\\.order = projection_order\\(preserve\\);.*?crate::cursors::projected_bound\\(self\\.input\\.as_ref\\(\\), self\\.order\\)"
       }
     },
     {

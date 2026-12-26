@@ -9,6 +9,7 @@
     "rust/crates/query-operators/src/list_collection.rs",
     "rust/crates/query-operators/src/cross.rs",
     "rust/crates/query-operators/src/cursors.rs",
+    "rust/crates/query-operators/src/expressions.rs",
     "rust/crates/query-operators/src/literals.rs",
     "rust/crates/query-operators/src/materialized.rs",
     "rust/crates/query-operators/src/record.rs",
@@ -50,6 +51,9 @@
     "proof::batch_shape::binding_step": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::replay_binding": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::route_page": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::bound_source": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::primary_only": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::projection_order": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::cross_pair": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::gather_inventory": "rust/crates/query-operators/src/batch_shape.rs",
@@ -62,6 +66,21 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "projection_reads_unordered_input": {
+      "defect": "A projection consults an input cutoff without order evidence.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"ProjectionOrder::Unproven => None,","replace":"ProjectionOrder::Unproven => Some(input),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"bound_source","category":"postcondition not satisfied"}]
+    },
+    "projection_keeps_source_iid": {
+      "defect": "A projected alias gains the source row identity as a tie breaker.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"    (key, None, direction)\n}","replace":"    (key, _iid, direction)\n}"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"primary_only","category":"postcondition not satisfied"}]
+    },
+    "projection_inverts_permission": {
+      "defect": "A lost order receives the primary bound.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"if survives { ProjectionOrder::Primary }","replace":"if !survives { ProjectionOrder::Primary }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"projection_order","category":"postcondition not satisfied"}]
+    },
     "replay_reads_shadowed_parent": {
       "defect": "An inner name match is ignored when the outer scope is present.",
       "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"if name == wanted { return BindingStep::Check(binding); }","replace":"if name == wanted && parent.is_none() { return BindingStep::Check(binding); }"}],

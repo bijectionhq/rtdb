@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::batch_shape::{Coalesce, coalesce, gather_extent, gather_inventory};
+use crate::batch_shape::{Coalesce, ProjectionOrder, bound_source, coalesce, gather_extent, gather_inventory, primary_only, projection_order};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
@@ -65,31 +65,30 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
     }
 }
 
-/// Projection preserves the translated primary order only. A binary
-/// output named _iid can be an alias for an unrelated expression.
-pub(crate) fn projected_bound(input: &dyn BatchCursor, preserve: bool) -> Option<rtdb_value::order::OrderBound> {
-    if !preserve { return None; }
-    let mut bound = input.remaining()?;
-    bound.iid = None;
-    Some(bound)
+/// An output named _iid can alias an unrelated expression.
+pub(crate) fn projected_bound(input: &dyn BatchCursor, order: ProjectionOrder) -> Option<rtdb_value::order::OrderBound> {
+    use rtdb_value::order::OrderBound;
+    let bound = bound_source(order, input)?.remaining()?;
+    let (key, iid, direction) = primary_only(bound.key, bound.iid, bound.direction);
+    Some(OrderBound { key, iid, direction })
 }
 
 pub struct BatchProject {
     input: BoxBatchCursor,
     positions: Arc<[usize]>,
     memory: Arc<MemoryBudget>,
-    preserving_remaining: bool,
+    order: ProjectionOrder,
 }
 impl BatchProject {
     pub fn new(input: BoxBatchCursor, positions: Vec<usize>, memory: Arc<MemoryBudget>) -> Self {
         Self::shared(input, positions.into(), memory)
     }
     pub fn shared(input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget>) -> Self {
-        Self { input, positions, memory, preserving_remaining: false }
+        Self { input, positions, memory, order: ProjectionOrder::Unproven }
     }
     /// Forwards the primary bound without IID provenance when the order key survives.
     pub fn preserving_remaining(mut self, preserve: bool) -> Self {
-        self.preserving_remaining = preserve;
+        self.order = projection_order(preserve);
         self
     }
 }
@@ -102,7 +101,7 @@ impl BatchCursor for BatchProject {
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
-        projected_bound(self.input.as_ref(), self.preserving_remaining)
+        projected_bound(self.input.as_ref(), self.order)
     }
 }
 
@@ -117,6 +116,20 @@ mod remaining_tests {
     impl BatchCursor for BoundedInput {
         async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(None) }
         fn remaining(&self) -> Option<OrderBound> { self.0.clone() }
+    }
+
+    #[test]
+    fn revoking_projection_order_withholds_the_bound_before_polling() {
+        struct NoPoll;
+        #[async_trait::async_trait]
+        impl BatchCursor for NoPoll {
+            async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(None) }
+            fn remaining(&self) -> Option<OrderBound> { panic!("unexpected bound read") }
+        }
+        let project = BatchProject::new(Box::new(NoPoll), vec![0], MemoryBudget::new(1 << 16))
+            .preserving_remaining(true)
+            .preserving_remaining(false);
+        assert_eq!(project.remaining(), None);
     }
 
     #[test]

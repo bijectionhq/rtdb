@@ -1441,7 +1441,11 @@ class ReadShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "sort-cutoff", "a position projection cannot certify a source IID",
-            "bound.iid = None;", ("",),
+            "primary_only(bound.key, bound.iid, bound.direction)", ("(bound.key, bound.iid, bound.direction)",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "a position projection cannot certify a source IID",
+            "bound_source(order, input)?.remaining()?", ("input.remaining()?",),
         )
         self.check_rejected_replacements(
             "sort-cutoff", "queued residuals withhold the input bound",
@@ -1450,7 +1454,7 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "sort-cutoff", "expression projection also drops the IID",
-            "crate::cursors::projected_bound(self.input.as_ref(), self.preserving_remaining)",
+            "crate::cursors::projected_bound(self.input.as_ref(), self.order)",
             ("self.input.remaining()",),
         )
 

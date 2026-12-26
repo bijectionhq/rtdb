@@ -25,6 +25,7 @@ use rtdb_columnar::{
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
 use crate::expression_execution::ExpressionExecution;
+use crate::batch_shape::{ProjectionOrder, projection_order};
 use crate::morsel::MorselConfig;
 use crate::trace::{OperatorObservation, discarding_operator_observation};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -356,7 +357,7 @@ pub struct BatchExpressions {
     programs: Arc<[Program]>,
     execution: ExpressionExecution,
     validate_input: bool,
-    preserving_remaining: bool,
+    order: ProjectionOrder,
     passthrough: usize,
     observation: Arc<dyn OperatorObservation>,
 }
@@ -379,7 +380,7 @@ impl BatchExpressions {
             programs,
             execution,
             validate_input: false,
-            preserving_remaining: false,
+            order: ProjectionOrder::Unproven,
             passthrough: 0,
             observation: discarding_operator_observation(),
         })
@@ -397,7 +398,7 @@ impl BatchExpressions {
             programs: Arc::clone(&projections.programs),
             execution,
             validate_input: false,
-            preserving_remaining: false,
+            order: ProjectionOrder::Unproven,
             passthrough: 0,
             observation: discarding_operator_observation(),
         }
@@ -415,7 +416,7 @@ impl BatchExpressions {
 
     /// Forwards the primary bound without IID provenance when the order key survives.
     pub fn preserving_remaining(mut self, preserve: bool) -> Self {
-        self.preserving_remaining = preserve;
+        self.order = projection_order(preserve);
         self
     }
 }
@@ -435,7 +436,7 @@ impl BatchCursor for BatchExpressions {
     }
 
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
-        crate::cursors::projected_bound(self.input.as_ref(), self.preserving_remaining)
+        crate::cursors::projected_bound(self.input.as_ref(), self.order)
     }
 }
 
