@@ -132,8 +132,10 @@ impl BatchCursor for BatchDistinct {
                 DistinctState::Streaming { mut input, mut seen } => {
                     let Some(batch) = poll_nested_batch(input.as_mut()).await? else { return Ok(None); };
                     if batch.len == 0 { state = DistinctState::Streaming { input, seen }; continue; }
-                    let forced = (seen.len() > 0 || batch.len >= 128)
-                        && self.layout.cost(&batch, self.context.memory())?.saturating_add(seen.len().saturating_mul(192)) > self.memory_limit;
+                    let forced = crate::batch_shape::estimate_distinct(seen.len(), batch.len)
+                        && crate::batch_shape::spill_distinct(
+                            seen.len(), self.layout.cost(&batch, self.context.memory())?, self.memory_limit,
+                        );
                     let selection = if forced { None } else {
                         match self.select(&mut seen, &batch) {
                             Ok(selection) => Some(selection),
