@@ -4333,7 +4333,7 @@ rust/crates/typed-memory/src/memory/family/transition/transition_step.rs	rust/cr
 rust/crates/typed-memory/src/memory/family_step.rs	rust/crates/typed-memory	kernel+test	31	10	9	0	0	0	0	0	4	8	19	0	family_member;w23_c02_steps;w24_c01_steps
 rust/crates/typed-memory/src/memory/memory_step.rs	rust/crates/typed-memory	kernel	45	28	2	0	0	0	0	0	0	15	30	0	typed_engine_steps
 rust/crates/typed-memory/src/memory/pending.rs	rust/crates/typed-memory	kernel	24	0	0	1	0	0	0	22	0	1	0	0	-
-rust/crates/typed-memory/src/memory/pending_step.rs	rust/crates/typed-memory	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w24_c03_steps
+rust/crates/typed-memory/src/memory/pending_step.rs	rust/crates/typed-memory	kernel	16	14	1	0	0	0	0	0	0	1	15	0	w12_qtqtls_steps;w24_c03_steps
 rust/crates/typed-memory/src/memory/place_census.rs	rust/crates/typed-memory	kernel	10	0	0	1	0	1	0	8	0	0	0	0	-
 rust/crates/typed-memory/src/memory/points.rs	rust/crates/typed-memory	kernel+test	6	0	0	0	0	2	0	2	2	0	0	0	-
 rust/crates/typed-memory/src/memory/predecessor.rs	rust/crates/typed-memory	kernel+test	79	0	0	6	0	0	1	71	1	0	0	0	-

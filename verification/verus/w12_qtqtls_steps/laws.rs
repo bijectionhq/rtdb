@@ -13,11 +13,29 @@ use crate::context_step;
 use crate::deadlines_step;
 use crate::expression_execution_step;
 use crate::fused_top_k_step;
+use crate::pending_step;
 use crate::value_ops_step;
 use crate::window_step;
 use vstd::prelude::*;
 
 verus! {
+
+/// Projection agrees with a firing at the same instant, including the due instant itself.
+fn parked_deadline_agrees_with_firing(at: i64, lower: i64, terminal: bool, undone: bool) {
+    let projected = pending_step::projected_lower(terminal, undone, lower);
+    let shown = pending_step::deferred_due(at, projected);
+    let due = deadlines_step::armed_slot_is_due(at, lower);
+    assert(shown == (!terminal && !undone && due));
+}
+
+/// A later head can accept an old watermark but must prepare a new read.
+fn older_mark_requires_new_preparation(cut: u64, prepared: u64, later: u64)
+    requires cut <= prepared, prepared < later,
+{
+    let resumable = pending_step::resume_stands(true, cut, later, true);
+    let current = pending_step::head_stands(prepared, later, true);
+    assert(resumable && !current);
+}
 
 /// Query context steps require both parent span and tracer for operator evidence,
 /// preserve 64-byte application-name overhead, pass non-one-read errors through untouched,

@@ -3,6 +3,32 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_resumes (sameContext : Bool) (issued head : Nat) (inRange : Bool) :
+    resumes sameContext issued head inRange ↔
+      RTDB.Read.FamilyIntake.pendingResume sameContext issued head inRange := by
+  simp [resumes, RTDB.Read.FamilyIntake.pendingResume, and_assoc]
+
+theorem link_head_stands (captured current : Nat) (sameTerminal : Bool) :
+    head_stands captured current sameTerminal ↔
+      RTDB.Read.FamilyIntake.pendingHead captured current sameTerminal := by
+  simp [head_stands, RTDB.Read.FamilyIntake.pendingHead]
+
+theorem link_live (terminal undone : Bool) :
+    live terminal undone ↔ RTDB.Read.FamilyIntake.pendingFire terminal undone := by
+  cases terminal <;> cases undone <;> simp [live, RTDB.Read.FamilyIntake.pendingFire]
+
+theorem resume_after_write {issued prepared later : Nat}
+    (valid : resumes true issued prepared true) (advanced : prepared < later) :
+    resumes true issued later true ∧ ¬ head_stands prepared later true := by
+  rw [link_resumes, link_head_stands]
+  exact RTDB.Read.FamilyIntake.watermark_outlives_preparation ((link_resumes _ _ _ _).mp valid) advanced
+
+#print axioms link_resumes
+#print axioms link_head_stands
+#print axioms link_live
+#print axioms resume_after_write
+#print axioms RTDB.Read.FamilyIntake.pending_page_boundary
+
 theorem link_holds_head (found : Option Nat) (head : Nat) :
     holds_head found head ↔ RTDB.Read.FamilyIntake.holdsHead found head := by
   simp [holds_head, RTDB.Read.FamilyIntake.holdsHead]

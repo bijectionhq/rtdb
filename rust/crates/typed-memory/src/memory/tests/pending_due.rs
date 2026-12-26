@@ -92,11 +92,15 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
     let scope = PendingScope::of_rows(RowRange { table: None, start: &[], end: None });
     let public = PendingScope { reader: &ReaderScope::PublicOnly, ..scope };
     let before = page(&db, scope, None, 1).next.unwrap();
+    let prepared = db.prepare_pending(scope, Some(&before), 1).unwrap();
     let cap = db.cut().basis.position();
     apply(&mut db, 4, vec![census_put(b"z", 1, b"unit/d")]);
+    assert!(prepared.page(&db).is_err());
     let lost = page(&db, scope, None, 1).next.unwrap();
     let hidden = page(&db, public, None, 1).next.unwrap();
     db.restore(cap, Timestamp(5)).unwrap();
+    assert!(!db.prepare_pending(scope, Some(&lost), 1).unwrap().may_fire());
+    assert!(db.prepare_pending(scope, Some(&before), 1).unwrap().may_fire());
     let link = db.restore_history().next_back().unwrap();
     assert_eq!(page(&db, scope, Some(&before), 1).last_restore, Some(link));
     assert!(matches!(db.pending_deadlines(scope, Some(&lost), 1).unwrap(),
@@ -106,8 +110,14 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
     let child = db.fork_with_birth([2; 16], db.cut().basis.position(), [8; 32], ForkShare::Continue).unwrap();
     assert_eq!(page(&child, scope, None, 1).inherited_restore, Some(link));
     assert_eq!(db.next_deadline().unwrap(), Some(Timestamp(50)));
+    let unsealed = db.prepare_pending(scope, None, 128).unwrap();
     db.seal_successor(db.family_cut(), [2; 16]).unwrap();
+    assert!(unsealed.suspended_page(&db, Timestamp(51)).is_err());
     let frozen = page(&db, scope, None, 128);
+    let terminal = db.prepare_pending(scope, None, 128).unwrap();
+    assert!(!terminal.may_fire());
+    let PendingOutcome::Page(parked) = terminal.suspended_page(&db, Timestamp(51)).unwrap() else { panic!() };
+    assert_eq!(parked.dues, frozen.dues);
     assert!(frozen.terminal && frozen.dues.len() == 2);
     assert_eq!(frozen.through, db.terminal_cut());
     assert_eq!(db.next_deadline().unwrap(), None);

@@ -4,6 +4,8 @@
 mod context_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/deadlines_step.rs"]
 mod deadlines_step;
+#[path = "../../../rust/crates/typed-memory/src/memory/pending_step.rs"]
+mod pending_step;
 #[path = "../../../rust/crates/lang/src/collection_step.rs"]
 mod collection_step;
 #[path = "../../../rust/crates/lang/src/value_ops_step.rs"]

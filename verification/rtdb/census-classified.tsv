@@ -37739,7 +37739,7 @@ rust/crates/typed-memory/src/memory/pending.rs	resumed	shell	opens a sealed wate
 rust/crates/typed-memory/src/memory/pending.rs	row_dues	shell	gathers and sorts the dues of one row; pending_step::deferred_due and follows decide
 rust/crates/typed-memory/src/memory/pending.rs	row_visible	shell	finds the table and coordinate of a row; pending_step::coordinate decides
 rust/crates/typed-memory/src/memory/pending.rs	stands	shell	compares the head, the end and the binding; pending_step::head_stands decides
-rust/crates/typed-memory/src/memory/pending.rs	suspended_page	shell	reads the page of a parked writer
+rust/crates/typed-memory/src/memory/pending.rs	suspended_page	shell	projects the parked writer time through projected_lower before reading the page
 rust/crates/typed/src/changes/transition.rs	clear_point	shell	checks source metadata and borrows the projected images for point action admission
 rust/crates/typed/src/changes/transition.rs	image_digest	shell	checks the projected shape and hashes only clear images with stable cells
 rust/crates/typed/src/changes/transition.rs	stable_cell	shell	walks nested cells and applies transition stability checks to floats, points and members

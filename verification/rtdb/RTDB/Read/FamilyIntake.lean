@@ -6,6 +6,31 @@ def holdsHead (found : Option Nat) (head : Nat) : Prop := found = some head
 
 def takesTurn (rewind keep : Bool) : Prop := rewind = true ∨ keep = true
 
+def pendingResume (sameContext : Bool) (issued head : Nat) (inRange : Bool) : Prop :=
+  sameContext = true ∧ issued ≤ head ∧ inRange = true
+
+def pendingHead (captured current : Nat) (sameTerminal : Bool) : Prop :=
+  captured = current ∧ sameTerminal = true
+
+def pendingFire (terminal undone : Bool) : Prop := terminal = false ∧ undone = false
+
+theorem watermark_outlives_preparation {issued prepared later : Nat}
+    (valid : pendingResume true issued prepared true) (advanced : prepared < later) :
+    pendingResume true issued later true ∧ ¬ pendingHead prepared later true :=
+  ⟨⟨rfl, Nat.le_trans valid.2.1 (Nat.le_of_lt advanced), rfl⟩,
+   fun current => (Nat.ne_of_lt advanced) current.1⟩
+
+/-- Older marks survive head growth, but a prepared read cannot cross a head or seal change.
+Neither rewound nor terminal pages expose a newly due armed slot. -/
+theorem pending_page_boundary {issued captured current : Nat} {sameContext inRange sameTerminal : Bool}
+    (mark : pendingResume sameContext issued captured inRange)
+    (head : pendingHead captured current sameTerminal) (terminal undone : Bool) :
+    pendingResume sameContext issued current inRange ∧ sameTerminal = true ∧
+      (pendingFire terminal undone → ¬ (terminal = true ∨ undone = true)) := by
+  refine ⟨head.1 ▸ mark, head.2, ?_⟩
+  rintro ⟨sealed, restored⟩
+  simp [sealed, restored]
+
 /-- Selecting the current head consumes a turn only for the birth of a retained copy. -/
 theorem stationary_turn {found : Option Nat} {before after : Nat}
     (old : holdsHead found before) (selected : holdsHead found after) (keep : Bool) :

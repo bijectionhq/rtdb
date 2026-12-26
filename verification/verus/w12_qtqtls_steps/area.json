@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/query/src/context.rs",
     "rust/crates/typed-memory/src/memory/deadlines.rs",
+    "rust/crates/typed-memory/src/memory/pending.rs",
     "rust/crates/lang/src/functions/collection.rs",
     "rust/crates/lang/src/value_ops.rs",
     "rust/crates/lang/src/catalog.rs",
@@ -20,6 +21,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::pending_step::projected_lower": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "proof::laws::parked_deadline_agrees_with_firing": "verification/verus/w12_qtqtls_steps/laws.rs",
+    "proof::laws::older_mark_requires_new_preparation": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::context_step::operator_evidence_active": "rust/crates/query/src/context/context_step.rs",
     "proof::context_step::statement_instant_mode": "rust/crates/query/src/context/context_step.rs",
     "proof::context_step::session_budget_bytes": "rust/crates/query/src/context/context_step.rs",
@@ -143,6 +147,11 @@
     "proof::laws::window_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs"
   },
   "controls": {
+    "project_after_undo": {
+      "defect": "A parked writer projects newly due deadlines after the page was undone.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/pending_step.rs", "find": "disclosed(may_fire(terminal, undone), Some(lower))", "replace": "disclosed(may_fire(terminal, false), Some(lower))"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/pending_step.rs", "function": "projected_lower", "category": "postcondition not satisfied"}]
+    },
     "w12_ctx_operator_evidence_ignores_tracer": {
       "defect": "Ignores has_query_tracer when deciding operator evidence.",
       "mutate": [

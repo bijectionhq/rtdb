@@ -97,7 +97,8 @@ impl PendingRead<'_> {
     /// The caller holds a suspended writer. Include due armed slots at their
     /// scheduled times without writing a firing while the writer is parked.
     pub fn suspended_page(self, db: &MemoryDatabase, lower: Timestamp) -> Result<PendingOutcome> {
-        self.read(db, Some(lower))
+        let projected = step::projected_lower(self.terminal.is_some(), self.undone.is_some(), lower);
+        self.read(db, projected)
     }
 
     /// Whether the head, the end of the database and the erase mask are those that the read was prepared under.
@@ -116,7 +117,6 @@ impl PendingRead<'_> {
         }
         let after = self.after.as_ref().map(|mark| FiredKey::new(&mark.row, mark.fired, mark.event));
         let start = self.after.as_ref().map(|mark| &mark.row);
-        let suspended = step::disclosed(self.terminal.is_none(), suspended);
         let mut dues = db.pending_rows(self.scope, start, after.as_ref(), step::probe_rows(self.limit), &erased, suspended);
         let through = self.terminal.unwrap_or_else(|| db.cut());
         let next = next_watermark(db, self.context, self.limit, through, &mut dues)?;

@@ -1,5 +1,26 @@
 [
   {
+    "name": "pending_mark_issued_in_the_future",
+    "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "find": "same_context && cut <= head && in_range",
+    "replace": "same_context && in_range",
+    "theorem": "link_resumes"
+  },
+  {
+    "name": "pending_page_survives_sealing",
+    "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "find": "out == (prepared == head && same_end)",
+    "replace": "out == (prepared == head)",
+    "theorem": "link_head_stands"
+  },
+  {
+    "name": "pending_fires_after_restore",
+    "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+    "find": "!terminal && !undone",
+    "replace": "!terminal",
+    "theorem": "link_live"
+  },
+  {
     "name": "a_missing_member_has_a_head",
     "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "find": "out == (found == Some(head))",

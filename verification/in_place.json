@@ -95239,6 +95239,7 @@
         "rtdb_typed_memory::memory::pending::pending_step::label_admitted": "rust/crates/typed-memory/src/memory/pending_step.rs",
         "rtdb_typed_memory::memory::pending::pending_step::may_fire": "rust/crates/typed-memory/src/memory/pending_step.rs",
         "rtdb_typed_memory::memory::pending::pending_step::probe_rows": "rust/crates/typed-memory/src/memory/pending_step.rs",
+        "rtdb_typed_memory::memory::pending::pending_step::projected_lower": "rust/crates/typed-memory/src/memory/pending_step.rs",
         "rtdb_typed_memory::memory::pending::pending_step::range_admitted": "rust/crates/typed-memory/src/memory/pending_step.rs",
         "rtdb_typed_memory::memory::pending::pending_step::resume_stands": "rust/crates/typed-memory/src/memory/pending_step.rs",
         "rtdb_typed_memory::memory::pending::pending_step::room": "rust/crates/typed-memory/src/memory/pending_step.rs",
@@ -96915,6 +96916,12 @@
           "find": "fn may_fire(terminal: bool, undone: bool) -> bool {\n    !(terminal || undone)\n}",
           "replace": "fn may_fire(terminal: bool, undone: bool) -> bool {\n    !terminal\n}",
           "defect": "Fires a slot for a page whose cut was undone."
+        },
+        "project_after_undo": {
+          "function": "rtdb_typed_memory::memory::pending::pending_step::projected_lower",
+          "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
+          "find": "disclosed(may_fire(terminal, undone), Some(lower))",
+          "replace": "disclosed(may_fire(terminal, false), Some(lower))"
         },
         "w24_c03_pending_probe_rows": {
           "function": "rtdb_typed_memory::memory::pending::pending_step::probe_rows",

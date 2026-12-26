@@ -8,6 +8,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: family_member = RTDB.Read.FamilyIntake.pendingFire
 pub open spec fn live(terminal: bool, undone: bool) -> bool {
     !terminal && !undone
 }
@@ -16,6 +17,7 @@ pub open spec fn told<T>(allowed: bool, value: Option<T>) -> Option<T> {
     if allowed { value } else { None }
 }
 
+// lean-link: family_member = RTDB.Read.FamilyIntake.pendingResume
 pub open spec fn resumes(same_context: bool, cut: u64, head: u64, in_range: bool) -> bool {
     same_context && cut <= head && in_range
 }
@@ -51,8 +53,9 @@ pub(crate) fn may_fire(terminal: bool, undone: bool) -> bool {
 
 /// Whether the head is the one that the read was prepared at.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (prepared == head && same_end),
+    ensures out == (prepared == head && same_end),
 ))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.pendingHead
 pub(crate) fn head_stands(prepared: u64, head: u64, same_end: bool) -> bool {
     prepared == head && same_end
 }
@@ -79,6 +82,14 @@ pub(crate) fn range_admitted(ends_early: bool, misnamed: bool) -> bool {
 ))]
 pub(crate) fn disclosed<T>(allowed: bool, value: Option<T>) -> Option<T> {
     if allowed { value } else { None }
+}
+
+/// A parked writer may project only the deadlines that a live writer could fire.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if live(terminal, undone) { Some(lower) } else { None },
+))]
+pub(crate) fn projected_lower<T>(terminal: bool, undone: bool, lower: T) -> Option<T> {
+    disclosed(may_fire(terminal, undone), Some(lower))
 }
 
 /// The rows that a page asks for: one past its size, which shows that more are left.
