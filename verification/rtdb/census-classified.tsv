@@ -25881,10 +25881,12 @@ rust/crates/reclaim-ledger/src/held_answers.rs	hold	shell	passes the body length
 rust/crates/reclaim-ledger/src/held_answers.rs	key	shell	delegates the handle unchanged to AnswerHome::key and propagates errors
 rust/crates/reclaim-ledger/src/held_answers.rs	listed_cut	shell	cut_end says where the cut ends and parse_u64_hex16 reads it
 rust/crates/reclaim-ledger/src/held_answers.rs	prefix	shell	delegates the database unchanged to AnswerHome::directory and propagates errors
-rust/crates/reclaim-ledger/src/held_answers.rs	purge_matching	shell	passes both mount observations to authorize_purge, writes the fence and forwards the fresh floor and authorized predicate to retire, whose listing remains open
+rust/crates/reclaim-ledger/src/held_answers.rs	purge_matching	shell	passes both mount observations to authorize_purge, writes the fence and forwards the fresh floor and authorized predicate to retire for every page
 rust/crates/reclaim-ledger/src/held_answers.rs	redeem_since	shell	checks ended_at before the fresh read, passes only authenticated bytes and their handle comparison to addressed, and maps redeem after the second fence and lease observation
 rust/crates/reclaim-ledger/src/held_answers.rs	remove	shell	reads the listed size and asks the matcher only about a body that opens under its own name
 rust/crates/reclaim-ledger/src/held_answers.rs	reserve	shell	passes the call to the custody
+rust/crates/reclaim-ledger/src/held_answers.rs	retire	shell	advances ListingWalk on each custody reply and awaits retirement of every key from retirement_keys before the next page
+rust/crates/reclaim-ledger/src/held_answers.rs	retirement_keys	shell	passes each listed cut to fate and invokes only its returned predicate through remove, preserving errors and collecting only selected names
 rust/crates/reclaim-ledger/src/held_answers.rs	stored_size	shell	ended::read_size decides for an object that is there; an absent one is an invalid witness
 rust/crates/reclaim-ledger/src/held_answers.rs	witness_usable	shell	ended::lease_times gives the times; the Logkeeper lease judges them
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; open callees: put_unit (unit-store/src/unit_store.rs)
@@ -25902,7 +25904,7 @@ rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_opening_key	shell	format
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_version_key	shell	formats the version under the scoped restore versions directory
 rust/crates/reclaim-ledger/src/recovery.rs	bucket_name	shell	forwards the bucket name from RecoveryHistory unchanged
 rust/crates/reclaim-ledger/src/recovery.rs	read	shell	forwards the key to RecoveryHistory and preserves its optional bytes and error
-rust/crates/reclaim-ledger/src/recovery.rs	retire	shell	passes the call to the inner port; open callees: retire (reclaim-ledger/src/held_answers.rs)
+rust/crates/reclaim-ledger/src/recovery.rs	retire	shell	passes the call to the inner retirement port
 rust/crates/reclaim-ledger/src/recovery.rs	ship	shell	passes the call to the inner port
 rust/crates/reclaim-ledger/src/root_history.rs	cover	shell	coverage::cover decides; names its refusal
 rust/crates/reclaim-ledger/src/root_history.rs	observe_seal	shell	sealed_root decides; then resume_seal records it; open callees: sealed_root (reclaim-ledger/src/collection.rs)

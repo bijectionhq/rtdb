@@ -1480,6 +1480,8 @@ rule PurgeWaitsForTurns {
 -- The writer refuses a guard with an answer below that floor before it stores the floor, also one that a request opened earlier. So no send of a request commits with an answer that a repeat of it no longer finds.
 -- A read that asks for a recorded answer below the floor is refused as InvalidReadWitness, and its text says that a newer cut is needed.
 -- Collection retires older held answers through its object retirement authority.
+-- A nonzero floor requires visiting every page because the listing is unordered.
+-- A name at or above the floor protects only itself, even when it precedes an expired answer on the same page.
 -- The disposal of a database takes the held answers that are left.
 -- An object whose name is never closed, such as a register or a held answer, is deleted by collection only once the tombstone of its database stands or its own record permits it.
 -- The name of a held answer is keyed by the lineage secret over the digest of its body, so whoever only lists the bucket cannot test a guess of an answer against it. The cut in the name is plain, because a floor retires by cut.

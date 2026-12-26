@@ -27,12 +27,15 @@ fn an_answer_that_stands_is_not_deleted(cut: Option<u64>, floor: u64) -> (delete
     matches!(fate(cut, floor, None::<()>), Fate::Retire)
 }
 
-/// ENDED-ANSWERS-2: a pass that ends early leaves nothing that has ended, since the cuts of the names that follow are no lower.
-fn nothing_ended_is_left_behind(cut: Option<u64>, later: u64, floor: u64) -> (ends: bool)
-    requires cut matches Some(at) ==> at <= later,
-    ensures ends ==> later >= floor,
+/// ENDED-ANSWERS-2: a later entry can be older, even after a retained answer or a fragment.
+fn nothing_ended_is_left_behind(cut: Option<u64>, later: u64, floor: u64) -> (out: (bool, bool))
+    ensures
+        out.0 <==> (cut matches Some(at) && at >= floor),
+        out.1 <==> later < floor,
 {
-    matches!(fate(cut, floor, None::<()>), Fate::Stop)
+    let kept = matches!(fate(cut, floor, None::<()>), Fate::Keep);
+    let retired = matches!(fate(Some(later), floor, None::<()>), Fate::Retire);
+    (kept, retired)
 }
 
 /// ENDED-ANSWERS-3: a purge leaves out no answer unread.

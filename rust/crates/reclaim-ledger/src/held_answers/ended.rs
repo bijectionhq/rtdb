@@ -18,20 +18,20 @@ pub(super) enum Fate<T> {
     Retire,
     /// Read the answer at this cut and apply the purge's own predicate.
     Ask(u64, T),
-    /// The names are in the order of their cuts, so this one and all that follow stand.
-    Stop,
+    /// Only this name stands. Nothing here orders the following names.
+    Keep,
     /// A name without a cut. Nothing says which floor ends it.
     Leave,
 }
 
-/// A floor pass has no predicate and can stop at the first retained cut.
+/// A floor pass has no predicate and keeps each retained cut.
 /// A purge must judge every retained cut and remove even a fragment without a cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Retire <==> (match cut { Some(at) => at < floor, None => purge is Some }),
         out is Ask <==> purge is Some && (cut matches Some(at) && at >= floor),
         out matches Fate::Ask(at, judge) ==> cut == Some(at) && at >= floor && purge == Some(judge),
-        out is Stop <==> purge is None && (cut matches Some(at) && at >= floor),
+        out is Keep <==> purge is None && (cut matches Some(at) && at >= floor),
         out is Leave <==> purge is None && cut is None,
 ))]
 pub(super) fn fate<T>(cut: Option<u64>, floor: u64, purge: Option<T>) -> Fate<T> {
@@ -39,7 +39,7 @@ pub(super) fn fate<T>(cut: Option<u64>, floor: u64, purge: Option<T>) -> Fate<T>
         Some(at) if at < floor => Fate::Retire,
         Some(at) => match purge {
             Some(judge) => Fate::Ask(at, judge),
-            None => Fate::Stop,
+            None => Fate::Keep,
         },
         None => if purge.is_some() { Fate::Retire } else { Fate::Leave },
     }

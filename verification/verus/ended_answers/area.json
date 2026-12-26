@@ -1,5 +1,5 @@
 {
-  "summary": "Admission requires a live lease within the byte limit. Redemption returns the authenticated body only when both floors admit its cut, its lease is usable, and the generation is unchanged. A pass for the floor deletes only answers whose cut lies below it, and ends at the first one that stands. A purge reads each of those before it decides. The listing must give the names in the order of their cuts.",
+  "summary": "Admission requires a live lease within the byte limit. Redemption returns the authenticated body only when both floors admit its cut, its lease is usable, and the generation is unchanged. A pass for the floor deletes only answers whose cut lies below it, regardless of listing order. A purge judges each remaining live answer and retires fragments.",
   "flags": [
     "--edition",
     "2024",
@@ -154,13 +154,13 @@
         }
       ]
     },
-    "a_purge_ends_at_the_floor": {
-      "defect": "A purge ends at the first answer that stands.",
+    "a_purge_skips_a_live_cut": {
+      "defect": "A purge leaves a live answer without asking its predicate.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
           "find": "Some(judge) => Fate::Ask(at, judge),",
-          "replace": "Some(_) => Fate::Stop,"
+          "replace": "Some(_) => Fate::Keep,"
         }
       ],
       "expect": [
@@ -188,13 +188,13 @@
         }
       ]
     },
-    "a_pass_ends_at_a_name_without_a_cut": {
-      "defect": "A pass ends at a name that says no cut.",
+    "a_fragment_counts_as_a_retained_cut": {
+      "defect": "A name without a cut counts as an answer at or above the floor.",
       "mutate": [
         {
           "file": "verification/verus/ended_answers/laws.rs",
-          "find": "    matches!(fate(cut, floor, None::<()>), Fate::Stop)\n",
-          "replace": "    matches!(fate(cut, floor, None::<()>), Fate::Stop | Fate::Leave)\n"
+          "find": "    let kept = matches!(fate(cut, floor, None::<()>), Fate::Keep);\n",
+          "replace": "    let kept = matches!(fate(cut, floor, None::<()>), Fate::Keep | Fate::Leave);\n"
         }
       ],
       "expect": [

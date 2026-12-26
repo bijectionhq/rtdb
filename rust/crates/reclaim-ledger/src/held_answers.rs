@@ -178,9 +178,33 @@ impl HeldAnswers {
         matches(address, &body)
     }
 
-    /// Deletes the answers below `floor`, and with `matches` also those above it that it names. The names are listed in the
-    /// order of their cuts, so without `matches` the pass ends at the first cut that the floor leaves: it costs what has
-    /// ended, not what stands. An interrupted pass goes on where it stopped, because what it deleted is no longer listed.
+    /// A page has no cut order. Judge every name, even after a retained answer.
+    async fn retirement_keys(
+        &self, directory: &ObjectKey, entries: Vec<rtdb_blob::BlobMeta>, floor: u64,
+        matches: &Option<impl Fn(AnswerHandle, &[u8]) -> Result<bool>>,
+    ) -> Result<Vec<ObjectKey>> {
+        let mut old = Vec::new();
+        for object in entries {
+            let key = object.key;
+            let suffix = key.strip_prefix(directory).ok_or_else(AnswerReadToken::invalid)?;
+            let position = listed_cut(suffix.as_str());
+            match ended::fate(position, floor, matches.as_ref()) {
+                Fate::Retire => {}
+                Fate::Ask(cut, judge) => if !self.remove(&key, cut, object.size, judge).await? { continue; },
+                Fate::Keep => continue,
+                // No usable lease maps to a fragment. A floor pass cannot
+                // infer its cut, but a full purge retires it unconditionally.
+                Fate::Leave => {
+                    tracing::warn!(database = %self.home.database(), object = %key, "Leaving an unrecognised held-answer object to the next purge");
+                    continue;
+                }
+            }
+            old.push(key);
+        }
+        Ok(old)
+    }
+
+    /// Retire the selected names of each page before requesting its continuation.
     async fn retire(
         &self, retirement: &ObjectRetirement, floor: u64,
         matches: Option<impl Fn(AnswerHandle, &[u8]) -> Result<bool>>,
@@ -191,31 +215,13 @@ impl HeldAnswers {
         while let Some(after) = walk.asks() {
             let page = self.custody.list_page(&directory, after, 128).await?;
             walk.advance(page.next, Some(&directory))?;
-            let (mut old, mut passed) = (Vec::new(), false);
-            for object in page.entries {
-                let key = object.key;
-                let suffix = key.strip_prefix(&directory).ok_or_else(AnswerReadToken::invalid)?;
-                let position = listed_cut(suffix.as_str());
-                match ended::fate(position, floor, matches.as_ref()) {
-                    Fate::Retire => {}
-                    Fate::Ask(cut, judge) => if !self.remove(&key, cut, object.size, judge).await? { continue; },
-                    Fate::Stop => { passed = true; break; }
-                    // No usable lease maps to a fragment. A floor pass cannot
-                    // infer its cut, but a full purge retires it unconditionally.
-                    Fate::Leave => {
-                        tracing::warn!(database = %self.home.database(), object = %key, "Leaving an unrecognised held-answer object to the next purge");
-                        continue;
-                    }
-                }
-                old.push(key);
-            }
+            let old = self.retirement_keys(&directory, page.entries, floor, &matches).await?;
             for keys in old.chunks(RETIRED_AT_ONCE) {
                 for retired in futures::future::join_all(keys.iter().map(|key| retirement.retire_lease(&self.custody, key))).await {
                     retired?;
                     deleted += 1;
                 }
             }
-            if passed { break; }
         }
         Ok(deleted)
     }
@@ -632,7 +638,23 @@ mod tests {
         }
     }
 
-    /// The answers above the floor cost a pass nothing: the listing ends at the first name that the floor leaves.
+    #[tokio::test]
+    async fn a_live_answer_cannot_hide_an_older_cut_later_in_the_listing() {
+        let (objects, _) = answer_store();
+        let holds = home_of(objects.ephemeral_custody(), Uuid::from_u128(1));
+        let directory = holds.directory().unwrap();
+        for position in [4, 5, 6] {
+            let handle = AnswerHandle::from_body(position, b"rows");
+            let mut batch = holds.reserve(holds.admit().await.unwrap(), [handle].into()).await.unwrap();
+            holds.hold(&mut batch, handle, b"rows".to_vec()).await.unwrap();
+        }
+        let mut page = holds.custody.list_page(&directory, None, 128).await.unwrap();
+        page.entries.sort_by(|a, b| b.key.cmp(&a.key));
+        let floor_only = None::<fn(AnswerHandle, &[u8]) -> Result<bool>>;
+        let old = holds.retirement_keys(&directory, page.entries, 5, &floor_only).await.unwrap();
+        assert_eq!(old, vec![holds.key(AnswerHandle::from_body(4, b"rows")).unwrap()]);
+    }
+
     #[tokio::test]
     async fn a_floor_pass_ends_every_answer_below_the_floor_and_leaves_the_rest() {
         let (objects, retirement) = answer_store();
