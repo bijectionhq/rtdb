@@ -18,6 +18,29 @@ theorem link_bound_value_spec {V : Type} [Nonempty V] (values : List V) (index :
   · simp [bound_value_spec, Parameters.lookup, Parameters.sqlNumber, inside,
       List.getElem?_eq_none (Nat.le_of_not_gt inside)]
 
+theorem link_relation_parameter_count_spec (highest : Option Nat) :
+    relation_parameter_count_spec highest = Parameters.slotCount highest := by
+  cases highest with
+  | none => rfl
+  | some i =>
+    simp only [relation_parameter_count_spec, Parameters.slotCount, Parameters.sqlNumber]
+    split <;> omega
+
+theorem link_parameter_bound_rule (prior next : Nat) :
+    parameter_bound_rule prior next = Parameters.combined prior next := by
+  unfold parameter_bound_rule Parameters.combined
+  split <;> omega
+
+theorem link_parameter_count_after_spec (prior index : Nat) :
+    parameter_count_after_spec prior index = Parameters.afterIndex prior index := by
+  simp only [parameter_count_after_spec, link_relation_parameter_count_spec, Parameters.afterIndex,
+    Parameters.combined]
+  split <;> omega
+
+#print axioms link_relation_parameter_count_spec
+#print axioms link_parameter_bound_rule
+#print axioms link_parameter_count_after_spec
+
 def slotOf : Slot → Parameters.Slot
   | .Ordinary => .ordinary
   | .Endpoint => .endpoint

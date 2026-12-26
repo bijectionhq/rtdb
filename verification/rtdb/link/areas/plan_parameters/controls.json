@@ -1,5 +1,26 @@
 [
   {
+    "name": "forget_the_previous_expression_bound",
+    "file": "rust/crates/plan/src/expr_step.rs",
+    "find": "if current < needed { needed } else { current as nat }",
+    "replace": "needed",
+    "theorem": "link_parameter_count_after_spec"
+  },
+  {
+    "name": "lose_the_last_slot_at_saturation",
+    "file": "rust/crates/plan/src/relation_step.rs",
+    "find": "else { usize::MAX as nat }",
+    "replace": "else { 0nat }",
+    "theorem": "link_relation_parameter_count_spec"
+  },
+  {
+    "name": "keep_the_smaller_bound",
+    "file": "rust/crates/plan/src/control_step.rs",
+    "find": "if next > bound { next } else { bound }",
+    "replace": "if next < bound { next } else { bound }",
+    "theorem": "link_parameter_bound_rule"
+  },
+  {
     "name": "require_surplus_arguments",
     "file": "rust/crates/plan/src/parameter_step.rs",
     "find": "out == (slots <= values)",

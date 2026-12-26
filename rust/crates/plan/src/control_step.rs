@@ -20,6 +20,7 @@ pub open spec fn needs_read_rule(isolation: bool, setting: bool) -> bool {
     isolation || setting
 }
 
+// lean-link: plan_parameters = RTDB.Query.Parameters.combined
 pub open spec fn parameter_bound_rule(bound: usize, next: usize) -> usize {
     if next > bound { next } else { bound }
 }

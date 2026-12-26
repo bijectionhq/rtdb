@@ -120,9 +120,23 @@ pub(crate) fn iid_scan_confinement_allowed(
     !has_row_numbers && (is_stored_scan || (is_passthrough_unary && child_allowed))
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: plan_parameters = RTDB.Query.Parameters.slotCount
+pub(crate) open spec fn relation_parameter_count_spec(highest: Option<usize>) -> nat {
+    match highest {
+        None => 0nat,
+        Some(i) => if i < usize::MAX { (i as nat) + 1 } else { usize::MAX as nat },
+    }
+}
+
+}
+
 /// Computes `Relation::parameter_count` from the highest zero-based parameter index, if any.
 #[cfg_attr(verus_keep_ghost, verus_spec(count =>
     ensures
+        count == relation_parameter_count_spec(max_index),
         (max_index is None) ==> (count == 0usize),
         max_index matches Some(i) ==> (i < usize::MAX ==> (count == i + 1)),
         max_index matches Some(i) ==> (i == usize::MAX ==> (count == usize::MAX)),

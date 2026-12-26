@@ -207,9 +207,24 @@ pub(crate) fn not_result_nullability(is_null_only: bool, nullable: bool) -> Null
     }
 }
 
+#[cfg(verus_keep_ghost)]
+use crate::relation_step::relation_parameter_count_spec;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: plan_parameters = RTDB.Query.Parameters.afterIndex
+pub(crate) open spec fn parameter_count_after_spec(current: usize, index: usize) -> nat {
+    let needed = relation_parameter_count_spec(Some(index));
+    if current < needed { needed } else { current as nat }
+}
+
+}
+
 /// Updates the running parameter count upon observing zero-based parameter `param_index`.
 #[cfg_attr(verus_keep_ghost, verus_spec(next =>
     ensures
+        next == parameter_count_after_spec(current_count, param_index),
         next >= current_count,
         (param_index < usize::MAX) ==> (next >= param_index + 1),
         (param_index == usize::MAX) ==> (next == usize::MAX),

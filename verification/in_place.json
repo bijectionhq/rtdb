@@ -66118,6 +66118,12 @@
           "find": "    if is_null_only {\n        NullabilityOutcome::NullOnly",
           "replace": "    if is_null_only {\n        NullabilityOutcome::Bool { nullable }"
         },
+        "plan_parameter_count_inflated": {
+          "function": "rtdb_plan::expr_step::parameter_count_after",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "if current_count >= needed { current_count } else { needed }",
+          "replace": "if current_count >= needed { current_count } else { usize::MAX }"
+        },
         "w10_expr_param_count_drops_plus_one": {
           "function": "rtdb_plan::expr_step::parameter_count_after",
           "file": "rust/crates/plan/src/expr_step.rs",

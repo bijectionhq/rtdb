@@ -41,6 +41,29 @@ theorem first_missing (values : List V) (slots : Nat) (short : ¬ coversSlots sl
   rw [covers_iff] at short
   exact ⟨by omega, by simp [lookup, sqlNumber]⟩
 
+/-- Plan counts use the 64-bit machine limit, while diagnostics use the full SQL number. -/
+def slotCount : Option Nat → Nat
+  | none => 0
+  | some i => min (sqlNumber i) 18446744073709551615
+
+def combined (prior next : Nat) : Nat := max prior next
+
+def afterIndex (prior index : Nat) : Nat := combined prior (slotCount (some index))
+
+theorem after_index_covered (prior index values : Nat) (fits : index < 18446744073709551615) :
+    coversSlots (afterIndex prior index) values ↔ coversSlots prior values ∧ index < values := by
+  simp only [covers_iff, afterIndex, combined, slotCount, sqlNumber]
+  omega
+
+theorem repeated_indices_share_slots (prior index : Nat) :
+    afterIndex (afterIndex prior index) index = afterIndex prior index := by
+  unfold afterIndex combined
+  omega
+
+theorem last_index_saturates_but_keeps_its_number :
+    slotCount (some 18446744073709551615) = 18446744073709551615 ∧
+    sqlNumber 18446744073709551615 = 18446744073709551616 := by decide
+
 inductive Slot where
   | ordinary
   | endpoint

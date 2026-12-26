@@ -679,6 +679,11 @@
         }
       ]
     },
+    "plan_parameter_count_inflated": {
+      "defect": "The bound covers every index but spuriously demands the maximum argument count.",
+      "mutate": [{"file": "rust/crates/plan/src/expr_step.rs", "find": "if current_count >= needed { current_count } else { needed }", "replace": "if current_count >= needed { current_count } else { usize::MAX }"}],
+      "expect": [{"file": "rust/crates/plan/src/expr_step.rs", "function": "parameter_count_after", "category": "postcondition not satisfied"}]
+    },
     "w10_expr_param_count_drops_plus_one": {
       "defect": "Parameter count update omits +1 for zero-based index.",
       "mutate": [
