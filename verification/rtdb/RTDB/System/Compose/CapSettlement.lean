@@ -34,6 +34,20 @@ def reachedBy (cappedAt : Nat) (cap : Option Nat) : Bool :=
 def needsCap (cappedAt : Nat) (inherited : Bool) (cap : Option Nat) (edged : Bool) : Bool :=
   reachedBy cappedAt cap || (edged && inherited)
 
+/-- The first version of a child whose log starts at `first`.
+The inherited bound includes restore markers and the birth root even after files have been rewritten. -/
+def lineStart (first : Nat) (highest : Option Nat) (limit : Nat) : Option Nat :=
+  match highest with
+  | none => some first
+  | some marker => if marker < limit then some (max first (marker + 1)) else none
+
+/-- A marker at the version limit leaves no successor, including when the log starts lower. -/
+theorem line_exhausted (first marker limit : Nat) :
+    lineStart first (some marker) limit = none ↔ limit ≤ marker := by
+  by_cases room : marker < limit
+  · simp [lineStart, room, Nat.not_le.mpr room]
+  · simp [lineStart, room, Nat.le_of_not_gt room]
+
 /-- `highest` is at or above every cap, and is present once there is one. -/
 def Highest (highest : Option Nat) (caps : List Cap) : Prop :=
   ∀ c ∈ caps, ∃ marker, highest = some marker ∧ c.marker ≤ marker
@@ -60,6 +74,24 @@ theorem settled_run {highest : Option Nat} {caps : List Cap} {r : Run} {inherite
     exact ⟨read.1, fun _ member => nomatch member⟩
   · intro read
     exact ⟨read.1, fun c member hidden => above_every_cap bound free c member hidden.1⟩
+
+/-- A run written at the first child version is beyond all inherited caps.
+The cap check and its removal therefore agree on every version of that run. -/
+theorem first_child_run {highest : Option Nat} {caps : List Cap} {first limit : Nat} {r : Run}
+    (bound : Highest highest caps) (opening : lineStart first highest limit = some r.coord) (v : Nat) :
+    Reads caps r v ↔ Reads [] r v := by
+  have free : needsCap r.coord false highest false = false := by
+    cases highest with
+    | none => rfl
+    | some marker =>
+      by_cases room : marker < limit
+      · have atStart : max first (marker + 1) = r.coord := by simpa [lineStart, room] using opening
+        have beyond : marker < r.coord := by
+          rw [← atStart]
+          exact Nat.le_max_right first (marker + 1)
+        simp [needsCap, reachedBy, Nat.not_le.mpr beyond]
+      · simp [lineStart, room] at opening
+  exact settled_run bound free v
 
 theorem settled_manifest {highest : Option Nat} {caps : List Cap} {runs : List Run} {through : Nat}
     {inherited edged : Bool} (bound : Highest highest caps) (reached : ∃ r ∈ runs, r.coord = through)

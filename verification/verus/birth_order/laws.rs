@@ -5,6 +5,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Any version at or above the log position and above the inherited bound witnesses enough room.
+/// The chosen start is at most that witness, so the child misses no available version.
+fn first_available_version(first: u64, inherited: Option<u64>, witness: u64) -> (out: Option<u64>)
+    requires first <= witness, inherited matches Some(marker) ==> marker < witness,
+    ensures
+        out matches Some(start) && first <= start && start <= witness,
+        inherited matches Some(marker) ==> (out matches Some(start) && marker < start),
+{
+    crate::line_start::line_start(first, inherited)
+}
+
 /// What is stored of one birth: each step that some attempt finished.
 type Stored = spec_fn(Step) -> bool;
 

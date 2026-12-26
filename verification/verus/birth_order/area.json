@@ -8,15 +8,45 @@
     "silent"
   ],
   "caller_sources": [
+    "rust/crates/fold-persisted/src/history/fork_child.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs"
   ],
   "required_functions": {
+    "proof::line_start::line_start": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs",
+    "proof::laws::first_available_version": "verification/verus/birth_order/laws.rs",
     "proof::birth_order::Done::at_start": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
     "proof::birth_order::Done::and": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
     "proof::birth_order::Attempt::next": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
     "proof::laws::a_stop_leaves_a_sound_birth": "verification/verus/birth_order/laws.rs"
   },
   "controls": {
+    "the_child_reuses_the_highest_marker": {
+      "defect": "A first position exactly at the inherited bound is mistaken for a free version.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs", "find": "Some(highest) if first <= highest =>", "replace": "Some(highest) if first < highest =>"}
+      ],
+      "expect": [
+        {"file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs", "function": "line_start", "category": "postcondition not satisfied"}
+      ]
+    },
+    "the_child_wraps_after_exhaustion": {
+      "defect": "The child restarts at version zero after the last representable marker.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs", "find": "if highest == u64::MAX { None }", "replace": "if highest == u64::MAX { Some(0) }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs", "function": "line_start", "category": "postcondition not satisfied"}
+      ]
+    },
+    "the_child_forgets_the_inherited_bound": {
+      "defect": "The witness of a free version is used with no birth, restore or file cap.",
+      "mutate": [
+        {"file": "verification/verus/birth_order/laws.rs", "find": "crate::line_start::line_start(first, inherited)", "replace": "crate::line_start::line_start(first, None)"}
+      ],
+      "expect": [
+        {"file": "verification/verus/birth_order/laws.rs", "function": "first_available_version", "category": "postcondition not satisfied"}
+      ]
+    },
     "a_child_is_admitted_before_its_reference": {
       "defect": "The birth is admitted while nothing keeps the borrowed catalog.",
       "mutate": [

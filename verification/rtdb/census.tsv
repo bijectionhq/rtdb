@@ -1586,7 +1586,7 @@ rust/crates/fold-persisted/src/history/fences_enrolled.rs	rust/crates/fold-persi
 rust/crates/fold-persisted/src/history/filtered.rs	rust/crates/fold-persisted	kernel+test	9	0	0	0	0	0	0	1	8	0	0	0	-
 rust/crates/fold-persisted/src/history/folded_fields.rs	rust/crates/fold-persisted	kernel	15	15	0	0	0	0	0	0	0	0	15	0	told
 rust/crates/fold-persisted/src/history/fork_child.rs	rust/crates/fold-persisted	kernel+test	53	0	0	2	0	6	0	6	39	0	0	0	-
-rust/crates/fold-persisted/src/history/fork_child/line_start.rs	rust/crates/fold-persisted	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
+rust/crates/fold-persisted/src/history/fork_child/line_start.rs	rust/crates/fold-persisted	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/fold-persisted/src/history/generation_floors.rs	rust/crates/fold-persisted	kernel+test	6	0	0	1	0	2	0	1	2	0	0	0	-
 rust/crates/fold-persisted/src/history/global_generations.rs	rust/crates/fold-persisted	kernel+test	20	0	0	1	0	7	0	9	3	0	0	0	-
 rust/crates/fold-persisted/src/history/group_counts.rs	rust/crates/fold-persisted	kernel+test	30	0	0	6	0	6	0	7	11	0	0	0	-

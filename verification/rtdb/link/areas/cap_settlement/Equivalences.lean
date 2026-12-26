@@ -1,8 +1,8 @@
 import RTDB.Link.Generated
 import RTDB.System.Compose.CapSettlement
 
-/-! Which of the things a head can open still needs its caps. `fold-persisted/src/history/settlement/decision.rs` states
-`decide` over these two functions, which are the ones of Lean `CapSettlement`. -/
+/-! Which runs a cap reaches and when the child starts beyond them.
+The fold projects the log position, highest inherited version and version limit to natural numbers. -/
 
 namespace RTDB.Link.cap_settlement
 
@@ -17,6 +17,20 @@ theorem link_needs_spec (capped_at : Nat) (inherited : Bool) (cap : Option Nat) 
   cases cap <;> cases inherited <;> cases edged <;>
     simp [needs_spec, reached, CapSettlement.needsCap, CapSettlement.reachedBy]
 
+theorem link_line_start_spec (first : Nat) (taken : Option Nat) (limit : Nat) :
+    line_start_spec first taken limit = CapSettlement.lineStart first taken limit := by
+  cases taken with
+  | none => rfl
+  | some marker =>
+    by_cases room : marker < limit
+    · by_cases before : marker < first
+      · have le : marker + 1 ≤ first := before
+        simp [line_start_spec, CapSettlement.lineStart, room, before, Nat.max_eq_left le]
+      · have le : first ≤ marker + 1 := Nat.le_trans (Nat.le_of_not_gt before) (Nat.le_succ marker)
+        simp [line_start_spec, CapSettlement.lineStart, room, before, Nat.max_eq_right le]
+    · simp [line_start_spec, CapSettlement.lineStart, room]
+
+#print axioms link_line_start_spec
 #print axioms link_reached
 #print axioms link_needs_spec
 

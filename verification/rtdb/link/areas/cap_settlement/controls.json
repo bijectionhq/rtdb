@@ -1,5 +1,19 @@
 [
   {
+    "name": "reuse_the_birth_marker",
+    "file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs",
+    "find": "if marker < first { Some(first) } else { Some(marker + 1) }",
+    "replace": "if marker < first { Some(first) } else { Some(marker) }",
+    "theorem": "link_line_start_spec"
+  },
+  {
+    "name": "allow_a_version_beyond_the_limit",
+    "file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs",
+    "find": "Some(marker) => if marker < limit {",
+    "replace": "Some(marker) => if marker <= limit {",
+    "theorem": "link_line_start_spec"
+  },
+  {
     "name": "reached_strict",
     "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "find": "    match cap { Some(marker) => capped_at <= marker, None => false }",
