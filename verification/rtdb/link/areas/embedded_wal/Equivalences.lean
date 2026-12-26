@@ -102,6 +102,29 @@ theorem link_later_time (prior : Option Int) (offered : Int) :
 #print axioms EmbeddedWal.physical_witness_after_order
 #print axioms EmbeddedWal.logical_witness_at_empty_order
 
+theorem link_journal_generation (base sequence turns : Nat) :
+    journal_generation base sequence turns ↔ EmbeddedWal.journalGeneration base sequence turns := by
+  simp [journal_generation, EmbeddedWal.journalGeneration, and_assoc]
+
+theorem link_journal_lengths (checkpoint committed frame suffix : Nat) :
+    journal_lengths checkpoint committed frame suffix ↔ EmbeddedWal.journalLengths checkpoint committed frame suffix := by
+  simp [journal_lengths, EmbeddedWal.journalLengths, and_assoc]
+
+theorem link_receipt_due (sequence base : Nat) (dated : Bool) :
+    receipt_due sequence base dated ↔ EmbeddedWal.receiptDue sequence base dated := by
+  cases dated <;> simp [receipt_due, EmbeddedWal.receiptDue]
+
+theorem link_delta_extent (used count length : Nat) :
+    delta_extent used count length ↔ EmbeddedWal.deltaExtent used count length := by
+  simp [delta_extent, EmbeddedWal.deltaExtent]
+
+#print axioms link_journal_generation
+#print axioms link_journal_lengths
+#print axioms link_receipt_due
+#print axioms link_delta_extent
+#print axioms EmbeddedWal.journal_receipt_at_base
+#print axioms EmbeddedWal.bounded_journal_replay
+
 theorem link_family_successor (stopped : Bool) (current next : Nat) :
     family_successor stopped current next ↔ EmbeddedWal.familySuccessor stopped current next := by
   cases stopped <;> simp [family_successor, EmbeddedWal.familySuccessor]

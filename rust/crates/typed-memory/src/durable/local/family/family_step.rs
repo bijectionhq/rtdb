@@ -79,6 +79,39 @@ pub(crate) fn next_sequence(sequence: u64) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> published(sequence)))]
 pub(crate) fn is_published(sequence: u64) -> bool { sequence != 0 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (base > 0 && base <= sequence && sequence as nat <= base as nat + turns as nat),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.journalGeneration
+pub(super) fn journal_generation(base: u64, sequence: u64, turns: u64) -> bool {
+    is_published(base) && sequence >= base && sequence - base <= turns
+}
+
+/// The first record includes an eight-byte length word and a nonempty payload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (checkpoint > 8 && checkpoint as nat <= frame as nat + 8
+        && checkpoint <= committed && committed as nat <= checkpoint as nat + suffix as nat),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.journalLengths
+pub(super) fn journal_lengths(checkpoint: u64, committed: u64, frame: u64, suffix: u64) -> bool {
+    checkpoint > 8 && checkpoint - 8 <= frame
+        && committed >= checkpoint && committed - checkpoint <= suffix
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (sequence == base && !dated)))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.receiptDue
+pub(super) fn receipt_due(sequence: u64, base: u64, dated: bool) -> bool {
+    !dated && base == sequence
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (count > 0 && used as nat + count as nat <= length as nat),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.deltaExtent
+pub(super) fn delta_extent(used: usize, count: usize, length: usize) -> bool {
+    count != 0 && used <= length && count <= length - used
+}
+
 /// Whether the owner stops at `moment`. It stops before it touches the disk, so an error on the way leaves it stopped.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> uncertain(moment)))]
 pub(crate) fn stops_at(moment: Moment) -> bool {
@@ -133,6 +166,27 @@ pub(crate) fn is_identified(named: u128, held: u128) -> bool { named == held }
 /// Whether a recovery changed a projection that the owner then has to publish.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> lineages > 0))]
 pub(crate) fn owes_turn(lineages: usize) -> bool { lineages != 0 }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_journal_receipt_and_delta_must_fit_the_selected_checkpoint() {
+    assert!(!journal_generation(0, 0, 64));
+    assert!(!journal_generation(2, 1, 64));
+    assert!(journal_generation(u64::MAX - 64, u64::MAX, 64));
+    assert!(!journal_generation(1, 66, 64));
+    assert!(journal_lengths(9, 10, 1, 1));
+    assert!(!journal_lengths(8, 8, 1, 1));
+    assert!(!journal_lengths(9, 8, 1, 1));
+    assert!(!journal_lengths(9, 11, 1, 1));
+    assert!(journal_lengths(u64::MAX, u64::MAX, u64::MAX, 0));
+    assert!(receipt_due(7, 7, false));
+    assert!(!receipt_due(7, 7, true));
+    assert!(!receipt_due(8, 7, false));
+    assert!(!delta_extent(0, 0, 0));
+    assert!(delta_extent(usize::MAX - 1, 1, usize::MAX));
+    assert!(!delta_extent(usize::MAX, 1, usize::MAX));
+    assert!(!delta_extent(1, 1, 0));
+}
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]

@@ -3,7 +3,7 @@
 //! earlier member grew. Lookup hints never participate in recovery.
 use std::{collections::BTreeMap, io};
 
-use super::invalid;
+use super::{family_step, invalid};
 
 const BLOCK: usize = 512;
 const ANCHOR: usize = 32;
@@ -74,7 +74,7 @@ pub(super) fn apply(old: &[u8], mut bytes: &[u8], limit: usize) -> io::Result<Ve
     while !bytes.is_empty() {
         let at = word(&mut bytes)?;
         let count = word(&mut bytes)? as usize;
-        require!(count != 0 && count <= length - new.len(), "invalid family delta extent");
+        require!(family_step::delta_extent(new.len(), count, length), "invalid family delta extent");
         let span = if at == LITERAL {
             let (literal, rest) = bytes.split_at_checked(count).ok_or_else(|| invalid("short family literal"))?;
             bytes = rest;

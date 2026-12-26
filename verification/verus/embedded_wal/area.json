@@ -1,6 +1,6 @@
 {
   "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
-  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/durable/local.rs", "rust/crates/typed-memory/src/durable/local/family.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
+  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/durable/local.rs", "rust/crates/typed-memory/src/durable/local/family.rs", "rust/crates/typed-memory/src/durable/local/family/journal.rs", "rust/crates/typed-memory/src/durable/local/family/delta.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -23,6 +23,10 @@
     "proof::laws::local_reply_after_turn": "verification/verus/embedded_wal/laws.rs",
     "proof::laws::local_reply_after_switch": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::begin_family": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::journal_generation": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::journal_lengths": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::receipt_due": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::family_retry_needs_reopen": "verification/verus/embedded_wal/laws.rs",
     "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::may_install": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
@@ -73,6 +77,26 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "drop_last_permitted_turn": {
+      "defect": "The last allowed turn cannot be reopened.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"sequence - base <= turns","replace":"sequence - base < turns"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"journal_generation","category":"postcondition not satisfied"}]
+    },
+    "empty_checkpoint_payload": {
+      "defect": "The length word alone is accepted as a checkpoint.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"checkpoint > 8 && checkpoint - 8","replace":"checkpoint >= 8 && checkpoint - 8"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"journal_lengths","category":"postcondition not satisfied"}]
+    },
+    "date_checkpoint_twice": {
+      "defect": "A dated base can acquire another removal receipt.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"!dated && base == sequence","replace":"base == sequence"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"receipt_due","category":"postcondition not satisfied"}]
+    },
+    "forget_copied_bytes": {
+      "defect": "Every delta run receives the entire output capacity.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"count <= length - used","replace":"count <= length"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"delta_extent","category":"postcondition not satisfied"}]
+    },
     "retry_with_pre_install_witness": {
       "defect": "A second replay checks the original witness after installing the register.",
       "mutate": [{"file": "verification/verus/embedded_wal/laws.rs", "find": "clock_move(snapshot, offered)", "replace": "clock_move(prior, offered)"}],

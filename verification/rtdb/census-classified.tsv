@@ -38703,6 +38703,15 @@ rust/crates/typed-memory/src/durable/local/family.rs	standalone_key	shell	Derive
 rust/crates/typed-memory/src/durable/local/family.rs	stop	shell	Stores the answer of stops_at.
 rust/crates/typed-memory/src/durable/local/family.rs	submit	shell	Forwards the request, visibility and clock to Families::submit with the live members and maps its error.
 rust/crates/typed-memory/src/durable/local/family.rs	uncertain	shell	Words the error of an owner that has to be opened again.
+rust/crates/typed-memory/src/durable/local/family/delta.rs	word	shell	Consumes a four-byte little-endian word and propagates a short input as an invalid delta.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	name	shell	Projects the selected slot to its fixed file name.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	label	shell	Projects the frame kind to its fixed authentication label.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	encode	shell	Serializes the marker fields and seals them under the supplied scope and head label.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	seal	shell	Binds the frame to its supplied scope, slot name, kind label, sequence and predecessor in the cipher call.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	create	shell	Initializes the owner with the head returned by the first checkpoint in slot A.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	undated_base	shell	Projects the current sequence, base and receipt bit into receipt_due.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	publish	shell	Checks the supplied sequence against next_sequence and requests a turn from install.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	date	shell	Requests a receipt at the current sequence only after undated_base accepts it.
 rust/crates/typed-memory/src/memory/family/image.rs	ancestor_set	shell	Traverses the stored parent links and refuses cycles or missing ancestors.
 rust/crates/typed-memory/src/memory/family/image.rs	authenticate	shell	Splits the body and tags, checks the header and authenticates every supplied key before directory decoding.
 rust/crates/typed-memory/src/memory/family/image.rs	check_roster	shell	Projects live and retired omissions into the roster completeness check.

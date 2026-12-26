@@ -69,10 +69,10 @@ impl Head {
         let (second, base, sequence, dated, checkpoint_bytes, committed, tail, image): Fields =
             bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
                 .deserialize(&data).map_err(|_| invalid("invalid family marker"))?;
-        require!(family_step::is_published(base) && sequence >= base && sequence - base <= MAX_TURNS,
+        require!(family_step::journal_generation(base, sequence, MAX_TURNS),
             "invalid family generation");
-        require!(checkpoint_bytes > 8 && checkpoint_bytes <= FRAME_LIMIT as u64 + 8 && committed >= checkpoint_bytes
-            && committed - checkpoint_bytes <= JOURNAL_LIMIT, "invalid family stream length");
+        require!(family_step::journal_lengths(checkpoint_bytes, committed, FRAME_LIMIT as u64, JOURNAL_LIMIT),
+            "invalid family stream length");
         let slot = if second { Slot::B } else { Slot::A };
         Ok(Self { slot, base, sequence, dated, checkpoint_bytes, committed, tail, image })
     }
@@ -204,7 +204,9 @@ impl Journal {
     pub(super) fn scope(&self) -> Id { self.scope }
     pub(super) fn sequence(&self) -> u64 { self.head.sequence }
     pub(super) fn image(&self) -> &[u8] { &self.image }
-    pub(super) fn undated_base(&self) -> bool { self.head.sequence == self.head.base && !self.head.dated }
+    pub(super) fn undated_base(&self) -> bool {
+        family_step::receipt_due(self.head.sequence, self.head.base, self.head.dated)
+    }
 
     pub(super) fn compact(&mut self) -> io::Result<()> {
         if self.head.committed != self.head.checkpoint_bytes {

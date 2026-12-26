@@ -1,5 +1,33 @@
 [
   {
+    "name": "unpublished_generation",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "base > 0 && base <= sequence",
+    "replace": "base <= sequence",
+    "theorem": "link_journal_generation"
+  },
+  {
+    "name": "marker_truncates_checkpoint",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "checkpoint <= committed && committed as nat",
+    "replace": "committed as nat",
+    "theorem": "link_journal_lengths"
+  },
+  {
+    "name": "receipt_after_a_later_turn",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "sequence == base && !dated",
+    "replace": "sequence >= base && !dated",
+    "theorem": "link_receipt_due"
+  },
+  {
+    "name": "empty_delta_run",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "count > 0 && used as nat + count as nat",
+    "replace": "used as nat + count as nat",
+    "theorem": "link_delta_extent"
+  },
+  {
     "name": "local_settlement_ignores_publication",
     "file": "rust/crates/typed/src/purge_step.rs",
     "find": "if barrier < memory { memory } else { barrier }",

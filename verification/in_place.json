@@ -104612,6 +104612,10 @@
         "rtdb_typed_memory::durable::local::family::family_step::is_identified": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::is_published": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::may_go_on": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::journal_generation": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::journal_lengths": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::receipt_due": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::names_scope": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::needs_no_key": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::next_sequence": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -106717,6 +106721,30 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
           "find": "-> bool { sequence != 0 }",
           "replace": "-> bool { true }"
+        },
+        "family_journal_drops_last_turn": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::journal_generation",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "sequence - base <= turns",
+          "replace": "sequence - base < turns"
+        },
+        "family_journal_empty_checkpoint": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::journal_lengths",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "checkpoint > 8 && checkpoint - 8",
+          "replace": "checkpoint >= 8 && checkpoint - 8"
+        },
+        "family_journal_dates_twice": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::receipt_due",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "!dated && base == sequence",
+          "replace": "base == sequence"
+        },
+        "family_journal_ignores_prior_run": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::delta_extent",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "count <= length - used",
+          "replace": "count <= length"
         },
         "w24_c02_family_may_go_on": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::may_go_on",

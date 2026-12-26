@@ -75,6 +75,32 @@ def familySuccessor (stopped : Bool) (current next : Nat) : Prop :=
 
 def familyPublished (sequence : Nat) : Prop := 0 < sequence
 
+def journalGeneration (base sequence turns : Nat) : Prop :=
+  0 < base ∧ base ≤ sequence ∧ sequence ≤ base + turns
+
+def journalLengths (checkpoint committed frame suffix : Nat) : Prop :=
+  8 < checkpoint ∧ checkpoint ≤ frame + 8 ∧ checkpoint ≤ committed ∧ committed ≤ checkpoint + suffix
+
+def receiptDue (sequence base : Nat) (dated : Bool) : Prop :=
+  sequence = base ∧ dated = false
+
+def deltaExtent (used count length : Nat) : Prop :=
+  0 < count ∧ used + count ≤ length
+
+theorem journal_receipt_at_base {base sequence turns : Nat} {dated : Bool}
+    (generation : journalGeneration base sequence turns) (due : receiptDue sequence base dated) :
+    familyPublished sequence ∧ sequence - base = 0 ∧ dated = false ∧ ¬ receiptDue sequence base true := by
+  obtain ⟨rfl, rfl⟩ := due
+  exact ⟨generation.1, Nat.sub_self _, rfl, fun again => Bool.noConfusion again.2⟩
+
+theorem bounded_journal_replay {checkpoint committed frame suffix used count length : Nat}
+    (bounds : journalLengths checkpoint committed frame suffix) (extent : deltaExtent used count length) :
+    committed ≤ frame + 8 + suffix ∧ committed - checkpoint ≤ suffix ∧
+      used < used + count ∧ used + count ≤ length := by
+  unfold journalLengths at bounds
+  unfold deltaExtent at extent
+  omega
+
 def familyRoster (members tokens live : Nat) : Prop := members = tokens ∧ tokens = live
 
 /-- Every publishable generation passes the reopen sequence check.
