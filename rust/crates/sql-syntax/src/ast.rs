@@ -134,17 +134,10 @@ pub enum CopyDirection {
     ToStdout,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccessMode {
-    ReadOnly,
-    ReadWrite,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CommitMode {
-    Sync,
-    Async,
-}
+#[path = "control_modes.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_modes;
+pub use control_modes::{AccessMode, CommitMode, DiscardTarget};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ControlOptionValue {
@@ -249,14 +242,6 @@ pub enum TimeZoneSetting {
 pub enum ResetTarget {
     All,
     Setting(Ident),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DiscardTarget {
-    All,
-    Plans,
-    Sequences,
-    Temp,
 }
 
 /// A WITH group contains only named options, never another access mode or isolation level.

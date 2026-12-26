@@ -4,9 +4,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AccessMode { ReadOnly, ReadWrite }
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Dml {
     Insert { table: QualifiedTable, input: Arc<Relation>, returning: Option<Returning> },

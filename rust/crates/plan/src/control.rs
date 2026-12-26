@@ -4,7 +4,12 @@ mod control_step;
 use control_step as step;
 pub(crate) use control_step::parameter_bound;
 
-use crate::{AccessMode, Expr, Identifier};
+#[path = "control_modes.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_modes;
+pub use control_modes::{AccessMode, ControlCommitMode, DiscardTarget};
+
+use crate::{Expr, Identifier};
 use serde::{Deserialize, Serialize};
 use rtdb_value::error::Result;
 use rtdb_columnar::copy_format::CopyFormat;
@@ -54,12 +59,6 @@ impl<E> Default for ReadWriteOptions<E> {
 impl<E> Default for TransactionOptions<E> {
     fn default() -> Self { Self { access: None, timezone: None } }
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ControlCommitMode { Sync, Async }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum DiscardTarget { All, Plans, Temporary, Sequences }
 
 /// What `RESET` returns to its value of when the session opened.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
