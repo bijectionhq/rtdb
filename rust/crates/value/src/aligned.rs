@@ -4,9 +4,10 @@
 //! Little-endian header (magic, version, count), then four u32 offsets per
 //! row (key start, key end, value end, label end). Each following field
 //! starts at the next 8-byte boundary. The last field is one u64 epoch.
+mod layout;
+use layout::{ENTRY, HEADER, aligned, payload};
+
 const MAGIC: &[u8; 8] = b"RTDBAF01";
-const HEADER: usize = 16;
-const ENTRY: usize = 16;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FrameError {
@@ -47,18 +48,6 @@ fn word(bytes: &[u8], at: usize) -> Result<usize, FrameError> {
     word.map(|word| u32::from_le_bytes(*word) as usize).ok_or(FrameError::Bounds)
 }
 
-fn aligned(n: usize) -> Result<usize, FrameError> {
-    n.checked_add(7).map(|n| n & !7).ok_or(FrameError::Bounds)
-}
-
-fn payload(count: usize) -> Result<usize, FrameError> {
-    count
-        .checked_mul(ENTRY)
-        .and_then(|n| n.checked_add(HEADER))
-        .filter(|&n| u32::try_from(n).is_ok())
-        .ok_or(FrameError::Bounds)
-}
-
 impl<'a> AlignedFrameRef<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self, FrameError> {
         if bytes.as_ptr().align_offset(8) != 0 {
@@ -74,7 +63,7 @@ impl<'a> AlignedFrameRef<'a> {
             return Err(FrameError::Version);
         }
         let count = word(bytes, 12)?;
-        let mut cursor = payload(count)?;
+        let mut cursor = payload(count).ok_or(FrameError::Bounds)?;
         let directory = bytes.get(HEADER..cursor).ok_or(FrameError::Bounds)?;
         for entry in directory.chunks_exact(ENTRY) {
             if word(entry, 0)? != cursor {
@@ -85,7 +74,7 @@ impl<'a> AlignedFrameRef<'a> {
                 if end < cursor {
                     return Err(FrameError::Directory);
                 }
-                cursor = aligned(end)?;
+                cursor = aligned(end).ok_or(FrameError::Bounds)?;
                 if bytes
                     .get(end..cursor)
                     .ok_or(FrameError::Bounds)?
@@ -95,10 +84,7 @@ impl<'a> AlignedFrameRef<'a> {
                     return Err(FrameError::Padding);
                 }
             }
-            cursor = cursor
-                .checked_add(8)
-                .filter(|&n| n <= bytes.len())
-                .ok_or(FrameError::Bounds)?;
+            cursor = layout::epoch_end(cursor, bytes.len()).ok_or(FrameError::Bounds)?;
         }
         if cursor != bytes.len() {
             return Err(FrameError::Bounds);
@@ -125,12 +111,12 @@ impl<'a> AlignedFrameRef<'a> {
         let k = word(self.bytes, at + 4).ok()?;
         let v = word(self.bytes, at + 8).ok()?;
         let l = word(self.bytes, at + 12).ok()?;
-        let e = aligned(l).ok()?;
+        let e = aligned(l)?;
         Some(AlignedRowView {
             key: self.bytes.get(key..k)?,
-            value: self.bytes.get(aligned(k).ok()?..v)?,
-            label: self.bytes.get(aligned(v).ok()?..l)?,
-            epoch: self.bytes.get(e..e + 8)?.try_into().ok()?,
+            value: self.bytes.get(aligned(k)?..v)?,
+            label: self.bytes.get(aligned(v)?..l)?,
+            epoch: self.bytes.get(e..layout::epoch_end(e, self.bytes.len())?)?.try_into().ok()?,
         })
     }
 
@@ -156,10 +142,7 @@ pub struct AlignedFrameBuilder {
 impl AlignedFrameBuilder {
     // Reserve alignment slack even when a growth relocates the allocation.
     fn reserve(&mut self, size: usize) -> Result<(), FrameError> {
-        let needed = size
-            .checked_add(7)
-            .filter(|_| u32::try_from(size).is_ok())
-            .ok_or(FrameError::Bounds)?;
+        let needed = layout::capacity(size).ok_or(FrameError::Bounds)?;
         if needed > self.storage.capacity() {
             self.storage
                 .try_reserve(needed - self.storage.len())
@@ -187,7 +170,7 @@ impl AlignedFrameBuilder {
         rows: impl ExactSizeIterator<Item = Result<FrameRow<'a>, FrameError>>,
     ) -> Result<AlignedFrameRef<'_>, FrameError> {
         let count = rows.len();
-        let mut cursor = payload(count)?;
+        let mut cursor = payload(count).ok_or(FrameError::Bounds)?;
         self.storage.truncate(self.start);
         self.reserve(cursor)?;
         self.storage.extend_from_slice(MAGIC);
@@ -204,13 +187,13 @@ impl AlignedFrameBuilder {
             let mut offsets = [cursor as u32; 4];
             for (offset, field) in offsets.iter_mut().skip(1).zip([row.key, row.value, row.label]) {
                 let end = cursor.checked_add(field.len()).ok_or(FrameError::Bounds)?;
-                cursor = aligned(end)?;
+                cursor = aligned(end).ok_or(FrameError::Bounds)?;
                 self.reserve(cursor)?;
                 *offset = end as u32;
                 self.storage.extend_from_slice(field);
                 self.storage.resize(self.start + cursor, 0);
             }
-            cursor = cursor.checked_add(8).ok_or(FrameError::Bounds)?;
+            cursor = layout::epoch_end(cursor, usize::MAX).ok_or(FrameError::Bounds)?;
             self.reserve(cursor)?;
             self.storage.extend_from_slice(&row.epoch.to_le_bytes());
             let at = self.start + HEADER + written * ENTRY;
@@ -236,6 +219,21 @@ impl AlignedFrameBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offsets_at_host_and_wire_limits() {
+        let last = (u32::MAX as usize - HEADER) / ENTRY;
+        assert_eq!(payload(last), Some(u32::MAX as usize - 15));
+        assert_eq!(payload(last + 1), None);
+        assert_eq!(payload(usize::MAX), None);
+        assert_eq!(aligned(usize::MAX - 7), Some(usize::MAX - 7));
+        assert_eq!(aligned(usize::MAX - 6), None);
+        assert_eq!(layout::epoch_end(8, 16), Some(16));
+        assert_eq!(layout::epoch_end(8, 15), None);
+        assert_eq!(layout::epoch_end(usize::MAX - 7, usize::MAX), None);
+        assert_eq!(layout::capacity(usize::MAX), None);
+        assert_eq!(layout::capacity(16), Some(23));
+    }
 
     fn sample(epoch: u64) -> FrameRow<'static> {
         FrameRow {

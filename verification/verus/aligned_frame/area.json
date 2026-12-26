@@ -1,0 +1,87 @@
+{
+  "summary": "RTDB.Read.AlignedFrame: exact directory, padding, epoch and allocation bounds for RTDBAF01",
+  "caller_sources": [
+    "rust/crates/value/src/aligned.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::layout::aligned": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::payload": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::epoch_end": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::capacity": "rust/crates/value/src/aligned/layout.rs"
+  },
+  "controls": {
+    "wrong_aligned": {
+      "defect": "An aligned field consumes seven extra bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "find": "Some(rounded - rounded % 8)",
+          "replace": "Some(rounded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "function": "aligned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_payload": {
+      "defect": "The directory starts at byte zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "find": "count.checked_mul(ENTRY)?.checked_add(HEADER)?",
+          "replace": "count.checked_mul(ENTRY)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_epoch_end": {
+      "defect": "An epoch ending at the last byte is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "find": "if end > limit",
+          "replace": "if end >= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "function": "epoch_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_capacity": {
+      "defect": "A relocation leaves too little alignment slack.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "find": "size.checked_add(7)",
+          "replace": "size.checked_add(6)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "function": "capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
