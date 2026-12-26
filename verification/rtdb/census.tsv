@@ -3818,8 +3818,9 @@ rust/crates/sql-indexes/src/spatial/geometry_tests.rs	rust/crates/sql-indexes	te
 rust/crates/sql-indexes/src/spatial/spatial_step.rs	rust/crates/sql-indexes	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w14_c08_steps
 rust/crates/sql-indexes/src/vector.rs	rust/crates/sql-indexes	kernel+test	9	0	0	1	0	6	0	0	2	0	0	0	-
 rust/crates/sql-indexes/src/vector/read.rs	rust/crates/sql-indexes	kernel+test	10	0	0	1	0	6	1	0	2	0	0	0	-
-rust/crates/sql-syntax/src/ast.rs	rust/crates/sql-syntax	kernel+test	43	0	0	0	0	0	0	3	1	39	0	0	-
+rust/crates/sql-syntax/src/ast.rs	rust/crates/sql-syntax	kernel+test	42	0	0	0	0	0	0	3	1	38	0	0	-
 rust/crates/sql-syntax/src/budget.rs	rust/crates/sql-syntax	kernel+test	13	0	0	8	0	0	0	4	1	0	0	0	-
+rust/crates/sql-syntax/src/date_time_field.rs	rust/crates/sql-syntax	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/sql-syntax/src/diagnostic.rs	rust/crates/sql-syntax	kernel+test	23	0	0	7	0	0	0	9	4	3	0	0	-
 rust/crates/sql-syntax/src/infix.rs	rust/crates/sql-syntax	kernel+test	5	2	0	0	0	0	0	0	1	2	2	0	sql_infix
 rust/crates/sql-syntax/src/lexer.rs	rust/crates/sql-syntax	kernel+test	37	0	0	5	0	0	0	27	4	1	0	0	-

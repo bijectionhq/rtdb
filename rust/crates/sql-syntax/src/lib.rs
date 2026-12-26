@@ -11,6 +11,8 @@
 
 pub mod ast;
 pub mod budget;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod date_time_field;
 pub mod diagnostic;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod infix;

@@ -791,30 +791,7 @@ pub enum Literal {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DateTimeField {
-    Millennium,
-    Century,
-    Decade,
-    Year,
-    Quarter,
-    Month,
-    Week,
-    Day,
-    Hour,
-    Minute,
-    Second,
-    Millisecond,
-    Microsecond,
-    Nanosecond,
-    Dow,
-    Isodow,
-    Doy,
-    Epoch,
-    Timezone,
-    TimezoneHour,
-    TimezoneMinute,
-}
+pub use crate::date_time_field::DateTimeField;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DataType {
