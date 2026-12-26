@@ -10,6 +10,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A retired prefix holds exactly the entries a derivative through that same position has applied.
+/// A directly recorded entry is held even when no such prefix exists.
+fn held_and_applied_share_the_same_prefix(recorded: bool, through: Option<u64>, position: u64, earlier: u64)
+    requires earlier <= position,
+{
+    let applied = inherited_applied_covers(through, position);
+    let held = holds_erase_verdict(recorded, through, position);
+    let prefix = holds_erase_verdict(false, through, earlier);
+    assert(held == (recorded || applied));
+    assert(applied ==> prefix);
+    assert(through is None ==> !prefix && !applied);
+}
+
 /// Left-out table selection and post-fill retention partition every table under any optional filter:
 /// a table selected for filling is never retained as still left out after that fill completes.
 proof fn left_out_fill_clears_selected_tables(has_filter: bool, table_in_filter: bool)

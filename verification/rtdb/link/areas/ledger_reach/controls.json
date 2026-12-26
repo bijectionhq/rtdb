@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_retired_prefix_excludes_its_last_entry",
+    "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+    "find": "Some(last) => position <= last,",
+    "replace": "Some(last) => position < last,",
+    "theorem": "link_holds_erase_verdict"
+  },
+  {
+    "name": "a_recorded_erase_needs_a_retirement",
+    "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+    "find": "in_entries || match retired_through",
+    "replace": "in_entries && match retired_through",
+    "theorem": "link_holds_erase_verdict"
+  },
+  {
+    "name": "an_ancestor_applied_only_an_earlier_prefix",
+    "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+    "find": "Some(last) => required_version <= last,",
+    "replace": "Some(last) => last <= required_version,",
+    "theorem": "link_inherited_applied_covers"
+  },
+  {
+    "name": "an_absent_applied_mark_covers_an_ancestor",
+    "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+    "find": "Some(last) => required_version <= last,\n        None => false,",
+    "replace": "Some(last) => required_version <= last,\n        None => true,",
+    "theorem": "link_inherited_applied_covers"
+  },
+  {
     "name": "an_unread_ledger_is_reached",
     "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
     "find": "            Some(later) => newest <= later,\n            None => false,",

@@ -138,9 +138,12 @@ pub fn open_runs_replaces(held_through: u64, candidate_through: u64) -> bool {
 /// Whether these masks hold the erase at `position` of `issuer`: either its entry was read,
 /// or the issuer retired entries at or above `position`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (in_entries || (retired_through matches Some(through) && through >= position)),
+    ensures out == (in_entries || match retired_through {
+        Some(last) => position <= last,
+        None => false,
+    }),
 ))]
+// lean-link: ledger_reach = RTDB.System.ReceiptFinish.covers
 pub fn holds_erase_verdict(in_entries: bool, retired_through: Option<u64>, position: u64) -> bool {
     if in_entries {
         true
@@ -154,9 +157,12 @@ pub fn holds_erase_verdict(in_entries: bool, retired_through: Option<u64>, posit
 
 /// Whether an ancestor ledger folded through `applied_at` covers `required_version`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (applied_at matches Some(at) && at >= required_version),
+    ensures out == match applied_at {
+        Some(last) => required_version <= last,
+        None => false,
+    },
 ))]
+// lean-link: ledger_reach = RTDB.System.ReceiptFinish.covers
 pub fn inherited_applied_covers(applied_at: Option<u64>, required_version: u64) -> bool {
     match applied_at {
         Some(at) => at >= required_version,

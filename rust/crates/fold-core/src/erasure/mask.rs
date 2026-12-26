@@ -1404,6 +1404,9 @@ mod tests {
         assert!(!masks.holds_erase_of(issuer, Version(4)));
         masks.record_boundaries(issuer, &ErasedSubjects { version: 4, ..erase(10, &table, &[1]) });
         assert!(masks.holds_erase_of(issuer, Version(4)));
+        assert!(!masks.holds_erase_of(issuer, Version(0)));
+        masks.retire_through(issuer, 0);
+        assert!(masks.holds_erase_of(issuer, Version(0)));
         assert!(!masks.holds_erase_of(issuer, Version(5)));
         assert!(!masks.holds_erase_of(other, Version(4)), "a position is one of its own ledger");
         masks.retire_through(other, 4);
@@ -1424,6 +1427,14 @@ mod tests {
         ledger.retire_through(own, 3);
         masks.extend(&ledger);
         assert_eq!(masks.retired().collect::<Vec<_>>(), [(own, 3), (parent, 9)]);
+        masks.read_through(parent, Some(0));
+        assert!(!masks.inherited_through(|_| None));
+        assert!(masks.inherited_through(|_| Some(0)));
+        masks.read_through(parent, Some(u64::MAX));
+        assert!(!masks.inherited_through(|_| Some(u64::MAX - 1)));
+        assert!(masks.inherited_through(|issuer| (issuer == parent).then_some(u64::MAX)));
+        masks.read_through(parent, None);
+        assert!(masks.inherited_through(|_| None));
     }
 
     #[test]

@@ -25464,6 +25464,30 @@
           "find": "    out\n}\n\n#[cfg(all(test",
           "replace": "    let _ = out;\n    before\n}\n\n#[cfg(all(test"
         },
+        "a_held_entry_depends_on_prior_retirement": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::holds_erase_verdict",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "if in_entries {",
+          "replace": "if in_entries && retired_through.is_some() {"
+        },
+        "a_retired_prefix_discards_its_last_position": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::holds_erase_verdict",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "Some(through) => through >= position,",
+          "replace": "Some(through) => through > position,"
+        },
+        "an_ancestor_needs_an_extra_entry": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::inherited_applied_covers",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "Some(at) => at >= required_version,",
+          "replace": "Some(at) => at > required_version,"
+        },
+        "an_unread_ancestor_is_treated_as_zero": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::inherited_applied_covers",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "Some(at) => at >= required_version,\n        None => false,",
+          "replace": "Some(at) => at >= required_version,\n        None => required_version == 0,"
+        },
         "a_join_omits_the_last_ledger_position": {
           "function": "rtdb_fold_core::erasure::left_walk::join_positions",
           "file": "rust/crates/fold-core/src/erasure/left_walk.rs",

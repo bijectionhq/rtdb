@@ -97,6 +97,7 @@
     "proof::decision_step::owner_counter_settle_valid": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::set_global_key_valid": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::retract_args_valid": "rust/crates/typed/src/judge/decision_step.rs",
+    "proof::laws::held_and_applied_share_the_same_prefix": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::left_out_fill_clears_selected_tables": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::projection_modes_partition": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::read_outer_shape_exclusivity": "verification/verus/typed_fold_core_steps/laws.rs",
@@ -107,6 +108,23 @@
     "proof::laws::checked_add_bounds_disjoint_from_ok": "verification/verus/typed_fold_core_steps/laws.rs"
   },
   "controls": {
+    "an_explicit_entry_is_lost_on_the_way_to_the_mask": {
+      "defect": "The caller consults the retired prefix even for a recorded entry and forgets the direct evidence.",
+      "mutate": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "find": "let held = holds_erase_verdict(recorded, through, position);",
+          "replace": "let held = holds_erase_verdict(false, through, position);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "function": "held_and_applied_share_the_same_prefix",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "boundary_erased_above_includes_equal": {
       "defect": "Treats boundary at through as strictly above through.",
       "mutate": [
