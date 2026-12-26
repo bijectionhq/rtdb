@@ -10166,6 +10166,8 @@
         "rtdb_cell_records::records::restore_step::undoes": "rust/crates/cell-records/src/records/restore_step.rs",
         "rtdb_cell_records::records::roster_step::seating": "rust/crates/cell-records/src/records/roster_step.rs",
         "rtdb_cell_records::records::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
+        "rtdb_cell_records::records::routes::phase_step::resume": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+        "rtdb_cell_records::records::routes::phase_step::cursor_expired": "rust/crates/cell-records/src/records/routes/phase_step.rs",
         "rtdb_cell_records::records::routes::phase_step::page_position": "rust/crates/cell-records/src/records/routes/phase_step.rs",
         "rtdb_cell_records::records::routes::phase_step::confirms": "rust/crates/cell-records/src/records/routes/phase_step.rs",
         "rtdb_cell_records::records::routes::phase_step::in_scope": "rust/crates/cell-records/src/records/routes/phase_step.rs",
@@ -10243,6 +10245,18 @@
         "rtdb_cell_records::timing::timing_step::upper_with": "rust/crates/cell-records/src/timing_step.rs"
       },
       "controls": {
+        "route_replays_cursor": {
+          "function": "rtdb_cell_records::records::routes::phase_step::resume",
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "Resume::Read(after + 1)",
+          "replace": "Resume::Read(after)"
+        },
+        "route_expires_at_floor": {
+          "function": "rtdb_cell_records::records::routes::phase_step::cursor_expired",
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "floor > 0 && after < floor - 1",
+          "replace": "floor > 0 && after <= floor - 1"
+        },
         "reservation_read_revives_disabled_stock": {
           "function": "rtdb_cell_records::records::bounds_step::effective_limits",
           "file": "rust/crates/cell-records/src/records/bounds_step.rs",

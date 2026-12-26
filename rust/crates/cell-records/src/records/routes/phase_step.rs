@@ -162,3 +162,43 @@ pub(super) fn confirms(same_nonce: bool, same_pool: bool) -> bool {
 pub(super) fn page_position(first: u64, offset: u64) -> Option<u64> {
     if offset > u64::MAX - first { None } else { Some(first + offset) }
 }
+
+/// Only the exclusive cursor's successor needs to survive retention.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> after + 1 < floor))]
+pub(super) fn cursor_expired(after: u64, floor: u64) -> bool {
+    floor > 0 && after < floor - 1
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Resume {
+    Expired,
+    Ahead,
+    Empty,
+    Read(u64),
+}
+
+/// Validate the cursor before honoring a zero limit. Only a read needs a successor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Expired) == (after + 1 < floor),
+    (out is Ahead) == (floor <= after + 1 && after > tip),
+    (out is Empty) == (floor <= after + 1 && after <= tip && (after == tip || limit == 0)),
+    out matches Resume::Read(first) ==> floor <= first <= tip && first == after + 1 && limit > 0,
+))]
+pub(super) fn resume(after: u64, floor: u64, tip: u64, limit: usize) -> Resume {
+    if cursor_expired(after, floor) { return Resume::Expired; }
+    if after > tip { return Resume::Ahead; }
+    if after == tip || limit == 0 { return Resume::Empty; }
+    Resume::Read(after + 1)
+}
+
+#[cfg(test)]
+#[test]
+fn the_exclusive_cursor_can_resume_one_before_the_floor() {
+    assert_eq!(resume(3, 5, 6, 0), Resume::Expired);
+    assert_eq!(resume(4, 5, 6, 1), Resume::Read(5));
+    assert_eq!(resume(4, 5, 6, 0), Resume::Empty);
+    assert_eq!(resume(7, 5, 6, 0), Resume::Ahead);
+    assert_eq!(resume(u64::MAX, u64::MAX, u64::MAX, 1), Resume::Empty);
+}

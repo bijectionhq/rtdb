@@ -1,6 +1,7 @@
 {
   "summary": "What one journalled change makes of the route of a database, and which change a pool that closed or retired still takes.",
   "caller_sources": [
+    "rust/crates/cell-records/src/records/routes/feed.rs",
     "rust/crates/cell-records/src/records/routes/transition.rs",
     "rust/crates/cell-records/src/records/routes.rs"
   ],
@@ -12,6 +13,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::phase_step::resume": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::cursor_expired": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "proof::phase_step::phase_after": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "proof::phase_step::counted": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "proof::phase_step::pool_takes": "rust/crates/cell-records/src/records/routes/phase_step.rs",
@@ -24,6 +27,40 @@
     "proof::phase_step::page_position": "rust/crates/cell-records/src/records/routes/phase_step.rs"
   },
   "controls": {
+    "route_replays_cursor": {
+      "defect": "Replays the last delivered position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "Resume::Read(after + 1)",
+          "replace": "Resume::Read(after)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_expires_at_floor": {
+      "defect": "Rejects the first surviving position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "floor > 0 && after < floor - 1",
+          "replace": "floor > 0 && after <= floor - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "cursor_expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_move_ends_without_an_admission": {
       "defect": "A move is published that its destination never admitted.",
       "mutate": [

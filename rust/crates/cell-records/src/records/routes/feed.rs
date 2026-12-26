@@ -17,16 +17,13 @@ impl ControlRecords {
     pub async fn route_changes(&self, cell: &Cell, pool: &Pool, after: RoutePosition, limit: usize) -> Result<RouteChanges> {
         let bounds = self.route_bounds(cell, pool).await?;
         let floor = bounds.as_ref().map_or(RoutePosition(1), |bounds| bounds.floor);
-        if after.next() < floor {
-            return Ok(RouteChanges::Expired { floor });
-        }
         let tip = bounds.as_ref().map_or(RoutePosition::ORIGIN, |bounds| bounds.page.tip());
-        if after > tip {
-            return Ok(RouteChanges::Ahead { tip });
-        }
-        if after == tip || limit == 0 {
-            return Ok(RouteChanges::Page(Vec::new()));
-        }
+        let mut expected = match phase_step::resume(after.0, floor.0, tip.0, limit) {
+            phase_step::Resume::Expired => return Ok(RouteChanges::Expired { floor }),
+            phase_step::Resume::Ahead => return Ok(RouteChanges::Ahead { tip }),
+            phase_step::Resume::Empty => return Ok(RouteChanges::Page(Vec::new())),
+            phase_step::Resume::Read(first) => RoutePosition(first),
+        };
 
         let prefix = self.route_journal_prefix(cell, pool)?;
         // Pages are keyed by their last position, so this also lists the page containing after + 1.
@@ -45,7 +42,6 @@ impl ControlRecords {
             .buffered(ROUTE_READS)
             .chain(stream::iter(bounds.map(|bounds| Ok(Some(bounds.page)))));
         futures::pin_mut!(pages);
-        let mut expected = after.next();
         let mut changes = Vec::new();
         while let Some(page) = pages.try_next().await? {
             let Some(page) = page else { return self.route_gap(cell, pool, after, expected).await };
@@ -66,7 +62,7 @@ impl ControlRecords {
 
     async fn route_gap(&self, cell: &Cell, pool: &Pool, after: RoutePosition, expected: RoutePosition) -> Result<RouteChanges> {
         let floor = self.route_bounds(cell, pool).await?.map_or(RoutePosition(1), |bounds| bounds.floor);
-        if after.next() < floor {
+        if phase_step::cursor_expired(after.0, floor.0) {
             return Ok(RouteChanges::Expired { floor });
         }
         Err(unavailable(format!("route journal position {} is missing in {pool}; retry", expected.0)))
