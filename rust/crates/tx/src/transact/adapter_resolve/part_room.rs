@@ -80,7 +80,9 @@ const MOST_ROWS: usize = 4096;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <= 4096,
-        out == 0 ==> !empty && rows > 0 && read >= limit,
+        (out == 0) <==> !empty && rows > 0 && read >= limit,
+        rows == 0 ==> out == (if singly { 1 } else { 64 }),
+        rows > 0 && read >= limit && empty ==> out == 1,
         singly || rows > 0 && read >= limit ==> out <= 1,
 ))]
 pub(super) fn rows_to_read(read: u64, rows: usize, limit: u64, empty: bool, singly: bool) -> usize {

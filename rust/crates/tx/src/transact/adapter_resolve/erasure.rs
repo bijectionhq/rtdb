@@ -509,6 +509,9 @@ mod part_tests {
     #[test]
     fn a_part_reads_no_more_rows_than_their_length_allows_and_an_empty_one_goes_on() {
         assert_eq!(rows_to_read(0, 0, PART_READ_BYTES, true, false), 64);
+        assert_eq!(rows_to_read(0, 0, 0, true, true), 1);
+        assert_eq!(rows_to_read(u64::MAX, 1, PART_READ_BYTES, false, true), 0);
+        assert_eq!(rows_to_read(u64::MAX, 1, PART_READ_BYTES, true, true), 1);
         assert_eq!(rows_to_read(64 << 10, 64, PART_READ_BYTES, false, false), 4096, "short histories");
         assert_eq!(rows_to_read(32 << 20, 32, PART_READ_BYTES, false, false), 31, "a megabyte each");
         assert_eq!(rows_to_read(PART_READ_BYTES, 1, PART_READ_BYTES, false, false), 0);

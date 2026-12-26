@@ -210,6 +210,23 @@
         }
       ]
     },
+    "a_full_part_keeps_reading": {
+      "defect": "A nonempty part keeps fetching histories after reaching its read budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "if read >= limit { return if empty { 1 } else { 0 }; }",
+          "replace": "if read >= limit { return 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "rows_to_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_part_that_named_nothing_ends": {
       "defect": "A part ends at its limit of reads though it named nothing, so the next one reads the same and the erase never ends.",
       "mutate": [
