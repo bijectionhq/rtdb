@@ -82,6 +82,21 @@ fn batches_step_invariants_hold(offset: u64, batch_len: usize, row: usize, rows:
     if rows < limit {
         let sl = batches_step::semantic_slice_step(0usize, batch_len, rows, limit);
         assert(sl.next_offset <= batch_len && sl.count <= limit - rows);
+        assert(sl.has_pending ==> rows + sl.count == limit);
+        assert(batch_len > 0 ==> sl.count > 0);
+    }
+    let start = batches_step::SemanticRows { total: 0usize, completed: 0usize, tail: 0usize };
+    let first = batches_step::track_semantic_batch(Some(0usize), start, batch_len, 64usize);
+    assert(first is Some);
+    if let Some(run) = first {
+        let page = batches_step::semantic_page_row_count(run, 64usize);
+        assert(page == batch_len);
+        let more = batches_step::track_semantic_batch(Some(0usize), run, rows, 64usize);
+        assert(more is Some <==> batch_len + rows <= usize::MAX);
+        if let Some(next) = more {
+            let size = batches_step::semantic_page_row_count(next, 64usize);
+            assert(size == if batch_len > 64 && rows > 0 { 65int } else { batch_len + rows });
+        }
     }
     let msize = batches_step::merge_batch_size(64usize, 10u64);
     let rcnt = batches_step::memory_run_next_count(10usize, 64usize);

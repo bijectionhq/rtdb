@@ -155,32 +155,58 @@ pub(crate) fn should_prune_retained_block(
     }
 }
 
-/// Computes the preserved semantic page row count after scanning all input batches.
-#[cfg_attr(verus_keep_ghost, verus_spec(rows =>
-    requires
-        block_rows < usize::MAX,
-        logical_runs < usize::MAX,
+/// A batch belongs entirely to one logical run, even if it takes the run past its target.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct SemanticRows {
+    pub total: usize,
+    pub completed: usize,
+    pub tail: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        ((logical_runs + (if logical_run_rows != 0 { 1usize } else { 0usize })) > 1usize)
-            ==> (rows == block_rows + 1usize),
-        ((logical_runs + (if logical_run_rows != 0 { 1usize } else { 0usize })) <= 1usize)
-            ==> (rows == total_rows),
+        page_rows is None ==> out == Some(before),
+        page_rows is Some ==> (out is Some <==> (
+            before.total + len <= usize::MAX && before.tail + len <= usize::MAX
+            && (before.tail + len <= block_rows || before.completed < usize::MAX)
+        )),
+        page_rows is Some ==> (out matches Some(after) ==> (
+            after.total == before.total + len
+            && (if before.tail + len > block_rows {
+                after.completed == before.completed + 1 && after.tail == 0
+            } else {
+                after.completed == before.completed && after.tail == before.tail + len
+            })
+        )),
 ))]
-pub(crate) fn semantic_page_row_count(
-    logical_runs: usize,
-    logical_run_rows: usize,
-    total_rows: usize,
-    block_rows: usize,
-) -> usize {
-    let total_runs = if logical_run_rows != 0 {
-        logical_runs + 1
+pub(crate) fn track_semantic_batch(
+    page_rows: Option<usize>, before: SemanticRows, len: usize, block_rows: usize,
+) -> Option<SemanticRows> {
+    if page_rows.is_none() { return Some(before); }
+    let Some(total) = before.total.checked_add(len) else { return None };
+    let Some(tail) = before.tail.checked_add(len) else { return None };
+    if tail > block_rows {
+        let Some(completed) = before.completed.checked_add(1) else { return None };
+        Some(SemanticRows { total, completed, tail: 0 })
     } else {
-        logical_runs
-    };
-    if total_runs > 1 {
+        Some(SemanticRows { total, completed: before.completed, tail })
+    }
+}
+
+/// Count a nonempty tail as the last run without incrementing a full counter.
+#[cfg_attr(verus_keep_ghost, verus_spec(rows =>
+    requires block_rows < usize::MAX,
+    ensures rows == if runs.completed + (if runs.tail != 0 { 1int } else { 0int }) > 1 {
+        block_rows + 1
+    } else { runs.total as int },
+))]
+pub(crate) fn semantic_page_row_count(runs: SemanticRows, block_rows: usize) -> usize {
+    if runs.completed > 1 || (runs.completed == 1 && runs.tail != 0) {
         block_rows + 1
     } else {
-        total_rows
+        runs.total
     }
 }
 
@@ -361,6 +387,7 @@ pub(crate) fn run_advance_next_row(row: usize, batch_len: usize) -> RunAdvanceSt
     ensures
         slice.count <= batch_len - offset,
         slice.count <= limit - rows,
+        slice.count == batch_len - offset || slice.count == limit - rows,
         slice.next_offset == offset + slice.count,
         slice.next_offset <= batch_len,
         slice.has_pending <==> (slice.next_offset < batch_len),

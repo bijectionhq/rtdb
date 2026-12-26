@@ -44,6 +44,7 @@
     "proof::batches_step::block_bound_source": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::should_prune_retained_block": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::semantic_page_row_count": "rust/crates/query-operators/src/sort/batches_step.rs",
+    "proof::batches_step::track_semantic_batch": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::should_spill_tail": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::merge_scratch_bytes": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::merge_batch_size": "rust/crates/query-operators/src/sort/batches_step.rs",
@@ -615,13 +616,64 @@
         }
       ]
     },
+    "w11_batches_semantic_exact_limit_closes": {
+      "defect": "A run that exactly fills its target prematurely closes before the next page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "    if tail > block_rows {",
+          "replace": "    if tail >= block_rows {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "function": "track_semantic_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_batches_semantic_tail_is_counted_twice": {
+      "defect": "A completed run also contributes its rows to the next partial run.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "Some(SemanticRows { total, completed, tail: 0 })",
+          "replace": "Some(SemanticRows { total, completed, tail })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "function": "track_semantic_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_batches_semantic_slice_stalls": {
+      "defect": "A partly consumed source never advances when it exceeds the remaining page capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "let count = if avail <= need { avail } else { need };",
+          "replace": "let count = if avail <= need { avail } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "function": "semantic_slice_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w11_batches_semantic_rows_drops_plus_one": {
       "defect": "Returns block_rows instead of block_rows + 1.",
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/sort/batches_step.rs",
-          "find": "    if total_runs > 1 {\n        block_rows + 1\n    }",
-          "replace": "    if total_runs > 1 {\n        block_rows\n    }"
+          "find": "        block_rows + 1\n    } else {\n        runs.total",
+          "replace": "        block_rows\n    } else {\n        runs.total"
         }
       ],
       "expect": [

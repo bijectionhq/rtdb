@@ -22,7 +22,7 @@ use rtdb_value::{
 use crate::morsel::MorselConfig;
 use crate::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort, top_k::TopKHeap};
 
-use super::batches_step::{self, OffsetBatchStep, RunAdvanceStep};
+use super::batches_step::{self, OffsetBatchStep, RunAdvanceStep, SemanticRows};
 use super::{
     BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, RunFile, RunReader, SortPlan, SortWork,
     invalid, orders_consistently,
@@ -183,23 +183,6 @@ impl BatchSort {
         Ok(())
     }
 
-    fn track_semantic_batch(
-        &self,
-        batch_len: usize,
-        total_rows: &mut usize,
-        logical_runs: &mut usize,
-        logical_run_rows: &mut usize,
-    ) -> Result<()> {
-        if self.semantic_page_rows.is_none() { return Ok(()); }
-        *total_rows = total_rows.checked_add(batch_len).ok_or_else(sort_size_error)?;
-        *logical_run_rows += batch_len;
-        if *logical_run_rows > BLOCK_ROWS {
-            *logical_runs += 1;
-            *logical_run_rows = 0;
-        }
-        Ok(())
-    }
-
     async fn spill_block_if_needed(
         &mut self,
         block: &mut Block,
@@ -258,9 +241,10 @@ impl BatchSort {
         runs: &mut Runs,
         retained_rows: Option<usize>,
         key_types: &mut KeyTypes,
-        semantic: &mut (usize, usize, usize),
+        semantic: &mut SemanticRows,
     ) -> Result<()> {
-        self.track_semantic_batch(batch.len, &mut semantic.0, &mut semantic.1, &mut semantic.2)?;
+        *semantic = batches_step::track_semantic_batch(self.semantic_page_rows, *semantic, batch.len, BLOCK_ROWS)
+            .ok_or_else(sort_size_error)?;
         let row_bytes = sort_input_bytes(&batch, &self.key_columns, self.plan.work.as_ref())?;
         self.spill_block_if_needed(block, runs, row_bytes, batch.len, retained_rows, key_types).await?;
         block.append(batch, row_bytes, &self.key_columns, self.shape, key_types, &self.plan)
@@ -358,11 +342,11 @@ impl BatchSort {
         block: Block,
         runs: Runs,
         key_types: &KeyTypes,
-        semantic: (usize, usize, usize),
+        semantic: SemanticRows,
     ) -> Result<Sorted> {
         if let Some(heap) = top_k { return self.finish_top_k_end(heap, key_types); }
         if let Some(page_rows) = &mut self.semantic_page_rows {
-            *page_rows = batches_step::semantic_page_row_count(semantic.1, semantic.2, semantic.0, BLOCK_ROWS);
+            *page_rows = batches_step::semantic_page_row_count(semantic, BLOCK_ROWS);
         }
         self.finish_sort_runs(block, runs, key_types).await
     }
@@ -377,7 +361,7 @@ impl BatchSort {
         limit: usize,
         retained_rows: Option<usize>,
         key_types: &mut KeyTypes,
-        semantic: &mut (usize, usize, usize),
+        semantic: &mut SemanticRows,
     ) -> Result<BatchAdvance> {
         if batch.len == 0 { return Ok(BatchAdvance::Continue); }
         let batch = match self.push_top_k_batch(top_k, batch, limit, input, block, key_types)? {
@@ -397,7 +381,7 @@ impl BatchSort {
         let context = self.plan.work.as_ref();
         let (mut block, mut runs) = (Block::new(context.memory())?, Runs::new(context.memory())?);
         let mut key_types = KeyTypes::declared(&self.plan)?;
-        let mut semantic = (0usize, 0usize, 0usize);
+        let mut semantic = SemanticRows { total: 0, completed: 0, tail: 0 };
         let limit = self.plan_limit_usize();
         let retained_rows = batches_step::top_k_retained_rows(limit, context.options().top_k_rows, context.options().batch_rows);
         let mut top_k = self.init_top_k(limit, retained_rows, &key_types)?;
@@ -1527,6 +1511,27 @@ mod bound_tests {
         assert!(!should_prune_retained_block(retained, false, 7, true));
         assert!(should_prune_retained_block(retained, false, 8, true));
         assert!(should_prune_retained_block(retained, true, 3, true));
+    }
+
+    #[test]
+    fn a_semantic_run_closes_after_the_batch_that_crosses_the_boundary() {
+        use batches_step::{semantic_page_row_count, semantic_slice_step, track_semantic_batch};
+        let empty = SemanticRows { total: 0, completed: 0, tail: 0 };
+        let exact = track_semantic_batch(Some(0), empty, 4, 4).unwrap();
+        assert_eq!(exact, SemanticRows { total: 4, completed: 0, tail: 4 });
+        let closed = track_semantic_batch(Some(0), exact, 3, 4).unwrap();
+        assert_eq!(closed, SemanticRows { total: 7, completed: 1, tail: 0 });
+        assert_eq!(semantic_page_row_count(closed, 4), 7);
+        let partial = track_semantic_batch(Some(0), closed, 1, 4).unwrap();
+        assert_eq!(semantic_page_row_count(partial, 4), 5);
+        let second = track_semantic_batch(Some(0), partial, 4, 4).unwrap();
+        assert_eq!(semantic_page_row_count(second, 4), 5);
+        assert_eq!(track_semantic_batch(None, second, usize::MAX, 4), Some(second));
+        assert_eq!(track_semantic_batch(Some(0), second, usize::MAX, 4), None);
+        let first = semantic_slice_step(2, 9, 3, 5);
+        assert_eq!((first.count, first.next_offset, first.has_pending), (2, 4, true));
+        let rest = semantic_slice_step(first.next_offset, 9, 0, 5);
+        assert_eq!((rest.count, rest.next_offset, rest.has_pending), (5, 9, false));
     }
 
     #[tokio::test]

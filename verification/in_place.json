@@ -79312,6 +79312,7 @@
         "rtdb_query_operators::sort::batches_step::should_spill_tail": "rust/crates/query-operators/src/sort/batches_step.rs",
         "rtdb_query_operators::sort::batches_step::top_k_heap_eligible": "rust/crates/query-operators/src/sort/batches_step.rs",
         "rtdb_query_operators::sort::batches_step::top_k_retained_rows": "rust/crates/query-operators/src/sort/batches_step.rs",
+        "rtdb_query_operators::sort::batches_step::track_semantic_batch": "rust/crates/query-operators/src/sort/batches_step.rs",
         "rtdb_query_operators::sort::bound_cutoff::consults": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
         "rtdb_query_operators::sort::bound_cutoff::iid_precedes": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
         "rtdb_query_operators::sort::bound_cutoff::iid_tie": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
@@ -81199,11 +81200,29 @@
           "find": "    scaled.checked_add(256)\n}",
           "replace": "    Some(scaled)\n}"
         },
+        "w11_batches_semantic_exact_limit_closes": {
+          "function": "rtdb_query_operators::sort::batches_step::track_semantic_batch",
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "    if tail > block_rows {",
+          "replace": "    if tail >= block_rows {"
+        },
+        "w11_batches_semantic_tail_is_counted_twice": {
+          "function": "rtdb_query_operators::sort::batches_step::track_semantic_batch",
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "Some(SemanticRows { total, completed, tail: 0 })",
+          "replace": "Some(SemanticRows { total, completed, tail })"
+        },
+        "w11_batches_semantic_slice_stalls": {
+          "function": "rtdb_query_operators::sort::batches_step::semantic_slice_step",
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "let count = if avail <= need { avail } else { need };",
+          "replace": "let count = if avail <= need { avail } else { 0 };"
+        },
         "w11_batches_semantic_rows_drops_plus_one": {
           "function": "rtdb_query_operators::sort::batches_step::semantic_page_row_count",
           "file": "rust/crates/query-operators/src/sort/batches_step.rs",
-          "find": "    if total_runs > 1 {\n        block_rows + 1\n    }",
-          "replace": "    if total_runs > 1 {\n        block_rows\n    }"
+          "find": "        block_rows + 1\n    } else {\n        runs.total",
+          "replace": "        block_rows\n    } else {\n        runs.total"
         },
         "w11_batches_semantic_slice_inverts_pending": {
           "function": "rtdb_query_operators::sort::batches_step::semantic_slice_step",
