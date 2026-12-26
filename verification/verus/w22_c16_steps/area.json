@@ -82,8 +82,8 @@
       "defect": "A point of the same descendant passes at the wrong ordinal.",
       "mutate": [{
         "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
-        "find": "at_ordinal && target == member",
-        "replace": "target == member"
+        "find": "at_ordinal && names_member(descendant, member)",
+        "replace": "names_member(descendant, member)"
       }],
       "expect": [{
         "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",

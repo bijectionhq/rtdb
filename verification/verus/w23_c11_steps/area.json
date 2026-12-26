@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::descendant_probe_step::requested": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_probe_step.rs",
-    "proof::descendant_probe_step::names_member": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_probe_step.rs",
-    "proof::descendant_probe_step::point_allowed": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_probe_step.rs",
-    "proof::descendant_probe_step::label_check": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_probe_step.rs",
-    "proof::descendant_probe_step::not_after": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_probe_step.rs",
-    "proof::descendant_probe_step::access_denied": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_probe_step.rs",
-    "proof::descendant_probe_step::transport_failure": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_probe_step.rs",
-    "proof::descendant_probe_step::probe_failure": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_probe_step.rs",
+    "proof::descendant_step::requested": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+    "proof::descendant_step::names_member": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+    "proof::descendant_step::point_allowed": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+    "proof::descendant_step::rejects_binding": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+    "proof::descendant_step::probe_expiry": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+    "proof::descendant_step::denied": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+    "proof::descendant_step::failure": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+    "proof::descendant_step::new_issuer": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
     "proof::collection_kind_step::slash": "rust/crates/unit-store/src/collection_kind_step.rs",
     "proof::collection_kind_step::boundary": "rust/crates/unit-store/src/collection_kind_step.rs",
     "proof::collection_kind_step::after": "rust/crates/unit-store/src/collection_kind_step.rs",
@@ -85,6 +85,26 @@
     "proof::laws::a_finite_row_budget_requires_serial_admission": "verification/verus/w23_c11_steps/laws.rs"
   },
   "controls": {
+    "descendant_reuses_first_ordinal": {
+      "defect": "A later ordinal reopens the first binding instead of its own.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs","find":"Some(&bindings[ordinal])","replace":"Some(&bindings[0])"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs","function":"requested","category":"postcondition not satisfied"}]
+    },
+    "descendant_ignores_label": {
+      "defect": "A matching member overrides a denied write label.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs","find":"!names_member(descendant, member) || forbidden","replace":"!names_member(descendant, member)"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs","function":"rejects_binding","category":"postcondition not satisfied"}]
+    },
+    "descendant_omits_audience": {
+      "defect": "All named members pass the binding check.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs","find":"Some(target) => target == member,","replace":"Some(target) => true,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs","function":"names_member","category":"postcondition not satisfied"}]
+    },
+    "policy_hidden_by_transport": {
+      "defect": "An unauthenticated status conceals the more specific replication mismatch.",
+      "mutate": [{"file":"verification/verus/w23_c11_steps/laws.rs","find":"failure(true, protected, unsupported)","replace":"failure(!unauthenticated, protected, unsupported)"}],
+      "expect": [{"file":"verification/verus/w23_c11_steps/laws.rs","function":"policy_mismatch_survives_transport","category":"assertion failed"}]
+    },
     "w23_c11_collection_kind_slash": {
       "defect": "Treats non-separators as slashes.",
       "mutate": [

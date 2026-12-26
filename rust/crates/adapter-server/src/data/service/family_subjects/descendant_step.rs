@@ -3,14 +3,36 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) <==> ordinal < bindings@.len(),
+    out matches Some(binding) ==> *binding == bindings@[ordinal as int],
+))]
+#[allow(clippy::indexing_slicing, reason = "The ordinal is checked against this slice before indexing.")]
+pub(super) fn requested<T>(bindings: &[T], ordinal: usize) -> Option<&T> {
+    if ordinal < bindings.len() { Some(&bindings[ordinal]) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> descendant == Some(member)))]
+pub(super) fn names_member(descendant: Option<u128>, member: u128) -> bool {
+    match descendant {
+        Some(target) => target == member,
+        None => false,
+    }
+}
+
+/// Check the requested audience and the write label of every binding before any member read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> descendant != Some(member) || forbidden,
+))]
+pub(super) fn rejects_binding(descendant: Option<u128>, member: u128, forbidden: bool) -> bool {
+    !names_member(descendant, member) || forbidden
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (at_ordinal && descendant == Some(member)),
 ))]
 pub(super) fn point_allowed(at_ordinal: bool, descendant: Option<u128>, member: u128) -> bool {
-    match descendant {
-        Some(target) => at_ordinal && target == member,
-        None => false,
-    }
+    at_ordinal && names_member(descendant, member)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -103,7 +103,7 @@
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
-        "AD2 a probe re-admits the member audience and write label before reading": "let digest = member_read::descendant_probe_digest\\(&request\\);\\s*let \\(member, authority\\) = self\\.asked_member\\(\\s*&request\\.delegation, &request\\.routed, client\\.as_ref\\(\\)\\.map\\(\\|\\(admitted, _\\)\\| \\*admitted\\), digest, Right::Write, None,\\s*\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, authority, origin\\)\\.await\\?;[\\s\\S]*?!visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(\\s*source, &history, &grant, &visibility"
+        "AD2 a probe re-admits the member audience and write label before reading": "let digest = member_read::descendant_probe_digest\\(&request\\);\\s*let \\(member, authority\\) = self\\.asked_member\\(\\s*&request\\.delegation, &request\\.routed, client\\.as_ref\\(\\)\\.map\\(\\|\\(admitted, _\\)\\| \\*admitted\\), digest, Right::Write, None,\\s*\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, authority, origin\\)\\.await\\?;[\\s\\S]*?if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*descendant_step::rejects_binding\\(\\s*binding\\.intent\\.descendant\\(\\)\\.map\\(\\|id\\| u128::from_be_bytes\\(id\\.0\\)\\),\\s*u128::from_be_bytes\\(member\\.0\\),\\s*!visibility\\.admits_write_label\\(&binding\\.place\\),\\s*\\)\\s*\\}\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(\\s*source, &history, &grant, &visibility"
       }
     },
     {

@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs"]
+mod descendant_step;
 #[path = "../../../rust/crates/unit-store/src/collection_kind_step.rs"]
 mod collection_kind_step;
 #[path = "../../../rust/crates/cell-records/src/records/quarantine_step.rs"]

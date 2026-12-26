@@ -42,7 +42,7 @@ fn write_visibility(capability: &AdmittedCapability) -> DecisionVisibility {
 impl FamilyPointGrant for PointGrant<'_> {
     async fn check_write(&self, ordinal: usize, binding: &BindingRef) -> rtdb_value::error::Result<()> {
         if !descendant_step::point_allowed(
-            self.bindings.get(ordinal) == Some(binding),
+            descendant_step::requested(self.bindings, ordinal) == Some(binding),
             binding.intent.descendant().map(|id| u128::from_be_bytes(id.0)),
             u128::from_be_bytes(self.authority.member.0),
         ) {
@@ -96,7 +96,11 @@ impl FamilySubjects {
         let bindings = request.bindings.iter().map(binding_ref_from_wire).collect::<Result<Vec<_>, _>>()?;
         let visibility = write_visibility(authority.authority.capability());
         if bindings.iter().any(|binding| {
-            binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)
+            descendant_step::rejects_binding(
+                binding.intent.descendant().map(|id| u128::from_be_bytes(id.0)),
+                u128::from_be_bytes(member.0),
+                !visibility.admits_write_label(&binding.place),
+            )
         }) {
             return Err(protected());
         }
@@ -246,6 +250,19 @@ fn anomaly(status: Status) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_typed::erase::binding::BindingIntent;
+
+    #[test]
+    fn a_binding_grant_cannot_move_to_another_ordinal_member_or_label() {
+        use descendant_step::{requested, rejects_binding};
+        let bindings = [17, 19];
+        assert_eq!(requested(&bindings, 1), Some(&19));
+        assert_eq!(requested(&bindings, 2), None);
+        assert_eq!(requested(&bindings, usize::MAX), None);
+        assert!(rejects_binding(None, 0, false));
+        assert!(rejects_binding(Some(3), 4, false));
+        assert!(rejects_binding(Some(3), 3, true));
+        assert!(!rejects_binding(Some(0), 0, false));
+    }
 
     #[test]
     fn descendant_points_need_the_ordinal_member_and_both_lifetime_bounds() {

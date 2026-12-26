@@ -1,9 +1,34 @@
 //! Composition laws for point admission, evidence and retained index reads.
 
+use crate::{collection_kind_step, derive_step, descendant_step, index_source_step, kept_total_step, quarantine_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn policy_mismatch_survives_transport(permission: bool, unauthenticated: bool, unsupported: bool) {
+    let protected = descendant_step::denied(permission, unauthenticated);
+    let mismatch = descendant_step::failure(true, protected, unsupported);
+    let ordinary = descendant_step::failure(false, protected, unsupported);
+    assert(mismatch is Replication);
+    assert((ordinary is Protected) == (permission || unauthenticated));
+    assert((ordinary is Unsupported) == (!permission && !unauthenticated && unsupported));
+}
+
+fn one_binding_names_only_one_member(
+    bindings: &[u32], ordinal: usize, requested: u32, target: Option<u128>, member: u128, other: u128, forbidden: bool,
+) {
+    let slot = descendant_step::requested(bindings, ordinal);
+    let at = match slot {
+        Some(binding) => *binding == requested,
+        None => false,
+    };
+    let allowed = descendant_step::point_allowed(at, target, member);
+    let rejected = descendant_step::rejects_binding(target, member, forbidden);
+    let foreign = descendant_step::rejects_binding(target, other, false);
+    assert(allowed ==> ordinal < bindings@.len() && bindings@[ordinal as int] == requested);
+    assert(allowed ==> (rejected == forbidden));
+    assert(allowed && !foreign ==> member == other);
+}
 
 
 proof fn a_database_without_a_suffix_has_no_record_offset(end: usize)

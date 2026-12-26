@@ -3169,6 +3169,9 @@
         "rtdb_adapter_server::data::service::call_step::window": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::denied": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::failure": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::names_member": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::requested": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::rejects_binding": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::new_issuer": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::point_allowed": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::probe_expiry": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
@@ -4324,10 +4327,28 @@
           "find": "if results.len() == asked { Some(results) }",
           "replace": "if results.len() <= asked { Some(results) }"
         },
+        "probe_ignores_member_id": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::names_member",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+          "find": "Some(target) => target == member,",
+          "replace": "Some(target) => true,"
+        },
+        "probe_loses_label": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::rejects_binding",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+          "find": "!names_member(descendant, member) || forbidden",
+          "replace": "!names_member(descendant, member)"
+        },
+        "probe_always_first": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::requested",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+          "find": "Some(&bindings[ordinal])",
+          "replace": "Some(&bindings[0])"
+        },
         "probe_wrong_member": {
           "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::point_allowed",
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
-          "find": "at_ordinal && target == member",
+          "find": "at_ordinal && names_member(descendant, member)",
           "replace": "at_ordinal"
         },
         "raw_feed_exposes_scoped_positions": {
