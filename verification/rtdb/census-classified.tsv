@@ -19571,6 +19571,7 @@ rust/crates/net/src/lib.rs	check_member_endpoint	shell	hands the endpoint to mem
 rust/crates/net/src/lib.rs	check_peer_lifetime	shell	samples the certificate; live_peer decides
 rust/crates/net/src/lib.rs	connection_proof	shell	derives the stream proof from peer_leaf or reports an anonymous peer
 rust/crates/net/src/lib.rs	dial	shell	hands the call on
+rust/crates/net/src/lib.rs	dial_name	shell	resolves and tries member addresses with one clock budget, delegating family checks to require_member_family and retry admission to may_dial
 rust/crates/net/src/lib.rs	ephemeral_memory	shell	gives the empty name
 rust/crates/net/src/lib.rs	fmt	shell	writes the address of each variant
 rust/crates/net/src/lib.rs	from_str	shell	reads an in-memory name that names_memory allows, or a socket address
@@ -19591,6 +19592,7 @@ rust/crates/net/src/listen.rs	alpn_mismatches	shell	one atomic load
 rust/crates/net/src/listen.rs	handshake_failures	shell	one atomic load
 rust/crates/net/src/listen.rs	nanos	shell	projects Duration into the saturating clock_nanos conversion
 rust/crates/net/src/listen.rs	new	shell	wraps an accepted stream with its clock sample, first-byte and unread timers from the listener configuration
+rust/crates/net/src/listen.rs	next_stream	shell	retries listener I/O after the delay next_pause computes from the previous failure and configured bounds
 rust/crates/net/src/listen.rs	now	shell	samples monotonic elapsed time and delegates the conversion to nanos
 rust/crates/net/src/listen.rs	refused_permits	shell	one atomic load
 rust/crates/net/src/listen.rs	silent	shell	loads the silent connection metric
@@ -19609,6 +19611,7 @@ rust/crates/net/src/tcp.rs	not_tcp	shell	formats the address in the typed addres
 rust/crates/net/src/tcp.rs	resolve	shell	runs lookup_host under the supplied timeout and checks the family of each member address
 rust/crates/net/src/tls/mod.rs	choose	shell	calls the chooser that the caller gave
 rust/crates/net/src/tls/mod.rs	hello	shell	reads the client hello from rustls
+rust/crates/net/src/tls/mod.rs	read	shell	rejects an already secured stream and captures the limited first flight as rustls parses it with a sink for replies
 rust/crates/net/src/tls/mod.rs	server_handshake	shell	runs the given handshake and copies the chain, name and protocol that rustls reports
 rust/crates/net/src/tls/mod.rs	terminate	shell	one server handshake through tokio-rustls
 rust/crates/net/src/tls/mod.rs	tls_accept_failed	shell	wraps an I/O failure in the TLS accept anomaly

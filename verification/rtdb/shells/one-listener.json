@@ -3,6 +3,7 @@
     {
       "paths": ["rust/crates/net/src/listen.rs"],
       "require": {
+        "each failed accept sleeps for the next configured pause before retrying": "async fn next_stream\\([^{}]*\\) -> NetStream \\{\\s*let mut paused = None;\\s*loop \\{\\s*match listener\\.accept\\(\\)\\.await \\{\\s*Ok\\(stream\\) => return stream,\\s*Err\\(error\\) => \\{\\s*metrics\\.accept_errors\\.fetch_add\\(1, Ordering::Relaxed\\);\\s*let backoff = next_pause\\(paused, config\\.backoff_initial, config\\.backoff_max\\);\\s*paused = Some\\(backoff\\);\\s*tracing::warn!\\(%error, delay_ms = backoff\\.as_millis\\(\\) as u64, \"[^\"\\n]*\"\\);\\s*monotonic\\.sleep\\(backoff\\)\\.await;\\s*\\}\\s*\\}\\s*\\}\\s*\\}",
         "TLS admission checks the negotiated protocol before serving": "(?s)ListenerMode::Tls \\{ acceptance, alpn_protocols \\} => \\{.*?let stream = match stream\\.secure_server\\(acceptance, within\\)\\.await \\{.*?if !listen_step::permits_alpn\\(alpn_protocols, stream\\.alpn_protocol\\(\\)\\) \\{\\s*metrics\\.alpn_mismatches\\.fetch_add\\(1, Ordering::Relaxed\\);[^{}]*?return;\\s*\\}\\s*stream\\s*\\}\\s*\\};\\s*serve\\(stream\\)\\.await;",
         "service capacity comes from the configured limit": "permits: Arc::new\\(Semaphore::new\\(listen_step::capacity\\(config\\.max_connections\\)\\)\\)",
         "refusals use the same configured limit": "let places = listen_step::capacity\\(self\\.config\\.max_connections\\);\\s*let refusals = Arc::new\\(Semaphore::new\\(places\\)\\);",

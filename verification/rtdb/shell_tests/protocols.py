@@ -2804,6 +2804,12 @@ class ProtocolsShellTests(ShellCase):
 
     def test_one_listener_mutants(self):
         for law, original, mutant in (
+            ("each failed accept sleeps for the next configured pause before retrying",
+             "next_pause(paused, config.backoff_initial, config.backoff_max)", "next_pause(None, config.backoff_initial, config.backoff_max)"),
+            ("each failed accept sleeps for the next configured pause before retrying",
+             "paused = Some(backoff);", "paused = None;"),
+            ("each failed accept sleeps for the next configured pause before retrying",
+             "monotonic.sleep(backoff).await;", ""),
             ("service capacity comes from the configured limit",
              "listen_step::capacity(config.max_connections)", "config.max_connections"),
             ("refusals use the same configured limit",
