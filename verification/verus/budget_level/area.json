@@ -12,6 +12,7 @@
     "proof::levels::Funding::inspect": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::Funding::prepaid": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::Funding::record": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::opened_funding": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::depth_under": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::level": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::count": "rust/crates/budget/src/memory/levels.rs",
@@ -29,6 +30,40 @@
     "proof::laws::a_new_budget_stands": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_prepaid_region_gets_a_settled_guard": {
+      "defect": "A reclaimable region can resize its grant before settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "else { Opened::Prepaid(guard) }",
+          "replace": "else { Opened::Settled(guard) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "opened_funding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_guard_forgets_its_charge": {
+      "defect": "The caller sees no bytes on a grant whose payer is still charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "(access, state.1)",
+          "replace": "(access, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "opened_funding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_read_reopens_a_settled_lease": {
       "defect": "Reading a settled charge makes the region prepaid again.",
       "mutate": [

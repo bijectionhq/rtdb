@@ -60,6 +60,25 @@ impl Funding {
     pub(super) fn record(&mut self, bytes: usize) { self.bytes = bytes; }
 }
 
+/// A fixed grant has no writable guard.
+/// Both stages of a reclaimable grant retain its lock through the change to the live count.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Opened<G> {
+    Fixed,
+    Prepaid(G),
+    Settled(G),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 == state.1,
+    state.0 ==> out.0 == Opened::Settled(guard),
+    !state.0 ==> out.0 == Opened::Prepaid(guard),
+))]
+pub(super) fn opened_funding<G>(guard: G, state: (bool, usize)) -> (Opened<G>, usize) {
+    let access = if state.0 { Opened::Settled(guard) } else { Opened::Prepaid(guard) };
+    (access, state.1)
+}
+
 /// What stands above a budget, and so its kind.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -382,11 +401,11 @@ pub trait Books<'a, C, T, E, L>: Shown + Sized {
     fn repay(&mut self, level: &Level<C, T, E, L>, excess: &E, bytes: usize) -> usize;
 
     /// Opens the lease of `level`, which nobody else moves until it is let go. With `settle`, settles it too.
-    /// Answers the guard, whether the lease is settled (or settled now), and the bytes it holds.
+    /// Only a settled grant supplies the guard used to resize the lease.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        unmoved(*old(self), *final(self)), out.2 == old(self).sheet().beside[level.depth as int],
+        unmoved(*old(self), *final(self)), out.1 == old(self).sheet().beside[level.depth as int],
     ))]
-    fn lease_of(&mut self, level: &Level<C, T, E, L>, lease: &'a L, settle: bool) -> (Self::Lease, bool, usize);
+    fn lease_of(&mut self, level: &Level<C, T, E, L>, lease: &'a L, settle: bool) -> (Opened<Self::Lease>, usize);
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         stepped(*old(self), *final(self), has_beside(old(self).sheet(), level.depth as int, bytes as int)),
@@ -613,8 +632,8 @@ fn take_prepaid<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     let payer = &**payer;
-    let (mut paid, settled, before) = books.lease_of(level, lease, false);
-    if !settled {
+    let (opened, before) = books.lease_of(level, lease, false);
+    let Opened::Settled(mut paid) = opened else {
         let out = count(level, books, bytes);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -626,7 +645,7 @@ fn take_prepaid<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
             }
         }
         return out;
-    }
+    };
     let shown = books.shown(level);
     if admitted(shown, bytes, level.limit).is_none() { return Err(Denied::Full { level, bytes, shown }); }
     let after = match before.checked_add(bytes) { Some(after) => after, None => return Err(Denied::TooLarge { level, bytes }) };
@@ -774,7 +793,7 @@ pub(super) fn give_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     if let Up::Prepaid(payer, lease) = &level.up {
         let payer = &**payer;
-        let (mut paid, settled, paid_bytes) = books.lease_of(level, lease, false);
+        let (opened, paid_bytes) = books.lease_of(level, lease, false);
         let before = books.lower(level, bytes);
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost lowered = books.sheet(); let ghost second = books.seen(); }
@@ -785,7 +804,8 @@ pub(super) fn give_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
             one_step(*level, start, lowered, first, own - bytes);
         }
         let left = before - bytes;
-        if settled && left < paid_bytes {
+        let Opened::Settled(mut paid) = opened else { return; };
+        if left < paid_bytes {
             shrink(level, payer, books, &mut paid, paid_bytes, left);
             #[cfg(verus_keep_ghost)]
             proof! { then_watched(*level, start, lowered, first, second, books.seen(), own - bytes); }
@@ -818,8 +838,8 @@ pub(super) fn give_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
 ))]
 pub(super) fn settle_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut B) {
     if let Up::Prepaid(payer, lease) = &level.up {
-        let (mut paid, settled, paid_bytes) = books.lease_of(level, lease, true);
-        if !settled { return; }
+        let (opened, paid_bytes) = books.lease_of(level, lease, true);
+        let Opened::Settled(mut paid) = opened else { return; };
         let shown = books.shown(level);
         if shown < paid_bytes { shrink(level, &**payer, books, &mut paid, paid_bytes, shown); }
     }

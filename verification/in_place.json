@@ -6825,6 +6825,7 @@
         "rtdb_budget::memory::levels::give_above": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::give_at": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::level": "rust/crates/budget/src/memory/levels.rs",
+        "rtdb_budget::memory::levels::opened_funding": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::settle_at": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::shrink": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::take_above": "rust/crates/budget/src/memory/levels.rs",
@@ -6938,6 +6939,12 @@
           "file": "rust/crates/budget/src/fair/shares.rs",
           "find": "used: BTreeMap::new(), taken: 0,",
           "replace": "used: BTreeMap::new(), taken: 1,"
+        },
+        "a_prepaid_region_gets_a_settled_guard": {
+          "function": "rtdb_budget::memory::levels::opened_funding",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "else { Opened::Prepaid(guard) }",
+          "replace": "else { Opened::Settled(guard) }"
         },
         "a_paid_overdraft_keeps_its_turn": {
           "function": "rtdb_budget::memory::overdraft::release",

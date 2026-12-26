@@ -32,8 +32,8 @@ mod overdraft;
 pub(crate) mod room;
 
 use held::{Account, Held};
-use kinds::{Beyond, Counts, Lease, Opened, Paid};
-use levels::{Books, Chain, Denied, Level, Up};
+use kinds::{Beyond, Counts, Lease, Paid};
+use levels::{Books, Chain, Denied, Level, Opened, Up};
 use memory_step::CauseKind;
 use room::{Kind, Room, Short};
 
@@ -306,7 +306,7 @@ impl MemoryBudget {
         while let Some(current) = budget {
             available = memory_step::available_at_level(available, current.limit, current.used_bytes());
             let prepaid_settled = match &current.up {
-                Up::Prepaid(_, lease) => lease.open().inspect(false).0,
+                Up::Prepaid(_, lease) => matches!(lease.open(false).0, Opened::Settled(_)),
                 _ => false,
             };
             budget = match (memory_step::available_walk_next(current.up_kind(), prepaid_settled), &current.up) {
@@ -363,7 +363,7 @@ vstd::prelude::verus! {
 }
 
 impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
-    type Lease = Opened<'a>;
+    type Lease = std::sync::MutexGuard<'a, levels::Funding>;
 
     fn shown(&self, level: &MemoryBudget) -> usize { level.state.used_bytes.load(Ordering::Relaxed) }
     fn raise(&mut self, level: &MemoryBudget, from: usize, to: usize) -> std::result::Result<(), usize> {
@@ -397,12 +397,10 @@ impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
         repaid
     }
 
-    fn lease_of(&mut self, _: &MemoryBudget, lease: &'a Lease, settle: bool) -> (Opened<'a>, bool, usize) {
-        let mut opened = lease.open();
-        let (settled, bytes) = opened.inspect(settle);
-        (opened, settled, bytes)
+    fn lease_of(&mut self, _: &MemoryBudget, lease: &'a Lease, settle: bool) -> (Opened<Self::Lease>, usize) {
+        lease.open(settle)
     }
-    fn set_lease(&mut self, _: &MemoryBudget, lease: &mut Opened<'a>, bytes: usize) { lease.set(bytes); }
+    fn set_lease(&mut self, _: &MemoryBudget, lease: &mut Self::Lease, bytes: usize) { lease.record(bytes); }
 }
 
 impl Drop for Paid {
@@ -507,6 +505,20 @@ fn ordered_index_snapshot_budget_shares_only_ordinary_equal_limit_scopes() {
     assert!(root.prepay(4096).unwrap().scope().snapshot_budget().is_none());
 }
 
+
+#[test]
+fn settlement_does_not_make_a_fixed_grant_follow_live_allocations() {
+    let root = MemoryBudget::new(8);
+    let fixed = root.prepay(8).unwrap();
+    let held = fixed.reserve(3).unwrap();
+    fixed.settle_prepaid();
+    assert_eq!((root.used_bytes(), fixed.available_bytes()), (8, 5));
+    drop(held);
+    fixed.settle_prepaid();
+    assert_eq!((root.used_bytes(), fixed.available_bytes()), (8, 8));
+    drop(fixed);
+    assert_eq!(root.used_bytes(), 0);
+}
 
 #[test]
 fn reclaimable_prepay_keeps_only_live_allocations_after_settlement() {

@@ -4,7 +4,7 @@ use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, MutexGuard, OnceLock, Weak
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use super::{MemoryBudget, MemoryReservation, levels::Funding};
+use super::{MemoryBudget, MemoryReservation, levels::{Funding, Opened, opened_funding}};
 
 /// What a budget counts.
 #[derive(Debug, Default)]
@@ -51,12 +51,6 @@ pub struct Paid {
     pub(super) funding: Mutex<Funding>,
 }
 
-/// A lease that nobody else moves.
-pub enum Opened<'a> {
-    Fixed(usize),
-    Settling(MutexGuard<'a, Funding>),
-}
-
 impl Paid {
     /// `bytes` that the caller has taken of `payer`.
     pub(super) fn new(payer: Arc<MemoryBudget>, bytes: usize) -> Self {
@@ -65,26 +59,14 @@ impl Paid {
 }
 
 impl Lease {
-    pub(super) fn open(&self) -> Opened<'_> {
+    pub(super) fn open(&self, settle: bool) -> (Opened<MutexGuard<'_, Funding>>, usize) {
         match self {
-            Self::Fixed(lease) => Opened::Fixed(lease.bytes()),
-            Self::Settling(paid) => Opened::Settling(paid.funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner())),
-        }
-    }
-}
-
-impl Opened<'_> {
-    /// Only a settled lease moves, and a fixed one is never settled.
-    pub(super) fn set(&mut self, bytes: usize) {
-        match self {
-            Self::Fixed(_) => debug_assert!(false, "a fixed lease does not move"),
-            Self::Settling(funding) => funding.record(bytes),
-        }
-    }
-    pub(super) fn inspect(&mut self, settle: bool) -> (bool, usize) {
-        match self {
-            Self::Fixed(bytes) => (false, *bytes),
-            Self::Settling(funding) => funding.inspect(settle),
+            Self::Fixed(lease) => (Opened::Fixed, lease.bytes()),
+            Self::Settling(paid) => {
+                let mut guard = paid.funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let state = guard.inspect(settle);
+                opened_funding(guard, state)
+            }
         }
     }
 }
