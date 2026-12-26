@@ -3450,7 +3450,7 @@ rust/crates/geometry/src/spatial_index.rs	spatial_key	verus	keep	r-w4-query	RTDB
 rust/crates/geometry/src/spatial_index/sought.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
 rust/crates/geometry/src/spatial_key.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
 rust/crates/geometry/src/spatial_key.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
-rust/crates/geometry/src/spatial_key.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active
+rust/crates/geometry/src/spatial_key.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own, and empty equality seeks exactly the empty key	design	active
 rust/crates/geometry/src/spatial_read.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
 rust/crates/geometry/src/spatial_read.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	inferred	active
 rust/crates/geometry/src/spatial_read/selection.rs	cover_reach	verus	keep	r-w4-query	The chosen cover reaches every bounded nearest result and scans the place for disjoint matches (cover_reach)	design	active

@@ -464,8 +464,12 @@ fn signed_cover_nominates_empty_equality_and_closed_aliases() -> anyhow::Result<
     let prepared = PreparedGeometry::new(empty.clone(), Preparation::Topology, &mut work())?;
     assert!(crate::predicates::topology(&empty, &empty, crate::predicates::TopologyPredicate::Equals, &mut work())?);
     assert_eq!(shape_keys(&empty, &mut work())?, vec![empty_key()]);
-    assert_eq!(equals.cover(&prepared, &mut work())?.unwrap(),
-        vec![crate::KeyRange { start: empty_key(), end: empty_key() }]);
+    let singleton = equals.cover(&prepared, &mut work())?.unwrap();
+    assert_eq!(empty_key(), 10_i64 << crate::cells::ID_BITS);
+    assert_eq!(singleton, vec![crate::KeyRange { start: empty_key(), end: empty_key() }]);
+    assert!(crate::holds_key(&singleton, empty_key()));
+    assert!(!crate::holds_key(&singleton, empty_key() - 1));
+    assert!(!crate::holds_key(&singleton, empty_key() + 1));
 
     for operation in ["intersects", "covers", "covered_by", "contains", "within", "touches", "crosses", "overlaps"] {
         let predicate = Predicate::parse(operation, None, false)?;

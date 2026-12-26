@@ -20,7 +20,9 @@ use geometry::{
     Pos,
 };
 
+pub use crate::spatial_key::empty_key;
 use crate::spatial_key::{
+    empty_range,
     joined,
     key,
     KeyRange,
@@ -49,7 +51,6 @@ pub const ACCURACY_BOUNDS: [f64; 8] = [
 ];
 pub const UNKNOWN_CLASS: u8 = 8;
 const SHAPE_CLASS: u8 = 9;
-const EMPTY_CLASS: u8 = 10;
 
 /// Why a reported accuracy cannot be keyed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,11 +104,6 @@ pub fn shape_keys(
     })
 }
 
-/// An admitted empty shape is distinct from an absent location.
-pub fn empty_key() -> i64 {
-    (u64::from(EMPTY_CLASS) << cells::ID_BITS) as i64
-}
-
 fn cover_for_reach(
     region: &PreparedGeometry,
     reach: f64,
@@ -130,7 +126,7 @@ pub fn candidate_ranges(
         // Equals shares the touches cover, but two empties have no common leaf.
         if region.is_empty() && matches!(predicate, CoverPredicate::Touches) {
             work.allocate(std::mem::size_of::<KeyRange>())?;
-            return Ok(vec![KeyRange { start: empty_key(), end: empty_key() }]);
+            return Ok(vec![empty_range()]);
         }
         let max_ranges =
             2 * MAX_QUERY_CELLS * (ACCURACY_BOUNDS.len() + 1 + CELL_LEVELS as usize + 1);

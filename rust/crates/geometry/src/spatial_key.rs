@@ -234,6 +234,21 @@ fn key_raw(class: u8, raw: u64) -> i64 {
     ((bits << cells::ID_BITS) | raw) as i64
 }
 
+/// Empty shapes have their own class, after all point and shape cells.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == place(10, 0)))]
+pub fn empty_key() -> i64 {
+    key_raw(10, 0)
+}
+
+/// Two empty shapes have no common leaf, so equality seeks their singleton.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.start == place(10, 0), out.end == out.start,
+))]
+pub(crate) fn empty_range() -> KeyRange {
+    let key = empty_key();
+    KeyRange { start: key, end: key }
+}
+
 /// Every key of a class under a cell, the cell's own included.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires class < 16, cell(id.id()),

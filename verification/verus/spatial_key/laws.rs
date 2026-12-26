@@ -1,5 +1,8 @@
 use crate::cells::{CellId, cell, lowest, over};
-use crate::spatial_key::{KeyRange, append_cover_ranges, common_cells_meet, holds_key, joined, meets, place, rising, sought};
+use crate::spatial_key::{
+    KeyRange, append_cover_ranges, appended, common_cells_meet, empty_key, empty_range, holds_key,
+    joined, meets, place, pushed, rising, sought,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -17,6 +20,23 @@ fn a_meeting_shape_is_sought(cover: &[CellId], q: usize, held: Ghost<u64>, leaf:
         assert(meets(cover@[q as int].id(), held@));
         assert(sought(ranges@, place(9, held@)));
     }
+}
+
+/// Every point and shape cell precedes the one key found by an empty equality lookup.
+fn empty_equality_is_exact(probe: i64, class: u8, raw: u64)
+    requires class <= 9, cell(raw),
+{
+    let key = empty_key();
+    let range = empty_range();
+    let mut ranges: Vec<KeyRange> = Vec::new();
+    proof {
+        assert(place(class, raw) < key);
+        appended(ranges@, range);
+        pushed(ranges@, range, probe as int);
+    }
+    ranges.push(range);
+    let found = holds_key(&ranges, probe);
+    assert(found == (probe == key));
 }
 
 /// Cells of two classes have different keys.

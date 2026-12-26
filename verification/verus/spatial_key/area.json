@@ -30,6 +30,9 @@
     "proof::spatial_key::append_cell_ranges": "rust/crates/geometry/src/spatial_key.rs",
     "proof::spatial_key::key": "rust/crates/geometry/src/spatial_key.rs",
     "proof::spatial_key::key_raw": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::spatial_key::empty_key": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::spatial_key::empty_range": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::laws::empty_equality_is_exact": "verification/verus/spatial_key/laws.rs",
     "proof::spatial_key::descendants": "rust/crates/geometry/src/spatial_key.rs",
     "proof::laws::a_meeting_shape_is_sought": "verification/verus/spatial_key/laws.rs",
     "proof::laws::classes_are_apart": "verification/verus/spatial_key/laws.rs",
@@ -47,6 +50,57 @@
     "proof::cell_cover::children_are_last": "rust/crates/geometry/src/cells/cover.rs"
   },
   "controls": {
+    "empty_shape_uses_the_wrong_class": {
+      "defect": "The stored empty shape uses the ordinary shape class.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "key_raw(10, 0)",
+          "replace": "key_raw(9, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "function": "empty_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_equality_reads_the_next_key": {
+      "defect": "The range for two empty operands includes the following key.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "KeyRange { start: key, end: key }",
+          "replace": "KeyRange { start: key, end: key + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "function": "empty_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_lookup_ignores_the_probe": {
+      "defect": "The index checks the stored singleton key in place of the requested posting.",
+      "mutate": [
+        {
+          "file": "verification/verus/spatial_key/laws.rs",
+          "find": "holds_key(&ranges, probe)",
+          "replace": "holds_key(&ranges, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/spatial_key/laws.rs",
+          "function": "empty_equality_is_exact",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_cover_has_no_range": {
       "defect": "the cells of a cover have no ranges",
       "mutate": [

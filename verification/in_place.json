@@ -36739,6 +36739,8 @@
         "rtdb_geometry::spatial_key::appended": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::common_cells_meet": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::descendants": "rust/crates/geometry/src/spatial_key.rs",
+        "rtdb_geometry::spatial_key::empty_key": "rust/crates/geometry/src/spatial_key.rs",
+        "rtdb_geometry::spatial_key::empty_range": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::holds_key": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::joined": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::key": "rust/crates/geometry/src/spatial_key.rs",
@@ -37099,6 +37101,18 @@
           "file": "rust/crates/geometry/src/admission_step.rs",
           "find": "Some(limit - endpoints)",
           "replace": "Some(limit)"
+        },
+        "geometry_empty_shape_has_a_cell": {
+          "function": "rtdb_geometry::spatial_key::empty_key",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "key_raw(10, 0)",
+          "replace": "key_raw(10, 1)"
+        },
+        "geometry_empty_range_extends_left": {
+          "function": "rtdb_geometry::spatial_key::empty_range",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "KeyRange { start: key, end: key }",
+          "replace": "KeyRange { start: key - 1, end: key }"
         },
         "geometry_no_reference_segments": {
           "function": "rtdb_geometry::spatial_read::selection::Predicate::reference_indexes",
