@@ -22,6 +22,15 @@ theorem link_coverage_resume (sameScope : Bool) (revision : Nat) :
     coverage_resume sameScope revision ↔ RTDB.Read.DataAdmission.resume sameScope revision := by
   simp [coverage_resume, RTDB.Read.DataAdmission.resume]
 
+theorem link_enters_scoped (crossPool hasOwner : Bool) :
+    enters_scoped crossPool hasOwner ↔ RTDB.Read.DataAdmission.ownerScope crossPool hasOwner := by
+  cases crossPool <;> simp [enters_scoped, RTDB.Read.DataAdmission.ownerScope]
+
+theorem no_unscoped_forwarding (crossPool : Bool) :
+    enters_scoped crossPool false ↔ crossPool = false := by
+  rw [link_enters_scoped]
+  exact RTDB.Read.DataAdmission.missing_owner_stays_local
+
 theorem link_sweep_scope (epoch cursor bound : Nat) :
     sweep_scope epoch cursor bound ↔ RTDB.Read.DataAdmission.sweepScope epoch cursor bound := by
   unfold sweep_scope RTDB.Read.DataAdmission.sweepScope
@@ -52,6 +61,8 @@ theorem surviving_prefix {marker cap horizon : Option Nat} {database time valid 
 #print axioms link_spans_undone
 #print axioms link_within_inheritance
 #print axioms surviving_prefix
+#print axioms link_enters_scoped
+#print axioms no_unscoped_forwarding
 #print axioms link_sweep_scope
 #print axioms RTDB.Read.DataAdmission.full_sweep_cursor
 #print axioms RTDB.Read.DataAdmission.no_writer_admits_an_oversized_sweep_cursor

@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "require": {
+        "an empty or unscoped opening cannot cross pools and owner reads use the authorized route": "(?s)fn require_owner_scope\\(cross_pool: bool, scoped: bool\\).*?if !enters_scoped\\(cross_pool, scoped\\) \\{\\s*return Err\\(forbidden_status.*?async fn changes\\(.*?else \\{\\s*require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\), false\\)\\?;\\s*return Ok\\(Response::new\\(futures::stream::empty\\(\\)\\.boxed\\(\\)\\)\\);\\s*\\};\\s*require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\),\\s*matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\?;.*?require_feed_visibility\\(&admitted\\.principal\\(\\)\\.reader_scope\\(&open\\.database\\)\\).*?if pin_needs_write\\(open\\.owner_scope\\.is_some\\(\\), open\\.cursor_pin_id\\) \\{\\s*self\\.admit_needs\\(&admitted, &open\\.database, needs\\(WriterVerb::PinFeed\\)\\)\\?;.*?let authorized_pool = origin\\.authorized_pool\\.as_ref\\(\\)\\.map_or_else\\(\\|\\| routes\\.ingress\\.pool\\(\\), \\|pool\\| pool\\.as_str\\(\\)\\);.*?OwnerFeedPort::open\\(Arc::clone\\(&routes\\.heads\\), owner, authorized_pool,"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],

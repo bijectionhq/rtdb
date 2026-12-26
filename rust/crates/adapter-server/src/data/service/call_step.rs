@@ -144,8 +144,9 @@ pub(super) fn reads_parked(suspended: bool, head: bool, certified: bool, at_epoc
 }
 
 /// Whether a request that arrives through another pool names the scope of the owner that lets it in.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cross_pool ==> scoped)))]
-pub(super) fn enters_scoped(cross_pool: bool, scoped: bool) -> bool { !cross_pool || scoped }
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cross_pool ==> has_owner)))]
+// lean-link: data_call_step = RTDB.Read.DataAdmission.ownerScope
+pub(super) fn enters_scoped(cross_pool: bool, has_owner: bool) -> bool { !cross_pool || has_owner }
 
 /// Whether a page of `limit` entries may be asked for.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < limit <= most)))]
@@ -265,6 +266,28 @@ pub(super) struct Sweep {
     pub(super) owner: u32,
     pub(super) owner_epoch: u64,
     pub(super) due_through: i64,
+}
+
+/// OwnerCounterCursor fields in wire order. The incarnation and exclusive address are opaque.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (Some(after), incarnation, sweep.writer_epoch, sweep.owner, sweep.owner_epoch, sweep.due_through),
+))]
+pub(super) fn write_sweep<I, A>(sweep: Sweep, incarnation: I, after: A) -> (Option<A>, I, u64, u32, u64, i64) {
+    (Some(after), incarnation, sweep.writer_epoch, sweep.owner, sweep.owner_epoch, sweep.due_through)
+}
+
+/// Only an absent cursor starts a sweep. A cursor without its address cannot do so.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> after is Some,
+    out matches Some((sweep, life, at)) ==> after == Some(at) && life == incarnation
+        && sweep.writer_epoch == writer_epoch && sweep.owner == owner
+        && sweep.owner_epoch == owner_epoch && sweep.due_through == due_through,
+))]
+pub(super) fn read_sweep<I, A>(
+    after: Option<A>, incarnation: I, writer_epoch: u64, owner: u32, owner_epoch: u64, due_through: i64,
+) -> Option<(Sweep, I, A)> {
+    let after = after?;
+    Some((Sweep { writer_epoch, owner, owner_epoch, due_through }, incarnation, after))
 }
 
 /// Whether a cursor goes on in this sweep. `same_life` says that both name one incarnation of the database.
@@ -432,6 +455,20 @@ pub(super) fn lane_named(values: Values, known: bool) -> LaneNamed {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sweep_cursor_keeps_the_address_and_both_epochs() {
+        let sweep = Sweep { writer_epoch: 7, owner: 0, owner_epoch: u64::MAX, due_through: 0 };
+        let (after, life, writer, owner, epoch, due) = write_sweep(sweep, [3, 5], 13);
+        assert_eq!((after, life, writer, owner, epoch, due), (Some(13), [3, 5], 7, 0, u64::MAX, 0));
+        let (sealed, prior, address) = read_sweep(after, life, writer, owner, epoch, due).unwrap();
+        assert_eq!((prior, address), (life, 13));
+        assert!(sweeps_on(true, sealed, sweep));
+        assert!(!sweeps_on(false, sealed, sweep));
+        assert!(!sweeps_on(true, sealed, Sweep { writer_epoch: 8, ..sweep }));
+        assert!(!sweeps_on(true, sealed, Sweep { owner_epoch: 7, ..sweep }));
+        assert!(read_sweep(None::<u8>, life, writer, owner, epoch, due).is_none());
+    }
 
     #[test]
     fn a_sweep_requires_a_due_wake_before_the_writer_and_cursor_are_checked() {

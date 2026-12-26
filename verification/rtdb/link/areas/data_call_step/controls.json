@@ -49,6 +49,13 @@
     "theorem": "link_coverage_selector"
   },
   {
+    "name": "unscoped_owner_feed_crosses_pools",
+    "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "find": "out == (cross_pool ==> has_owner)",
+    "replace": "out == (has_owner ==> cross_pool)",
+    "theorem": "link_enters_scoped"
+  },
+  {
     "name": "allow_an_oversized_sweep_cursor",
     "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "find": "out == (epoch > 0 && cursor <= bound)",

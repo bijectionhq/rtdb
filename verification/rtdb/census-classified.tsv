@@ -1697,6 +1697,7 @@ rust/crates/adapter-server/src/data/service.rs	capabilities	shell	thin data-serv
 rust/crates/adapter-server/src/data/service.rs	carried_index	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	certified_reader	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	certify_here	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	changes	shell	receives the first command under the call deadline and binds enters_scoped, require_feed_visibility and pin_needs_write to the decoded owner and authorized pool ahead of delegation
 rust/crates/adapter-server/src/data/service.rs	check	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	check_account	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	check_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1907,6 +1908,7 @@ rust/crates/adapter-server/src/data/service/globals.rs	subscribe_global_changes	
 rust/crates/adapter-server/src/data/service/globals.rs	subscribed_keys	shell	asks page_fits and keys_are_distinct about the named keys
 rust/crates/adapter-server/src/data/service/index_coverage.rs	valid_selector	shell	projects the decoded scope, preparation label bound and optional full cursor echo into coverage_selector and coverage_resume
 rust/crates/adapter-server/src/data/service/index_coverage.rs	watch_index_coverage	shell	decodes database and table, calls valid_selector before unary_writer_read and obtains a release for the writer's coverage reply
+rust/crates/adapter-server/src/data/service/owner_counters.rs	owner_counter_page	shell	opens the authenticated address with read_sweep and compares sweeps_on with the captured tenure, then seals write_sweep and renews authority for release
 rust/crates/adapter-server/src/data/service/page_release.rs	announce	shell	uses page_route to require a cutoff and takes a keeper witness only for that cutoff on a routed reply
 rust/crates/adapter-server/src/data/service/page_release.rs	announce_page	shell	hands the transport deadline and routing bit to routed_answer_cutoff before meeting the freshly read authority and announcing
 rust/crates/adapter-server/src/data/service/page_release.rs	announce_refusal	shell	supplies no custody deadline to routed_answer_cutoff and passes its result to announce

@@ -40,6 +40,14 @@ theorem resumed_after_raise {declared sameScope : Bool} {identity owner bound hi
   obtain ⟨index, rfl, fits⟩ := first
   exact ⟨fun h => h.2, fun valid => ⟨⟨index, rfl, Nat.le_trans fits raise⟩, valid⟩⟩
 
+/-- A request admitted for a different pool must carry the owner it intends to read. -/
+def ownerScope (crossPool hasOwner : Bool) : Prop :=
+  crossPool = false ∨ hasOwner = true
+
+theorem missing_owner_stays_local {crossPool : Bool} :
+    ownerScope crossPool false ↔ crossPool = false := by
+  simp [ownerScope]
+
 /-- The deciding writer must exist even when the owner sends no continuation. -/
 def sweepScope (epoch cursor bound : Nat) : Prop :=
   0 < epoch ∧ cursor ≤ bound

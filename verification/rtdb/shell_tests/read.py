@@ -677,6 +677,16 @@ class ReadShellTests(ShellCase):
 
     def test_counter_sweep_uses_the_captured_evidence(self):
         for law, original, mutant in (
+            ("a sweep resumes only the authenticated cursor of this owner and wake",
+             "cursor.owner_epoch, cursor.due_through_micros,", "cursor.writer_epoch, cursor.due_through_micros,"),
+            ("a sweep resumes only the authenticated cursor of this owner and wake",
+             "sweeps_on(life.as_ref() == incarnation, sealed, sweep)", "sweeps_on(true, sealed, sweep)"),
+            ("a sweep resumes only the authenticated cursor of this owner and wake",
+             "call.principal.reader_scope(&body.database) != ReaderScope::Unrestricted", "false"),
+            ("a counter page seals its exclusive address and releases under renewed scope",
+             "address_to_wire(after)", "Default::default()"),
+            ("a counter page seals its exclusive address and releases under renewed scope",
+             "let release = read_release(&admitted, &call).await?;", "let release = unchecked();"),
             ("the sweep advances from the pending page and repeats the same selection",
              "advance_idle_owner_time(Version(after_version),", "advance_idle_owner_time(Version(0),"),
             ("the Home sweep closes only under the confirmed clock and its keeper witness",

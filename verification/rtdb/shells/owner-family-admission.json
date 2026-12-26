@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/data/service/owner_counters.rs"
+      ],
+      "require": {
+        "a sweep resumes only the authenticated cursor of this owner and wake": "(?s)let due_through = match sweep_request\\(\\s*body\\.due_through_micros, body\\.writer_epoch, body\\.continuation\\.len\\(\\), MAX_OWNER_COUNTER_CURSOR_BYTES,.*?if call\\.principal\\.reader_scope\\(&body\\.database\\) != ReaderScope::Unrestricted \\{\\s*return Err\\(forbidden_status.*?tokens\\.open_owner_counter_cursor\\(&body\\.continuation\\).*?let cursor = proto::OwnerCounterCursor::decode\\(opened\\.as_slice\\(\\)\\).*?Some\\(read_sweep\\(\\s*cursor\\.after, cursor\\.incarnation, cursor\\.writer_epoch, cursor\\.owner, cursor\\.owner_epoch, cursor\\.due_through_micros,\\s*\\)\\.ok_or_else\\(.*?let after = cursor\\.as_ref\\(\\)\\.map\\(\\|\\(_, _, address\\)\\| address_from_wire\\(address\\)\\)\\.transpose\\(\\)\\?;.*?call\\.attachment\\(\\)\\.owner_counter_page\\(\\s*owner,\\s*body\\.writer_epoch,\\s*due_through,\\s*after\\.as_ref\\(\\),.*?let incarnation = held\\.incarnation\\.bytes\\(\\);\\s*let sweep = Sweep \\{\\s*writer_epoch: body\\.writer_epoch, owner, owner_epoch: held\\.tenure\\.epoch, due_through: due_through\\.0,\\s*\\};\\s*if cursor\\.is_some_and\\(\\|\\(sealed, life, _\\)\\| !sweeps_on\\(life\\.as_ref\\(\\) == incarnation, sealed, sweep\\)\\) \\{\\s*return Err\\(refused\\(crate::protocol::pages::cursor_expired\\(",
+        "a counter page seals its exclusive address and releases under renewed scope": "(?s)match held\\.page\\.next\\.as_ref\\(\\) \\{\\s*Some\\(after\\) => \\{\\s*let \\(after, incarnation, writer_epoch, owner, owner_epoch, due_through_micros\\) =\\s*write_sweep\\(sweep, incarnation\\.to_vec\\(\\)\\.into\\(\\), address_to_wire\\(after\\)\\);\\s*let cursor = proto::OwnerCounterCursor \\{\\s*after, incarnation, writer_epoch, owner, owner_epoch, due_through_micros,\\s*\\};.*?tokens\\.seal_owner_counter_cursor\\(&cursor\\.encode_to_vec\\(\\)\\).*?None => Default::default\\(\\),\\s*\\};\\s*run\\(&admitted, call\\.bound_scope\\(\\), RefusalEffect::NotApplied\\)\\s*\\.await\\?\\s*\\.map_err\\(refused\\)\\?;\\s*let release = read_release\\(&admitted, &call\\)\\.await\\?;.*?continuation,\\s*deferred: held\\.page\\.next_due_micros\\.is_some\\(\\),\\s*incarnation: incarnation\\.to_vec\\(\\)\\.into\\(\\),\\s*\\}, NoErasable::OwnerCounters\\), release\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/serving/owner_counters.rs"
       ],
       "require": {

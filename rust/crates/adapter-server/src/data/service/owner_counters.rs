@@ -8,7 +8,7 @@ use rtdb_typed::changes::FeedEnd;
 use rtdb_value::labels::ReaderScope;
 
 use crate::protocol::ingress_step::WriterRead;
-use super::call_step::{SweepRequest, sweep_request};
+use super::call_step::{SweepRequest, read_sweep, sweep_request, write_sweep};
 use super::*;
 
 impl DataService {
@@ -53,23 +53,13 @@ impl DataService {
                     )
                     .await?
                     .map_err(pre)?;
-                    Some(
-                        proto::OwnerCounterCursor::decode(opened.as_slice())
-                            .map_err(|_| invalid_request_status("Invalid owner counter cursor"))?,
-                    )
+                    let cursor = proto::OwnerCounterCursor::decode(opened.as_slice())
+                        .map_err(|_| invalid_request_status("Invalid owner counter cursor"))?;
+                    Some(read_sweep(
+                        cursor.after, cursor.incarnation, cursor.writer_epoch, cursor.owner, cursor.owner_epoch, cursor.due_through_micros,
+                    ).ok_or_else(|| invalid_request_status("An owner counter cursor requires an address"))?)
                 };
-                let after = cursor
-                    .as_ref()
-                    .map(|cursor| {
-                        cursor
-                            .after
-                            .as_ref()
-                            .ok_or_else(|| {
-                                invalid_request_status("An owner counter cursor requires an address")
-                            })
-                            .and_then(address_from_wire)
-                    })
-                    .transpose()?;
+                let after = cursor.as_ref().map(|(_, _, address)| address_from_wire(address)).transpose()?;
                 let held = run(
                     &admitted,
                     call.attachment().owner_counter_page(
@@ -87,9 +77,7 @@ impl DataService {
                 let sweep = Sweep {
                     writer_epoch: body.writer_epoch, owner, owner_epoch: held.tenure.epoch, due_through: due_through.0,
                 };
-                if cursor.is_some_and(|cursor| !sweeps_on(cursor.incarnation.as_ref() == incarnation, Sweep {
-                    writer_epoch: cursor.writer_epoch, owner: cursor.owner, owner_epoch: cursor.owner_epoch, due_through: cursor.due_through_micros,
-                }, sweep)) {
+                if cursor.is_some_and(|(sealed, life, _)| !sweeps_on(life.as_ref() == incarnation, sealed, sweep)) {
                     return Err(refused(crate::protocol::pages::cursor_expired(
                         body.database_id,
                         FeedEnd::Anew { at: held.cut.basis.position() },
@@ -99,13 +87,10 @@ impl DataService {
                 }
                 let continuation = match held.page.next.as_ref() {
                     Some(after) => {
+                        let (after, incarnation, writer_epoch, owner, owner_epoch, due_through_micros) =
+                            write_sweep(sweep, incarnation.to_vec().into(), address_to_wire(after));
                         let cursor = proto::OwnerCounterCursor {
-                            after: Some(address_to_wire(after)),
-                            incarnation: incarnation.to_vec().into(),
-                            writer_epoch: sweep.writer_epoch,
-                            owner: sweep.owner,
-                            owner_epoch: sweep.owner_epoch,
-                            due_through_micros: sweep.due_through,
+                            after, incarnation, writer_epoch, owner, owner_epoch, due_through_micros,
                         };
                         run(
                             &admitted,

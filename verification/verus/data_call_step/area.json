@@ -48,6 +48,10 @@
     "proof::call_step::sweep_scope": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::sweep_request": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::a_full_sweep_cursor_keeps_the_wake": "verification/verus/data_call_step/laws.rs",
+    "proof::call_step::write_sweep": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::read_sweep": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::sweep_round_trip": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::sweep_reencodes": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::sweeps_on": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::page_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::only_a_peer_certifies": "verification/verus/data_call_step/laws.rs",
@@ -64,6 +68,16 @@
     "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
+    "sweep_loses_address": {
+      "defect": "The next cursor omits its exclusive address.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"    (Some(after), incarnation, sweep.writer_epoch,","replace":"    (None, incarnation, sweep.writer_epoch,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"write_sweep","category":"postcondition not satisfied"}]
+    },
+    "sweep_defaults_owner": {
+      "defect": "A sealed cursor for a distinct owner is attributed to Home.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"Some((Sweep { writer_epoch, owner, owner_epoch, due_through }, incarnation, after))","replace":"Some((Sweep { writer_epoch, owner: 0, owner_epoch, due_through }, incarnation, after))"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"read_sweep","category":"postcondition not satisfied"}]
+    },
     "sweep_uses_an_absent_writer": {
       "defect": "A full continuation passes without a writer epoch.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"epoch != 0 && cursor <= bound","replace":"cursor <= bound"}],
@@ -355,8 +369,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "find": "scoped: bool) -> bool { !cross_pool || scoped }",
-          "replace": "scoped: bool) -> bool { true }"
+          "find": "has_owner: bool) -> bool { !cross_pool || has_owner }",
+          "replace": "has_owner: bool) -> bool { true }"
         }
       ],
       "expect": [

@@ -3099,6 +3099,13 @@ class ProtocolsShellTests(ShellCase):
 
     def test_rx1_routed_owner_feed_mutants(self):
         for law, original, mutant in (
+            ("an empty or unscoped opening cannot cross pools and owner reads use the authorized route",
+             "require_owner_scope(origin.authorized_pool.is_some(), false)?;", ""),
+            ("an empty or unscoped opening cannot cross pools and owner reads use the authorized route",
+             "if !enters_scoped(cross_pool, scoped) {", "if false {"),
+            ("an empty or unscoped opening cannot cross pools and owner reads use the authorized route",
+             "OwnerFeedPort::open(Arc::clone(&routes.heads), owner, authorized_pool,",
+             "OwnerFeedPort::open(Arc::clone(&routes.heads), owner, routes.ingress.pool(),"),
             ("RX1 the authorized pool must equal the logical route",
              "!in_pool(&self.binding.pool, authorized_pool)", "false"),
             ("RX1 the keeper witness and the pin come from the installed owner head",
