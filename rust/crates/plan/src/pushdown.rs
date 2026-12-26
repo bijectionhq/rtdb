@@ -1,7 +1,11 @@
 use rtdb_value::error::Result;
 
 use crate::{BinaryOp, ColumnId, Expr, Field, NamedExpr, PhysicalOperator, Relation, RelationNode, Scan, Schema};
-use crate::{backfill::passes_rows, filter_carry::{Carry, Operator, carry, hands_down}, join_push::filter_passes};
+use crate::{
+    backfill::passes_rows,
+    filter_carry::{Carry, Operator, build_operand, carry, hands_down, key_slots, source_column},
+    join_push::filter_passes, physical_step::is_whole_sort,
+};
 
 /// The key filters of a join above that one input of an operator may use.
 pub struct FilterCarry<'a> {
@@ -15,10 +19,9 @@ pub struct FilterCarry<'a> {
 impl FilterCarry<'_> {
     /// The column of `input` that a filter on column `id` of the operator reaches, if it reaches one.
     pub fn column(&self, id: ColumnId, input: &Schema) -> Option<ColumnId> {
-        let reached = match self.carry {
-            Carry::Copied => self.computed.iter().find(|named| named.field.id == id)?.expr.direct_column_id()?,
-            Carry::Nothing | Carry::SameColumn | Carry::SamePlace => id,
-        };
+        let copied = self.computed.iter().find(|named| named.field.id == id)
+            .and_then(|named| named.expr.direct_column_id());
+        let reached = source_column(self.carry, id, copied)?;
         hands_down(self.carry, self.output.position(id), input.position(reached)).then_some(reached)
     }
 }
@@ -34,7 +37,8 @@ pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize, output: &
         Op::Join { kind, .. } => (Operator::Join { passes: filter_passes(*kind, child == 0) }, &[]),
         Op::Filter { .. } => (Operator::Filter, &[]),
         Op::Sort { .. } => (Operator::Sort { bounded: false }, &[]),
-        Op::SortLimit { offset, fetch, .. } => (Operator::Sort { bounded: offset.is_some() || fetch.is_some() }, &[]),
+        Op::SortLimit { offset, fetch, .. } =>
+            (Operator::Sort { bounded: !is_whole_sort(offset.is_some(), fetch.is_some()) }, &[]),
         Op::Distinct => (Operator::Distinct, &[]),
         Op::Set { .. } => (Operator::Set, &[]),
         Op::Unnest { .. } => (Operator::Unnest, &[]),
@@ -47,7 +51,9 @@ pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize, output: &
         | Op::Values { .. } | Op::LiteralPages { .. } | Op::ArrowLiteralPages { .. } | Op::List { .. }
         | Op::ColumnTable { .. } | Op::Scan { .. } | Op::Reference { .. } => (Operator::Other, &[]),
     };
-    FilterCarry { carry: carry(over), output, computed }
+    let carry = carry(over);
+    let computed = if matches!(carry, Carry::Copied) { computed } else { &[] };
+    FilterCarry { carry, output, computed }
 }
 
 /// The one scan whose rows the probe side passes on unmerged, if it is one.
@@ -63,10 +69,10 @@ pub fn probe_scan(mut relation: &Relation) -> Option<&Scan> {
 }
 
 pub fn join_key_bound(expr: &Expr) -> usize {
-    match expr {
-        Expr::Binary { op: BinaryOp::And, left, right } => join_key_bound(left).saturating_add(join_key_bound(right)),
-        _ => 1,
-    }
+    key_slots(match expr {
+        Expr::Binary { op: BinaryOp::And, left, right } => Some((join_key_bound(left), join_key_bound(right))),
+        _ => None,
+    })
 }
 
 pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
@@ -85,7 +91,7 @@ pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
                     let Expr::Column { id, .. } = candidate else { continue; };
                     let Some(field) = probe.get(*id) else { continue; };
                     let columns = expression.referenced_columns();
-                    if columns.is_empty() || columns.iter().any(|id| build.get(*id).is_none()) { continue; }
+                    if !build_operand(columns.len(), columns.iter().all(|id| build.get(*id).is_some())) { continue; }
                     if accept(expression, field)? { break; }
                 }
             }
@@ -105,6 +111,26 @@ mod tests {
     fn columns(ids: [u32; 2]) -> Schema {
         Schema::new(ids.map(|id| Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false,
             unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) }).to_vec()).unwrap()
+    }
+
+    #[test]
+    fn only_a_build_expression_against_a_probe_column_supplies_a_key() {
+        let build = columns([1, 2]);
+        let probe = columns([3, 4]);
+        let left = build.get(ColumnId(1)).unwrap().expression();
+        let right = probe.get(ColumnId(3)).unwrap().expression();
+        let mixed = Expr::binary(BinaryOp::Add, left.clone(), right.clone());
+        let constant = Expr::Literal(rtdb_value::value::Value::I64(1));
+        let equal = |expr| Expr::binary(BinaryOp::Eq, right.clone(), expr);
+        let condition = Expr::binary(BinaryOp::And, equal(left.clone()),
+            Expr::binary(BinaryOp::And, equal(constant), equal(mixed)));
+        assert_eq!(join_key_bound(&condition), 3);
+        let mut keys = Vec::new();
+        visit_join_keys(&condition, &build, &probe, |expr, field| {
+            keys.push((expr.clone(), field.id));
+            Ok(true)
+        }).unwrap();
+        assert_eq!(keys, vec![(left, ColumnId(3))]);
     }
 
     /// `EXCEPT` compares its inputs by place. A filter for column 1 that reached column 1 of an input with the columns the

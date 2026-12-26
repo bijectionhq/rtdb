@@ -11,10 +11,82 @@
   "required_functions": {
     "proof::filter_carry::carry": "rust/crates/plan/src/filter_carry.rs",
     "proof::filter_carry::hands_down": "rust/crates/plan/src/filter_carry.rs",
+    "proof::filter_carry::source_column": "rust/crates/plan/src/filter_carry.rs",
+    "proof::filter_carry::key_slots": "rust/crates/plan/src/filter_carry.rs",
+    "proof::filter_carry::build_operand": "rust/crates/plan/src/filter_carry.rs",
+    "proof::laws::projection_source": "verification/verus/filter_carry/laws.rs",
     "proof::laws::a_set_filter_reads_one_value": "verification/verus/filter_carry/laws.rs",
     "proof::laws::a_bound_is_not_crossed": "verification/verus/filter_carry/laws.rs"
   },
   "controls": {
+    "plan_filter_reuses_projected_id": {
+      "defect": "A projected key reaches its output id even when the projection computes the value.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "Carry::Copied => copied,",
+          "replace": "Carry::Copied => Some(id),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "function": "source_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_filter_drops_right_keys": {
+      "defect": "The key reservation omits every right conjunct.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "left.saturating_add(right)",
+          "replace": "left.saturating_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "function": "key_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_filter_reads_probe_as_build": {
+      "defect": "An expression that reads both inputs supplies a build key.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "references != 0 && all_in_build",
+          "replace": "references != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "function": "build_operand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_filter_crosses_unsafe_projection": {
+      "defect": "A filter crosses a projection even when its expressions can fail.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_carry/laws.rs",
+          "find": "Operator::Project { copies: passes }",
+          "replace": "Operator::Project { copies: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_carry/laws.rs",
+          "function": "projection_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_filter_passes_beneath_a_bound": {
       "defect": "A join key filter passes beneath a LIMIT, which then keeps rows that it would not have kept.",
       "mutate": [

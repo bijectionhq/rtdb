@@ -99,9 +99,55 @@ pub fn hands_down(carry: Carry, output: Option<usize>, input: Option<usize>) -> 
     }
 }
 
+/// A computed column can carry a filter only through its actual source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    carry is Nothing ==> out is None,
+    carry is Copied ==> out == copied,
+    (carry is SameColumn || carry is SamePlace) ==> out == Some(id),
+))]
+pub(crate) fn source_column<T>(carry: Carry, id: T, copied: Option<T>) -> Option<T> {
+    match carry {
+        Carry::Nothing => None,
+        Carry::Copied => copied,
+        Carry::SameColumn | Carry::SamePlace => Some(id),
+    }
+}
+
+/// One equality can supply at most one key, even when both directions are tried.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    conjuncts is None ==> out == 1,
+    conjuncts matches Some(pair) ==> out ==
+        (if pair.0 + pair.1 <= usize::MAX { pair.0 + pair.1 } else { usize::MAX as int }),
+))]
+pub(crate) fn key_slots(conjuncts: Option<(usize, usize)>) -> usize {
+    match conjuncts {
+        Some((left, right)) => left.saturating_add(right),
+        None => 1,
+    }
+}
+
+/// The operand opposite the probe column must read a build column and no other input.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (references > 0 && all_in_build),
+))]
+pub(crate) fn build_operand(references: usize, all_in_build: bool) -> bool {
+    references != 0 && all_in_build
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn computed_outputs_need_a_copy_and_each_conjunct_reserves_its_keys() {
+        assert_eq!(source_column(Carry::Copied, 7, None), None);
+        assert_eq!(source_column(Carry::Copied, 7, Some(2)), Some(2));
+        assert_eq!(source_column(Carry::SamePlace, 7, Some(2)), Some(7));
+        assert_eq!(source_column(Carry::Nothing, 7, Some(2)), None);
+        assert_eq!(key_slots(None), 1);
+        assert_eq!(key_slots(Some((2, 3))), 5);
+        assert_eq!(key_slots(Some((usize::MAX, 1))), usize::MAX);
+    }
 
     #[test]
     fn a_set_operation_hands_a_filter_down_by_place() {

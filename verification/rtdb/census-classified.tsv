@@ -20381,6 +20381,10 @@ rust/crates/plan/src/physical.rs	children	shell	Borrows the fixed input array al
 rust/crates/plan/src/physical.rs	name	shell	Renders an existing scan path or physical operator label and delegates mark correlation to physical_step::correlated_mark
 rust/crates/plan/src/physical.rs	planned	shell	Passes claim and point-set presence to access_step::scan_path
 rust/crates/plan/src/physical.rs	projection_source	shell	Looks up the projected field by id and reads its direct source column
+rust/crates/plan/src/pushdown.rs	column	shell	Looks up the copied source and both schema positions for source_column and hands_down
+rust/crates/plan/src/pushdown.rs	filter_carry	shell	Projects the physical operator and expression metadata into filter_passes, is_whole_sort and carry, retaining the borrowed outputs for copies
+rust/crates/plan/src/pushdown.rs	join_key_bound	shell	Walks the conjunction tree and passes both child capacities or a leaf to key_slots
+rust/crates/plan/src/pushdown.rs	visit_join_keys	shell	Borrows the callback for the nested visit traversal, which remains open
 rust/crates/plan/src/relation.rs	aggregate_supports_distinct	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	apply_kind_tag	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	apply_mark_or_scalar_type	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step

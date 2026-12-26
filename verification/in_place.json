@@ -49581,8 +49581,11 @@
         "rtdb_plan::failure_step::accepted": "rust/crates/plan/src/failure_step.rs",
         "rtdb_plan::failure_step::comparable": "rust/crates/plan/src/failure_step.rs",
         "rtdb_plan::failure_step::never_fails": "rust/crates/plan/src/failure_step.rs",
+        "rtdb_plan::filter_carry::build_operand": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::carry": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::hands_down": "rust/crates/plan/src/filter_carry.rs",
+        "rtdb_plan::filter_carry::key_slots": "rust/crates/plan/src/filter_carry.rs",
+        "rtdb_plan::filter_carry::source_column": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::group_filter::answers_alike": "rust/crates/plan/src/group_filter.rs",
         "rtdb_plan::implied_constants::implied": "rust/crates/plan/src/implied_constants.rs",
         "rtdb_plan::join_order::besides": "rust/crates/plan/src/join_order.rs",
@@ -50130,6 +50133,36 @@
           "file": "rust/crates/plan/src/sorted_prefix.rs",
           "find": "Some(0) | None => None,",
           "replace": "None => None,"
+        },
+        "plan_filter_drops_right_keys": {
+          "function": "rtdb_plan::filter_carry::key_slots",
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "left.saturating_add(right)",
+          "replace": "left.saturating_add(0)"
+        },
+        "plan_filter_ignores_bound": {
+          "function": "rtdb_plan::filter_carry::carry",
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "if bounded { Carry::Nothing } else { Carry::SameColumn }",
+          "replace": "Carry::SameColumn"
+        },
+        "plan_filter_ignores_set_position": {
+          "function": "rtdb_plan::filter_carry::hands_down",
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "Some(output) => output == input,",
+          "replace": "Some(_) => true,"
+        },
+        "plan_filter_reads_probe_as_build": {
+          "function": "rtdb_plan::filter_carry::build_operand",
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "references != 0 && all_in_build",
+          "replace": "references != 0"
+        },
+        "plan_filter_reuses_projected_id": {
+          "function": "rtdb_plan::filter_carry::source_column",
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "Carry::Copied => copied,",
+          "replace": "Carry::Copied => Some(id),"
         },
         "plan_home_hides_inventory": {
           "function": "rtdb_plan::access_step::system_demand",

@@ -2,6 +2,7 @@
   "summary": "Pure decisions for physical plans, the operator listener, array calls, data answers, erased census names and text scorers.",
   "caller_sources": [
     "rust/crates/plan/src/physical.rs",
+    "rust/crates/plan/src/pushdown.rs",
     "rust/crates/adapter-server/src/admin/root_admin.rs",
     "rust/crates/eval/src/run/arrays.rs",
     "rust/crates/adapter-server/src/verbs/data.rs",
