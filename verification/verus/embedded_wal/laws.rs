@@ -3,6 +3,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A preflight for expansion and a charge after decoding agree at the exact limit.
+fn manifest_expansion(room: usize, decoded: usize) {
+    let available = crate::family_step::manifest_space(room, 0);
+    let remaining = crate::family_step::manifest_space(room, decoded);
+    match available {
+        None => assert(remaining is None),
+        Some(limit) => {
+            assert(remaining is Some <==> decoded <= limit);
+            assert(remaining matches Some(left) ==> left as nat + decoded as nat == limit as nat);
+        },
+    }
+    let empty = crate::family_step::drops_record(false, 0);
+    let replaced = crate::family_step::drops_record(true, 4);
+    let removed = crate::family_step::drops_record(true, 0);
+    assert(!empty && !replaced && removed);
+}
+
 /// Appending a sealed frame preserves both checks made by the opener.
 fn extended_marker(replace: bool, base: u64, sequence: u64, turns: u64, checkpoint: u64,
                    committed: u64, frame: u64, suffix: u64, sealed: u64) {

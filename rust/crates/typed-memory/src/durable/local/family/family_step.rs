@@ -59,6 +59,11 @@ pub open spec fn following(sequence: u64) -> Option<u64> {
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.familyRoster
 pub open spec fn whole(members: usize, keys: usize, known: usize) -> bool { members == keys && keys == known }
 
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.manifestSpace
+pub open spec fn manifest_space_spec(room: usize, decoded: usize) -> Option<usize> {
+    if decoded as nat + 29 <= room as nat { Some((room - 29 - decoded) as usize) } else { None }
+}
+
 }
 
 /// Whether a scope names a family. The zero scope would let two families share one key.
@@ -171,6 +176,23 @@ pub(super) fn append_extent(committed: u64, sealed: u64, room: u64) -> Option<u6
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.receiptDue
 pub(super) fn receipt_due(sequence: u64, base: u64, dated: bool) -> bool {
     !dated && base == sequence
+}
+
+/// A retained record costs its key, length word and uncompressed bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == manifest_space_spec(room, decoded),
+    out is Some <==> decoded as nat + 29 <= room as nat,
+    out matches Some(left) ==> left as nat + decoded as nat + 29 == room as nat,
+))]
+pub(super) fn manifest_space(room: usize, decoded: usize) -> Option<usize> {
+    room.checked_sub(25 + 4)?.checked_sub(decoded)
+}
+
+/// A replacement of an empty record still encodes its four-byte decoded size.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (edit && encoded == 0)))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.dropsRecord
+pub(super) fn drops_record(edit: bool, encoded: usize) -> bool {
+    encoded == 0 && edit
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -334,6 +356,17 @@ fn a_physical_tail_cannot_complete_a_divergent_committed_prefix() {
     assert!(!replay_complete(0, false, true));
     assert!(!replay_complete(0, true, false));
     assert!(replay_complete(0, true, true));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn each_retained_record_spends_the_header_and_decoded_bytes() {
+    assert_eq!(manifest_space(28, 0), None);
+    assert_eq!(manifest_space(29, 0), Some(0));
+    assert_eq!(manifest_space(30, 2), None);
+    assert_eq!(manifest_space(usize::MAX, usize::MAX), None);
+    assert_eq!(manifest_space(usize::MAX, usize::MAX - 29), Some(0));
+    assert_eq!(manifest_space(63, 5).and_then(|left| manifest_space(left, 0)), Some(0));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

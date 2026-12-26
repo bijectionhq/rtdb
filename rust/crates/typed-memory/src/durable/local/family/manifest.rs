@@ -16,7 +16,6 @@ const DIRECTORY: Key = [0; 25];
 const CONTROL: u8 = 1;
 const CUT: u8 = 2;
 const HOST: u8 = 3;
-const FIXED: usize = 25 + 4;
 
 fn key(kind: u8, id: Id, at: u64) -> Key {
     let mut bytes = [0; 25];
@@ -152,7 +151,7 @@ impl Image {
     fn bound(&self) -> io::Result<()> {
         let mut room = IMAGE_LIMIT;
         for part in self.0.values() {
-            room = room.checked_sub(FIXED + part.bytes.len()).ok_or_else(|| invalid("oversize family image"))?;
+            room = family_step::manifest_space(room, part.bytes.len()).ok_or_else(|| invalid("oversize family image"))?;
         }
         Ok(())
     }
@@ -205,17 +204,17 @@ impl Image {
                 .map_err(|_| invalid("short family record length"))?;
             let (body, rest) = rest.split_at_checked(u32::from_le_bytes(size) as usize).ok_or_else(|| invalid("short family record"))?;
             bytes = rest;
-            if previous.is_some() && body.is_empty() {
+            if family_step::drops_record(previous.is_some(), body.len()) {
                 require!(image.0.remove(&index).is_some(), "missing removed family record");
                 continue;
             }
-            room = room.checked_sub(FIXED).ok_or_else(|| invalid("too many family records"))?;
+            let available = family_step::manifest_space(room, 0).ok_or_else(|| invalid("too many family records"))?;
             let data = if let Some(old) = previous {
-                delta::apply(old.0.get(&index).map_or(&[][..], |p| &*p.bytes), body, room)?
+                delta::apply(old.0.get(&index).map_or(&[][..], |p| &*p.bytes), body, available)?
             } else {
                 body.to_vec()
             };
-            room = room.checked_sub(data.len()).ok_or_else(|| invalid("oversize family record"))?;
+            room = family_step::manifest_space(room, data.len()).ok_or_else(|| invalid("oversize family record"))?;
             image.0.insert(index, Part::new(data.into()));
         }
         image.bound()?;
@@ -226,6 +225,26 @@ impl Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_checkpoint_record_survives_replacement_until_an_explicit_deletion() -> io::Result<()> {
+        let index = key(HOST, [8; 16], 42);
+        let mut present = Image::default();
+        present.0.insert(index, Part::new(Arc::from([])));
+        let checkpoint = present.checkpoint();
+        assert_eq!(checkpoint.len(), 29);
+        assert!(Image::read(&checkpoint, None)?.0[&index].bytes.is_empty());
+        let absent = Image::default();
+        let edit = present.changes(&absent);
+        assert_eq!(edit.len(), 29 + 4);
+        let replayed = Image::read(&edit, Some(&absent))?;
+        assert!(replayed.0[&index].bytes.is_empty());
+        let deletion = absent.changes(&replayed);
+        assert_eq!(deletion, checkpoint);
+        assert!(Image::read(&deletion, Some(&replayed))?.0.is_empty());
+        assert!(Image::read(&deletion, Some(&absent)).is_err());
+        Ok(())
+    }
 
     #[test]
     fn checkpoint_and_edits_share_the_exact_key_and_payload_boundary() -> io::Result<()> {

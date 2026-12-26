@@ -109602,6 +109602,8 @@
         "rtdb_typed_memory::durable::local::family::family_step::begin_family": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::can_extend": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::checkpoint_end": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::manifest_space": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::drops_record": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::file_covers": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::first_sequence": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -111862,6 +111864,18 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
           "find": "committed.checked_add(sealed + 8)",
           "replace": "committed.checked_add(sealed + 7)"
+        },
+        "family_skip_record_length": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::manifest_space",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "room.checked_sub(25 + 4)?.checked_sub(decoded)",
+          "replace": "room.checked_sub(25)?.checked_sub(decoded)"
+        },
+        "family_drop_empty_checkpoint": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::drops_record",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "encoded == 0 && edit",
+          "replace": "encoded == 0"
         },
         "family_journal_ignores_prior_run": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::delta_extent",

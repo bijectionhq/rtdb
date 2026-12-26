@@ -1,5 +1,19 @@
 [
   {
+    "name": "spec_skip_record_length",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "if decoded as nat + 29 <= room as nat",
+    "replace": "if decoded as nat + 29 < room as nat",
+    "theorem": "link_manifest_space_spec"
+  },
+  {
+    "name": "spec_drop_empty_checkpoint",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "out == (edit && encoded == 0)",
+    "replace": "out == (edit && encoded <= 4)",
+    "theorem": "link_drops_record"
+  },
+  {
     "name": "spec_reuse_replaced_slot",
     "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "find": "!rotating && 0 < base",

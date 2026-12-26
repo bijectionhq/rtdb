@@ -97,6 +97,16 @@ def canExtend (rotating : Bool) (base sequence turns : Nat) : Prop :=
 
 def recordFits (payload overhead room : Nat) : Prop := payload + overhead ≤ room
 
+def manifestSpace (room decoded : Nat) : Option Nat :=
+  if decoded + 29 ≤ room then some (room - 29 - decoded) else none
+
+theorem manifest_space_exact (room decoded left : Nat) :
+    manifestSpace room decoded = some left ↔ left + decoded + 29 = room := by
+  unfold manifestSpace
+  split <;> simp <;> omega
+
+def dropsRecord (edit : Bool) (encoded : Nat) : Prop := edit = true ∧ encoded = 0
+
 theorem extended_marker {rotating : Bool} {base sequence turns checkpoint committed frame suffix room sealed : Nat}
     (extend : canExtend rotating base sequence turns)
     (prior : journalLengths checkpoint committed frame suffix)
@@ -612,6 +622,17 @@ def patch (prior : Manifest) (edit : Nat → Edit) : Manifest := fun k =>
   | .reuse => prior k
   | .remove => none
   | .replace spans => some (materialize ((prior k).getD []) spans)
+
+def decodedEdit (encoded : Nat) (spans : List Span) : Edit :=
+  if encoded = 0 then .remove else .replace spans
+
+theorem absent_after_edit (prior : Manifest) (k encoded : Nat) (spans : List Span) :
+    patch prior (fun _ => decodedEdit encoded spans) k = none ↔ dropsRecord true encoded := by
+  by_cases h : encoded = 0 <;> simp [patch, decodedEdit, h, dropsRecord]
+
+theorem empty_replacement (prior : Manifest) (k : Nat) :
+    ¬ dropsRecord false 0 ∧ patch prior (fun _ => decodedEdit 4 []) k = some [] := by
+  simp [dropsRecord, patch, decodedEdit, materialize]
 
 theorem record_local {left right : Manifest} {edit : Nat → Edit} {k : Nat}
     (same : left k = right k) : patch left edit k = patch right edit k := by

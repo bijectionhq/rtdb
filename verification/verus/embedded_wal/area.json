@@ -1,6 +1,6 @@
 {
   "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
-  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/durable/local.rs", "rust/crates/typed-memory/src/durable/local/family.rs", "rust/crates/typed-memory/src/durable/local/family/journal.rs", "rust/crates/typed-memory/src/durable/local/family/delta.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
+  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/durable/local.rs", "rust/crates/typed-memory/src/durable/local/family.rs", "rust/crates/typed-memory/src/durable/local/family/journal.rs", "rust/crates/typed-memory/src/durable/local/family/delta.rs", "rust/crates/typed-memory/src/durable/local/family/manifest.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -41,6 +41,9 @@
     "proof::family_step::suffix_space": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::family_step::append_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::extended_marker": "verification/verus/embedded_wal/laws.rs",
+    "proof::family_step::manifest_space": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::drops_record": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::laws::manifest_expansion": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::family_retry_needs_reopen": "verification/verus/embedded_wal/laws.rs",
     "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
@@ -168,6 +171,16 @@
       "defect": "The published marker leaves the last sealed byte outside the prefix.",
       "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"committed.checked_add(sealed + 8)","replace":"committed.checked_add(sealed + 7)"}],
       "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"append_extent","category":"postcondition not satisfied"}]
+    },
+    "skip_record_length": {
+      "defect": "The expansion budget charges the key but skips its length word.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"room.checked_sub(25 + 4)?.checked_sub(decoded)","replace":"room.checked_sub(25)?.checked_sub(decoded)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"manifest_space","category":"postcondition not satisfied"}]
+    },
+    "drop_empty_checkpoint": {
+      "defect": "A present empty checkpoint record is removed like a zero-length edit.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"encoded == 0 && edit","replace":"encoded == 0"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"drops_record","category":"postcondition not satisfied"}]
     },
     "forget_copied_bytes": {
       "defect": "Every delta run receives the entire output capacity.",
