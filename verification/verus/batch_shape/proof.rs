@@ -9,4 +9,6 @@ mod batches_step;
 #[path = "../../../rust/crates/query-operators/src/result/funding.rs"]
 mod funding;
 
+mod laws;
+
 fn main() {}

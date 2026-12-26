@@ -20,6 +20,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::packed_child": "verification/verus/batch_shape/laws.rs",
+    "proof::laws::streaming_refusal": "verification/verus/batch_shape/laws.rs",
+    "proof::laws::selected_run": "verification/verus/batch_shape/laws.rs",
     "proof::selection_step::compact_views": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
     "proof::selection_step::share_span": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
     "proof::selection_step::compact_first": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
@@ -68,6 +71,21 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "packed_child_swaps_endpoints": {
+      "defect": "The child range ends before it starts and a populated list is lost.",
+      "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"child_span(owner, start, end)","replace":"child_span(owner, end, start)"}],
+      "expect": [{"file":"verification/verus/batch_shape/laws.rs","function":"packed_child","category":"assertion failed"}]
+    },
+    "streaming_refusal_ignores_forced_spill": {
+      "defect": "A selection is attempted despite a forced spill and exposes a spurious refusal.",
+      "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"stream_distinct(forced, select)","replace":"stream_distinct(false, select)"}],
+      "expect": [{"file":"verification/verus/batch_shape/laws.rs","function":"streaming_refusal","category":"assertion failed"}]
+    },
+    "run_forgets_remaining_partitions": {
+      "defect": "Returning an active run silently drops the other partitions.",
+      "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"(run, remaining, Some(page))","replace":"(run, None::<u64>, Some(page))"}],
+      "expect": [{"file":"verification/verus/batch_shape/laws.rs","function":"selected_run","category":"assertion failed"}]
+    },
     "unnest_drops_empty_outer": {
       "defect": "An empty outer list loses its parent row.",
       "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"None if outer => Some(UnnestRun::Pad),","replace":"None if outer => Some(UnnestRun::Skip),"}],

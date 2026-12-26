@@ -12974,6 +12974,8 @@ verification/verus/batch_send/proof.rs	-	verus	keep	r-w1-core	The groups of one 
 verification/verus/batch_send/proof.rs	batch_send	verus	keep	r-w1-core	The groups of one batch on the seat	design	active
 verification/verus/batch_shape/area.json	-	verus	keep	r-w4-query	A join or a set operation over a projected input reads the dates of both inputs as projected (spec sql.allium)	design	active
 verification/verus/batch_shape/area.json	batch_shape	verus	keep	r-w4-query	A join or a set operation over a projected input reads the dates of both inputs as projected (spec sql.allium)	design	active
+verification/verus/batch_shape/laws.rs	-	verus	keep	r-w4-query	Check the composition of child spans and outer padding, DISTINCT spill and refusal precedence, and set probe selection with active run retention.	design	active
+verification/verus/batch_shape/laws.rs	batch_shape	verus	keep	r-w4-query	Relate packed_child, streaming_refusal and selected_run to the same decision functions the cursors use.	design	active
 verification/verus/batch_shape/proof.rs	-	verus	keep	r-w4-query	A join or a set operation over a projected input reads the dates of both inputs as projected (spec sql.allium)	design	active
 verification/verus/batch_shape/proof.rs	batch_shape	verus	keep	r-w4-query	A join or a set operation over a projected input reads the dates of both inputs as projected (spec sql.allium)	design	active
 verification/verus/beacon_step/area.json	-	verus	keep	r-w1-core	The Beacon of an idle writer: it moves the witnessed bound, and one for a receipt reaches its horizon (beacon_step)	design	active
