@@ -110861,6 +110861,8 @@
         "rtdb_typed_memory::durable::local::family::family_step::can_extend": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::checkpoint_end": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::manifest_space": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::manifest_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::manifest_fits": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::drops_record": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::file_covers": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -113164,6 +113166,18 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
           "find": "committed.checked_add(sealed + 8)",
           "replace": "committed.checked_add(sealed + 7)"
+        },
+        "family_skip_saturated_bytes": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::manifest_extent",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "if high > usize::MAX - low { usize::MAX }",
+          "replace": "if high > usize::MAX - low { low }"
+        },
+        "family_exclude_full_manifest": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::manifest_fits",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "Some(bytes) => bytes <= limit,",
+          "replace": "Some(bytes) => bytes < limit,"
         },
         "family_skip_record_length": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::manifest_space",

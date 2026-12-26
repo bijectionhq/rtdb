@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use sha2::{Digest as _, Sha256};
 
-use super::{Digest, Key, FIXED};
+use super::{Digest, Key, FIXED, family_step};
 
 pub(super) struct Node {
     first: Key,
@@ -34,7 +34,8 @@ impl Node {
         let commitment = Sha256::new_with_prefix(b"family/record\0").chain_update(key)
             .chain_update(&*bytes).finalize().into();
         Arc::new(Self {
-            first: key, last: key, commitment, extent: FIXED.saturating_add(bytes.len()), count: 1, body: Body::Record(bytes),
+            first: key, last: key, commitment, extent: family_step::manifest_extent(FIXED, bytes.len()),
+            count: 1, body: Body::Record(bytes),
         })
     }
 
@@ -42,7 +43,7 @@ impl Node {
         let commitment = Sha256::new_with_prefix(b"family/fork\0").chain_update([bit])
             .chain_update(low.commitment).chain_update(high.commitment).finalize().into();
         Arc::new(Self {
-            first: low.first, last: high.last, commitment, extent: low.extent.saturating_add(high.extent),
+            first: low.first, last: high.last, commitment, extent: family_step::manifest_extent(low.extent, high.extent),
             count: low.count + high.count, body: Body::Fork { bit, low, high },
         })
     }

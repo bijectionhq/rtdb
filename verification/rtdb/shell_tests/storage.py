@@ -125,6 +125,14 @@ class StorageShellTests(ShellCase):
 
     def test_embedded_wal_effects(self):
         for law, original, mutant in (
+            ("the retained image charges the complete header",
+             "const FIXED: usize = 25 + 4;", "const FIXED: usize = 25;"),
+            ("the decoded limit applies to the actual manifest root",
+             "self.root.as_ref().map(|node| node.extent), IMAGE_LIMIT", "Some(0), IMAGE_LIMIT"),
+            ("a manifest leaf charges the header and its own decoded payload",
+             "manifest_extent(FIXED, bytes.len())", "manifest_extent(FIXED, 0)"),
+            ("a fork charges both children of the installed branch",
+             "manifest_extent(low.extent, high.extent)", "manifest_extent(low.extent, low.extent)"),
             ("the file medium propagates the full append and the barrier",
              "self.write_all(bytes)", "self.write(bytes).map(drop)"),
             ("the file medium propagates the full append and the barrier",

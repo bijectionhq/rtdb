@@ -1,6 +1,6 @@
 {
   "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
-  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/durable/local.rs", "rust/crates/typed-memory/src/durable/local/family.rs", "rust/crates/typed-memory/src/durable/local/family/journal.rs", "rust/crates/typed-memory/src/durable/local/family/delta.rs", "rust/crates/typed-memory/src/durable/local/family/manifest.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
+  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/durable/local.rs", "rust/crates/typed-memory/src/durable/local/family.rs", "rust/crates/typed-memory/src/durable/local/family/journal.rs", "rust/crates/typed-memory/src/durable/local/family/delta.rs", "rust/crates/typed-memory/src/durable/local/family/manifest.rs", "rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -42,6 +42,9 @@
     "proof::family_step::append_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::extended_marker": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::manifest_space": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::manifest_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::manifest_fits": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::laws::manifest_pair": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::drops_record": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::manifest_expansion": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -171,6 +174,21 @@
       "defect": "The published marker leaves the last sealed byte outside the prefix.",
       "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"committed.checked_add(sealed + 8)","replace":"committed.checked_add(sealed + 7)"}],
       "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"append_extent","category":"postcondition not satisfied"}]
+    },
+    "skip_saturated_bytes": {
+      "defect": "A fork overflowing the size word retains only its low subtree.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"if high > usize::MAX - low { usize::MAX }","replace":"if high > usize::MAX - low { low }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"manifest_extent","category":"postcondition not satisfied"}]
+    },
+    "exclude_full_manifest": {
+      "defect": "An image at the exact decoded limit cannot reopen.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"Some(bytes) => bytes <= limit,","replace":"Some(bytes) => bytes < limit,"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"manifest_fits","category":"postcondition not satisfied"}]
+    },
+    "lose_second_manifest_header": {
+      "defect": "The cached high child omits the length field that replay charges.",
+      "mutate": [{"file":"verification/verus/embedded_wal/laws.rs","find":"manifest_extent(29, second)","replace":"manifest_extent(25, second)"}],
+      "expect": [{"file":"verification/verus/embedded_wal/laws.rs","function":"manifest_pair","category":"assertion failed"}]
     },
     "skip_record_length": {
       "defect": "The expansion budget charges the key but skips its length word.",

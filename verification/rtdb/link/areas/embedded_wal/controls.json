@@ -1,5 +1,19 @@
 [
   {
+    "name": "spec_skip_saturated_bytes",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "(low + high) as usize } else { ceiling }",
+    "replace": "low } else { ceiling }",
+    "theorem": "link_manifest_extent_spec"
+  },
+  {
+    "name": "spec_exclude_full_manifest",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "Some(size) => size <= limit,",
+    "replace": "Some(size) => size < limit,",
+    "theorem": "link_manifest_fits_spec"
+  },
+  {
     "name": "spec_lose_rotation",
     "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "find": "failed || holders == Some(1usize)",

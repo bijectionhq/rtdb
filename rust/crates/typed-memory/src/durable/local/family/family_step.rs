@@ -64,6 +64,19 @@ pub open spec fn manifest_space_spec(room: usize, decoded: usize) -> Option<usiz
     if decoded as nat + 29 <= room as nat { Some((room - 29 - decoded) as usize) } else { None }
 }
 
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.manifestExtent
+pub open spec fn manifest_extent_spec(low: usize, high: usize, ceiling: usize) -> usize {
+    if low as nat + high as nat <= ceiling as nat { (low + high) as usize } else { ceiling }
+}
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.manifestFits
+pub open spec fn manifest_fits_spec(extent: Option<usize>, limit: usize) -> bool {
+    match extent {
+        Some(size) => size <= limit,
+        None => false,
+    }
+}
+
 }
 
 /// Whether a scope names a family. The zero scope would let two families share one key.
@@ -186,6 +199,25 @@ pub(super) fn receipt_due(sequence: u64, base: u64, dated: bool) -> bool {
 ))]
 pub(super) fn manifest_space(room: usize, decoded: usize) -> Option<usize> {
     room.checked_sub(25 + 4)?.checked_sub(decoded)
+}
+
+/// A leaf combines its header and payload. A fork combines both cached child extents.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == manifest_extent_spec(low, high, usize::MAX),
+    (out < usize::MAX) ==> out as nat == low as nat + high as nat,
+))]
+pub(super) fn manifest_extent(low: usize, high: usize) -> usize {
+    if high > usize::MAX - low { usize::MAX } else { low + high }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == manifest_fits_spec(extent, limit),
+))]
+pub(super) fn manifest_fits(extent: Option<usize>, limit: usize) -> bool {
+    match extent {
+        Some(bytes) => bytes <= limit,
+        None => false,
+    }
 }
 
 /// A replacement of an empty record still encodes its four-byte decoded size.
@@ -367,6 +399,19 @@ fn each_retained_record_spends_the_header_and_decoded_bytes() {
     assert_eq!(manifest_space(usize::MAX, usize::MAX), None);
     assert_eq!(manifest_space(usize::MAX, usize::MAX - 29), Some(0));
     assert_eq!(manifest_space(63, 5).and_then(|left| manifest_space(left, 0)), Some(0));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn cached_manifest_extent_agrees_with_replay_at_the_limit() {
+    let tree = manifest_extent(manifest_extent(29, 5), manifest_extent(29, 0));
+    for limit in [62, 63, 64] {
+        let replay = manifest_space(limit, 5).and_then(|room| manifest_space(room, 0));
+        assert_eq!(manifest_fits(Some(tree), limit), replay.is_some());
+    }
+    assert!(!manifest_fits(None, usize::MAX));
+    assert_eq!(manifest_extent(usize::MAX - 2, 3), usize::MAX);
+    assert!(!manifest_fits(Some(manifest_extent(29, usize::MAX)), usize::MAX - 1));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

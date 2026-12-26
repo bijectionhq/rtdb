@@ -3,6 +3,26 @@ use vstd::prelude::*;
 
 verus! {
 
+/// An image bound below saturation admits exactly the pair replay can decode.
+fn manifest_pair(room: usize, first: usize, second: usize) {
+    let low = crate::family_step::manifest_extent(29, first);
+    let high = crate::family_step::manifest_extent(29, second);
+    let total = crate::family_step::manifest_extent(low, high);
+    let admitted = crate::family_step::manifest_fits(Some(total), room);
+    let missing = crate::family_step::manifest_fits(None, room);
+    assert(!missing);
+    if room < usize::MAX {
+        assert(admitted <==> first as nat + second as nat + 58 <= room as nat);
+        match crate::family_step::manifest_space(room, first) {
+            None => assert(!admitted),
+            Some(left) => {
+                let rest = crate::family_step::manifest_space(left, second);
+                assert(admitted <==> rest is Some);
+            },
+        }
+    }
+}
+
 /// A preflight for expansion and a charge after decoding agree at the exact limit.
 fn manifest_expansion(room: usize, decoded: usize) {
     let available = crate::family_step::manifest_space(room, 0);

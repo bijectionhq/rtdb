@@ -165,11 +165,22 @@ theorem link_manifest_space_spec (room decoded : Nat) :
     manifest_space_spec room decoded = EmbeddedWal.manifestSpace room decoded := by
   simp [manifest_space_spec, EmbeddedWal.manifestSpace]
 
+theorem link_manifest_extent_spec (low high ceiling : Nat) :
+    manifest_extent_spec low high ceiling = EmbeddedWal.manifestExtent low high ceiling := by
+  simp only [manifest_extent_spec, EmbeddedWal.manifestExtent, Nat.min_def] <;> (repeat' split) <;> omega
+
+theorem link_manifest_fits_spec (extent : Option Nat) (limit : Nat) :
+    manifest_fits_spec extent limit ↔ EmbeddedWal.manifestFits extent limit := by
+  cases extent <;> simp [manifest_fits_spec, EmbeddedWal.manifestFits]
+
 theorem link_drops_record (edit : Bool) (encoded : Nat) :
     drops_record edit encoded ↔ EmbeddedWal.dropsRecord edit encoded := by
   cases edit <;> simp [drops_record, EmbeddedWal.dropsRecord]
 
 #print axioms link_manifest_space_spec
+#print axioms link_manifest_extent_spec
+#print axioms link_manifest_fits_spec
+#print axioms EmbeddedWal.manifest_extension
 #print axioms link_drops_record
 #print axioms EmbeddedWal.manifest_space_exact
 #print axioms EmbeddedWal.FamilyJournal.absent_after_edit

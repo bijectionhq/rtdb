@@ -1,6 +1,20 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed-memory/src/durable/local/family/manifest.rs"],
+      "require": {
+        "the retained image charges the complete header": "const FIXED: usize = 25 \\+ 4;",
+        "the decoded limit applies to the actual manifest root": "fn bound\\(&self\\) -> io::Result<\\(\\)> \\{\\s+require!\\(family_step::manifest_fits\\(self\\.root\\.as_ref\\(\\)\\.map\\(\\|node\\| node\\.extent\\), IMAGE_LIMIT\\), [^;]+;\\s+Ok\\(\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs"],
+      "require": {
+        "a manifest leaf charges the header and its own decoded payload": "extent: family_step::manifest_extent\\(FIXED, bytes\\.len\\(\\)\\),\\s+count: 1, body: Body::Record\\(bytes\\)",
+        "a fork charges both children of the installed branch": "extent: family_step::manifest_extent\\(low\\.extent, high\\.extent\\),\\s+count: low\\.count \\+ high\\.count, body: Body::Fork \\{ bit, low, high \\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/typed-memory/src/durable/local.rs"
       ],

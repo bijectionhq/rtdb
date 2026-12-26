@@ -31978,6 +31978,7 @@ rust/crates/typed-memory/src/durable/local/family/journal.rs	retire	shell	Clears
 rust/crates/typed-memory/src/durable/local/family/journal.rs	seal	shell	Binds the frame to its supplied scope, slot name, kind label, sequence and predecessor in the cipher call.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	write_record	shell	Writes the little-endian length and the sealed bytes, propagating each write failure.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	append_record	shell	Commits the ordered key and little-endian length with FamilyRecordHeader before appending the encoded body.
+rust/crates/typed-memory/src/durable/local/family/manifest.rs	bound	shell	Projects the optional root extent into manifest_fits with the journal image limit and maps refusal to an invalid image.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	checkpoint	shell	Streams each ordered entry through append_record and returns the frame bytes.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	digest	shell	Returns the cached commitment of the authenticated root.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	get	shell	Forwards the key to the immutable tree when the image has a root.

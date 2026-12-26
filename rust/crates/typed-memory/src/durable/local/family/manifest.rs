@@ -197,7 +197,7 @@ impl Image {
     }
 
     fn bound(&self) -> io::Result<()> {
-        require!(self.root.as_ref().is_some_and(|node| node.extent <= IMAGE_LIMIT), "invalid family image extent");
+        require!(family_step::manifest_fits(self.root.as_ref().map(|node| node.extent), IMAGE_LIMIT), "invalid family image extent");
         Ok(())
     }
 

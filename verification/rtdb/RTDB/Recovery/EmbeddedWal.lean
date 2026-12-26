@@ -143,6 +143,29 @@ theorem manifest_space_exact (room decoded left : Nat) :
   unfold manifestSpace
   split <;> simp <;> omega
 
+def manifestExtent (low high ceiling : Nat) : Nat := min (low + high) ceiling
+
+def manifestFits (extent : Option Nat) (limit : Nat) : Prop :=
+  match extent with
+  | some size => size ≤ limit
+  | none => False
+
+/-- A cached subtree and another record fit precisely when replay can charge
+the record and still has room for that subtree. -/
+theorem manifest_extension {limit ceiling : Nat} (bounded : limit < ceiling) (prior decoded : Nat) :
+    manifestFits (some (manifestExtent prior (manifestExtent 29 decoded ceiling) ceiling)) limit ↔
+      ∃ left, manifestSpace limit decoded = some left ∧ prior ≤ left := by
+  have exactCost : manifestFits (some (manifestExtent prior (manifestExtent 29 decoded ceiling) ceiling)) limit ↔
+      prior + 29 + decoded ≤ limit := by
+    simp only [manifestFits, manifestExtent, Nat.min_def]
+    (repeat' split) <;> omega
+  simp only [exactCost, manifest_space_exact]
+  constructor
+  · intro fits
+    exact ⟨limit - 29 - decoded, by omega, by omega⟩
+  · rintro ⟨left, charged, fits⟩
+    omega
+
 def dropsRecord (edit : Bool) (encoded : Nat) : Prop := edit = true ∧ encoded = 0
 
 theorem extended_marker {rotating : Bool} {base sequence turns checkpoint committed frame suffix room sealed : Nat}
