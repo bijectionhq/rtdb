@@ -39,6 +39,25 @@ pub open spec fn late(since: Option<u64>, now: u64, limit: u64) -> bool {
 
 } // verus!
 
+/// The occupied places in one of the listener's two permit pools.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= places,
+        available <= places ==> out + available == places,
+        available > places ==> out == 0,
+))]
+pub(super) fn occupied(places: u64, available: u64) -> u64 {
+    if available > places { 0 } else { places - available }
+}
+
+/// Project a duration into the listener clock without wrapping a long wait.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures nanos <= u64::MAX as u128 ==> out as u128 == nanos,
+        nanos > u64::MAX as u128 ==> out == u64::MAX,
+))]
+pub(super) fn clock_nanos(nanos: u128) -> u64 {
+    if nanos > u64::MAX as u128 { u64::MAX } else { nanos as u64 }
+}
+
 /// What becomes of a new connection while `serving` are served and `refusing` are told that no place is free.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == arrival(serving, refusing, places)))]
 pub(super) fn admit(serving: u64, refusing: u64, places: u64) -> Arrival {

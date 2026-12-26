@@ -16,7 +16,10 @@
     "proof::laws::a_wait_keeps_its_start": "verification/verus/listen_step/laws.rs",
     "proof::laws::a_peer_that_does_nothing_ends": "verification/verus/listen_step/laws.rs",
     "proof::laws::a_peer_that_goes_on_stays": "verification/verus/listen_step/laws.rs",
-    "proof::listen_step::same_protocol": "rust/crates/net/src/listen/listen_step.rs"
+    "proof::listen_step::same_protocol": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::laws::free_permits_select_arrival": "verification/verus/listen_step/laws.rs",
+    "proof::listen_step::occupied": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::listen_step::clock_nanos": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
     "missing_negotiated_protocol": {
@@ -134,6 +137,40 @@
         {
           "file": "rust/crates/net/src/listen/listen_step.rs",
           "function": "same_protocol",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "available_counted_as_held": {
+      "defect": "The listener treats free permits as occupied places.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if available > places { 0 } else { places - available }",
+          "replace": "if available > places { 0 } else { available }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "occupied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "long_wait_expires": {
+      "defect": "The listener turns a long timeout into an immediate expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if nanos > u64::MAX as u128 { u64::MAX } else { nanos as u64 }",
+          "replace": "if nanos > u64::MAX as u128 { 0 } else { nanos as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "clock_nanos",
           "category": "postcondition not satisfied"
         }
       ]

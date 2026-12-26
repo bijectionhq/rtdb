@@ -38298,6 +38298,8 @@
     },
     "rust/crates/net": {
       "required": {
+        "rtdb_net::listen::listen_step::occupied": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::clock_nanos": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::permits_alpn": "rust/crates/net/src/listen/listen_step.rs",
@@ -38316,6 +38318,18 @@
         "rtdb_net::net_step::wall_usable": "rust/crates/net/src/net_step.rs"
       },
       "controls": {
+        "available_counted_as_held": {
+          "function": "rtdb_net::listen::listen_step::occupied",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if available > places { 0 } else { places - available }",
+          "replace": "if available > places { 0 } else { available }"
+        },
+        "long_wait_expires": {
+          "function": "rtdb_net::listen::listen_step::clock_nanos",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if nanos > u64::MAX as u128 { u64::MAX } else { nanos as u64 }",
+          "replace": "if nanos > u64::MAX as u128 { 0 } else { nanos as u64 }"
+        },
         "every_try_starts_the_wait_again": {
           "function": "rtdb_net::listen::listen_step::waiting",
           "file": "rust/crates/net/src/listen/listen_step.rs",

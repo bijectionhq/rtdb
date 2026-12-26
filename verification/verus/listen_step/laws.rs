@@ -1,8 +1,21 @@
 // The places of a listener and the patience it has with a peer (`rtdb_net::listen::Listening`).
-use crate::listen_step::{Arrival, admit, arrival, late, overdue, waiting, waits_since};
+use crate::listen_step::{Arrival, admit, arrival, late, occupied, overdue, waiting, waits_since};
 use vstd::prelude::*;
 
 verus! {
+
+/// Relate the two semaphore observations to the decision at the point of admission.
+pub fn free_permits_select_arrival(places: u64, service: u64, refusal: u64)
+    requires service <= places, refusal <= places,
+{
+    let serving = occupied(places, service);
+    let refusing = occupied(places, refusal);
+    match admit(serving, refusing, places) {
+        Arrival::Serve => { assert(service > 0); }
+        Arrival::Refuse => { assert(service == 0 && refusal > 0); }
+        Arrival::Close => { assert(service == 0 && refusal == 0); }
+    }
+}
 
 /// No more connections are served, or told that no place is free, than there are places.
 pub fn places_are_never_exceeded(serving: u64, refusing: u64, places: u64)

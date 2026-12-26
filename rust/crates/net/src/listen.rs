@@ -118,7 +118,7 @@ struct Wait {
     alarm: Option<Pause<'static>>,
 }
 
-fn nanos(span: Duration) -> u64 { u64::try_from(span.as_nanos()).unwrap_or(u64::MAX) }
+fn nanos(span: Duration) -> u64 { listen_step::clock_nanos(span.as_nanos()) }
 
 impl Wait {
     fn new(limit: Duration, since: Option<u64>) -> Self { Self { limit, since, alarm: None } }
@@ -254,7 +254,7 @@ impl Listening {
         let places = self.config.max_connections.max(1);
         let refusals = Arc::new(Semaphore::new(places));
         // Only this loop takes places, so what it reads as free stays free until it takes it.
-        let held = move |of: &Semaphore| places.saturating_sub(of.available_permits()) as u64;
+        let held = move |of: &Semaphore| listen_step::occupied(places as u64, of.available_permits() as u64);
 
         loop {
             let mut stream = tokio::select! {
@@ -328,6 +328,16 @@ impl Listening {
         while tasks.join_next().await.is_some() {}
         Ok(())
     }
+}
+
+#[test]
+fn permit_and_clock_projections_saturate_without_wrapping() {
+    use listen_step::occupied;
+    assert_eq!(occupied(3, 0), 3);
+    assert_eq!(occupied(3, 1), 2);
+    assert_eq!(occupied(3, 4), 0);
+    assert_eq!(nanos(Duration::from_nanos(u64::MAX - 1)), u64::MAX - 1);
+    assert_eq!(nanos(Duration::from_nanos(u64::MAX) + Duration::from_nanos(1)), u64::MAX);
 }
 
 #[test]
