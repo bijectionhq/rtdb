@@ -29,7 +29,7 @@ impl ErasureRecords<'_> {
         let issuer = DatabaseId::from_uuid(self.issuer);
         let evidence = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?;
         let mut missing = BTreeSet::new();
-        let by_unit = !entry.units.is_empty() && entry.resolves.is_empty();
+        let by_unit = super::settlement_step::originates(entry.units.len(), entry.resolves.len());
         let family = if by_unit {
             match self.family_receipt(position, entry, &evidence).await? {
                 Ok(receipt) => Some(receipt),

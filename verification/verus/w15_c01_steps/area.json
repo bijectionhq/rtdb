@@ -52,6 +52,7 @@
     "proof::settlement_step::later": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::summed": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::originates": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::skip_resolution": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::stands_in": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::source_stands": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::log_stands": "rust/crates/erasure/src/settlement_step.rs",
@@ -682,6 +683,23 @@
         {
           "file": "rust/crates/erasure/src/settlement_step.rs",
           "function": "originates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_skip_resolution": {
+      "defect": "A final resolution entry is ignored when there are no parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "!owes && parts == 0 && !has_last",
+          "replace": "!owes && parts == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "skip_resolution",
           "category": "postcondition not satisfied"
         }
       ]

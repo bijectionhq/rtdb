@@ -1296,7 +1296,7 @@ rust/crates/erasure/src/settlement/lost_regions.rs	rust/crates/erasure	kernel	2	
 rust/crates/erasure/src/settlement/member_log.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	member_log
 rust/crates/erasure/src/settlement/missing.rs	rust/crates/erasure	kernel	8	0	0	0	0	8	0	0	0	0	0	0	-
 rust/crates/erasure/src/settlement/source_region.rs	rust/crates/erasure	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
-rust/crates/erasure/src/settlement_step.rs	rust/crates/erasure	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w15_c01_steps
+rust/crates/erasure/src/settlement_step.rs	rust/crates/erasure	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w15_c01_steps
 rust/crates/erasure/src/storage.rs	rust/crates/erasure	kernel	43	0	0	23	0	8	0	11	0	1	0	0	-
 rust/crates/eval/src/draws.rs	rust/crates/eval	kernel	8	8	0	0	0	0	0	0	0	0	8	0	draw_once
 rust/crates/eval/src/fold.rs	rust/crates/eval	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-

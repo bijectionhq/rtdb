@@ -8453,7 +8453,7 @@ rust/crates/erasure/src/settlement.rs	purge_landed	shell	asks whether `settled_a
 rust/crates/erasure/src/settlement.rs	read	shell	reads the punctures and the lost databases of the job and copies the facts of each log
 rust/crates/erasure/src/settlement.rs	receipt	shell	reads the archived receipt and wraps it
 rust/crates/erasure/src/settlement.rs	resolution_settled	shell	later of settlement_step.rs decides; asks each entry when it settled
-rust/crates/erasure/src/settlement.rs	resolutions_settled	shell	originates, owes_rows and later of settlement_step.rs decide; reads each member's resolution
+rust/crates/erasure/src/settlement.rs	resolutions_settled	shell	originates, owes_rows, skip_resolution and later of settlement_step.rs decide; reads each member's resolution
 rust/crates/erasure/src/settlement.rs	retired	shell	reads the retirement and the archived receipt; a retired erase without one is an error
 rust/crates/erasure/src/settlement.rs	settled_at	shell	reads the retired state, then the live one, and takes the time of a purged one
 rust/crates/erasure/src/settlement.rs	source_logs	shell	log_stands of settlement_step.rs decides for each log; reads the job's logs and its progress again

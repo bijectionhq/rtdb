@@ -413,7 +413,7 @@ impl<'a> ErasureRecords<'a> {
     async fn settlement(&self, position: u64, entry: &Entry) -> Result<Settlement> {
         let units = entry.units.as_slice();
         let evidence = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?;
-        let receipt = if !units.is_empty() && entry.resolves.is_empty() {
+        let receipt = if settlement_step::originates(units.len(), entry.resolves.len()) {
             match self.family_receipt(position, entry, &evidence).await? {
                 Ok(receipt) => Some(receipt),
                 Err(Owed::StagingHeld { .. }) => return Ok(Settlement::StagingHeld),
@@ -477,7 +477,7 @@ impl<'a> ErasureRecords<'a> {
         for member in standing_members(settlement) {
             let resolution = erase_ledger::resolution(self.store, self.domain, member, self.issuer, position).await?;
             let owes = settlement_step::owes_rows(member == self.issuer, entry.rows_owed);
-            if !owes && resolution.parts.is_empty() && resolution.last.is_none() { continue; }
+            if settlement_step::skip_resolution(owes, resolution.parts.len(), resolution.last.is_some()) { continue; }
             let Some(observed) = self.resolution_settled(member, &resolution).await? else { return Ok(None) };
             settled = Timestamp(settlement_step::later(settled.0, observed.0));
         }

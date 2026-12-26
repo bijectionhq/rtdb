@@ -87,3 +87,11 @@ pub(super) fn end_differs(recorded: Option<u64>, end: u64) -> bool {
 pub(super) fn owes_rows(issuer: bool, rows_owed: bool) -> bool {
     issuer && rows_owed
 }
+
+/// Only a member with neither a row debt nor any resolution evidence can skip the ledger check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (owes || parts > 0 || has_last),
+))]
+pub(super) fn skip_resolution(owes: bool, parts: usize, has_last: bool) -> bool {
+    !owes && parts == 0 && !has_last
+}
