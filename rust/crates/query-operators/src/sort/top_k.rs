@@ -117,16 +117,13 @@ impl TopKHeap {
         plan: &SortPlan,
         key_columns: &[usize],
     ) -> Result<Option<Self>> {
-        if limit == 0 || limit >= u32::MAX as usize || key_types.is_empty() || key_types.len() != plan.order.len() || key_types.len() != key_columns.len() {
+        if !top_rows::heap_layout(limit, key_types.len(), plan.order.len(), key_columns.len()) {
             return Ok(None);
         }
-        let heap_bytes = limit
-            .checked_mul(size_of::<HeapItem>())
-            .and_then(|b| b.checked_add(plan.order.len().checked_mul(
-                size_of::<SortKey>() + size_of::<usize>() + size_of::<SortColumn<'_>>(),
-            )?))
-            .and_then(|b| b.checked_add(512))
-            .ok_or_else(sort_size_error)?;
+        let heap_bytes = top_rows::heap_bytes(
+            limit, size_of::<HeapItem>(), plan.order.len(),
+            size_of::<SortKey>() + size_of::<usize>() + size_of::<SortColumn<'_>>(),
+        ).ok_or_else(sort_size_error)?;
         let Some(reservation) = plan.work.memory().try_reserve(heap_bytes) else {
             return Ok(None);
         };

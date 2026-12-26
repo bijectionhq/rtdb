@@ -126,6 +126,35 @@ pub fn offer<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>
     Offer::Replaced(gone)
 }
 
+/// Every key must bind to a column and an order term, and one slot must remain for the incoming batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (0 < limit < u32::MAX && types > 0 && types == terms && types == columns),
+))]
+pub(crate) fn heap_layout(limit: usize, types: usize, terms: usize, columns: usize) -> bool {
+    limit != 0 && limit < u32::MAX as usize && types != 0 && types == terms && types == columns
+}
+
+/// Charge retained rows, the complete key layout and the fixed heap overhead before allocating.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> rows * item + keys * key + 512 <= usize::MAX,
+        out matches Some(bytes) ==> bytes == rows * item + keys * key + 512,
+))]
+pub(crate) fn heap_bytes(rows: usize, item: usize, keys: usize, key: usize) -> Option<usize> {
+    let payload = match rows.checked_mul(item) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    let layout = match keys.checked_mul(key) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    match payload.checked_add(layout) {
+        Some(total) => total.checked_add(512),
+        None => None,
+    }
+}
+
 /// Grow the selection geometrically, with room for at least sixteen rows unless the limit is smaller.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -170,6 +199,22 @@ pub(crate) fn needs_compaction(bytes: usize, budget: usize, sources: usize, rows
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heap_layout_reserves_an_incoming_slot_and_charges_every_key() {
+        assert!(heap_layout(u32::MAX as usize - 1, 2, 2, 2));
+        assert!(!heap_layout(u32::MAX as usize, 2, 2, 2));
+        assert!(!heap_layout(0, 1, 1, 1));
+        assert!(!heap_layout(1, 0, 0, 0));
+        assert!(!heap_layout(1, 2, 1, 2));
+        assert!(!heap_layout(1, 2, 2, 1));
+        assert_eq!(heap_bytes(2, 8, 3, 5), Some(543));
+        assert_eq!(heap_bytes(usize::MAX - 513, 1, 1, 1), Some(usize::MAX));
+        assert_eq!(heap_bytes(usize::MAX - 512, 1, 1, 1), None);
+        assert_eq!(heap_bytes(usize::MAX, 2, 1, 1), None);
+        assert_eq!(heap_bytes(1, 1, usize::MAX, 2), None);
+        assert_eq!(heap_bytes(usize::MAX, 1, 1, 1), None);
+    }
 
     #[test]
     fn the_kept_rows_are_the_first_of_the_sorted_input() {

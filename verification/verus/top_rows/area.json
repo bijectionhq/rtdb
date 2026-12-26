@@ -12,7 +12,9 @@
     "proof::laws::first_rows": "verification/verus/top_rows/laws.rs",
     "proof::top_rows::selection_capacity": "rust/crates/query-operators/src/sort/top_rows.rs",
     "proof::top_rows::parallel_selection": "rust/crates/query-operators/src/sort/top_rows.rs",
-    "proof::top_rows::needs_compaction": "rust/crates/query-operators/src/sort/top_rows.rs"
+    "proof::top_rows::needs_compaction": "rust/crates/query-operators/src/sort/top_rows.rs",
+    "proof::top_rows::heap_layout": "rust/crates/query-operators/src/sort/top_rows.rs",
+    "proof::top_rows::heap_bytes": "rust/crates/query-operators/src/sort/top_rows.rs"
   },
   "controls": {
     "no_first_row_is_kept": {
@@ -135,6 +137,40 @@
         {
           "file": "rust/crates/query-operators/src/sort/top_rows.rs",
           "function": "needs_compaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "heap_layout_defect": {
+      "defect": "Allow a key with no matching column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "types == terms && types == columns\n}",
+          "replace": "types == terms\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "function": "heap_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "heap_bytes_defect": {
+      "defect": "Omit the fixed heap allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "Some(total) => total.checked_add(512)",
+          "replace": "Some(total) => Some(total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "function": "heap_bytes",
           "category": "postcondition not satisfied"
         }
       ]
