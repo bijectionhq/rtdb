@@ -88,9 +88,24 @@ pub(super) fn tail_index(start: usize, rows: usize) -> Option<usize> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> set == rows))]
 pub(super) fn all_valid(set: usize, rows: usize) -> bool { set == rows }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The first aligned position at or beyond this many payload bytes, before the address-space check.
+pub(super) open spec fn boundary(bytes: usize, alignment: Alignment) -> int {
+    if alignment is Eight {
+        ((bytes as int + 7) / 8) * 8
+    } else {
+        ((bytes as int + 63) / 64) * 64
+    }
+}
+
+}
+
 /// Calculate the gap without rounding the byte count past the address space.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out < 64,
+    bytes + out == boundary(bytes, alignment),
     alignment is Eight ==> out < 8 && (bytes as int + out as int) % 8 == 0,
     alignment is SixtyFour ==> (bytes as int + out as int) % 64 == 0,
 ))]
@@ -98,4 +113,16 @@ pub(super) fn padding(bytes: usize, alignment: Alignment) -> usize {
     let width = width(alignment);
     let used = bytes % width;
     if used == 0 { 0 } else { width - used }
+}
+
+/// The planner charges exactly the payload and the zero bytes emitted by the writer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> boundary(bytes, alignment) > usize::MAX,
+    out matches Some(end) ==> end == boundary(bytes, alignment)
+        && bytes <= end < bytes + 64
+        && (alignment is Eight ==> end < bytes + 8 && end % 8 == 0)
+        && (alignment is SixtyFour ==> end % 64 == 0),
+))]
+pub(super) fn padded(bytes: usize, alignment: Alignment) -> Option<usize> {
+    bytes.checked_add(padding(bytes, alignment))
 }

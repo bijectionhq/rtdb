@@ -29261,6 +29261,7 @@
         "rtdb_format::ipc::record_spans_step::descriptor_columns": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::inspect_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::needs_validity": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::padded": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::padding": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::share_offsets": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::stream_alignment": "rust/crates/format/src/ipc/record_spans_step.rs",
@@ -30481,6 +30482,12 @@
           "file": "rust/crates/format/src/ipc/record_spans_step.rs",
           "find": "(rows - 1) / 8 + 1",
           "replace": "rows / 8"
+        },
+        "span_padding_omitted": {
+          "function": "rtdb_format::ipc::record_spans_step::padded",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "bytes.checked_add(padding(bytes, alignment))",
+          "replace": "Some(bytes)"
         },
         "stream_alignment_ignored": {
           "function": "rtdb_format::ipc::record_spans_step::stream_alignment",

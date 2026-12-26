@@ -17,6 +17,7 @@
   ],
   "required_functions": {
     "proof::record_spans_step::valid_alignment": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::width": "rust/crates/format/src/ipc/record_spans_step.rs",
     "proof::record_spans_step::descriptor_columns": "rust/crates/format/src/ipc/record_spans_step.rs",
     "proof::record_spans_step::bitmap_bytes": "rust/crates/format/src/ipc/record_spans_step.rs",
     "proof::record_spans_step::value_scratch": "rust/crates/format/src/ipc/record_spans_step.rs",
@@ -84,6 +85,40 @@
     "proof::laws::parameter_order_does_not_affect_the_bound": "verification/verus/w20_c10_steps/laws.rs"
   },
   "controls": {
+    "w20_c10_ipc_padding_omitted": {
+      "defect": "Charges an unaligned span as if the writer emitted no zero bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "bytes.checked_add(padding(bytes, alignment))",
+          "replace": "Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "function": "padded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_ipc_underfunded_bitmap": {
+      "defect": "Prices a Boolean buffer as a column without packed values.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c10_steps/laws.rs",
+          "find": "spans::value_scratch(true, rows)",
+          "replace": "spans::value_scratch(false, rows)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c10_steps/laws.rs",
+          "function": "boolean_scratch_pays_for_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c10_passthrough_valid_segment": {
       "defect": "Accepts a leading slash instead of a relative key.",
       "mutate": [

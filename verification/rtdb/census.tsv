@@ -1914,7 +1914,7 @@ rust/crates/format/src/ipc/projection_step.rs	rust/crates/format	kernel+test	8	5
 rust/crates/format/src/ipc/read.rs	rust/crates/format	kernel+test	144	0	0	8	0	0	0	125	5	6	0	0	-
 rust/crates/format/src/ipc/read_step.rs	rust/crates/format	kernel	26	22	0	0	0	0	0	0	0	4	22	0	format_col_engine_steps
 rust/crates/format/src/ipc/record_spans.rs	rust/crates/format	kernel+test	18	0	0	0	0	5	0	9	4	0	0	0	-
-rust/crates/format/src/ipc/record_spans_step.rs	rust/crates/format	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w19_c13_steps
+rust/crates/format/src/ipc/record_spans_step.rs	rust/crates/format	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w19_c13_steps;w20_c10_steps
 rust/crates/format/src/ipc/slice_rules.rs	rust/crates/format	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	arrow_slice_rules
 rust/crates/format/src/ipc/tests.rs	rust/crates/format	test	41	0	0	0	0	0	0	0	41	0	0	0	-
 rust/crates/format/src/ipc/validity.rs	rust/crates/format	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	arrow_allocation

@@ -334,7 +334,7 @@ fn supported(data_type: &DataType) -> bool {
 }
 
 fn pad(bytes: usize, alignment: step::Alignment) -> Result<usize> {
-    bytes.checked_add(step::padding(bytes, alignment)).ok_or_else(|| invalid("Arrow IPC span length overflow"))
+    step::padded(bytes, alignment).ok_or_else(|| invalid("Arrow IPC span length overflow"))
 }
 
 #[cfg(test)]
@@ -347,10 +347,15 @@ mod tests {
     fn a_span_and_its_padding_end_on_the_requested_boundary() {
         for width in [8, 64] {
             let alignment = step::valid_alignment(width).unwrap();
-            for bytes in [0, 1, 7, 8, 63, 64, 65, usize::MAX - 63, usize::MAX] {
+            let last = usize::MAX - (width - 1);
+            for bytes in [0, 1, 7, 8, 63, 64, 65, last - 1, last, last + 1, usize::MAX] {
                 assert_eq!(pad(bytes, alignment).ok(), bytes.checked_next_multiple_of(width));
                 assert!(step::padding(bytes, alignment) < width);
             }
+            assert_eq!(step::padded(last, alignment), Some(last));
+            assert_eq!(step::padded(last + 1, alignment), None);
+            let bitmap = step::value_scratch(true, usize::MAX);
+            assert_eq!(step::padded(bitmap, alignment), Some(bitmap));
         }
         assert!(step::valid_alignment(16).is_none());
         assert_eq!(step::tail_index(usize::MAX, 1), None);

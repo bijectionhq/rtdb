@@ -1,9 +1,23 @@
 //! Composition properties of the production decisions.
 
+use crate::{control_step, decimals_step, fuse_step, measure_step, passthrough_step, record_spans_step as spans};
 use vstd::prelude::*;
 
 verus! {
 
+fn boolean_scratch_pays_for_every_row(rows: usize, alignment: spans::Alignment)
+    -> (out: (usize, Option<usize>))
+    ensures
+        rows <= 8 * out.0 < rows + 8,
+        out.1 is Some,
+        out.1 matches Some(end) ==> out.0 <= end < out.0 + 64 && end % 8 == 0
+            && end == spans::boundary(out.0, alignment),
+{
+    let bytes = spans::value_scratch(true, rows);
+    assert(bytes + 63 <= usize::MAX);
+    assert(spans::boundary(bytes, alignment) <= bytes + 63);
+    (bytes, spans::padded(bytes, alignment))
+}
 
 proof fn a_retry_after_the_initial_attempt_waits(ms: u64)
     ensures
