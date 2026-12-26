@@ -27398,25 +27398,20 @@ rust/crates/tx/src/values.rs	width	shell	reads the number of columns of a row
 rust/crates/typed-memory/src/durable.rs	install	shell	delegates checkpoint serialization to Checkpoint::write inside Directory::replace
 rust/crates/typed-memory/src/durable.rs	write	shell	streams the derived checkpoint prefix, metadata and image in order and appends their incremental CRC
 rust/crates/typed-memory/src/durable/local.rs	acquire	shell	canonicalizes the directory and takes the exclusive writer file lock
-rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	returns the advanced pin on success through LocalDatabase::decide
-rust/crates/typed-memory/src/durable/local.rs	enroll_cursor	shell	forwards cursor enrollment through LocalDatabase::decide
-rust/crates/typed-memory/src/durable/local.rs	fire_due_deadlines	shell	passes the deadline operation through LocalDatabase::decide
+rust/crates/typed-memory/src/durable/local.rs	enroll_cursor	shell	forwards cursor enrollment through LocalDatabase::register
 rust/crates/typed-memory/src/durable/local.rs	memory	shell	constructs a MemoryDatabase without a directory writer
-rust/crates/typed-memory/src/durable/local.rs	pin_feed	shell	forwards feed identity, terms and time through decide
+rust/crates/typed-memory/src/durable/local.rs	pin_feed	shell	forwards feed identity, terms and time through register
 rust/crates/typed-memory/src/durable/local.rs	position	shell	seeks to the requested file offset and discards the returned position
 rust/crates/typed-memory/src/durable/local.rs	private_file	shell	opens a new private read-write file using platform permissions
 rust/crates/typed-memory/src/durable/local.rs	read	shell	forwards the read with default options
 rust/crates/typed-memory/src/durable/local.rs	ready	shell	maps the WAL stopped verdict to the reopen error
-rust/crates/typed-memory/src/durable/local.rs	reclaim	shell	forwards the requested floor through LocalDatabase::decide
-rust/crates/typed-memory/src/durable/local.rs	release_cursor_pin	shell	forwards the pin release through LocalDatabase::decide
-rust/crates/typed-memory/src/durable/local.rs	release_feed_pin	shell	forwards the client, principal and release time through decide
-rust/crates/typed-memory/src/durable/local.rs	save	shell	passes a full snapshot and sequence to Directory::install
+rust/crates/typed-memory/src/durable/local.rs	reclaim	shell	dispatches the requested floor to the writer or the in-memory reclaim operation
+rust/crates/typed-memory/src/durable/local.rs	release_cursor_pin	shell	forwards the pin release through LocalDatabase::register
+rust/crates/typed-memory/src/durable/local.rs	release_feed_pin	shell	forwards client, principal and release time through register
 rust/crates/typed-memory/src/durable/local.rs	snapshot	shell	forks a snapshot after the writer readiness check
-rust/crates/typed-memory/src/durable/local.rs	stamp	shell	pairs the candidate cut position with the SHA-256 digest of its snapshot
-rust/crates/typed-memory/src/durable/local.rs	submit	shell	forwards the complete request through LocalDatabase::decide
-rust/crates/typed-memory/src/durable/local.rs	submit_with_lease	shell	passes the lease and request to submit_ordered_with_erasure through decide
+rust/crates/typed-memory/src/durable/local.rs	submit	shell	passes the complete request to order without a lease and projects the unticketed answer
+rust/crates/typed-memory/src/durable/local.rs	submit_with_lease	shell	passes the complete request and generation lease to order
 rust/crates/typed-memory/src/durable/local.rs	sync_directory	shell	opens the directory and propagates the filesystem sync result
-rust/crates/typed-memory/src/durable/local.rs	witness_time	shell	forwards the lower bound through LocalDatabase::decide
 rust/crates/typed-memory/src/memory.rs	admit	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	admit_group	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	admit_witness_interest	shell	thin guard or option-projection shell delegating decisions to verified rules

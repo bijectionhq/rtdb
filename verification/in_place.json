@@ -70920,6 +70920,29 @@
     },
     "rust/crates/typed-memory": {
       "required": {
+        "rtdb_typed_memory::durable::wal::Log::begin_group": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::end_group": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::end_mirror": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::flush": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::idle": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::mirror_to": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::mirrored": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::next": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::opened": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::record": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::sequence": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::stop": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::stopped": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::write_out": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::chain": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::covered": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::frame_end": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::local_checkpoint": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::read_width": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::recovered_sequence": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::same_database": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::stamp_matches": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::memory::deadlines_step::armed_slot_is_due": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::birth_loss_version": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::deadline_row_check_window": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
@@ -71085,6 +71108,12 @@
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs"
       },
       "controls": {
+        "local_replay_accepts_a_stationary_substitute": {
+          "function": "rtdb_typed_memory::durable::wal::stamp_matches",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "position == expected_position && same_image",
+          "replace": "position == expected_position"
+        },
         "memory_before_drop_skips_increment": {
           "function": "rtdb_typed_memory::memory::memory_step::before_drop_first_version",
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",

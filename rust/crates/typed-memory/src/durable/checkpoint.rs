@@ -2,7 +2,7 @@
 //! and copy a materialized image without blocking subsequent decisions.
 use std::io;
 use crate::memory::{MaterializedSnapshot, MemoryDatabase};
-use super::{Checkpoint, Directory, SingleWriter, invalid, wal::{Log, Medium}};
+use super::{Checkpoint, Directory, SingleWriter, invalid, wal::{self, Log, Medium}};
 
 /// Full history uses an external key. An installation supplies its own private directory and retains the key in it.
 pub enum Opening {
@@ -23,12 +23,15 @@ impl<'a> Restored<'a> {
         let (sequence, metadata) = checkpoint.metadata.split_first_chunk::<8>().ok_or_else(|| invalid("missing checkpoint sequence"))?;
         let database = match opening {
             Opening::Independent { id, key } => {
-                require!(checkpoint.database == id && checkpoint.host_key == [0; 32] && metadata.is_empty(), "wrong local database");
+                require!(
+                    wal::local_checkpoint(checkpoint.database, id, checkpoint.host_key, metadata.len()),
+                    "wrong local database"
+                );
                 MemoryDatabase::from_full_snapshot_bytes(key, checkpoint.image)
             }
             Opening::Installation => MemoryDatabase::from_snapshot_bytes(checkpoint.host_key, checkpoint.image),
         }.map_err(io::Error::other)?;
-        require!(database.cut().basis.database_id() == checkpoint.database, "wrong database image");
+        require!(wal::same_database(database.cut().basis.database_id(), checkpoint.database), "wrong database image");
         Ok(Self { database, sequence: u64::from_le_bytes(*sequence), metadata, host_key: checkpoint.host_key })
     }
 }

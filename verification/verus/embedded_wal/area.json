@@ -1,6 +1,6 @@
 {
   "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
-  "caller_sources": ["rust/crates/typed-memory/src/durable.rs"],
+  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs"],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -12,6 +12,9 @@
     "proof::laws::replay_advances_once": "verification/verus/embedded_wal/laws.rs",
     "proof::laws::live_suffix_never_reenters_prefix": "verification/verus/embedded_wal/laws.rs",
     "proof::laws::sequence_read_stays_in_frame": "verification/verus/embedded_wal/laws.rs",
+    "proof::wal::same_database": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::local_checkpoint": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::stamp_matches": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::read_width": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::frame_end": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::covered": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -34,6 +37,31 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "reject_own_database": {
+      "defect": "The standalone writer refuses even a snapshot of its own database.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "    equal\n}", "replace": "    false\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "same_database", "category": "postcondition not satisfied"}]
+    },
+    "admit_hosted_checkpoint": {
+      "defect": "A hosted checkpoint with the same database id opens as a standalone one.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "same_database(stored, requested) && local", "replace": "same_database(stored, requested)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "local_checkpoint", "category": "postcondition not satisfied"}]
+    },
+    "admit_host_metadata": {
+      "defect": "A standalone checkpoint accepts installation state after its sequence.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "&& local && metadata == 0", "replace": "&& local"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "local_checkpoint", "category": "postcondition not satisfied"}]
+    },
+    "ignore_replayed_digest": {
+      "defect": "A different image at the right position is accepted.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "position == expected_position && same_image", "replace": "position == expected_position"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "stamp_matches", "category": "postcondition not satisfied"}]
+    },
+    "ignore_replayed_position": {
+      "defect": "The replayed image is published at a position the frame never named.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "position == expected_position && same_image", "replace": "same_image"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "stamp_matches", "category": "postcondition not satisfied"}]
+    },
     "drop_last_complete_decision": {
       "defect": "A complete decision ending at EOF is thrown away as a torn tail.",
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "size > length - payload", "replace": "size >= length - payload"}],

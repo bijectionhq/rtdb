@@ -487,3 +487,36 @@ pub(super) fn frame_end(payload: u64, size: u64, length: u64) -> Option<u64> {
         Some(payload + size)
     }
 }
+
+/// Check both the checkpoint owner and every decoded snapshot against the requested database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (stored@ == requested@)))]
+pub(super) fn same_database(stored: [u8; 16], requested: [u8; 16]) -> bool {
+    let equal = stored == requested;
+    #[cfg(verus_keep_ghost)]
+    proof! { if equal { assert(stored@ =~= requested@); } }
+    equal
+}
+
+/// The standalone profile rejects a hosted checkpoint even for the right database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (stored@ == requested@ && host_key@ == [0u8; 32usize]@ && metadata == 0),
+))]
+pub(super) fn local_checkpoint(stored: [u8; 16], requested: [u8; 16], host_key: [u8; 32], metadata: usize) -> bool {
+    let local = host_key == [0; 32];
+    #[cfg(verus_keep_ghost)]
+    proof! { if local { assert(host_key@ =~= [0u8; 32usize]@); } }
+    same_database(stored, requested) && local && metadata == 0
+}
+
+/// A matching cut alone cannot distinguish two decisions at the same position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (position == expected_position && digest@ == expected_digest@),
+))]
+pub(super) fn stamp_matches(
+    position: u64, digest: [u8; 32], expected_position: u64, expected_digest: [u8; 32],
+) -> bool {
+    let same_image = digest == expected_digest;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same_image { assert(digest@ =~= expected_digest@); } }
+    position == expected_position && same_image
+}

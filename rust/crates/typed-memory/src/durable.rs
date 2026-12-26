@@ -5,6 +5,7 @@ use std::io::{self, Read, Write};
 use rtdb_value::codec::{CanonicalCodec, image, read_image};
 
 mod stored;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod wal;
 
 const HEADER: usize = 56;
@@ -165,7 +166,7 @@ pub fn replay<E: From<io::Error>>(
         }
         let stamp = apply(&body)?;
         require!(
-            stamp.position.to_le_bytes() == frame.position && stamp.digest == frame.digest,
+            wal::stamp_matches(stamp.position, stamp.digest, u64::from_le_bytes(frame.position), frame.digest),
             "divergent durable decision"
         );
     }
@@ -239,6 +240,37 @@ mod tests {
         assert_eq!(image(&frame), prefix[..52]);
         assert!(read_image::<stored::FrameHeader>(&prefix[..53]).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn standalone_checkpoints_exclude_foreign_owners_and_host_state() {
+        let id = [1; 16];
+        let mut other = id;
+        other[15] ^= 1;
+        let mut hosted = [0; 32];
+        hosted[31] = 1;
+        assert!(wal::local_checkpoint(id, id, [0; 32], 0));
+        assert!(!wal::local_checkpoint(other, id, [0; 32], 0));
+        assert!(!wal::local_checkpoint(id, id, hosted, 0));
+        assert!(!wal::local_checkpoint(id, id, [0; 32], 1));
+        assert!(!wal::same_database(other, id));
+    }
+
+    #[test]
+    fn replay_requires_the_position_and_digest_of_every_live_frame() {
+        let mut bytes = Vec::new();
+        frame(&mut bytes, 1, 7, [1; 32], &[1]);
+        frame(&mut bytes, 2, 7, [2; 32], &[2]);
+        let recover = |second: Stamp| {
+            replay::<io::Error>(&bytes[..], bytes.len() as u64, 0, |body| {
+                Ok(if body == [1] { Stamp { position: 7, digest: [1; 32] } } else { second })
+            }).map(|state| state.sequence).map_err(|error| error.to_string())
+        };
+        assert_eq!(recover(Stamp { position: 7, digest: [2; 32] }), Ok(2));
+        assert_eq!(recover(Stamp { position: 8, digest: [2; 32] }), Err("divergent durable decision".into()));
+        let mut changed = [2; 32];
+        changed[31] ^= 1;
+        assert_eq!(recover(Stamp { position: 7, digest: changed }), Err("divergent durable decision".into()));
     }
 
     #[test]

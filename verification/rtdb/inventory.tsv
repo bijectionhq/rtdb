@@ -5884,6 +5884,7 @@ rust/crates/tx/src/valid_time/written.rs	written_valid_time	verus	keep	r-w1-core
 rust/crates/tx/src/values.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
 rust/crates/tx/src/values/values_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
 rust/crates/typed-memory/src/durable.rs	embedded_wal	verus	keep	r-w1-core	Every answered decision survives recovery on either file [spec/storage.allium; rtdb-typed-memory]	inferred	active
+rust/crates/typed-memory/src/durable/checkpoint.rs	embedded_wal	verus	keep	r-w1-core	Standalone checkpoint metadata and snapshot ownership [spec/storage.allium; rtdb-typed-memory]	inferred	active
 rust/crates/typed-memory/src/durable/stored.rs	canonical_codec	verus	keep	r-w1-core	The WAL and checkpoint prefixes preserve fixed-width little-endian fields and leave the suffix intact	design	active
 rust/crates/typed-memory/src/durable/wal.rs	embedded_wal	verus	keep	r-w1-core	Every answered decision survives recovery on either file [spec/storage.allium; rtdb-typed-memory]	design	active
 rust/crates/typed-memory/src/memory.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	inferred	active
