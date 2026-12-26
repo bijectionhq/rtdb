@@ -4,6 +4,20 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_caps_use_the_measured_point_the_projected_count_and_the_declared_scale(self):
+        project = "cap projection reserves every position and charges each keyed point before sorting"
+        result = "the final cap keeps the frame scale and the widest angle after the extent checks"
+        for law, original, mutant in (
+            ("cap containment compares the requested point to the current centre and edge",
+             "step::holds(dot(p, &cap.0), cap.1)", "step::holds(dot(p, p), cap.1)"),
+            (project, "step::projection_bytes(value.position_count())", "step::projection_bytes(1)"),
+            (project, "work.charge(step::projection_steps(keyed.len()))?;", ""),
+            (result, "step::metres_per_radian(sphere,", "step::metres_per_radian(None,"),
+            (result, "|| holds_outside(value, centre, work)?", ""),
+            (result, "cap_of(centre, scale * angle)", "cap_of(centre, angle)"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_normalization_pays_before_permuting_coordinates_and_heights(self):
         charges = "normalization charges the actual comparison slots and components before allocating occupied positions"
         reserve = "normalization reserves before detaching heights and restores them on the normalized geometry"

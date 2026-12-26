@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/geometry/src/construction.rs"],
+      "require": {
+        "cap containment compares the requested point to the current centre and edge": "^fn holds\\(cap: &UnitCap, p: &\\[f64; 3\\]\\) -> bool \\{\\s*step::holds\\(dot\\(p, &cap\\.0\\), cap\\.1\\)\\s*\\}",
+        "cap projection reserves every position and charges each keyed point before sorting": "work\\.allocate\\(step::projection_bytes\\(value\\.position_count\\(\\)\\)\\)\\?;\\s*let mut keyed = Vec::new\\(\\);\\s*let mut index = 0u32;\\s*value\\.for_each\\(\\|p\\| \\{\\s*index = index\\.wrapping_add\\(1\\);\\s*keyed\\.push\\(\\(index\\.wrapping_mul\\(0x9e37_79b1\\), unit_of\\(\\*p, sphere\\)\\)\\);\\s*\\}\\);\\s*work\\.charge\\(step::projection_steps\\(keyed\\.len\\(\\)\\)\\)\\?;\\s*keyed\\.sort_by_key\\(\\|\\(key, _\\)\\| \\*key\\);",
+        "the final cap keeps the frame scale and the widest angle after the extent checks": "let angle = widest_angle\\(&cap\\.0, &points\\);\\s*let centre = cap_position\\(cap\\.0, sphere\\.is_some\\(\\)\\);\\s*if step::is_too_wide\\(angle, std::f64::consts::FRAC_PI_2 \\* 0\\.99\\) \\|\\| holds_outside\\(value, centre, work\\)\\? \\{\\s*return Ok\\(BoundingCap::Extent\\);\\s*\\}\\s*let scale = step::metres_per_radian\\(sphere, geodesy::SEMI_MAJOR_AXIS_METRES\\);\\s*Ok\\(cap_of\\(centre, scale \\* angle\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/geometry/src/standardize.rs"],
       "require": {
         "normalization charges the actual comparison slots and components before allocating occupied positions": "^fn reserve\\(value: &Geometry, work: &mut GeometryWork\\) -> Result<usize, GeometryRefusal> \\{\\s*let count = value\\.position_count\\(\\);\\s*let slots = slots\\(value\\);\\s*let factor = step::scan_factor\\(step::log_input\\(slots\\)\\.ilog2\\(\\) as usize\\);\\s*let components = value\\.component_count\\(\\);\\s*work\\.charge\\(step::scan_steps\\(slots, factor, components\\)\\)\\?;\\s*work\\.allocate\\(step::workspace_bytes\\(value\\.retained_bytes\\(\\), count, components\\)\\)\\?;\\s*Ok\\(count\\)\\s*\\}",

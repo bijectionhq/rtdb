@@ -2294,7 +2294,8 @@ rust/crates/geometry/src/cells/faces.rs	rust/crates/geometry	kernel+test	3	2	0	0
 rust/crates/geometry/src/cells/id.rs	rust/crates/geometry	kernel	8	8	0	0	0	0	0	0	0	0	8	0	cell_curve;cells_reaching;spatial_candidates;spatial_key
 rust/crates/geometry/src/cells_tests.rs	rust/crates/geometry	test	24	0	0	0	0	0	0	0	24	0	0	0	-
 rust/crates/geometry/src/centroid.rs	rust/crates/geometry	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
-rust/crates/geometry/src/construction.rs	rust/crates/geometry	kernel+test	9	0	0	0	0	4	0	0	4	1	0	0	-
+rust/crates/geometry/src/construction.rs	rust/crates/geometry	kernel+test	25	0	0	1	0	18	0	0	5	1	0	0	-
+rust/crates/geometry/src/construction_step.rs	rust/crates/geometry	kernel	21	21	0	0	0	0	0	0	0	0	21	0	w25_c08_steps
 rust/crates/geometry/src/encounters.rs	rust/crates/geometry	kernel+test	23	0	0	0	0	9	0	2	11	1	0	0	-
 rust/crates/geometry/src/encounters/encounter_step.rs	rust/crates/geometry	kernel	9	5	2	0	0	0	0	0	0	2	7	0	w20_c09_steps
 rust/crates/geometry/src/encounters/geodesic.rs	rust/crates/geometry	kernel+test	29	0	0	0	0	15	0	6	8	0	0	0	-

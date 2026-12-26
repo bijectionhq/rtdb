@@ -46475,6 +46475,27 @@
         "rtdb_geometry::cells::id::next_level": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::one_of_a_level": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::quarter": "rust/crates/geometry/src/cells/id.rs",
+        "rtdb_geometry::construction::construction_step::are_in_line": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::cross": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::dot": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::frames_locally": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::has_radius": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::holds": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::is_capped": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::is_too_wide": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::is_unbounded": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::is_wider": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::lies_opposite": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::metres_per_radian": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::minor": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::opposite_longitude": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::points_away": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::projection_bytes": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::projection_steps": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::stays": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::unsigned_zero": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::western_side": "rust/crates/geometry/src/construction_step.rs",
+        "rtdb_geometry::construction::construction_step::within_turn": "rust/crates/geometry/src/construction_step.rs",
         "rtdb_geometry::encounters::encounter_step::admits_metric": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::encounter_step::admits_radius": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::encounter_step::cover_parts": "rust/crates/geometry/src/encounters/encounter_step.rs",
@@ -49122,6 +49143,42 @@
           "file": "rust/crates/geometry/src/admission_step.rs",
           "find": "if used > limit || amount > limit - used {",
           "replace": "if used > limit {"
+        },
+        "w25_c08_construction_cross": {
+          "function": "rtdb_geometry::construction::construction_step::cross",
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "minor(a[2], a[0], b[2], b[0])",
+          "replace": "minor(a[0], a[2], b[0], b[2])"
+        },
+        "w25_c08_construction_dot": {
+          "function": "rtdb_geometry::construction::construction_step::dot",
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "let z = times(a[2], b[2]);",
+          "replace": "let z = times(a[2], b[1]);"
+        },
+        "w25_c08_construction_metres_per_radian": {
+          "function": "rtdb_geometry::construction::construction_step::metres_per_radian",
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    match sphere { Some(radius) => radius, None => major_axis }",
+          "replace": "    major_axis"
+        },
+        "w25_c08_construction_minor": {
+          "function": "rtdb_geometry::construction::construction_step::minor",
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "lowered(times(a, d), times(b, c))",
+          "replace": "raised(times(a, d), times(b, c))"
+        },
+        "w25_c08_construction_projection_bytes": {
+          "function": "rtdb_geometry::construction::construction_step::projection_bytes",
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "points.saturating_mul(48)",
+          "replace": "points.saturating_mul(24)"
+        },
+        "w25_c08_construction_projection_steps": {
+          "function": "rtdb_geometry::construction::construction_step::projection_steps",
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "points.saturating_mul(4)",
+          "replace": "points.saturating_mul(3)"
         },
         "w25_c08_construction_are_in_line": {
           "function": "rtdb_geometry::construction::construction_step::are_in_line",

@@ -65,6 +65,12 @@
     "proof::page_view_step::patch_slot": "rust/crates/unit-store/src/page_view_step.rs",
     "proof::page_view_step::patch_number": "rust/crates/unit-store/src/page_view_step.rs",
     "proof::page_view_step::named_patch": "rust/crates/unit-store/src/page_view_step.rs",
+    "proof::construction_step::cross": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::dot": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::metres_per_radian": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::minor": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::projection_bytes": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::projection_steps": "rust/crates/geometry/src/construction_step.rs",
     "proof::construction_step::stays": "rust/crates/geometry/src/construction_step.rs",
     "proof::construction_step::unsigned_zero": "rust/crates/geometry/src/construction_step.rs",
     "proof::construction_step::western_side": "rust/crates/geometry/src/construction_step.rs",
@@ -383,6 +389,84 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w25_c08_construction_cross": {
+      "defect": "The middle axis of the cross product has the opposite orientation.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "find": "minor(a[2], a[0], b[2], b[0])",
+        "replace": "minor(a[0], a[2], b[0], b[2])"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "function": "cross",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w25_c08_construction_dot": {
+      "defect": "The last term of the scalar product mixes coordinates.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "find": "let z = times(a[2], b[2]);",
+        "replace": "let z = times(a[2], b[1]);"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "function": "dot",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w25_c08_construction_metres_per_radian": {
+      "defect": "A sphere uses the ellipsoid's major axis as its scale.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "find": "    match sphere { Some(radius) => radius, None => major_axis }",
+        "replace": "    major_axis"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "function": "metres_per_radian",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w25_c08_construction_minor": {
+      "defect": "The two rounded products are added.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "find": "lowered(times(a, d), times(b, c))",
+        "replace": "raised(times(a, d), times(b, c))"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "function": "minor",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w25_c08_construction_projection_bytes": {
+      "defect": "Cap construction reserves half its workspace.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "find": "points.saturating_mul(48)",
+        "replace": "points.saturating_mul(24)"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "function": "projection_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w25_c08_construction_projection_steps": {
+      "defect": "Each projected position costs one step too few.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "find": "points.saturating_mul(4)",
+        "replace": "points.saturating_mul(3)"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/construction_step.rs",
+        "function": "projection_steps",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w25_c08_construction_stays": {
       "defect": "Moves an empty value.",

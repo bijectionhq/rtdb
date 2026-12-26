@@ -38455,28 +38455,6 @@ rust/crates/fold-persisted/src/expiry_entries.rs	key_range	shell	opens the range
 rust/crates/fold-persisted/src/expiry_entries.rs	row_range	shell	asks for the point of one row
 rust/crates/fold-persisted/src/expiry_entries.rs	shown_end	shell	gives each case of end_seen its ShownEnd
 rust/crates/fold-persisted/src/expiry_entries.rs	shown_ends	shell	seeks each row by row_bound and collects the end that shown_end gives each version
-rust/crates/geometry/src/construction.rs	bounding_cap	shell	is_capped and is_too_wide decide; runs the steps of the cap in order
-rust/crates/geometry/src/construction.rs	cap_of	shell	has_radius decides; builds the answer
-rust/crates/geometry/src/construction.rs	cap_on_one	shell	holds decides; the second loop of Welzl's algorithm
-rust/crates/geometry/src/construction.rs	cap_on_two	shell	holds decides; the innermost loop of Welzl's algorithm
-rust/crates/geometry/src/construction.rs	cap_position	shell	picks the inverse of the projection that unit_of took; the numbers are of libm
-rust/crates/geometry/src/construction.rs	cap_through_three	shell	are_in_line, is_wider and points_away decide; computes the normal in binary64
-rust/crates/geometry/src/construction.rs	cap_through_two	shell	computes the middle of two points in binary64
-rust/crates/geometry/src/construction.rs	cross	shell	computes a cross product in binary64
-rust/crates/geometry/src/construction.rs	destination	shell	stays, western_side and unsigned_zero decide; geodesy::direct computes the point
-rust/crates/geometry/src/construction.rs	dot	shell	computes a scalar product in binary64
-rust/crates/geometry/src/construction.rs	framed	shell	lies_opposite decides; geodesy::inverse computes the line
-rust/crates/geometry/src/construction.rs	holds	shell	the verified holds of construction_step decides; computes the cosine
-rust/crates/geometry/src/construction.rs	holds_outside	shell	opposite_longitude decides; covered_by answers for an area
-rust/crates/geometry/src/construction.rs	initial_bearing	shell	within_turn decides; geodesy::inverse computes the azimuth
-rust/crates/geometry/src/construction.rs	is_beyond	shell	is_unbounded and holds decide; asks each point
-rust/crates/geometry/src/construction.rs	local_frame	shell	frames_locally decides; frames each position
-rust/crates/geometry/src/construction.rs	metres_per_radian	shell	picks the radius of a sphere or the longer axis of the ellipsoid
-rust/crates/geometry/src/construction.rs	norm	shell	scales a vector to length one in binary64
-rust/crates/geometry/src/construction.rs	shuffled_units	shell	charges the positions, projects each and sorts them by a fixed hash of their order
-rust/crates/geometry/src/construction.rs	smallest_cap	shell	holds decides; the outermost loop of Welzl's algorithm
-rust/crates/geometry/src/construction.rs	unit_of	shell	picks the projection of the frame
-rust/crates/geometry/src/construction.rs	widest_angle	shell	folds the angles of the points; the numbers are of libm
 rust/crates/geometry/src/predicates/operation.rs	preparation	shell	names the prepared form that reads_metric selects
 rust/crates/host/src/local_listener.rs	grpc_address	shell	projects the bound address of shared or dedicated gRPC
 rust/crates/host/src/local_listener.rs	pgwire_loop	shell	connects pgwire admission and over-capacity replies to the bound listener

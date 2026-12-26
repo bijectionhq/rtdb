@@ -15,6 +15,7 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod construction_step;
 use construction_step as step;
+use construction_step::{cross, dot};
 
 pub(super) fn destination(
     value: Geometry,
@@ -149,28 +150,21 @@ pub fn bounding_cap(
     if step::is_too_wide(angle, std::f64::consts::FRAC_PI_2 * 0.99) || holds_outside(value, centre, work)? {
         return Ok(BoundingCap::Extent);
     }
-    Ok(cap_of(centre, metres_per_radian(sphere) * angle))
-}
-
-/// The most metres that a radian spans: the radius of a sphere, or the longer axis of the ellipsoid.
-fn metres_per_radian(sphere: Option<f64>) -> f64 {
-    match sphere {
-        Some(radius_m) => radius_m,
-        None => geodesy::SEMI_MAJOR_AXIS_METRES,
-    }
+    let scale = step::metres_per_radian(sphere, geodesy::SEMI_MAJOR_AXIS_METRES);
+    Ok(cap_of(centre, scale * angle))
 }
 
 /// The positions of a value on the unit sphere.
 /// A fixed multiplicative hash of position order makes Welzl deterministic.
 fn shuffled_units(value: &Geometry, sphere: bool, work: &mut GeometryWork) -> Result<Vec<[f64; 3]>, GeometryRefusal> {
-    work.allocate(value.position_count().saturating_mul(48))?;
+    work.allocate(step::projection_bytes(value.position_count()))?;
     let mut keyed = Vec::new();
     let mut index = 0u32;
     value.for_each(|p| {
         index = index.wrapping_add(1);
         keyed.push((index.wrapping_mul(0x9e37_79b1), unit_of(*p, sphere)));
     });
-    work.charge(keyed.len().saturating_mul(4))?;
+    work.charge(step::projection_steps(keyed.len()))?;
     keyed.sort_by_key(|(key, _)| *key);
     Ok(keyed.into_iter().map(|(_, v)| v).collect())
 }
@@ -181,18 +175,6 @@ fn unit_of(position: Pos, sphere: bool) -> [f64; 3] {
     } else {
         crate::arcs::unit(crate::arcs::direction(position))
     }
-}
-
-fn dot(a: &[f64; 3], b: &[f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 fn norm(v: [f64; 3]) -> [f64; 3] {
@@ -315,6 +297,21 @@ mod tests {
         GeometryOperation,
         GeometrySpace,
     };
+
+    #[test]
+    fn cap_products_keep_axis_order_and_the_first_two_terms_round_together() {
+        let a = [2.0, 3.0, 5.0];
+        let b = [7.0, 11.0, 13.0];
+        assert_eq!(cross(&a, &b), [-16.0, 9.0, 1.0]);
+        assert_eq!(dot(&a, &b), 112.0);
+        assert_eq!(dot(&[1e30, -1e30, 1.0], &[1.0; 3]), 1.0);
+        assert_eq!(step::metres_per_radian(Some(2.0), 3.0), 2.0);
+        assert_eq!(step::metres_per_radian(None, 3.0), 3.0);
+        assert_eq!(step::projection_steps(3), 12);
+        assert_eq!(step::projection_bytes(3), 144);
+        assert_eq!(step::projection_steps(usize::MAX / 4 + 1), usize::MAX);
+        assert_eq!(step::projection_bytes(usize::MAX / 48 + 1), usize::MAX);
+    }
 
     #[test]
     fn destination_obeys_ellipsoid_empty_and_zero_distance_contracts() -> anyhow::Result<()> {
