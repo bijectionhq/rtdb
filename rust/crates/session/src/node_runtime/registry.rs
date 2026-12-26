@@ -4,7 +4,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_step;
-use lease_step::{lapses, presented, released};
+use lease_step::{idle_limit_reached, lapses, presented, released};
 
 pub trait Leased: Send + Sync {
     fn close(&self);
@@ -84,7 +84,7 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
             self.expire(entry, now);
             match entry {
                 Entry::Live(_) => true,
-                Entry::Expired { at, after, .. } => elapsed(*at, now) < *after,
+                Entry::Expired { at, after, .. } => !idle_limit_reached(at.0, now.0, after.as_nanos()),
             }
         });
     }
@@ -102,11 +102,10 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         if expire(entry, now) { self.live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel); }
     }
 }
-fn elapsed(since: Timestamp, now: Timestamp) -> Duration { Duration::from_micros(now.0.saturating_sub(since.0).max(0) as u64) }
 /// Expires a live entry that nobody uses at its idle limit.
 fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp) -> bool {
     if let Entry::Live(live) = entry
-        && lapses(live.users, elapsed(live.since, now) >= live.limit)
+        && lapses(live.users, idle_limit_reached(live.since.0, now.0, live.limit.as_nanos()))
     {
         live.value.close();
         *entry = Entry::Expired { at: now, after: live.limit, _reservation: Arc::clone(&live._reservation) };
@@ -141,6 +140,31 @@ mod tests {
     }
     struct Resource(AtomicUsize);
     impl Leased for Resource { fn close(&self) { self.0.fetch_add(1, Ordering::Relaxed); } }
+    #[test]
+    fn idle_time_clips_clock_jumps_and_preserves_fractional_limits() {
+        assert!(idle_limit_reached(1, -1, 0));
+        assert!(!idle_limit_reached(1, -1, 1));
+        let ceiling = i64::MAX as u128 * 1_000;
+        assert!(idle_limit_reached(i64::MIN, i64::MAX, ceiling));
+        assert!(!idle_limit_reached(i64::MIN, i64::MAX, ceiling + 1));
+
+        let clock = Arc::new(TestClock(AtomicI64::new(0)));
+        let registry = Registry::new(clock.source(), MemoryBudget::new(4096));
+        let limit = Duration::from_nanos(1_001);
+        registry.insert(1, Arc::new(Resource(AtomicUsize::new(0))), limit, limit, false, 8).unwrap();
+        clock.0.store(1, Ordering::Relaxed);
+        registry.sweep();
+        assert_eq!(registry.len(), 1);
+        clock.0.store(2, Ordering::Relaxed);
+        registry.sweep();
+        assert_eq!(registry.len(), 0);
+        clock.0.store(3, Ordering::Relaxed);
+        registry.sweep();
+        assert!(matches!(registry.lookup(&1, false), Lookup::Expired(after) if after == limit));
+        clock.0.store(4, Ordering::Relaxed);
+        registry.sweep();
+        assert!(matches!(registry.lookup(&1, false), Lookup::Unknown));
+    }
     #[test]
     fn acquired_session_survives_idle_deadline_and_release_restarts_first_limit() {
         let clock = Arc::new(TestClock(AtomicI64::new(0))); let memory = MemoryBudget::new(4096);

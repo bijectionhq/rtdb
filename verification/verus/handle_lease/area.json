@@ -1,5 +1,5 @@
 {
-  "summary": "The handle of a session or of a prepared statement ends by its idle time only while no request uses it, and a release ends one use. The time that it was idle and the lock around each step are read.",
+  "summary": "The handle of a session or prepared statement ends at its idle limit only while no request uses it, and a release ends one use. Idle time clips clock reversals and saturates at the signed microsecond ceiling. Clock readings, duration conversion and the lock around each step are premises.",
   "caller_sources": [
     "rust/crates/session/src/node_runtime/registry.rs"
   ],
@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lease_step::idle_limit_reached": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::lapses": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::presented": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::released": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
@@ -14,6 +15,57 @@
     "proof::laws::a_release_leaves_the_other_user": "verification/verus/handle_lease/laws.rs"
   },
   "controls": {
+    "session_idle_deadline_slips": {
+      "defect": "A handle remains live at the exact idle deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "micros * 1_000 >= limit_ns",
+          "replace": "micros * 1_000 > limit_ns"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "idle_limit_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_idle_clock_reversal_expires": {
+      "defect": "A clock reversal expires a handle with a positive idle limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "if now <= since { return limit_ns == 0; }",
+          "replace": "if now <= since { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "idle_limit_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_full_count_loses_users": {
+      "defect": "A saturated acquisition leaves just one user, allowing the next release to end every hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "{ users.saturating_add(1) }",
+          "replace": "{ if users == usize::MAX { 1 } else { users + 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "presented",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_used_handle_ends": {
       "defect": "A session ends, and with it its open transaction, while a long statement runs in it.",
       "mutate": [

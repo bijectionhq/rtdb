@@ -45963,6 +45963,7 @@
         "rtdb_session::node_runtime::node_step::open_memory": "rust/crates/session/src/node_runtime/node_step.rs",
         "rtdb_session::node_runtime::node_step::opening": "rust/crates/session/src/node_runtime/node_step.rs",
         "rtdb_session::node_runtime::node_step::owner_place": "rust/crates/session/src/node_runtime/node_step.rs",
+        "rtdb_session::node_runtime::registry::lease_step::idle_limit_reached": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::lapses": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::presented": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::released": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
@@ -46106,6 +46107,24 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "session_full_count_loses_users": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::presented",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "{ users.saturating_add(1) }",
+          "replace": "{ if users == usize::MAX { 1 } else { users + 1 } }"
+        },
+        "session_idle_clock_reversal_expires": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::idle_limit_reached",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "if now <= since { return limit_ns == 0; }",
+          "replace": "if now <= since { return true; }"
+        },
+        "session_idle_deadline_slips": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::idle_limit_reached",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "micros * 1_000 >= limit_ns",
+          "replace": "micros * 1_000 > limit_ns"
+        },
         "session_independent_restart_budgets": {
           "function": "rtdb_session::restart::step::next",
           "file": "rust/crates/session/src/restart/step.rs",
