@@ -47587,8 +47587,14 @@
         "geometry_union_skips_the_first_reservation": {
           "function": "rtdb_geometry::union::union_cost_step::stage_component",
           "file": "rust/crates/geometry/src/union_cost_step.rs",
-          "find": "None => ComponentChange::Insert(total)",
-          "replace": "None => ComponentChange::Increment(total)"
+          "find": "ComponentChange::Insert(total)",
+          "replace": "ComponentChange::Increment(total)"
+        },
+        "geometry_union_double_counts_growth": {
+          "function": "rtdb_geometry::union::union_cost_step::stage_component",
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "find": "(*growth).saturating_add(1)",
+          "replace": "(*growth).saturating_add(2)"
         },
         "geometry_unknown_distance_omitted": {
           "function": "rtdb_geometry::predicates::reach::CoverPredicate::seeks_unknown_accuracy",

@@ -74,6 +74,7 @@
     "proof::deadlines_step::clock_ended": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
     "proof::laws::retaining_a_key_never_reduces_the_charge": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::the_same_component_is_never_charged_twice": "verification/verus/w22_c11_steps/laws.rs",
+    "proof::laws::a_new_component_consumes_one_place": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_filtered_or_retimed_image_is_refused": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_retry_needs_both_birth_facts": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::an_admitted_range_has_an_owner_and_a_first_entry": "verification/verus/w22_c11_steps/laws.rs",
@@ -127,6 +128,32 @@
         "category": "postcondition not satisfied"
       }]
     },
+    "geometry_staging_forgets_the_prefix": {
+      "defect": "A new component resets the running count to one.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/union_cost_step.rs",
+        "find": "*growth = (*growth).saturating_add(1);",
+        "replace": "*growth = 1;"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/union_cost_step.rs",
+        "function": "stage_component",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "geometry_limit_checks_only_the_prefix": {
+      "defect": "The bound omits the latest insertion.",
+      "mutate": [{
+        "file": "verification/verus/w22_c11_steps/laws.rs",
+        "find": "components_fit(held, growth, limit)",
+        "replace": "components_fit(held, prefix, limit)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w22_c11_steps/laws.rs",
+        "function": "a_new_component_consumes_one_place",
+        "category": "assertion failed"
+      }]
+    },
     "geometry_retained_key_loses_its_value": {
       "defect": "The full reservation forgets the geometry when charging its key.",
       "mutate": [{
@@ -144,8 +171,8 @@
       "defect": "The second contribution is staged as if the first had never entered the union.",
       "mutate": [{
         "file": "verification/verus/w22_c11_steps/laws.rs",
-        "find": "stage_component(Some(previous), next)",
-        "replace": "stage_component(None, next)"
+        "find": "stage_component(Some(previous), next, &mut growth)",
+        "replace": "stage_component(None, next, &mut growth)"
       }],
       "expect": [{
         "file": "verification/verus/w22_c11_steps/laws.rs",

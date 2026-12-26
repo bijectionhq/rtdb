@@ -30,21 +30,33 @@ pub(super) fn admission_bytes(retained: usize) -> usize {
 
 /// Only an insertion needs room for a new key and its value.
 /// A duplicate carries the checked total, so a failed addition cannot reserve another component.
+/// Saturation still exceeds every component limit once the collection itself is counted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match retained {
-        None => out == ComponentChange::Insert(added),
+        None => {
+            &&& out == ComponentChange::Insert(added)
+            &&& *final(growth) == if *old(growth) == usize::MAX { usize::MAX as int } else { *old(growth) + 1 }
+        },
         Some(before) => {
+            &&& *final(growth) == *old(growth)
             &&& !(out is Insert)
             &&& (out is Overflow) == (before.count() + added.count() > u64::MAX)
             &&& out matches ComponentChange::Increment(total) ==> total.count() == before.count() + added.count()
         },
     },
 ))]
-pub(super) fn stage_component(retained: Option<Contributions>, added: Contributions) -> ComponentChange {
+pub(super) fn stage_component(
+    retained: Option<Contributions>,
+    added: Contributions,
+    growth: &mut usize,
+) -> ComponentChange {
     match union_step::apply_count(retained, added) {
         None => ComponentChange::Overflow,
         Some(total) => match retained {
-            None => ComponentChange::Insert(total),
+            None => {
+                *growth = (*growth).saturating_add(1);
+                ComponentChange::Insert(total)
+            },
             Some(_) => ComponentChange::Increment(total),
         },
     }

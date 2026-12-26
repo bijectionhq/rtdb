@@ -161,9 +161,8 @@ impl State {
         for (key, value, count) in &mut members {
             work.charge(union_step::search_levels(key.len(), log))?;
             let retained = self.members.get(key.as_slice()).map(|(_, held)| *held);
-            *count = match stage_component(retained, *count) {
+            *count = match stage_component(retained, *count, &mut added) {
                 ComponentChange::Insert(total) => {
-                    added += 1;
                     work.allocate_retained(union_step::retained_charge(key.len(), value.retained_bytes()))?;
                     total
                 }
@@ -256,6 +255,17 @@ mod tests {
         assert_eq!(union_step::retained_charge(10, 4), 110);
         assert_eq!(union_step::retained_charge(1, usize::MAX), usize::MAX);
         assert!(!union_step::leaf_fits(usize::MAX, usize::MAX));
+        let one = Contributions::one();
+        let mut growth = 0;
+        assert!(matches!(stage_component(Some(one), one, &mut growth), ComponentChange::Increment(_)));
+        assert_eq!(growth, 0);
+        assert!(matches!(stage_component(None, one, &mut growth), ComponentChange::Insert(_)));
+        assert_eq!(growth, 1);
+        assert!(components_fit(2, growth, 4));
+        assert!(!components_fit(2, growth, 3));
+        let mut full = usize::MAX;
+        assert!(matches!(stage_component(None, one, &mut full), ComponentChange::Insert(_)));
+        assert!(!components_fit(0, full, usize::MAX));
     }
 
     #[test]

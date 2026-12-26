@@ -1,7 +1,7 @@
 //! Consequences of composing the decisions made by the production callers.
 
 use crate::{deadlines_step, erase_seal_step, pool_feed_step, root_step, sources_step};
-use crate::contributions::Contributions;
+use crate::contributions::{Contributions, components_fit};
 use crate::union_cost_step::{ComponentChange, stage_component};
 use crate::union_step::retained_charge;
 use vstd::prelude::*;
@@ -18,16 +18,29 @@ fn retaining_a_key_never_reduces_the_charge(key: usize, value: usize) {
 
 /// A repeated leaf increments the count or overflows, without reserving a second entry.
 fn the_same_component_is_never_charged_twice(initial: Contributions, next: Contributions) {
-    let first = stage_component(None, initial);
+    let mut growth = 0usize;
+    let first = stage_component(None, initial, &mut growth);
     assert(first is Insert);
+    assert(growth == 1);
     if let ComponentChange::Insert(previous) = first {
-        let second = stage_component(Some(previous), next);
+        let second = stage_component(Some(previous), next, &mut growth);
+        assert(growth == 1);
         assert(!(second is Insert));
         assert((second is Overflow) == (initial.count() + next.count() > u64::MAX));
         if let ComponentChange::Increment(total) = second {
             assert(total.count() == initial.count() + next.count());
         }
     }
+}
+
+/// After any prefix, admitting one new key leaves room for the enclosing collection.
+/// Even a saturated prefix must not get a fresh allowance.
+fn a_new_component_consumes_one_place(held: usize, prefix: usize, limit: usize, incoming: Contributions) {
+    let mut growth = prefix;
+    let change = stage_component(None, incoming, &mut growth);
+    let fits = components_fit(held, growth, limit);
+    assert(change is Insert);
+    assert(fits == (held + prefix + 2 <= limit));
 }
 
 proof fn a_filtered_or_retimed_image_is_refused(source: bool, binding: bool, basis: bool,
