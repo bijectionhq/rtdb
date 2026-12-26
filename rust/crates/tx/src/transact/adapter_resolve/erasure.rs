@@ -1,6 +1,6 @@
 //! Reads the versions selected by an issuer or a member resolving a family erase.
 
-use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{rows_to_read, units_left, versions_that_fit}};
+use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{image_required, may_limit_history, row_complete, rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
 use rtdb_typed::{erase::row_ends::Ending, submit::RowEnds};
 use rtdb_value::unit_digest::UnitDigest;
@@ -31,7 +31,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let dropped = dropped_typed_tables(view, definitions);
     let carrying = carrying_keys(view, definitions, &dropped, &ranges)?;
     let copies = submit.erases_under_hold();
-    let whole = |name: &TableName| copies || name.is_legal_hold();
+    let whole = |name: &TableName| image_required(copies, name.is_legal_hold());
     let (imaged, named): (Vec<_>, Vec<_>) = carrying.into_iter().partition(|(name, _, _)| whole(name));
     let digests = std::sync::Arc::new(units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect::<BTreeSet<_>>());
     let changed: BTreeSet<_> = submit.rows().into_iter()
@@ -40,7 +40,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_keys().map(move |key| (name.clone(), key))).map(|row| {
         let table = row.0.table_ref();
         let iid = view.reads.entity_iid(&table, &entity_id(&row.1))?;
-        let within = !changed.contains(&row) && !rtdb_typed::erase::binding::is_system_table(&row.0);
+        let within = may_limit_history(changed.contains(&row), rtdb_typed::erase::binding::is_system_table(&row.0));
         let most = if within { part } else { usize::MAX };
         let units = std::sync::Arc::clone(&digests);
         Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told: Told::Sought, emptied: false, most })?))
@@ -264,7 +264,7 @@ impl PartRoom {
         let row = row_bytes(key, numbers.values().map(|(unit, _)| unit));
         // A long history does not start in a part that others filled: only a row no part holds whole is split.
         let room = versions_that_fit(self.budget, self.spent, row, version, versions.len())?;
-        let whole = room == versions.len() && *beyond == 0;
+        let whole = row_complete(room, versions.len(), *beyond);
         let left = units_left(&carried, &rest, room, numbers.len());
         let named: BTreeSet<VersionAt> = versions.keys().take(room).copied().collect();
         self.spent = self.spent.saturating_add(row).saturating_add(version.saturating_mul(named.len() as u64));

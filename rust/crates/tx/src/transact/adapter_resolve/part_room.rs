@@ -185,3 +185,41 @@ pub(super) fn units_left(carried: &[Vec<usize>], later: &[usize], named: usize, 
     }
     left
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: erase_part = RTDB.Erase.PartRead.imageRequired
+pub open spec fn image_required_spec(copies: bool, hold: bool) -> bool {
+    copies || hold
+}
+
+// lean-link: erase_part = RTDB.Erase.PartRead.mayLimitHistory
+pub open spec fn may_limit_history_spec(changed: bool, system: bool) -> bool {
+    !changed && !system
+}
+
+// lean-link: erase_part = RTDB.Erase.PartRead.rowComplete
+pub open spec fn row_complete_spec(named: usize, loaded: usize, beyond: usize) -> bool {
+    named == loaded && beyond == 0
+}
+
+}
+
+/// Holding a copy and lifting it both require the row image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == image_required_spec(copies, hold)))]
+pub(super) fn image_required(copies: bool, hold: bool) -> bool {
+    hold || copies
+}
+
+/// Only a names-only read of an unchanged application row can defer versions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_limit_history_spec(changed, system)))]
+pub(super) fn may_limit_history(changed: bool, system: bool) -> bool {
+    !system && !changed
+}
+
+/// A full prefix can still leave versions for the next part.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == row_complete_spec(named, loaded, beyond)))]
+pub(super) fn row_complete(named: usize, loaded: usize, beyond: usize) -> bool {
+    beyond == 0 && named == loaded
+}

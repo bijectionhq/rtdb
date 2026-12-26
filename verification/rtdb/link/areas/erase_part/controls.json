@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_lift_skips_the_image",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "find": "    copies || hold",
+    "replace": "    copies || (hold && copies)",
+    "theorem": "link_image_required_spec"
+  },
+  {
+    "name": "changed_or_system_rows_can_be_split",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "find": "    !changed && !system",
+    "replace": "    !changed || !system",
+    "theorem": "link_may_limit_history_spec"
+  },
+  {
+    "name": "one_unread_version_is_ignored",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "find": "    named == loaded && beyond == 0",
+    "replace": "    named == loaded && beyond <= 1",
+    "theorem": "link_row_complete_spec"
+  }
+]

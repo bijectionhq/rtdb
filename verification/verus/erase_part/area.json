@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::part_room::image_required": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "proof::part_room::may_limit_history": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "proof::part_room::row_complete": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::part_room::versions_that_fit": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::part_room::units_left": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::laws::a_part_sees_the_rest": "verification/verus/erase_part/laws.rs",
@@ -16,6 +19,57 @@
     "proof::part_room::rows_to_read": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
   },
   "controls": {
+    "wrong_image_required": {
+      "defect": "A hold without a lift reads only names.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    hold || copies",
+          "replace": "    hold && copies"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "image_required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_may_limit_history": {
+      "defect": "A changed application row can defer versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    !system && !changed",
+          "replace": "    !system || !changed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "may_limit_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_row_complete": {
+      "defect": "A part skips one unloaded version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    beyond == 0 && named == loaded",
+          "replace": "    beyond <= 1 && named == loaded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "row_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_units_of_a_row_are_none": {
       "defect": "The units that versions carry are told as none.",
       "mutate": [
