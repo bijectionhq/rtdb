@@ -18,15 +18,17 @@ pub enum Fit {
 }
 
 /// The place in `fits` of the overload that the row takes: a planned one, and otherwise the first of the function that takes
-/// the types. `None` where each refuses them, and the row is refused: another type's overload is never taken for it.
+/// the types.
+/// Equal ranks and repeated planned matches retain the earliest row leg.
+/// `None` where each refuses them, and the row is refused: another type's overload is never taken for it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         match out {
             Some(at) => at < fits@.len() && match fits@[at as int] {
-                Fit::Planned => true,
+                Fit::Planned => forall|prior: int| 0 <= prior < at ==> !(#[trigger] fits@[prior] is Planned),
                 Fit::Takes(place) => forall|other: int| 0 <= other < fits@.len() ==> match #[trigger] fits@[other] {
                     Fit::Planned => false,
-                    Fit::Takes(later) => place <= later,
+                    Fit::Takes(later) => place <= later && (place == later ==> at <= other),
                     Fit::Refuses => true,
                 },
                 Fit::Refuses => false,
@@ -45,7 +47,7 @@ pub fn choose(fits: &[Fit]) -> Option<usize> {
                 Some((held, place)) => held < at && fits@[held as int] == Fit::Takes(place)
                     && forall|other: int| 0 <= other < at ==> match #[trigger] fits@[other] {
                         Fit::Planned => false,
-                        Fit::Takes(later) => place <= later,
+                        Fit::Takes(later) => place <= later && (place == later ==> held <= other),
                         Fit::Refuses => true,
                     },
                 None => forall|other: int| 0 <= other < at ==> #[trigger] fits@[other] is Refuses,
@@ -78,7 +80,9 @@ mod tests {
 
     /// (Unrun.)
     #[test]
-    fn a_row_that_no_overload_takes_gets_none() {
+    fn choice_prefers_the_first_best_match_and_refuses_unmatched_rows() {
+        assert_eq!(choose(&[Takes(0), Planned, Planned]), Some(1));
+        assert_eq!(choose(&[Takes(3), Takes(1), Refuses, Takes(1)]), Some(1));
         assert_eq!(choose(&[]), None);
         assert_eq!(choose(&[Refuses, Refuses]), None);
         assert_eq!(choose(&[Refuses, Takes(4), Takes(1), Refuses]), Some(2));

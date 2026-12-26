@@ -1,5 +1,5 @@
 {
-  "summary": "A row of a call whose argument has several types takes an overload that was planned for its types or that admits them, and is refused where there is none. Read, not proved: that row_leg in catalog.rs judges each overload rightly, by its planned types and its parameters.",
+  "summary": "A row of a call whose argument has several types takes an overload that was planned for its types or that admits them, and is refused where there is none. Equal ranks select the earliest matching leg. Read, not proved: that row_leg in catalog.rs judges each overload rightly, by its planned types and its parameters.",
   "caller_sources": [
     "rust/crates/lang/src/catalog.rs"
   ],
@@ -51,6 +51,23 @@
           "file": "rust/crates/lang/src/overload_choice.rs",
           "find": "Some((_, held)) => place < held,",
           "replace": "Some((_, held)) => place > held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "function": "choose",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_equal_rank_displaces_the_first": {
+      "defect": "An equally ranked later match displaces the first matching leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "Some((_, held)) => place < held,",
+          "replace": "Some((_, held)) => place <= held,"
         }
       ],
       "expect": [
