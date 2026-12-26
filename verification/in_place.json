@@ -18753,7 +18753,11 @@
         "rtdb_fold_core::erasure::bind_step::lies_in": "rust/crates/fold-core/src/erasure/bind_step.rs",
         "rtdb_fold_core::erasure::bind_step::name_shared": "rust/crates/fold-core/src/erasure/bind_step.rs",
         "rtdb_fold_core::erasure::bound_step::admits_regime": "rust/crates/fold-core/src/erasure/bound_step.rs",
+        "rtdb_fold_core::erasure::bound_step::bounded_micros": "rust/crates/fold-core/src/erasure/bound_step.rs",
+        "rtdb_fold_core::erasure::bound_step::collection_key": "rust/crates/fold-core/src/erasure/bound_step.rs",
+        "rtdb_fold_core::erasure::bound_step::collects": "rust/crates/fold-core/src/erasure/bound_step.rs",
         "rtdb_fold_core::erasure::bound_step::fits": "rust/crates/fold-core/src/erasure/bound_step.rs",
+        "rtdb_fold_core::erasure::bound_step::plan_before": "rust/crates/fold-core/src/erasure/bound_step.rs",
         "rtdb_fold_core::erasure::bound_step::within": "rust/crates/fold-core/src/erasure/bound_step.rs",
         "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::close": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
         "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::close_any": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
@@ -18932,6 +18936,30 @@
           "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
           "find": "    Some(position)\n}",
           "replace": "    let _ = position;\n    None\n}"
+        },
+        "an_oversized_duration_wraps": {
+          "function": "rtdb_fold_core::erasure::bound_step::bounded_micros",
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "if duration > u64::MAX as u128 { u64::MAX }",
+          "replace": "if duration > u64::MAX as u128 { 0 }"
+        },
+        "the_rewrite_is_scheduled_after_the_deadline": {
+          "function": "rtdb_fold_core::erasure::bound_step::plan_before",
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "time.before_at_the_earliest(bounded_micros(duration))",
+          "replace": "time.after_at_the_latest(bounded_micros(duration))"
+        },
+        "collection_forgets_the_rewrite": {
+          "function": "rtdb_fold_core::erasure::bound_step::collection_key",
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "plan_before(plan_before(erase_by, rewrite), window)",
+          "replace": "plan_before(erase_by, window)"
+        },
+        "collection_excludes_the_window_end": {
+          "function": "rtdb_fold_core::erasure::bound_step::collects",
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "Some(last) => key.0 <= last.0,",
+          "replace": "Some(last) => key.0 < last.0,"
         },
         "a_bound_above_the_most_is_taken": {
           "function": "rtdb_fold_core::erasure::bound_step::within",

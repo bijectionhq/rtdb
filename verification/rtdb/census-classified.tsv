@@ -9061,10 +9061,14 @@ rust/crates/fold-core/src/erasure/mask.rs	within_source_prefix	shell	thin erasur
 rust/crates/fold-core/src/erasure/mask.rs	without	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	without_rows_erased_above	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/policy.rs	acknowledge_by	shell	passes the recorded duration and delivery margin to lapse::arm_less
+rust/crates/fold-core/src/erasure/policy.rs	collected_in_window	shell	passes the collection key and the window end armed by lapse::arm to bound_step::collects
+rust/crates/fold-core/src/erasure/policy.rs	collection_deadline	shell	passes the two durations in whole microseconds to bound_step::collection_key
 rust/crates/fold-core/src/erasure/policy.rs	is_offered	shell	converts durations to nanoseconds for bound_step::within
+rust/crates/fold-core/src/erasure/policy.rs	micros	shell	passes whole microseconds to bound_step::bounded_micros
 rust/crates/fold-core/src/erasure/policy.rs	new	shell	bound_step::within and fits decide in-flight admission, policy construction copies deployment constants
 rust/crates/fold-core/src/erasure/policy.rs	recorded	shell	maps is_offered to the recorded-bound refusal or the duration wrapper
 rust/crates/fold-core/src/erasure/policy.rs	require_acknowledged	shell	maps lapse::before_reserve to the acknowledgement result
+rust/crates/fold-core/src/erasure/policy.rs	rewrite_deadline	shell	passes the rewrite budget in whole microseconds to bound_step::plan_before
 rust/crates/fold-core/src/erasure/policy.rs	with_bounds	shell	bound_step::admits_regime decides acceptance before the policy is constructed
 rust/crates/fold-core/src/temporal/basis.rs	at_genesis	shell	maps event_step::genesis to a basis at the minimum cap or a typed refusal
 rust/crates/fold-core/src/temporal/basis.rs	from_floor	shell	basis_step::from_floor decides

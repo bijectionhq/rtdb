@@ -11,12 +11,137 @@
     "rust/crates/fold-core/src/erasure/policy.rs"
   ],
   "required_functions": {
+    "proof::bound_step::bounded_micros": "rust/crates/fold-core/src/erasure/bound_step.rs",
+    "proof::bound_step::plan_before": "rust/crates/fold-core/src/erasure/bound_step.rs",
+    "proof::bound_step::collection_key": "rust/crates/fold-core/src/erasure/bound_step.rs",
+    "proof::bound_step::collects": "rust/crates/fold-core/src/erasure/bound_step.rs",
+    "proof::laws::a_collection_covers_exactly_the_reachable_deadlines": "verification/verus/bound_fit/laws.rs",
+    "proof::laws::a_later_window_keeps_a_due_erase": "verification/verus/bound_fit/laws.rs",
     "proof::bound_step::within": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::bound_step::fits": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::bound_step::admits_regime": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::laws::an_erase_is_collected_after_the_last_work_that_misses_it": "verification/verus/bound_fit/laws.rs"
   },
   "controls": {
+    "an_oversized_duration_wraps": {
+      "defect": "A duration longer than the entire timestamp range can shrink to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "if duration > u64::MAX as u128 { u64::MAX }",
+          "replace": "if duration > u64::MAX as u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "bounded_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rewrite_is_scheduled_after_the_deadline": {
+      "defect": "The planning time moves forward by the rewrite duration.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "time.before_at_the_earliest(bounded_micros(duration))",
+          "replace": "time.after_at_the_latest(bounded_micros(duration))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "plan_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collection_forgets_the_rewrite": {
+      "defect": "Only the window is subtracted from the legal deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "plan_before(plan_before(erase_by, rewrite), window)",
+          "replace": "plan_before(erase_by, window)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "collection_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collection_excludes_the_window_end": {
+      "defect": "An erase due exactly at the boundary waits another window.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "Some(last) => key.0 <= last.0,",
+          "replace": "Some(last) => key.0 < last.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "collects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_past_the_range_collects_nothing": {
+      "defect": "An unrepresentable window end drops every pending erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "collects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reach_law_omits_the_window": {
+      "defect": "A deadline reachable only with both budgets is excluded.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "find": "erase_by.0 <= end.0 + rewrite + window",
+          "replace": "erase_by.0 <= end.0 + rewrite"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "function": "a_collection_covers_exactly_the_reachable_deadlines",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_later_window_can_end_sooner": {
+      "defect": "The monotonicity law permits the end to move backwards.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "find": "earlier.0 <= end.0,",
+          "replace": "earlier.0 >= end.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "function": "a_later_window_keeps_a_due_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_least_bound_is_refused": {
       "defect": "A bound at the least value is refused.",
       "mutate": [

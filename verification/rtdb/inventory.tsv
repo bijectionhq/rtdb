@@ -7724,6 +7724,7 @@ rust/crates/value/src/timestamp.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: 
 rust/crates/value/src/timestamp.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
 rust/crates/value/src/timestamp.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
 rust/crates/value/src/timestamp.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/timestamp.rs	bound_fit	verus	keep	r-w2-fold	The earliest representable planning instant for an erase given its rewrite and collection budgets	design	active
 rust/crates/value/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
 rust/crates/value/src/timestamp.rs	census_rows	verus	keep	r-w2-fold	CENSUS-ROWS-1/2/3/4: the rows of a census and the calendar of their changes move in one step, for a commit, a replay and a restore	design	active
 rust/crates/value/src/timestamp.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active

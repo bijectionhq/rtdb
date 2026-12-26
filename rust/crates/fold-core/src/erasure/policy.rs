@@ -69,18 +69,22 @@ impl ErasurePolicy {
     /// and ordered its rewrite: the legal deadline less the rewrite bound. Rewrites run in the order of it.
     /// A planning instant for the removal job's progress, never judged against keeper time: it decides when work starts,
     /// not whether anything is served or released.
-    pub fn rewrite_deadline(&self, erase_by: Timestamp) -> Timestamp { sub(erase_by, self.rewrite_bound) }
+    pub fn rewrite_deadline(&self, erase_by: Timestamp) -> Timestamp {
+        bound_step::plan_before(erase_by, self.rewrite_bound.as_micros())
+    }
 
     /// The deadline a window's collection is keyed by: the rewrite deadline less one window, so that an erase whose key falls
     /// in the next window is collected in time to be taken up by its rewrite deadline.
-    pub fn collection_deadline(&self, erase_by: Timestamp) -> Timestamp { sub(self.rewrite_deadline(erase_by), self.window) }
+    pub fn collection_deadline(&self, erase_by: Timestamp) -> Timestamp {
+        bound_step::collection_key(erase_by, self.rewrite_bound.as_micros(), self.window.as_micros())
+    }
 
     /// Whether an erase due at `erase_by` belongs to the window that starts at `now`: its collection deadline falls at or
     /// before the window's end, so an erase already late belongs to every window.
     /// The window's end is armed by the one rule ([`lapse::arm`]); a window whose end passes the timestamp range collects
     /// every erase.
     pub fn collected_in_window(&self, erase_by: Timestamp, now: Timestamp) -> bool {
-        lapse::arm(now, self.window).is_none_or(|end| self.collection_deadline(erase_by) <= end)
+        bound_step::collects(self.collection_deadline(erase_by), lapse::arm(now, self.window))
     }
 
     pub fn valid_time_grain_micros(&self) -> i64 {
@@ -180,9 +184,7 @@ impl EraseInflight {
 
 const _: () = assert!(EraseInflight::DELIVERY_MARGIN.as_micros() < EraseInflight::MIN.as_micros());
 
-fn micros(duration: Duration) -> u64 { u64::try_from(duration.as_micros()).unwrap_or(u64::MAX) }
-
-fn sub(time: Timestamp, duration: Duration) -> Timestamp { time.before_at_the_earliest(micros(duration)) }
+fn micros(duration: Duration) -> u64 { bound_step::bounded_micros(duration.as_micros()) }
 
 /// Serves work in flight only while `witnessed_upper`, the upper bound of a fresh keeper witness, lies strictly before
 /// `deadline` less [`EraseInflight::DELIVERY_MARGIN`], where `deadline` is the earliest in-flight deadline of an erase
@@ -392,6 +394,21 @@ mod tests {
         ] {
             assert_eq!(policy.with_bounds(legal, rewrite, window, rate).unwrap_err().code, crate::errors::INVALID_ERASURE_BOUNDS);
         }
+    }
+
+    #[test]
+    fn collection_includes_the_last_instant_and_saturates_only_at_the_first() {
+        let policy = ErasurePolicy::new(EraseInflight::DEFAULT)
+            .with_bounds(2 * HOUR, Duration::from_micros(1), Duration::from_micros(1), 1).unwrap();
+        let due = Timestamp(i64::MAX);
+        assert!(!policy.collected_in_window(due, Timestamp(i64::MAX - 4)));
+        assert!(policy.collected_in_window(due, Timestamp(i64::MAX - 3)));
+        assert!(policy.collected_in_window(due, Timestamp(i64::MAX)));
+        assert_eq!(policy.collection_deadline(Timestamp(i64::MIN + 1)), Timestamp(i64::MIN));
+
+        let wide = policy.with_bounds(Duration::MAX, Duration::from_secs(u64::MAX / 2), policy.window, 1).unwrap();
+        assert_eq!(wide.rewrite_deadline(due), Timestamp(i64::MIN));
+        assert_eq!(wide.collection_deadline(due), Timestamp(i64::MIN));
     }
 
     #[test]
