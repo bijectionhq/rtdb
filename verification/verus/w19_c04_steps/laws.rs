@@ -5,6 +5,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Charging more subjects cannot release a reservation, including when either product overflows.
+fn more_masks_are_charged_no_less(subjects: usize, more: usize, size: usize)
+    requires subjects <= more,
+{
+    let before = crate::census_step::masks_bytes(subjects, size);
+    let after = crate::census_step::masks_bytes(more, size);
+    proof {
+        vstd::arithmetic::mul::lemma_mul_inequality(subjects as int, more as int, size as int);
+        assert(subjects * size <= more * size);
+    }
+    assert(before <= after);
+    assert(before == usize::MAX ==> after == usize::MAX);
+    assert(after < usize::MAX ==> before == subjects * size && after == more * size);
+}
+
 /// Missing evidence cannot excuse a live expiry entry at either stage.
 fn unread_expiry_survives_without_a_root(live: usize) {
     let unread = crate::census_step::holds_unread(false, live);

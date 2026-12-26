@@ -101,6 +101,23 @@
     "proof::laws::more_masks_are_charged_no_less": "verification/verus/w19_c04_steps/laws.rs"
   },
   "controls": {
+    "a_larger_census_forgets_the_reservation": {
+      "defect": "The expanded set of subjects is charged as an empty set.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c04_steps/laws.rs",
+          "find": "let after = crate::census_step::masks_bytes(more, size);",
+          "replace": "let after = crate::census_step::masks_bytes(0, size);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c04_steps/laws.rs",
+          "function": "more_masks_are_charged_no_less",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "erased_census_key_after": {
       "defect": "A zero extension of the last key is skipped.",
       "mutate": [
