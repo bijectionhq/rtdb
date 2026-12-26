@@ -19,6 +19,8 @@ mod batches_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_cutoff;
 mod flat_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod kind;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod stable;
 mod top_k;

@@ -14,4 +14,14 @@ pub proof fn one_kind_is_one_type(a: ScalarType, b: ScalarType)
 {
 }
 
+/// A sort cannot compare two scalar layouts as one kind unless their physical reads agree.
+pub proof fn one_sort_kind_is_one_read(a: ScalarType, b: ScalarType)
+    requires crate::sort_kind::sortable(a) is Some, crate::sort_kind::sortable(a) == crate::sort_kind::sortable(b),
+    ensures as_read(a) == as_read(b),
+{
+    if keyed(a) is Some {
+        one_kind_is_one_type(a, b);
+    }
+}
+
 } // verus!

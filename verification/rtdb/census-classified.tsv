@@ -24495,6 +24495,7 @@ rust/crates/query-operators/src/sort/flat_order.rs	directed	shell	Delegates comp
 rust/crates/query-operators/src/sort/flat_order.rs	fixed_bytes	shell	Reads a fixed binary cell when present accepts its Arrow validity bit.
 rust/crates/query-operators/src/sort/flat_order.rs	is_word	shell	Projects the key kind and its variable and fixed byte flags for word_decides.
 rust/crates/query-operators/src/sort/flat_order.rs	key_word	shell	Dispatches a key cell to its signed, boolean or byte prefix encoder.
+rust/crates/query-operators/src/sort/flat_order.rs	of	shell	Projects the scalar beneath nullability for sort_kind and passes its reader choice through.
 rust/crates/query-operators/src/sort/flat_order.rs	word	shell	Reads a present Arrow cell and passes it to the encoder for its physical type.
 rust/crates/query-operators/src/sort/flat_order.rs	words	shell	Adapts the order from compare_words to the directed comparator.
 rust/crates/query-operators/src/sort/mod.rs	declared	shell	asks the plan for key types and reserves their storage

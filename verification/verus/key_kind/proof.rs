@@ -31,4 +31,7 @@ pub mod key_kind;
 
 mod laws;
 
+#[path = "../../../rust/crates/query-operators/src/sort/kind.rs"]
+mod sort_kind;
+
 fn main() {}

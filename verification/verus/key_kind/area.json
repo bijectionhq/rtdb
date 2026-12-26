@@ -1,7 +1,8 @@
 {
   "summary": "The kind of a flat key from its declared type and from its column: both give one answer by the table of columns and types, and two types of one kind differ at most in the name of a time zone. So a grouping, a join and a sort compare the cells that the plan names.",
   "caller_sources": [
-    "rust/crates/query-operators/src/flat_keys.rs"
+    "rust/crates/query-operators/src/flat_keys.rs",
+    "rust/crates/query-operators/src/sort/flat_order.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -9,7 +10,9 @@
   "required_functions": {
     "proof::key_kind::of_type": "rust/crates/query-operators/src/key_kind.rs",
     "proof::key_kind::of_column": "rust/crates/query-operators/src/key_kind.rs",
-    "proof::laws::one_kind_is_one_type": "verification/verus/key_kind/laws.rs"
+    "proof::laws::one_kind_is_one_type": "verification/verus/key_kind/laws.rs",
+    "proof::sort_kind::sort_kind": "rust/crates/query-operators/src/sort/kind.rs",
+    "proof::laws::one_sort_kind_is_one_read": "verification/verus/key_kind/laws.rs"
   },
   "controls": {
     "a_local_time_is_an_instant": {
@@ -106,6 +109,19 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "sort_confuses_float_widths": {
+      "defect": "A 32-bit sort column selects a 64-bit reader.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/kind.rs", "find": "        ScalarType::F32 => Some(SortKind::F32),\n        ScalarType::FixedSizeBinary", "replace": "        ScalarType::F32 => Some(SortKind::F64),\n        ScalarType::FixedSizeBinary"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/kind.rs", "function": "sort_kind", "category": "postcondition not satisfied"}]
+    },
+    "sort_confuses_float_widths_with_weakened_contract": {
+      "defect": "The reader and its contract conflate both floating point layouts.",
+      "mutate": [
+        {"file": "rust/crates/query-operators/src/sort/kind.rs", "find": "            ScalarType::F32 => Some(SortKind::F32),", "replace": "            ScalarType::F32 => Some(SortKind::F64),"},
+        {"file": "rust/crates/query-operators/src/sort/kind.rs", "find": "        ScalarType::F32 => Some(SortKind::F32),\n        ScalarType::FixedSizeBinary", "replace": "        ScalarType::F32 => Some(SortKind::F64),\n        ScalarType::FixedSizeBinary"}
+      ],
+      "expect": [{"file": "verification/verus/key_kind/laws.rs", "function": "one_sort_kind_is_one_read", "category": "postcondition not satisfied"}]
     }
   }
 }

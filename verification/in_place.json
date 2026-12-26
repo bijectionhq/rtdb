@@ -74703,6 +74703,7 @@
         "rtdb_query_operators::sort::flat_order::flat_order_step::present": "rust/crates/query-operators/src/sort/flat_order_step.rs",
         "rtdb_query_operators::sort::flat_order::flat_order_step::widen": "rust/crates/query-operators/src/sort/flat_order_step.rs",
         "rtdb_query_operators::sort::flat_order::flat_order_step::word_decides": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+        "rtdb_query_operators::sort::kind::sort_kind": "rust/crates/query-operators/src/sort/kind.rs",
         "rtdb_query_operators::sort::order_step::is_exact": "rust/crates/query-operators/src/sort/order_step.rs",
         "rtdb_query_operators::sort::order_step::is_inexact": "rust/crates/query-operators/src/sort/order_step.rs",
         "rtdb_query_operators::sort::order_step::joins_types": "rust/crates/query-operators/src/sort/order_step.rs",
@@ -75350,6 +75351,12 @@
           "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
           "find": "Some((number as u32) + 1)",
           "replace": "Some(number as u32)"
+        },
+        "sort_confuses_float_widths": {
+          "function": "rtdb_query_operators::sort::kind::sort_kind",
+          "file": "rust/crates/query-operators/src/sort/kind.rs",
+          "find": "        ScalarType::F32 => Some(SortKind::F32),\n        ScalarType::FixedSizeBinary",
+          "replace": "        ScalarType::F32 => Some(SortKind::F64),\n        ScalarType::FixedSizeBinary"
         },
         "full_prefix_repeats_a_byte": {
           "function": "rtdb_query_operators::sort::flat_order::flat_order_step::prefix",

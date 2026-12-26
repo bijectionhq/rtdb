@@ -17,7 +17,7 @@ use rtdb_value::{
     float_order::f64_key,
     key_order,
     lex_native,
-    logical::{LogicalType, ScalarType},
+    logical::LogicalType,
     order::TotalF64,
     truth::Order,
 };
@@ -25,24 +25,13 @@ use rtdb_value::{
 use crate::flat_keys::{KeyCell, KeyColumn, KeyKind, flat, words};
 use crate::reduction::without_nullability;
 
-/// What the cells of a sort key column stand for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum SortKind {
-    Key(KeyKind),
-    I32,
-    F64,
-    F32,
-    FixedSizeBinary,
-}
+pub(super) use super::kind::SortKind;
 
 impl SortKind {
     pub(super) fn of(logical: &LogicalType) -> Option<Self> {
         match without_nullability(logical) {
-            LogicalType::Scalar(ScalarType::I32) => Some(Self::I32),
-            LogicalType::Scalar(ScalarType::F64) => Some(Self::F64),
-            LogicalType::Scalar(ScalarType::F32) => Some(Self::F32),
-            LogicalType::Scalar(ScalarType::FixedSizeBinary(_)) => Some(Self::FixedSizeBinary),
-            other => KeyKind::of(other).map(Self::Key),
+            LogicalType::Scalar(scalar) => super::kind::sort_kind(scalar),
+            _ => None,
         }
     }
 
@@ -175,6 +164,22 @@ fn first_word(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::logical::{ScalarType, TimeUnit};
+
+    #[test]
+    fn sort_admission_preserves_scalar_width_and_instant_resolution() {
+        let kind = |scalar| SortKind::of(&LogicalType::Maybe(Box::new(LogicalType::Scalar(scalar))));
+        assert_eq!(kind(ScalarType::F32), Some(SortKind::F32));
+        assert_eq!(kind(ScalarType::F64), Some(SortKind::F64));
+        assert_eq!(kind(ScalarType::I32), Some(SortKind::I32));
+        assert_eq!(kind(ScalarType::I64), Some(SortKind::Key(KeyKind::I64)));
+        assert_eq!(kind(ScalarType::FixedSizeBinary(16)), Some(SortKind::FixedSizeBinary));
+        assert_eq!(kind(ScalarType::Timestamp { unit: TimeUnit::Second, timezone: None }), None);
+        let unit = TimeUnit::Nanosecond;
+        assert_eq!(kind(ScalarType::Timestamp { unit, timezone: Some("UTC".into()) }), Some(SortKind::Key(KeyKind::Instant(unit))));
+        assert_eq!(kind(ScalarType::U64), None);
+        assert_eq!(SortKind::of(&LogicalType::Null), None);
+    }
 
     #[test]
     fn a_tied_word_keeps_the_suffix_in_both_directions() {
