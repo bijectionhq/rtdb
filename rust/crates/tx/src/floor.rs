@@ -1,29 +1,7 @@
 //! The requested and committed history floor and the hold that clamped it.
 
-use rtdb_history::history_pin::HoldingPins;
+use rtdb_history::history_pin::{FloorClamp, HoldingPins};
 use rtdb_log::restorable_floor::RestorableFloor;
-
-/// What kept a raise below the cut it asked for: the floor never passes a cut something still reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FloorHolder {
-    /// A live history pin or durable keyed lane, holding from its feed cursor or batch.
-    Hold,
-    /// A live scoped hold, holding from its floor's batch.
-    ScopedHold,
-    /// A read pinned at a cut of this database.
-    PinnedCut,
-    /// A fork child's birth cut, its own or a pending fork's, which a restore may promote in its place.
-    ForkBirth,
-            /// The end of a complete time group or the cut below an undone interval.
-    TieGroup,
-}
-
-/// The lowest cut a holder keeps readable, which a raise clamps to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FloorClamp {
-    pub holder: FloorHolder,
-    pub at: u64,
-}
 
 /// What a raise left in force.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -8,7 +8,8 @@ use rtdb_fold_persisted::{
 };
 use rtdb_history::history_pin::{HistoryPinState, HoldingPins};
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_tx::floor::{FloorClamp, FloorHolder, FloorRaise};
+use rtdb_history::history_pin::{FloorClamp, FloorHolder};
+use rtdb_tx::floor::FloorRaise;
 use rtdb_lineage::lineage;
 use rtdb_value::{coord::Version, error::Remedy, timestamp::Timestamp};
 

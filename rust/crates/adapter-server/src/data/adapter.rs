@@ -1891,8 +1891,8 @@ fn answer_has_retained_cursor(answer: &rtdb_typed::read::TypedAnswer) -> bool {
     }
 }
 
-fn floor_holder_to_wire(holder: rtdb_tx::floor::FloorHolder) -> proto::FloorHolder {
-    use rtdb_tx::floor::FloorHolder;
+fn floor_holder_to_wire(holder: rtdb_history::history_pin::FloorHolder) -> proto::FloorHolder {
+    use rtdb_history::history_pin::FloorHolder;
     match holder {
         FloorHolder::Hold => proto::FloorHolder::Hold,
         FloorHolder::ScopedHold => proto::FloorHolder::ScopedHold,

@@ -320,6 +320,35 @@ pub struct PinRegister {
     pub holding: Option<HoldingPins>,
 }
 
+/// What kept a raise below the cut it asked for: the floor never passes a cut something still reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloorHolder {
+    /// A live history pin or durable keyed lane, holding from its feed cursor or batch.
+    Hold,
+    /// A live scoped hold, holding from its floor's batch.
+    ScopedHold,
+    /// A read pinned at a cut of this database.
+    PinnedCut,
+    /// A fork child's birth cut, its own or a pending fork's, which a restore may promote in its place.
+    ForkBirth,
+    /// The end of a complete time group or the cut below an undone interval.
+    TieGroup,
+}
+
+/// The lowest cut a holder keeps readable, which a raise clamps to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FloorClamp {
+    pub holder: FloorHolder,
+    pub at: u64,
+}
+
+/// The retained cut and its binding cause from one collection decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaisedFloor<Cut> {
+    pub floor: Cut,
+    pub clamp: Option<FloorClamp>,
+}
+
 /// The pins that keep history: how many, and which of them keeps the oldest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HoldingPins {

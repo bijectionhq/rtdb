@@ -6638,7 +6638,7 @@ async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_hist
 
 #[tokio::test]
 async fn a_time_pin_inside_an_undone_interval_keeps_the_floor_at_the_restore_cap() {
-    use rtdb_tx::floor::{FloorClamp, FloorHolder};
+    use rtdb_history::history_pin::{FloorClamp, FloorHolder};
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({

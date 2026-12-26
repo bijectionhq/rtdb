@@ -11238,7 +11238,7 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let head = writer.head();
     let protected = committed.basis.version().0 - 1;
     let clamp = writer.floor_clamp(&head).await.unwrap().unwrap();
-    assert_eq!((clamp.at, clamp.holder), (protected, rtdb_tx::floor::FloorHolder::Hold));
+    assert_eq!((clamp.at, clamp.holder), (protected, rtdb_history::history_pin::FloorHolder::Hold));
     assert!(writer.fork_history().retention_floor(None).await.unwrap().position <= protected);
     let protected_time = writer.fork_history().restore_cap_time(Version(protected)).await.unwrap()
         .unwrap_or(Timestamp::MIN);
