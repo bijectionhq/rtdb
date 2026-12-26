@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_store_failure_is_a_format_refusal",
+    "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+    "find": "else if unsupported { Some(Undecoded::OtherFormat) } else { None }",
+    "replace": "else { Some(Undecoded::OtherFormat) }",
+    "theorem": "link_decode_failure"
+  },
+  {
     "name": "a_later_stamp_replaces_the_original",
     "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
     "find": "out == (decoded == recorded)",

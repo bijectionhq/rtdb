@@ -18,6 +18,23 @@ modelled sequentially: one admission reads and writes the pool's records with no
 
 namespace RTDB.Cell.Receipts
 
+inductive Failure where
+  | damage
+  | otherFormat
+  deriving DecidableEq
+
+/-- Only a refusal about returned bytes lets the inventory continue past that key. -/
+def decodeFailure (codec unsupported : Bool) : Option Failure :=
+  if codec then some .damage else if unsupported then some .otherFormat else none
+
+theorem a_failed_read_stops_the_inventory (codec unsupported : Bool) :
+    decodeFailure codec unsupported = none ↔ codec = false ∧ unsupported = false := by
+  cases codec <;> cases unsupported <;> simp [decodeFailure]
+
+theorem only_a_format_refusal_reports_another_format (codec unsupported : Bool) :
+    decodeFailure codec unsupported = some .otherFormat ↔ codec = false ∧ unsupported = true := by
+  cases codec <;> cases unsupported <;> simp [decodeFailure]
+
 /-- Which observations a node needs, and what it can learn about a bound retry key. -/
 def readsPool (proved bound : Bool) : Prop :=
   proved = false ∧ bound = true

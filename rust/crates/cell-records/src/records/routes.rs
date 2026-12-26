@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::standing::ReceiptKey;
 use super::bounds_step::{follows_in_page, kept_from};
-use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, Undecoded, damaged::{Indexed, indexed, told_apart}, move_claim::Place, undecoded};
+use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, Undecoded, damaged::{Indexed, indexed, told_apart}, move_claim::Place};
 
 mod feed;
 pub(crate) mod appender;
@@ -924,7 +924,7 @@ impl ControlRecords {
         Ok((database, match indexed(told_apart(slot)?) {
             Indexed::Held(slot) => Indexed::Held(slot),
             Indexed::Elsewhere => Indexed::Elsewhere,
-            Indexed::Unknown(error) => Indexed::Unknown(undecoded(&error).unwrap_or(Undecoded::Damaged)),
+            Indexed::Unknown((why, _)) => Indexed::Unknown(why),
         }))
     }
 

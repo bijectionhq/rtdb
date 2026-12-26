@@ -4240,6 +4240,8 @@ rust/crates/cell-records/src/records/control_members.rs	visit_map	shell	reads ea
 rust/crates/cell-records/src/records/control_members.rs	withdraw	shell	withdrawal decides; removes the seat or the tagged record
 rust/crates/cell-records/src/records/control_members.rs	write_record	shell	record_expectation decides what the one compare-and-set expects
 rust/crates/cell-records/src/records/control_members.rs	write_seat	shell	names the write and builds its lease; held_seat decides what the caller holds
+rust/crates/cell-records/src/records/damaged.rs	told_apart	shell	passes the read and its exact refusal reason to step::told_apart
+rust/crates/cell-records/src/records/damaged.rs	undecoded	shell	projects the two store code comparisons for decode_failure
 rust/crates/cell-records/src/records/domain_media.rs	bind_media	shell	bind_once decides; its refusal is put into words; open callees: bind_once (cell-records/src/records.rs)
 rust/crates/cell-records/src/records/domain_media.rs	bind_pool_domain	shell	Reads the existing domain and any pools, then carries out binding and initial_media before the two ordered writes.
 rust/crates/cell-records/src/records/domain_media.rs	bound_pools	shell	Lists canonical pool records and keeps bindings to this domain.
@@ -4585,7 +4587,7 @@ rust/crates/cell-records/src/records/routes.rs	import_enrolled	shell	thin route-
 rust/crates/cell-records/src/records/routes.rs	import_reference	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	import_reservation	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	indexed_reference	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
-rust/crates/cell-records/src/records/routes.rs	indexed_route	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
+rust/crates/cell-records/src/records/routes.rs	indexed_route	shell	reads the route and projects the original cause of an unknown reference from indexed
 rust/crates/cell-records/src/records/routes.rs	into_entries	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	left	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	listed	shell	one tagged read; decode_envelope decides what the bytes hold; open callees: declaration (cell-records/src/records.rs)

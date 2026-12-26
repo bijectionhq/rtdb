@@ -7,6 +7,26 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Why a record that stands cannot be read.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: receipt_write
+pub enum Undecoded {
+    Damaged,
+    OtherFormat,
+}
+
+/// Only a decoding failure tells us that bytes stand under the key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if codec { Some(Undecoded::Damaged) } else if unsupported { Some(Undecoded::OtherFormat) } else { None },
+))]
+// lean-link: receipt_write = RTDB.Cell.Receipts.decodeFailure
+pub fn decode_failure(codec: bool, unsupported: bool) -> Option<Undecoded> {
+    if codec { return Some(Undecoded::Damaged); }
+    if unsupported { Some(Undecoded::OtherFormat) } else { None }
+}
+
 /// What stands under one key, once the store answered.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -19,15 +39,19 @@ pub enum Apart<T, E> {
 
 /// Tells a damaged record from one that the store did not give, which stays an error of the read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    read matches Ok(None) ==> out == Ok::<Apart<T, E>, E>(Apart::Absent),
-    read matches Ok(Some(value)) ==> out == Ok::<Apart<T, E>, E>(Apart::Found(value)),
-    read matches Err(error) ==> out == (if undecodable { Ok::<Apart<T, E>, E>(Apart::Damaged(error)) } else { Err(error) }),
+    read matches Ok(None) ==> out == Ok::<Apart<T, (Undecoded, E)>, E>(Apart::Absent),
+    read matches Ok(Some(value)) ==> out == Ok::<Apart<T, (Undecoded, E)>, E>(Apart::Found(value)),
+    read matches Err(error) ==> match why {
+        Some(cause) => out == Ok::<Apart<T, (Undecoded, E)>, E>(Apart::Damaged((cause, error))),
+        None => out == Err::<Apart<T, (Undecoded, E)>, E>(error),
+    },
 ))]
-pub fn told_apart<T, E>(read: Result<Option<T>, E>, undecodable: bool) -> Result<Apart<T, E>, E> {
-    match read {
-        Ok(None) => Ok(Apart::Absent),
-        Ok(Some(value)) => Ok(Apart::Found(value)),
-        Err(error) => if undecodable { Ok(Apart::Damaged(error)) } else { Err(error) },
+pub fn told_apart<T, E>(read: Result<Option<T>, E>, why: Option<Undecoded>) -> Result<Apart<T, (Undecoded, E)>, E> {
+    match (read, why) {
+        (Ok(None), _) => Ok(Apart::Absent),
+        (Ok(Some(value)), _) => Ok(Apart::Found(value)),
+        (Err(error), Some(cause)) => Ok(Apart::Damaged((cause, error))),
+        (Err(error), None) => Err(error),
     }
 }
 

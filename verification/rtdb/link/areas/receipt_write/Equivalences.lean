@@ -1,9 +1,18 @@
 import RTDB.Link.Generated
 import RTDB.Cell.ReceiptRace
+import RTDB.Cell.Receipts
 
 namespace RTDB.Link.receipt_write
 
 open RTDB.Cell
+
+private def reason : Receipts.Failure → Undecoded
+  | .damage => .Damaged
+  | .otherFormat => .OtherFormat
+
+theorem link_decode_failure (codec unsupported : Bool) :
+    decode_failure codec unsupported = (Receipts.decodeFailure codec unsupported).map reason := by
+  cases codec <;> cases unsupported <;> simp [decode_failure, Receipts.decodeFailure, reason]
 
 theorem link_same_fork_stamp (decoded recorded : Int) :
     same_fork_stamp decoded recorded ↔ ReceiptRace.sameExpiry decoded recorded := by
@@ -29,6 +38,7 @@ theorem cleanup_changes_iff_unfinished {Out : Type} (fingerprint : Nat) (held : 
   exact (ReceiptRace.cleanup_changes_iff_finish_applies fingerprint (some held)).trans
     (link_unfinished_of fingerprint held).symm
 
+#print axioms link_decode_failure
 #print axioms link_unfinished_of
 #print axioms link_same_fork_stamp
 #print axioms link_reserved_child

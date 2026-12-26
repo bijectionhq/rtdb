@@ -566,8 +566,8 @@ rust/crates/cell-records/src/records/control_members.rs	rust/crates/cell-records
 rust/crates/cell-records/src/records/control_members/control_members_step.rs	rust/crates/cell-records	kernel	12	8	0	0	0	0	0	0	0	4	8	0	w19_c13_steps;w20_c08_steps
 rust/crates/cell-records/src/records/create_row_run.rs	rust/crates/cell-records	kernel	8	3	0	0	0	0	0	0	0	5	2	0	create_row_run
 rust/crates/cell-records/src/records/cut_step.rs	rust/crates/cell-records	kernel	3	2	0	0	0	0	0	0	0	1	2	0	authority_cut
-rust/crates/cell-records/src/records/damaged.rs	rust/crates/cell-records	kernel+test	4	0	0	0	0	2	0	0	1	1	0	0	-
-rust/crates/cell-records/src/records/damaged/step.rs	rust/crates/cell-records	kernel	6	3	0	0	0	0	0	0	0	3	3	0	record_apart
+rust/crates/cell-records/src/records/damaged.rs	rust/crates/cell-records	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
+rust/crates/cell-records/src/records/damaged/step.rs	rust/crates/cell-records	kernel	8	3	1	0	0	0	0	0	0	4	4	0	record_apart
 rust/crates/cell-records/src/records/domain_media.rs	rust/crates/cell-records	kernel+test	19	0	0	0	0	1	0	11	7	0	0	0	-
 rust/crates/cell-records/src/records/domain_media_step.rs	rust/crates/cell-records	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w22_c16_steps
 rust/crates/cell-records/src/records/drop.rs	rust/crates/cell-records	kernel	14	0	0	1	0	2	0	10	0	1	0	0	-

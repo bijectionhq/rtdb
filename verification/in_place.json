@@ -18226,6 +18226,7 @@
         "rtdb_cell_records::records::create_row_run::begin": "rust/crates/cell-records/src/records/create_row_run.rs",
         "rtdb_cell_records::records::cut_step::activating": "rust/crates/cell-records/src/records/cut_step.rs",
         "rtdb_cell_records::records::cut_step::beginning": "rust/crates/cell-records/src/records/cut_step.rs",
+        "rtdb_cell_records::records::damaged::step::decode_failure": "rust/crates/cell-records/src/records/damaged/step.rs",
         "rtdb_cell_records::records::damaged::step::indexed": "rust/crates/cell-records/src/records/damaged/step.rs",
         "rtdb_cell_records::records::damaged::step::start_over": "rust/crates/cell-records/src/records/damaged/step.rs",
         "rtdb_cell_records::records::damaged::step::told_apart": "rust/crates/cell-records/src/records/damaged/step.rs",
@@ -18580,8 +18581,14 @@
         "a_damaged_record_is_an_error": {
           "function": "rtdb_cell_records::records::damaged::step::told_apart",
           "file": "rust/crates/cell-records/src/records/damaged/step.rs",
-          "find": "if undecodable { Ok(Apart::Damaged(error)) } else { Err(error) },\n",
-          "replace": "Err(error),\n"
+          "find": "(Err(error), Some(cause)) => Ok(Apart::Damaged((cause, error))),",
+          "replace": "(Err(error), Some(_)) => Err(error),"
+        },
+        "a_format_mismatch_is_corruption": {
+          "function": "rtdb_cell_records::records::damaged::step::decode_failure",
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "find": "    if unsupported { Some(Undecoded::OtherFormat) } else { None }",
+          "replace": "    if unsupported { Some(Undecoded::Damaged) } else { None }"
         },
         "a_different_stamp_confirms_publication": {
           "function": "rtdb_cell_records::fences::mark_step::confirms_publication",

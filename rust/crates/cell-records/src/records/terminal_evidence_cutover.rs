@@ -59,7 +59,7 @@ impl ControlRecords {
                 }));
                 match start_over(told_apart(legacy)?) {
                     StartRuling::GoOn => {}
-                    StartRuling::Tell(error) => damaged.push(DamagedReceipt { key: key.as_str().to_owned(), error }),
+                    StartRuling::Tell((_, error)) => damaged.push(DamagedReceipt { key: key.as_str().to_owned(), error }),
                     StartRuling::Refuse => return Err(Anomaly::from_code(FORMAT_UNSUPPORTED,
                         format!("Legacy terminal receipt in {pool} issued at {issued}; complete the offline terminal evidence cutover"))),
                 }
