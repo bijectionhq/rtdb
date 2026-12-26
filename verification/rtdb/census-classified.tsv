@@ -17569,9 +17569,14 @@ rust/crates/log/src/keeper/read_only.rs	key	shell	forwards the identity digest f
 rust/crates/log/src/keeper/read_only.rs	node	shell	forwards the node id from the wrapped port
 rust/crates/log/src/keeper/read_only.rs	refused	shell	boxes the fixed out-of-scope reply
 rust/crates/log/src/keeper/read_only.rs	sign	shell	passes the call to the inner port
+rust/crates/log/src/keeper/tier.rs	fmt	shell	formats typed keeper configuration refusals
+rust/crates/log/src/keeper/tier.rs	key	shell	projects the caller key from the configured transport or local identity
+rust/crates/log/src/keeper/tier.rs	node_ports	shell	clones the monotonic clock, entropy and wall clock ports from effects
+rust/crates/log/src/keeper/tier.rs	port	shell	clones the configured keeper port or connects the local identity over loopback
+rust/crates/log/src/keeper/tier.rs	with_feed_key_lookup	shell	installs the feed lookup on the unshared register during construction
+rust/crates/log/src/keeper/tier.rs	with_frame_facts	shell	installs frame facts on the unshared register during construction
 rust/crates/log/src/limits.rs	backstop	shell	turns covers_escrow refusal into the quota anomaly and diagnostic
 rust/crates/log/src/limits.rs	from_quiet_ms	shell	packages silence_micros with supplied byte limits and default clock bounds
-rust/crates/log/src/limits.rs	quiet_ms	shell	forwards the configured microsecond count to silence_millis
 rust/crates/log/src/lost_end.rs	accounts_for	shell	compares the endpoint, member counts and store coverage through loss evidence
 rust/crates/log/src/lost_end.rs	append	shell	checks successor membership and passes the evidence to extends
 rust/crates/log/src/lost_end.rs	begin	shell	starts an empty successor list and appends the first loss
@@ -17584,6 +17589,11 @@ rust/crates/log/src/lost_end.rs	loss_line	shell	reads the checked terminal contr
 rust/crates/log/src/lost_end.rs	of	shell	projects a birth, segment or store into its loss record representation
 rust/crates/log/src/lost_end.rs	open	shell	decodes the stored genesis into a segment reference
 rust/crates/log/src/lost_end.rs	seals	shell	projects the sealed checkpoint for nothing_above
+rust/crates/log/src/node_heads.rs	ended	shell	forwards Life::Ended and the node address to of
+rust/crates/log/src/node_heads.rs	of	shell	constructs the pair of node addresses through node_served_log and node_probe_log
+rust/crates/log/src/node_heads.rs	retire_unborn	shell	passes the child through require before forwarding the order to Heads
+rust/crates/log/src/node_heads.rs	running	shell	wraps the supplied ownership row in Life::Runs and forwards to of
+rust/crates/log/src/node_heads.rs	set_annex	shell	returns the fixed InvalidBasis reply for logs without an annex
 rust/crates/log/src/parked_root.rs	compared	shell	admits_end decides whether the end is named; open callees: admits_end (log/src/segment_log/consumed.rs)
 rust/crates/log/src/parked_root.rs	kept_end	shell	KeptEnd::of decides over the decoded checkpoint; open callees: of (this file)
 rust/crates/log/src/recovery_history.rs	already_shipped	shell	reads the object and translates the ship_step verdict to the caller's result
@@ -17617,8 +17627,13 @@ rust/crates/log/src/refusal.rs	unread_evidence	shell	puts evidence that did not 
 rust/crates/log/src/refusal.rs	weighed	shell	gives the code of an anomaly and its gone database to the step
 rust/crates/log/src/refusal.rs	write_anomaly	shell	puts the anomaly of a write into its row
 rust/crates/log/src/refusal.rs	write_error	shell	puts a write failure into its row
+rust/crates/log/src/restorable_floor.rs	decode	shell	projects the floor from HeadAnnex::decode and propagates decode failure
+rust/crates/log/src/restorable_floor.rs	from_head	shell	projects floor and retention fields from the annex and maps decode failure to Corrupted
 rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	passes the call to install_restorable_floor_over; SealSends::conclude decides what an error says; open callees: install_restorable_floor_over (this file)
 rust/crates/log/src/restorable_floor.rs	raise_restorable_floor	shell	passes the call to install_restorable_floor with its own cut as the archive boundary
+rust/crates/log/src/restorable_floor.rs	recorded_lsn	shell	projects the archive position from HeadAnnex::decode or reports Corrupted
+rust/crates/log/src/retry.rs	new	shell	initializes an empty last pause and the configured Fuel budget
+rust/crates/log/src/retry.rs	pause	shell	delegates exhaustion to Fuel::burn and duration to next_pause then records the completed sleep
 rust/crates/log/src/scoped_head.rs	after_seal	shell	head_step::held_predecessor, refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	base	shell	head_step::seal_over decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	base_of	shell	thin structural dispatch over log state and verified helpers
@@ -17919,6 +17934,8 @@ rust/crates/log/src/seat.rs	wait_for_pipeline_room	shell	thin async I/O shell de
 rust/crates/log/src/seat.rs	with_lease_clock	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	with_segment_registration	shell	turn::registered decides; thin structural adapter
 rust/crates/log/src/seat.rs	withdraw	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_continuity.rs	from	shell	maps BadSignature and BadSpan one for one to continuity refusals
+rust/crates/log/src/segment_continuity.rs	matches_cold_install	shell	projects the installed and planned bounds and predecessor equality into cold_install::same_plan
 rust/crates/log/src/segment_log.rs	acknowledged	shell	authority::seated decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	adjacent	shell	prepared::bind decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	adjacent_packets	shell	authority::route, cover::remaining, authority::goes_on decides; thin structural adapter
@@ -18222,6 +18239,7 @@ rust/crates/log/src/unread.rs	stored_nowhere	shell	drives the verified plan of n
 rust/crates/log/src/unread.rs	uncovered_extent	shell	drives the verified plan of extent_read::begin over the record of keepers
 rust/crates/log/src/unread.rs	walk_uncovered	shell	reads the head and drives the verified plan of walk::begin
 rust/crates/log/src/version_ceiling.rs	raise_version_ceiling	shell	passes the call to raise_version_ceiling_over; SealSends::conclude decides what an error says; open callees: raise_version_ceiling_over (this file)
+rust/crates/log/src/version_ceiling.rs	version_ceiling	shell	projects the optional ceiling from HeadAnnex::decode or reports Corrupted
 rust/crates/log/src/wall_gap.rs	begin	shell	reads the injected wall clock in microseconds
 rust/crates/log/src/wall_gap.rs	beyond_reach	shell	loads the rejected round counter
 rust/crates/log/src/wall_gap.rs	clock_behind	shell	loads the slow clock counter
