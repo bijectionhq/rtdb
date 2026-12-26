@@ -4,7 +4,7 @@
 //! pairs that the hash of the keys finds and `=` keeps are the join (Verus area `join_runs`: JOIN-RUNS-1 for the pairs,
 //! JOIN-RUNS-2 for each way to match them). `=` is asked for each pair that the hash finds, because two keys can share a hash.
 
-use crate::BatchShape;
+use crate::{BatchShape, batch_join_step};
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, KeySide, Relation, RelationNode, Schema};
@@ -174,8 +174,7 @@ pub(crate) struct FailedRows {
 impl FailedRows {
     /// Whether the key in column `position` failed for `row`.
     pub(crate) fn has_failed(&self, row: usize, position: usize) -> bool {
-        let computed = self.rows.columns.len() - self.width;
-        position.checked_sub(self.width).is_some_and(|key| self.keys.chunks_exact(computed.max(1)).nth(row).and_then(|keys| keys.get(key)) == Some(&true))
+        batch_join_step::failed_key(&self.keys, self.width, self.rows.columns.len(), row, position)
     }
 }
 
@@ -188,7 +187,7 @@ impl KeyedBatches {
         batch.validate_readable(context.as_ref())?;
         match project_batch(&self.programs, 0, &self.execution, &batch) {
             Ok(keyed) => Ok(Some((keyed, None))),
-            Err(error) if !self.can_fail || !rtdb_lang::is_of_a_row(&error) => Err(error),
+            Err(error) if !batch_join_step::retry_key_rows(self.can_fail, rtdb_lang::is_of_a_row(&error)) => Err(error),
             Err(_) => Self::row_by_row(&self.execution, &self.programs, self.width, &batch).await.map(Some),
         }
     }

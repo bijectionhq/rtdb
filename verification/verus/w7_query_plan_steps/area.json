@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/query/src/context/snapshot.rs",
     "rust/crates/query-operators/src/keys/batch.rs",
+    "rust/crates/query-operators/src/join_key.rs",
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/lang/src/functions/arithmetic.rs",
     "rust/crates/plan/src/catalog.rs",
@@ -41,6 +42,8 @@
     "proof::batch_keys_step::use_select_keys_compaction": "rust/crates/query-operators/src/batch_keys_step.rs",
     "proof::batch_keys_step::direct_decoded_eligible": "rust/crates/query-operators/src/batch_keys_step.rs",
     "proof::batch_keys_step::checked_key_bytes_add": "rust/crates/query-operators/src/batch_keys_step.rs",
+    "proof::batch_join_step::failed_key": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::batch_join_step::retry_key_rows": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::reads_probe_alone": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::build_exceeds_spill_threshold": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::probe_error_ignored_on_empty_build": "rust/crates/query-operators/src/batch_join_step.rs",
@@ -629,6 +632,40 @@
         {
           "file": "rust/crates/query-operators/src/batch_join_step.rs",
           "function": "build_exceeds_spill_threshold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_first_failed_key": {
+      "defect": "Charge the failure of the first key to every key in the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "mask[start + (position - width)]",
+          "replace": "mask[start]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "function": "failed_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_system_failure": {
+      "defect": "Retry a failed projection on system errors.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "    can_fail && row_error",
+          "replace": "    can_fail"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "function": "retry_key_rows",
           "category": "postcondition not satisfied"
         }
       ]

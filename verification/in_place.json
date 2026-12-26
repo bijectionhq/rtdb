@@ -40649,6 +40649,8 @@
         "rtdb_query_operators::batch_join_step::need_beside_keys_residual": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::probe_error_ignored_on_empty_build": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::probe_membership_mode": "rust/crates/query-operators/src/batch_join_step.rs",
+        "rtdb_query_operators::batch_join_step::failed_key": "rust/crates/query-operators/src/batch_join_step.rs",
+        "rtdb_query_operators::batch_join_step::retry_key_rows": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::reads_probe_alone": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::residual_pass_ready": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_keys_step::checked_key_bytes_add": "rust/crates/query-operators/src/batch_keys_step.rs",
@@ -41291,6 +41293,18 @@
           "file": "rust/crates/query-operators/src/batch_join_step.rs",
           "find": "    build_rows == 0 && !reads_probe_alone\n}",
           "replace": "    build_rows == 0\n}"
+        },
+        "w7_query_plan_steps_failed_key": {
+          "function": "rtdb_query_operators::batch_join_step::failed_key",
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "mask[start + (position - width)]",
+          "replace": "mask[start]"
+        },
+        "w7_query_plan_steps_retry_key_rows": {
+          "function": "rtdb_query_operators::batch_join_step::retry_key_rows",
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "    can_fail && row_error",
+          "replace": "    can_fail"
         },
         "batch_join_reads_probe_ignores_anti": {
           "function": "rtdb_query_operators::batch_join_step::reads_probe_alone",

@@ -9,6 +9,32 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const RESIDUAL_PAIRS_PER_PASS: usize = 65_536;
 
+/// Failed rows store a dense mask of computed columns only.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (width <= position && position < columns
+        && row * (columns - width) + (columns - width) <= mask@.len()
+        && mask@[row * (columns - width) + (position - width)]),
+))]
+#[allow(clippy::indexing_slicing, reason = "The key is within a complete mask row.")]
+pub(crate) fn failed_key(mask: &[bool], width: usize, columns: usize, row: usize, position: usize) -> bool {
+    if position < width || position >= columns { return false; }
+    let stride = columns - width;
+    let start = match row.checked_mul(stride) {
+        Some(start) => start,
+        None => return false,
+    };
+    if start > mask.len() || stride > mask.len() - start { return false; }
+    mask[start + (position - width)]
+}
+
+/// A failed key projection is retried individually only for a row-local error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (can_fail && row_error),
+))]
+pub(crate) fn retry_key_rows(can_fail: bool, row_error: bool) -> bool {
+    can_fail && row_error
+}
+
 /// Pure candidate-source dispatch mode for `probe_membership`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -236,4 +262,26 @@ pub(crate) fn need_beside_keys_residual(
 ))]
 pub(crate) fn gather_side_order(swapped: bool) -> [usize; 2] {
     if swapped { [1, 0] } else { [0, 1] }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod failure_tests {
+    use super::*;
+
+    #[test]
+    fn original_columns_and_partial_rows_never_alias_failed_keys() {
+        let mask = [true, false, false, true, true];
+        assert!(!failed_key(&mask, 3, 5, 0, 2));
+        assert!(failed_key(&mask, 3, 5, 0, 3));
+        assert!(!failed_key(&mask, 3, 5, 0, 4));
+        assert!(!failed_key(&mask, 3, 5, 1, 3));
+        assert!(failed_key(&mask, 3, 5, 1, 4));
+        assert!(!failed_key(&mask, 3, 5, 1, 5));
+        assert!(!failed_key(&mask, 3, 5, 2, 3));
+        assert!(!failed_key(&mask, 3, 5, usize::MAX, 3));
+        assert!(!failed_key(&mask, 3, 3, 0, 3));
+        assert!(retry_key_rows(true, true));
+        assert!(!retry_key_rows(false, true));
+        assert!(!retry_key_rows(true, false));
+    }
 }

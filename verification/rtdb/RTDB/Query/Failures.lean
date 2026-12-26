@@ -255,6 +255,27 @@ theorem every_comm (a b : Option Truth) : every a b = every b a := by
 theorem every_assoc (a b c : Option Truth) : every (every a b) c = every a (every b c) := by
   rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rcases c with _ | (_ | (_ | _)) <;> rfl
 
+/-- Once a join key fails, each remaining conjunct may veto the pair with false or unknown. -/
+theorem failed_key_cons (a b : Option Truth) :
+    every none (every a b) = none ↔
+      (a = none ∨ a = some (some true)) ∧ every none b = none := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> decide
+
+/-- Skipping other failed keys preserves the first error exactly when every valued conjunct passes. -/
+theorem failed_key_pair (rest : List (Option Truth)) :
+    every none (rest.foldr every (some (some true))) = none ↔
+      ∀ test ∈ rest, test = none ∨ test = some (some true) := by
+  induction rest with
+  | nil => simp [every]
+  | cons a rest ih =>
+    rw [List.foldr_cons, failed_key_cons, ih]
+    simp
+
+/-- SQL NULL vetoes a pair even in the presence of two failed keys. -/
+theorem unknown_vetoes_failed_keys :
+    every none ([none, some none].foldr every (some (some true))) = some (some false) := by
+  rfl
+
 theorem admits_every (a b : Option Truth) : admits (value (every a b)) = admits (conj (value a) (value b)) := by
   rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rfl
 
@@ -838,6 +859,8 @@ theorem a_failing_condition_does_not_move_below_a_join_without_pairs (make : Opt
     subst empty
     exact nomatch mb
 
+#print axioms failed_key_pair
+#print axioms unknown_vetoes_failed_keys
 #print axioms step_faithful
 #print axioms steps_faithful
 #print axioms a_query_with_an_answer_keeps_it
