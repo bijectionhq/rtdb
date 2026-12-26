@@ -12,9 +12,9 @@ mod snapshot_step;
 use snapshot_step::Closing;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 14;
+const FORMAT: u16 = 15;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 14;
+const FULL_FORMAT: u16 = 15;
 
 struct SnapshotDigest;
 
@@ -80,7 +80,7 @@ fn load_restore((cap, marker, cap_time, marker_commit): StoredRestore) -> Restor
 
 /// The cuts, limits and restores that a snapshot opens with.
 struct Opening {
-    birth: u64,
+    birth: BirthLine,
     floor: u64,
     head: u64,
     window: Option<(std::time::Duration, std::time::Duration)>,
@@ -110,7 +110,7 @@ pub struct MaterializedSnapshot {
     id: [u8; 16],
     key: [u8; 32],
     head: u64,
-    birth: u64,
+    birth: BirthLine,
     pins: retention::FrozenPins,
     window: Option<(std::time::Duration, std::time::Duration)>,
     history: imbl::OrdMap<u64, Arc<Entry>>,
@@ -185,7 +185,7 @@ impl MemoryDatabase {
     pub fn export_snapshot_bytes(&self) -> Result<Vec<u8>> { self.capture_snapshot().to_bytes() }
 
     /// Export a lossless full-history snapshot preserving `retention.floor`, all retained
-    /// cuts in `retention.floor..=head`, raw `EventList`s, sections, pins, receipts,
+    /// cuts from the retained birth through the local log, raw `EventList`s, sections, pins, receipts,
     /// reservations, answers, and detached erasure lineage with full parity to [`Self::fork_snapshot`].
     pub fn export_full_snapshot_bytes(&self) -> Result<Vec<u8>> {
         self.require_live()?;
@@ -243,7 +243,7 @@ impl MemoryDatabase {
     /// A cohort encodes the ledger once. A standalone image carries its own detached ledger.
     pub(super) fn encode_member(&self, family: &purge::Family, out: &mut Vec<u8>, write_ledger: bool) -> Result<()> {
         self.encode_member_controls(family, out, write_ledger)?;
-        for at in self.retention.floor..=self.head {
+        for at in self.birth.positions(self.retention.floor, self.head) {
             encode_full_entry(self.history.get(&at).ok_or_else(invalid)?, out)?;
         }
         Ok(())
@@ -253,7 +253,7 @@ impl MemoryDatabase {
         let answers = self.answers.lock().expect("memory answer holds").clone();
         let floor = self.retention.floor;
         snapshot_write!(out, (
-            self.birth,
+            self.birth.stored(),
             floor,
             self.head,
             self.binding_proposal_window,
@@ -276,7 +276,7 @@ impl MemoryDatabase {
 
     fn decode_full_body(id: [u8; 16], key: [u8; 32], input: &mut &[u8]) -> Result<Self> {
         let opening = decode_opening(input)?;
-        let retention = retention::Retention::decode_snapshot(input, opening.floor, opening.head)?;
+        let retention = retention::Retention::decode_snapshot(input, opening.birth, opening.floor, opening.head)?;
         let (family, member) = purge::Family::decode_full_snapshot(DatabaseId(id), opening.head, input)?;
         let closed = family.settled_closed_units(DatabaseId(id));
         let row_iids = Arc::new(RowIidKey::derive(&key).map_err(|_| invalid())?);
@@ -288,7 +288,7 @@ impl MemoryDatabase {
         family: Arc<Mutex<purge::Family>>, member: Arc<purge::MemberHistory>,
     ) -> Result<Self> {
         let opening = decode_opening(input)?;
-        let retention = retention::Retention::decode_snapshot(input, opening.floor, opening.head)?;
+        let retention = retention::Retention::decode_snapshot(input, opening.birth, opening.floor, opening.head)?;
         let closed = family.lock().expect("new memory erase ledger").settled_closed_units(DatabaseId(id));
         Self::decode_cuts(id, key, input, opening, retention, Lineage {
             row_iids, family, member, closed, mode: SnapshotMode::Full,
@@ -297,7 +297,7 @@ impl MemoryDatabase {
 
     fn decode_body(id: [u8; 16], key: [u8; 32], input: &mut &[u8]) -> Result<Self> {
         let opening = decode_opening(input)?;
-        let retention = retention::Retention::decode_snapshot(input, opening.floor, opening.head)?;
+        let retention = retention::Retention::decode_snapshot(input, opening.birth, opening.floor, opening.head)?;
         let (family, member) = purge::Family::decode_snapshot(DatabaseId(id), opening.head, input)?;
         let closed = family.closed_units(DatabaseId(id));
         let row_iids = Arc::new(RowIidKey::derive(&key).map_err(|_| invalid())?);
@@ -314,6 +314,10 @@ impl MemoryDatabase {
         let answers = decode_answers(input, opening.floor, opening.head)?;
         let (history, keyed_history) = decode_history(input, &opening, &lineage, &lineage.row_iids)?;
         let Opening { birth, head, window, limits, restores, inherited_restores, masked, .. } = opening;
+        if answers.keys().any(|handle| birth.excludes(handle.position))
+            || receipts.values().any(|receipt| birth.excludes(receipt.position().0))
+            || globals.values().flatten().any(|at| birth.excludes(at.0))
+        { return Err(invalid()); }
         let agrees = |at: Version, recorded: Option<Timestamp>| snapshot_step::time_agrees(
             history.get(&at.0).map(|entry| entry.state.time.map(|time| time.0)), recorded.map(|time| time.0),
         );
@@ -350,18 +354,22 @@ impl Lineage {
 }
 
 fn decode_opening(input: &mut &[u8]) -> Result<Opening> {
-    let (birth, floor, head, window, limits, restores, inherited_restores, masked):
-        (u64, u64, u64, _, _, Vec<StoredRestore>, Option<Vec<StoredRestore>>, _) = snapshot_read!(input);
+    let ((cut, root, reported), floor, head, window, limits, restores, inherited_restores, masked):
+        ((u64, u64, Option<Version>), u64, u64, _, _, Vec<StoredRestore>, Option<Vec<StoredRestore>>, _) = snapshot_read!(input);
+    let birth = BirthLine { cut, root, reported };
     let restores = restores.into_iter().map(load_restore).collect::<Vec<_>>();
     let inherited_restores = inherited_restores.map(|stored| Shared(Arc::new(stored.into_iter().map(load_restore).collect::<Vec<_>>())));
     let inherited = inherited_restores.as_ref().map_or(&[][..], |links| links.as_slice());
     let inherited_spans = inherited.iter().map(|link| (link.cap.0, link.marker.0)).collect::<Vec<_>>();
-    if !snapshot_step::restores_sound(&inherited_spans, 0, birth) { return Err(invalid()); }
+    if !snapshot_step::restores_sound(&inherited_spans, 0, root)
+        || reported.is_some_and(|marker| !inherited.iter().any(|link| link.marker == marker && link.span().reaches(cut)))
+        || inherited.iter().any(|link| link.span().contains(cut))
+    { return Err(invalid()); }
     let spans = restores.iter().map(|link| (link.cap.0, link.marker.0)).collect::<Vec<_>>();
     let clocks_valid = restores.iter().chain(inherited.iter()).all(|link| link.checked_time(None).is_some());
     let chain = inherited.iter().chain(restores.iter());
     let linked = chain.clone().zip(chain.skip(1)).all(|(&prior, &next)| next.follows(Some(prior), Some(prior.marker.0)));
-    if !snapshot_step::opening_admitted(birth, floor, head, &spans, inherited.last().map(|link| link.marker.0), clocks_valid, linked) {
+    if !snapshot_step::opening_admitted(cut, root, floor, head, &spans, inherited.last().map(|link| link.marker.0), clocks_valid, linked) {
         return Err(invalid());
     }
     Ok(Opening { birth, floor, head, window, limits, restores, inherited_restores, masked })
@@ -422,7 +430,9 @@ impl MemoryDatabase {
         if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }
         let mut input = body;
         let incoming = decode_answers(&mut input, self.retention.floor, self.head)?;
-        if !input.is_empty() || incoming.is_empty() { return Err(invalid()); }
+        if !input.is_empty() || incoming.is_empty() || incoming.keys().any(|handle| self.birth.excludes(handle.position)) {
+            return Err(invalid());
+        }
         let family = self.erasures.lock().expect("memory erase ledger");
         let closed = family.closed_units(DatabaseId(self.id));
         for held in incoming.values() {
@@ -439,7 +449,7 @@ fn decode_history(input: &mut &[u8], opening: &Opening, lineage: &Lineage, row_i
     let mut history = imbl::OrdMap::new();
     let mut keyed_history = KeyedHistory::default();
     let epoch = lineage.family.lock().expect("new memory erase ledger").erase_epoch();
-    for at in opening.floor..=opening.head {
+    for at in opening.birth.positions(opening.floor, opening.head) {
         let entry = decode_entry_with_mode(input, at, &lineage.closed, epoch, lineage.mode)?;
         let time = entry.state.time.map(|time| time.0);
         if snapshot_step::time_regresses(previous_time, time) { return Err(invalid()); }
@@ -482,7 +492,7 @@ impl MaterializedSnapshot {
         let floor = self.pins.floor(self.head, &head.state);
         let (cuts, family) = self.reclaimed(floor, &head.state);
         snapshot_write!(out, (
-            self.birth, floor, self.head, self.window, self.limits,
+            self.birth.stored(), floor, self.head, self.window, self.limits,
             self.restores.iter().copied().map(store_restore).collect::<Vec<_>>(),
             self.inherited_restores.as_ref().map(|links| links.iter().copied().map(store_restore).collect::<Vec<_>>()), &*self.masked,
         ));
@@ -498,7 +508,7 @@ impl MaterializedSnapshot {
         let answers: Vec<_> = self.answers.iter().filter(|(handle, _)| handle.position >= floor)
             .map(|(handle, held)| (handle.position, &held.body, &held.erasure)).collect();
         snapshot_write!(out, answers);
-        for at in floor..=self.head {
+        for at in self.birth.positions(floor, self.head) {
             encode_entry(cuts.get(&at).ok_or_else(invalid)?, out)?;
         }
         Ok(())

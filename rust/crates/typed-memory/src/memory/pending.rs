@@ -163,12 +163,15 @@ impl MemoryDatabase {
     /// binds the database, table, range, owner, coordinate window, scope and
     /// erase mask, and permits a different page size on resume.
     pub fn prepare_pending<'a>(
-        &self, scope: PendingScope<'a>, after: Option<&[u8]>, limit: u32,
+        &self, scope: PendingScope<'a>, after: Option<&[u8]>, limit: u32, now: Timestamp,
     ) -> Result<PendingRead<'a>> {
         self.require_live()?;
         let limit = page_size(limit)?;
         check_range(&scope.rows)?;
         let family = self.erasures.lock().expect("memory erase ledger");
+        if family.seal_record(DatabaseId(self.id)).is_some_and(|seal| !seal.readable(now)) {
+            return Err(Anomaly::gone("The terminal hold has ended"));
+        }
         let context = binding(self.id, scope, &family.closed_units(DatabaseId(self.id)))?;
         let after = after.map(|bytes| self.resumed(context, &scope.rows, bytes)).transpose()?;
         let undone = after.as_ref().and_then(|mark| self.undone_by(mark.cut));
@@ -191,9 +194,9 @@ impl MemoryDatabase {
 
     /// Read the currently fired slots without advancing time or consuming a due.
     pub fn pending_deadlines(
-        &self, scope: PendingScope<'_>, after: Option<&[u8]>, limit: u32,
+        &self, scope: PendingScope<'_>, after: Option<&[u8]>, limit: u32, now: Timestamp,
     ) -> Result<PendingOutcome> {
-        self.prepare_pending(scope, after, limit)?.page(self)
+        self.prepare_pending(scope, after, limit, now)?.page(self)
     }
 
     /// Earliest visible armed deadline. A terminal head has no active timers.
@@ -214,11 +217,14 @@ impl MemoryDatabase {
         self.next_deadline_for(&ReaderScope::Unrestricted)
     }
 
-    /// Unrestricted in-process inspection of the fired index. Resumable
-    /// consumers use [Self::pending_deadlines] for authenticated progress.
+    /// Unrestricted inspection of the live fired index. Timed terminal
+    /// images require [Self::pending_deadlines] and a clock reading.
     pub fn fired_deadlines(&self, rows: RowRange<'_>, after: Option<&FiredKey>, limit: u32) -> Result<Vec<FiredRow>> {
         self.require_live()?;
         let family = self.erasures.lock().expect("memory erase ledger");
+        if family.seal_record(DatabaseId(self.id)).is_some_and(|seal| seal.retention().is_some()) {
+            return Err(Anomaly::gone("Read the terminal image with a clock witness"));
+        }
         let erased = family.closed_units(DatabaseId(self.id));
         Ok(self.pending_rows(PendingScope::of_rows(rows), None, after, page_size(limit)?, &erased, None))
     }

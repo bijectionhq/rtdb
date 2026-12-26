@@ -51,17 +51,39 @@ pub(super) fn opening_sound(birth: u64, floor: u64, head: u64) -> bool {
     birth <= floor && floor <= head
 }
 
-/// The inherited marker belongs to the parent history. Its upper bound is the child's birth.
+/// A child holds the selected cut and a contiguous local line above the
+/// parent's root. A restore marker may be above the cut but never above the root.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (retained(floor, birth, head) && restores_hold(spans@, birth, head)
-        && (inherited matches Some(marker) ==> marker <= birth) && clocks_valid && linked),
+        && birth <= root && (birth == root || root < head) && (floor == birth || root < floor)
+        && (forall|i: int| 0 <= i < spans@.len() ==> {
+            &&& (#[trigger] spans@[i]).1 > root
+            &&& spans@[i].0 == birth || spans@[i].0 > root
+        })
+        && (inherited matches Some(marker) ==> marker <= root) && clocks_valid && linked),
 ))]
 pub(super) fn opening_admitted(
-    birth: u64, floor: u64, head: u64, spans: &[(u64, u64)], inherited: Option<u64>, clocks_valid: bool, linked: bool,
+    birth: u64, root: u64, floor: u64, head: u64, spans: &[(u64, u64)], inherited: Option<u64>, clocks_valid: bool, linked: bool,
 ) -> bool {
     if !opening_sound(birth, floor, head) || !restores_sound(spans, birth, head) { return false; }
+    if birth > root || (birth != root && root >= head) || (floor != birth && floor <= root) { return false; }
     if let Some(marker) = inherited {
-        if marker > birth { return false; }
+        if marker > root { return false; }
+    }
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= spans@.len(),
+            forall|j: int| 0 <= j < i ==> {
+                &&& (#[trigger] spans@[j]).1 > root
+                &&& spans@[j].0 == birth || spans@[j].0 > root
+            },
+        decreases spans@.len() - i,
+    ))]
+    while i < spans.len() {
+        let (cap, marker) = spans[i];
+        if marker <= root || (cap != birth && cap <= root) { return false; }
+        i += 1;
     }
     clocks_valid && linked
 }
@@ -308,12 +330,17 @@ mod tests {
 
     #[test]
     fn inherited_and_local_markers_meet_only_at_the_birth_boundary() {
-        let accepts = |inherited, valid, linked| opening_admitted(3, 5, 9, &[(3, 6), (6, 9)], inherited, valid, linked);
+        let accepts = |inherited, valid, linked| opening_admitted(3, 3, 5, 9, &[(3, 6), (6, 9)], inherited, valid, linked);
         assert!(accepts(Some(3), true, true));
+        assert!(opening_admitted(3, 13, 3, 14, &[], Some(13), true, true));
+        assert!(!opening_admitted(3, 13, 7, 14, &[], Some(13), true, true));
+        assert!(!opening_admitted(3, 13, 3, 14, &[], Some(14), true, true));
+        assert!(!opening_admitted(3, 13, 3, 14, &[(7, 14)], Some(13), true, true));
+        assert!(!opening_admitted(3, 13, 3, 14, &[(3, 7)], Some(13), true, true));
         assert!(!accepts(Some(4), true, true));
         assert!(!accepts(None, false, true));
         assert!(!accepts(None, true, false));
-        assert!(!opening_admitted(3, 5, 9, &[(2, 6)], Some(3), true, true));
+        assert!(!opening_admitted(3, 3, 5, 9, &[(2, 6)], Some(3), true, true));
     }
 
     #[test]

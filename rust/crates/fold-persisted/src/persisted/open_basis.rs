@@ -312,7 +312,12 @@ mod tests {
             assert_eq!(opened.cut(), Cut::new(child, at));
             assert!(head.meta.check_not_undone(at).is_ok());
         }
+        let at_cap = born(Some(cut(10, 100)))?;
+        assert_eq!(at_cap.meta.fork_line_start(Lsn(1))?, Version(22));
+        assert_eq!(at_cap.meta.undone_cap(15), Some(10));
+        assert!(at_cap.meta.undone_floor(15).is_some());
         let below = born(Some(cut(9, 90)))?;
+        assert_eq!(below.meta.fork_line_start(Lsn(1))?, Version(22));
         assert!(below.meta.check_not_undone(15).is_ok(), "the child holds neither the version nor the cap");
         assert!(below.meta.undone_floor(15).is_some());
         Ok(())

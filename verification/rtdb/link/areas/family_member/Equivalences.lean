@@ -94,6 +94,13 @@ theorem link_visible_turn (observed intake : Nat) :
 #print axioms link_visible_turn
 #print axioms RTDB.Read.FamilyIntake.intake_and_trim_are_prefixes
 
+theorem link_terminal_held (deadline : Option Int) (now : Int) :
+    terminal_held deadline now ↔ RTDB.Read.FamilyIntake.terminalHeld deadline now := by
+  cases deadline <;> simp [terminal_held, RTDB.Read.FamilyIntake.terminalHeld]
+
+#print axioms link_terminal_held
+#print axioms RTDB.Read.FamilyIntake.terminal_expiry_stable
+
 theorem link_retirement_base (dropped : Int) (hold : Option Int) :
     retirement_base dropped hold = RTDB.Read.FamilyIntake.retirementBase dropped hold := by
   cases hold with

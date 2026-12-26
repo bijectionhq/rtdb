@@ -20,7 +20,7 @@ use super::{Authority, Families, Id, MemoryDatabase, Origin};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 6;
+const FORMAT: u16 = 7;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -41,8 +41,10 @@ pub(super) fn link_births(ledger: &Family, live: &mut Members) -> Result<(), Ano
         let mut child = live.remove(&id.0).ok_or_else(invalid)?;
         let source = live.get(&parent.0).ok_or_else(invalid)?;
         if !image_step::cut_retained(source.retained_floor().0, source.head, cut.0)
-            || !image_step::birth_matches(cut.0, child.birth, child.inherited_restores.as_ref()
-                .is_none_or(|kept| **kept == source.inherited_through(cut.0)))
+            || child.birth.root > source.head || source.birth.excludes(child.birth.root)
+            || !image_step::birth_matches(cut.0, child.birth.cut, child.inherited_restores.as_ref()
+                .is_none_or(|kept| **kept == source.inherited_through(child.birth.root)
+                    && child.birth.reported == source.reported_through(cut.0, child.birth.root)))
         { return Err(invalid()); }
         source.retention.link_birth(cut.0, &mut child.retention);
         live.insert(id.0, child);
@@ -165,6 +167,36 @@ impl Families {
             }
             parents.insert(id.0, parent);
         }
+        // A terminal decision outlives the route of every successor. Its
+        // physical birth edge remains even when the child has been dropped.
+        for &id in parents.keys() {
+            use super::transition::{FamilyCut, TerminalRoute};
+            let Some(seal) = ledger.seal_record(DatabaseId(id)) else { continue };
+            let closing = seal.cut.basis.position();
+            match &seal.route {
+                TerminalRoute::Frozen => {}
+                TerminalRoute::Successor { child, .. } => {
+                    if parents.get(child) != Some(&Some((DatabaseId(id), Version(closing)))) {
+                        return Err(invalid());
+                    }
+                }
+                TerminalRoute::Split { source, children, .. } => {
+                    let source = source.unwrap_or(FamilyCut {
+                        database: id, position: closing, time: Some(seal.cut.system_time),
+                    });
+                    for target in children {
+                        if parents.get(&target.child) != Some(&Some((DatabaseId(source.database), Version(source.position)))) {
+                            return Err(invalid());
+                        }
+                        if self.members.contains_key(&target.child)
+                            && (self.fork_source(target.child) != Some(source)
+                                || self.filter_digest(target.child) != Some(target.filter)) {
+                            return Err(invalid());
+                        }
+                    }
+                }
+            }
+        }
         self.validate_members(&parents, live)?;
         self.check_roster(root, &parents)
     }
@@ -196,7 +228,7 @@ impl Families {
                     && parent.history.get(&source.position).map(|entry| entry.state.time) != Some(source.time)
                 { return Err(invalid()); }
             }
-            if !image_step::member_history(parent.map(|(_, cap)| cap.0), db.birth, entry.ancestors == ancestors, db.member.is_some())
+            if !image_step::member_history(parent.map(|(_, cap)| cap.0), db.birth.cut, entry.ancestors == ancestors, db.member.is_some())
                 || !image_step::head_matches(
                     self.head_at(id, self.epoch), db.head, entry.heads.front().map(|(_, pos)| *pos), db.retained_floor().0,
                 )

@@ -15,7 +15,7 @@ fn arm(place: &[u8], id: u8, role: &str, at_micros: i64) -> Mutation {
 }
 
 fn page(db: &MemoryDatabase, scope: PendingScope<'_>, after: Option<&[u8]>, limit: u32) -> PendingPage {
-    let PendingOutcome::Page(page) = db.pending_deadlines(scope, after, limit).unwrap() else { panic!("unexpected rewind") };
+    let PendingOutcome::Page(page) = db.pending_deadlines(scope, after, limit, Timestamp(6)).unwrap() else { panic!("unexpected rewind") };
     page
 }
 
@@ -40,7 +40,7 @@ fn pending_watermarks_disclose_only_the_selected_winning_rows() {
     assert_eq!(db.next_deadline().unwrap(), Some(Timestamp(3)));
     assert_eq!(db.next_deadline_for(&reader).unwrap(), Some(Timestamp(4)));
     assert_eq!(db.next_deadline_for(&ReaderScope::PublicOnly).unwrap(), None);
-    let read = db.prepare_pending(restricted, None, 1).unwrap();
+    let read = db.prepare_pending(restricted, None, 1, Timestamp(6)).unwrap();
     let PendingOutcome::Page(parked) = read.suspended_page(&db, Timestamp(4)).unwrap() else { panic!() };
     assert_eq!(parked.dues.len(), 1);
     assert!(page(&db, restricted, None, 1).dues.is_empty());
@@ -64,18 +64,18 @@ fn pending_watermarks_disclose_only_the_selected_winning_rows() {
         PendingScope { owner: Some(1), ..restricted },
         PendingScope { rows: RowRange { start: b"a", ..rows }, ..restricted },
     ] {
-        assert!(db.pending_deadlines(other, Some(&token), 1).is_err());
+        assert!(db.pending_deadlines(other, Some(&token), 1, Timestamp(6)).is_err());
     }
     assert!(page(&db, PendingScope { hashes, ..restricted }, None, 1).dues.is_empty());
     assert!(page(&db, PendingScope { owner: Some(1), ..restricted }, None, 1).dues.is_empty());
-    assert!(db.pending_deadlines(restricted, None, 129).is_err());
+    assert!(db.pending_deadlines(restricted, None, 129, Timestamp(6)).is_err());
     let mut changed = token.clone();
     changed[0] ^= 1;
-    assert!(db.pending_deadlines(restricted, Some(&changed), 1).is_err());
+    assert!(db.pending_deadlines(restricted, Some(&changed), 1, Timestamp(6)).is_err());
     let fork = db.fork([2; 16], db.cut().basis.position(), [9; 32], ForkShare::Continue).unwrap();
-    assert!(fork.pending_deadlines(restricted, Some(&token), 1).is_err());
+    assert!(fork.pending_deadlines(restricted, Some(&token), 1, Timestamp(6)).is_err());
     apply(&mut db, 7, vec![erase_unit(b"unit/b")]);
-    assert!(db.pending_deadlines(restricted, Some(&token), 1).is_err());
+    assert!(db.pending_deadlines(restricted, Some(&token), 1, Timestamp(6)).is_err());
     assert!(page(&db, restricted, None, 128).dues.is_empty());
 }
 
@@ -92,20 +92,20 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
     let scope = PendingScope::of_rows(RowRange { table: None, start: &[], end: None });
     let public = PendingScope { reader: &ReaderScope::PublicOnly, ..scope };
     let before = page(&db, scope, None, 1).next.unwrap();
-    let prepared = db.prepare_pending(scope, Some(&before), 1).unwrap();
+    let prepared = db.prepare_pending(scope, Some(&before), 1, Timestamp(6)).unwrap();
     let cap = db.cut().basis.position();
     apply(&mut db, 4, vec![census_put(b"z", 1, b"unit/d")]);
     assert!(prepared.page(&db).is_err());
     let lost = page(&db, scope, None, 1).next.unwrap();
     let hidden = page(&db, public, None, 1).next.unwrap();
     db.restore(cap, Timestamp(5)).unwrap();
-    assert!(!db.prepare_pending(scope, Some(&lost), 1).unwrap().may_fire());
-    assert!(db.prepare_pending(scope, Some(&before), 1).unwrap().may_fire());
+    assert!(!db.prepare_pending(scope, Some(&lost), 1, Timestamp(6)).unwrap().may_fire());
+    assert!(db.prepare_pending(scope, Some(&before), 1, Timestamp(6)).unwrap().may_fire());
     let link = db.restore_history().next_back().unwrap();
     assert_eq!(page(&db, scope, Some(&before), 1).last_restore, Some(link));
-    assert!(matches!(db.pending_deadlines(scope, Some(&lost), 1).unwrap(),
+    assert!(matches!(db.pending_deadlines(scope, Some(&lost), 1, Timestamp(6)).unwrap(),
         PendingOutcome::Restored(Some(mark)) if mark == link));
-    assert!(matches!(db.pending_deadlines(public, Some(&hidden), 1).unwrap(), PendingOutcome::Restored(None)));
+    assert!(matches!(db.pending_deadlines(public, Some(&hidden), 1, Timestamp(6)).unwrap(), PendingOutcome::Restored(None)));
     db.fire_due_deadlines(Timestamp(6)).unwrap();
     let mut families = crate::memory::family::Families::default();
     families.register_root(&db).unwrap();
@@ -116,11 +116,16 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
     assert_eq!(inherited.cut, PendingCut::Inherited(child.cut()));
     assert_eq!(inherited.inherited_restore, Some(link.span()));
     assert_eq!(db.next_deadline().unwrap(), Some(Timestamp(50)));
-    let unsealed = db.prepare_pending(scope, None, 128).unwrap();
-    families.seal_successor(&mut db, closing, [2; 16]).unwrap();
+    let unsealed = db.prepare_pending(scope, None, 128, Timestamp(6)).unwrap();
+    let hold = crate::memory::family::transition::TerminalRetention::new(
+        Timestamp(6), std::time::Duration::from_micros(45), 45,
+    ).unwrap();
+    families.seal_successor(&mut db, closing, [2; 16], hold).unwrap();
+    assert!(db.prepare_pending(scope, None, 128, Timestamp(50)).is_ok());
+    assert!(db.prepare_pending(scope, None, 128, Timestamp(51)).is_err());
     assert!(unsealed.suspended_page(&db, Timestamp(51)).is_err());
     let frozen = page(&db, scope, None, 128);
-    let terminal = db.prepare_pending(scope, None, 128).unwrap();
+    let terminal = db.prepare_pending(scope, None, 128, Timestamp(6)).unwrap();
     assert!(!terminal.may_fire());
     let PendingOutcome::Page(parked) = terminal.suspended_page(&db, Timestamp(51)).unwrap() else { panic!() };
     assert_eq!(parked.dues, frozen.dues);

@@ -287,6 +287,33 @@ pub enum ForkShare<'a> {
     Branch(Option<&'a ForkFilter>),
 }
 
+/// A historical fork reads the selected cut but starts its own log above
+/// the parent's *root*. The intervening versions are never child frames.
+/// The marker reported to observers need not be the latest inherited one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct BirthLine {
+    cut: u64,
+    root: u64,
+    reported: Option<Version>,
+}
+
+impl BirthLine {
+    fn first(self) -> Option<u64> {
+        rtdb_history::basis::line_start(1, Some(self.root))
+    }
+
+    fn excludes(self, version: u64) -> bool {
+        self.cut < version && version <= self.root
+    }
+
+    fn positions(self, floor: u64, head: u64) -> impl Iterator<Item = u64> {
+        let inherited = (floor == self.cut && floor <= head).then_some(floor);
+        inherited.into_iter().chain(self.first().into_iter().flat_map(move |first| first.max(floor)..=head))
+    }
+
+    fn stored(self) -> (u64, u64, Option<Version>) { (self.cut, self.root, self.reported) }
+}
+
 /// A snapshot of one embedded database's passive plane.
 ///
 /// The caller supplies database identity, time and private token key material.
@@ -297,7 +324,7 @@ pub struct MemoryDatabase {
     key: [u8; 32],
     row_iids: Arc<RowIidKey>,
     head: u64,
-    birth: u64,
+    birth: BirthLine,
     retention: retention::Retention,
     binding_proposal_window: Option<(std::time::Duration, std::time::Duration)>,
     state: Arc<State>,
@@ -1276,21 +1303,21 @@ impl MemoryDatabase {
         let mut family = purge::Family::default();
         let member = family.join(DatabaseId(id), None).expect("an empty family has no member");
         let row_iids = Arc::new(RowIidKey::derive(&token_key).expect("the embedded lineage IID subkey has a fixed admissible length"));
-        Self::born(id, token_key, row_iids, 0, Arc::new(state), Arc::new(Mutex::new(family)), member)
+        Self::born(id, token_key, row_iids, BirthLine::default(), Arc::new(state), Arc::new(Mutex::new(family)), member)
     }
 
     fn born(
-        id: [u8; 16], key: [u8; 32], row_iids: Arc<RowIidKey>, birth: u64, state: Arc<State>,
+        id: [u8; 16], key: [u8; 32], row_iids: Arc<RowIidKey>, birth: BirthLine, state: Arc<State>,
         erasures: Arc<Mutex<purge::Family>>, member: Arc<purge::MemberHistory>,
     ) -> Self {
-        let history: imbl::OrdMap<u64, Arc<Entry>> = [(birth, Arc::new(Entry {
+        let history: imbl::OrdMap<u64, Arc<Entry>> = [(birth.cut, Arc::new(Entry {
             state: Arc::clone(&state), delta: IndexDelta::new(), expiry_transfers: BTreeSet::new(), changes: BTreeMap::new(),
             erased: ErasedAddresses::default(), feed: Arc::default(),
         }))].into_iter().collect();
-        member.remember(birth, &history[&birth]);
+        member.remember(birth.cut, &history[&birth.cut]);
         Self {
             publication: family::Publication::default(),
-            id, key, row_iids, head: birth, birth, retention: retention::Retention::at(birth), state, history, erasures,
+            id, key, row_iids, head: birth.cut, birth, retention: retention::Retention::at(birth.cut), state, history, erasures,
             binding_proposal_window: None,
             keyed_history: KeyedHistory::default(),
             named_global_history: Shared::default(),
@@ -1398,23 +1425,47 @@ impl MemoryDatabase {
         Ok(())
     }
 
-    fn basis_history(&self) -> History {
-        History::new(Cut::new(self.id, self.head), Version(self.retention.floor), None)
+    fn basis_history(&self, position: u64) -> History {
+        // The birth cut is a retained singleton below the first local frame.
+        // No requested position in between can be opened as an exact cut.
+        let floor = if self.birth.excludes(position) {
+            self.retention.floor.max(self.birth.first().expect("a historical birth has a first frame"))
+        } else {
+            self.retention.floor
+        };
+        History::new(Cut::new(self.id, self.head), Version(floor), None)
     }
 
     fn basis_restores(&self) -> Vec<RestoreLink> {
         self.restore_history().rev().chain(self.inherited_restores.iter()
-            .flat_map(|links| links.iter().rev().copied())).collect()
+            .flat_map(|links| links.iter().rev().copied())
+            .filter(|link| link.span().reaches(self.birth.cut))).collect()
     }
+
+    /// No frame exists between a fork's selected cut and its first local
+    /// record. Even a retained birth cannot prove a cut inside that gap.
+    pub fn outside_local_line(&self, position: u64) -> bool { self.birth.excludes(position) }
 
     /// The same logical verdict as an exact read. This grants no access to rows.
     pub fn basis_selection(&self, position: u64) -> rtdb_history::basis::Selection {
-        self.basis_history().selection(Version(position), &self.basis_restores())
+        self.basis_history(position).selection(Version(position), &self.basis_restores())
+    }
+
+    /// A lower bound must also account for an inherited restore whose cap
+    /// the child does not hold. Preserve the same precedence as hosted RTDB.
+    pub fn floor_selection(&self, position: u64) -> rtdb_history::basis::Selection {
+        use rtdb_history::basis::Selection;
+        let exact = self.basis_selection(position);
+        if matches!(exact, Selection::Undone(_)) { return exact; }
+        self.inherited_restores.iter().flat_map(|links| links.iter().rev())
+            .find(|link| link.span().contains(position))
+            .map_or(exact, |link| Selection::Undone(*link))
     }
 
     fn open_retained(&self, selector: BasisSelector) -> Result<OpenedBasis<&Arc<State>>> {
         self.require_live()?;
-        self.basis_history().open_basis(selector, &self.basis_restores(), |cut| {
+        let at = match selector { BasisSelector::Head => self.head, BasisSelector::Exact(version) => version.0 };
+        self.basis_history(at).open_basis(selector, &self.basis_restores(), |cut| {
             let entry = self.history.get(&cut.position()).ok_or_else(basis_ahead)?;
             Ok((entry.state.time, &entry.state))
         })
@@ -1424,32 +1475,41 @@ impl MemoryDatabase {
         Ok(self.open_retained(BasisSelector::Exact(Version(position)))?.into_coverage().as_ref())
     }
 
-    /// Create a child at the retained cut, materializing only the selected inheritance before publishing its birth.
+    /// A historical selection needs a control frame above the parent root
+    /// before the child can order writes. A direct head copy already starts there.
     pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>) -> Result<Self> {
+        self.require_detached_birth()?;
+        if at < self.head { return self.fork_with_birth(id, at, token_key, share); }
         let basis = self.open_retained(BasisSelector::Exact(Version(at)))?;
         let at = basis.cut().position();
         let retained = basis.into_coverage();
         let mut family = self.erasures.lock().expect("memory erase ledger");
-        self.fork_locked(id, at, token_key, share, retained, &mut family)
+        self.fork_locked(id, at, token_key, share, retained, &mut family, None)
     }
 
     fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>,
-        retained: &Arc<State>, family: &mut purge::Family,
+        retained: &Arc<State>, family: &mut purge::Family, now: Option<Timestamp>,
     ) -> Result<Self> {
         if !self.publication.may_link() {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Detach the single-writer snapshot before adding a family member"));
         }
-        if family.terminal(DatabaseId(self.id)).is_some_and(|cut| at > cut.basis.position()) {
-            return Err(basis_ahead());
+        if let Some(seal) = family.seal_record(DatabaseId(self.id)) {
+            if !seal.forkable(now) { return Err(Anomaly::gone("The terminal hold has ended")); }
+            if at > seal.cut.basis.position() { return Err(basis_ahead()); }
         }
         let mut state = self.inherited_state(family, retained, share)?;
         self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share)?;
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
-        let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
+        let reported = match share {
+            ForkShare::Branch(Some(_)) => None,
+            ForkShare::Branch(None) | ForkShare::Continue => self.reported_through(at, self.head),
+        };
+        let birth = BirthLine { cut: at, root: self.head, reported };
+        let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), birth, state, Arc::clone(&self.erasures), member);
         child.inherited_restores = match share {
             ForkShare::Branch(Some(_)) => None,
-            ForkShare::Branch(None) | ForkShare::Continue => Some(Shared(Arc::new(self.inherited_through(at)))),
+            ForkShare::Branch(None) | ForkShare::Continue => Some(Shared(Arc::new(self.inherited_through(self.head)))),
         };
         child.reservation_limits = self.reservation_limits;
         child.binding_proposal_window = self.binding_proposal_window;
@@ -1535,6 +1595,13 @@ impl MemoryDatabase {
     pub fn restore_with_copy(
         &mut self, cap: u64, time: Timestamp, keep: Option<family::KeptCopy>,
     ) -> Result<(TimedCut, Option<Self>)> {
+        if keep.is_some() { self.require_detached_birth()?; }
+        self.restore_member(cap, time, keep)
+    }
+
+    fn restore_member(
+        &mut self, cap: u64, time: Timestamp, keep: Option<family::KeptCopy>,
+    ) -> Result<(TimedCut, Option<Self>)> {
         let basis = self.open_retained(BasisSelector::Exact(Version(cap)))?;
         let cap = basis.cut().position();
         let retained = basis.into_coverage().as_ref();
@@ -1546,7 +1613,7 @@ impl MemoryDatabase {
                     return Err(Anomaly::gone("The memory database is sealed"));
                 }
                 let copy = keep.map(|child| self.fork_with_birth_locked(
-                    child.id, self.head, child.token_key, ForkShare::Branch(None), &mut family,
+                    child.id, self.head, child.token_key, ForkShare::Branch(None), &mut family, None,
                 )).transpose()?;
                 return Ok((self.cut(), copy));
             }
@@ -1584,7 +1651,7 @@ impl MemoryDatabase {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
         let copy = keep.map(|child| self.fork_with_birth_locked(
-            child.id, self.head, child.token_key, ForkShare::Branch(None), &mut family,
+            child.id, self.head, child.token_key, ForkShare::Branch(None), &mut family, None,
         )).transpose()?;
         self.restores.push(RestoreLink { cap: Version(cap), marker: Version(marker), cap_time: reading, marker_commit: Some(time) });
         self.undo_after(cap, cap_time);
@@ -1647,7 +1714,8 @@ impl MemoryDatabase {
     /// End writer admission while retaining readable cuts and the obligation to purge inherited copies.
     pub fn seal(&mut self) -> Result<TimedCut> {
         self.require_live()?;
-        Ok(self.erasures.lock().expect("memory erase ledger").seal(DatabaseId(self.id), self.cut()))
+        let record = family::transition::Terminal { cut: self.cut(), route: family::transition::TerminalRoute::Frozen };
+        Ok(self.erasures.lock().expect("memory erase ledger").seal(DatabaseId(self.id), record))
     }
 
     pub fn drop_database(&mut self) {
@@ -1948,6 +2016,14 @@ impl MemoryDatabase {
             memory_step::FeedBoundsVerdict::InvalidBound => return Err(invalid()),
             memory_step::FeedBoundsVerdict::Window(upper) => upper,
         };
+        if self.birth.excludes(after) || through.is_some_and(|at| self.birth.excludes(at)) {
+            return Err(invalid());
+        }
+        // A numeric page limit can land inside the inherited gap. There
+        // is exactly one local control frame to visit on the other side.
+        let upper = if self.birth.excludes(upper) {
+            self.first_frame_position().ok_or_else(invalid)?
+        } else { upper };
         let through = match feed_window(after, upper, self.restores.iter().rev(), |link| (link.cap.0, link.marker.0)) {
             FeedWindow::Restored(restore) if restore.cap.0 == after && cursor.ordinal().is_some() => restore.cap.0,
             FeedWindow::Restored(&restore) => {

@@ -97,7 +97,7 @@ impl MemoryDatabase {
     fn read_register(&self, input: &mut &[u8], time: Timestamp) -> Result<Retention> {
         let prior: Digest = snapshot_read!(input);
         if !same_digest(&prior, &self.register_digest()?) { return Err(invalid()); }
-        let next = Retention::decode_snapshot(input, self.retention.floor, self.head)?;
+        let next = Retention::decode_snapshot(input, self.birth, self.retention.floor, self.head)?;
         if !register_of_clock(next.witnessed_lower().map(|lower| lower.0), time.0) { return Err(invalid()); }
         Ok(next)
     }
@@ -172,11 +172,11 @@ impl MemoryDatabase {
     pub fn install_register(&mut self, bytes: &[u8]) -> Result<()> {
         let mut input = self.control_body(bytes, Control::Register)?;
         let (floor, prior, at): (u64, Digest, Option<Timestamp>) = snapshot_read!(&mut input);
-        if !register_floor(self.retention.floor, floor, self.head) || !same_digest(&prior, &Sha256::digest(self.register_bytes()?)) {
+        if self.birth.excludes(floor) || !register_floor(self.retention.floor, floor, self.head) || !same_digest(&prior, &Sha256::digest(self.register_bytes()?)) {
             return Err(invalid());
         }
         let position = at.map(|time| self.next_cut(time)).transpose()?;
-        let next = Retention::decode_snapshot(&mut input, floor, register_head(self.head, position))?;
+        let next = Retention::decode_snapshot(&mut input, self.birth, floor, register_head(self.head, position))?;
         if !register_fits(
             input.len(), next.witnessed_lower().map(|time| time.0), self.storage_witness().map(|time| time.0),
         ) { return Err(invalid()); }
@@ -238,6 +238,7 @@ impl MemoryDatabase {
         let mut input = self.control_body(bytes, Control::Collection)?;
         let (requested, floor, clamp): (u64, u64, Option<FloorClamp>) = snapshot_read!(&mut input);
         let target = collection_request(self.retention.floor, floor, requested, self.head, input.len()).ok_or_else(invalid)?;
+        if self.birth.excludes(target) || self.birth.excludes(floor) { return Err(invalid()); }
         let observed = self.retention.collection_floor(target, self.state.reaction_history_after());
         if !collection_admitted(observed.floor, floor, observed.clamp == clamp) { return Err(invalid()); }
         Ok(self.apply_collection(observed))

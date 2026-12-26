@@ -31,6 +31,124 @@ impl FamilyCut {
     }
 }
 
+/// The seal and the order that made it are one immutable ledger entry.
+/// A standalone freeze has no successor and grants no right to fork.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Terminal {
+    pub cut: TimedCut,
+    pub route: TerminalRoute,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TerminalRoute {
+    Frozen,
+    Successor { child: Id, retention: TerminalRetention },
+    Split { source: Option<FamilyCut>, children: Vec<SplitTarget>, retention: TerminalRetention },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TerminalRetention {
+    opened: Timestamp,
+    duration: std::time::Duration,
+    until: Option<Timestamp>,
+}
+
+impl TerminalRetention {
+    pub const NONE: Self = Self { opened: Timestamp::MIN, duration: std::time::Duration::ZERO, until: None };
+
+    /// The caller supplies one clock reading and a tier cap. No caller
+    /// provides a deadline or decides that a hold is still valid.
+    pub fn new(opened: Timestamp, duration: std::time::Duration, max_micros: u64) -> Result<Self, Anomaly> {
+        Ok(Self { opened, duration, until: super::retain_until(opened, duration, max_micros)? })
+    }
+
+    pub fn duration(self) -> std::time::Duration { self.duration }
+
+    pub fn until(self) -> Option<Timestamp> { self.until }
+
+    fn held(self, now: Timestamp) -> bool {
+        family_step::terminal_held(self.until.map(|end| end.0), now.0)
+    }
+}
+
+type StoredSource = (Id, u64, Option<Timestamp>);
+type StoredTargets = Vec<(Id, Option<[u8; 32]>)>;
+pub(in crate::memory) type StoredTerminal = (TimedCut, Option<(Timestamp, u128, Option<StoredSource>, StoredTargets)>);
+
+impl Terminal {
+    pub fn successor(&self) -> Option<Id> {
+        match &self.route {
+            TerminalRoute::Frozen => None,
+            TerminalRoute::Successor { child, .. } => Some(*child),
+            TerminalRoute::Split { children, .. } => children.first().map(|target| target.child),
+        }
+    }
+
+    pub fn retention(&self) -> Option<TerminalRetention> {
+        match &self.route {
+            TerminalRoute::Frozen => None,
+            TerminalRoute::Successor { retention, .. } | TerminalRoute::Split { retention, .. } => Some(*retention),
+        }
+    }
+
+    pub fn readable(&self, now: Timestamp) -> bool {
+        self.retention().is_none_or(|hold| hold.held(now))
+    }
+
+    pub fn admits(&self, position: u64, now: Timestamp) -> bool {
+        self.readable(now) && position <= self.cut.basis.position()
+    }
+
+    pub(in crate::memory) fn forkable(&self, now: Option<Timestamp>) -> bool {
+        self.retention().zip(now).is_some_and(|(hold, clock)| hold.held(clock))
+    }
+
+    pub(in crate::memory) fn store(&self) -> StoredTerminal {
+        let terms = match &self.route {
+            TerminalRoute::Frozen => None,
+            TerminalRoute::Successor { child, retention } =>
+                Some((retention.opened, retention.duration.as_nanos(), None, vec![(*child, None)])),
+            TerminalRoute::Split { source, children, retention } => Some((
+                retention.opened, retention.duration.as_nanos(),
+                source.map(|cut| (cut.database, cut.position, cut.time)),
+                children.iter().map(|target| (target.child, Some(target.filter))).collect(),
+            )),
+        };
+        (self.cut, terms)
+    }
+
+    pub(in crate::memory) fn load(id: Id, (cut, terms): StoredTerminal) -> Result<Self, Anomaly> {
+        use crate::memory::snapshot::invalid;
+        if cut.basis.database_id() != id { return Err(invalid()); }
+        let Some((opened, nanos, source, targets)) = terms else {
+            return Ok(Self { cut, route: TerminalRoute::Frozen });
+        };
+        let duration = std::time::Duration::new(
+            u64::try_from(nanos / 1_000_000_000).map_err(|_| invalid())?, (nanos % 1_000_000_000) as u32,
+        );
+        let retention = TerminalRetention::new(opened, duration, u64::MAX).map_err(|_| invalid())?;
+        let mut seen = BTreeSet::new();
+        if targets.iter().any(|(child, _)| *child == id || *child == [0; 16] || !seen.insert(*child)) {
+            return Err(invalid());
+        }
+        let route = if let (None, [(child, None)]) = (source, targets.as_slice()) {
+            TerminalRoute::Successor { child: *child, retention }
+        } else {
+            let source = source.map(|(database, position, time)| FamilyCut { database, position, time });
+            let position = cut.basis.position();
+            if !family_step::split_shape(source.is_some(), targets.len(), position, position > 0,
+                source.map_or(position, |s| s.position), source.is_none_or(|s| s.time.is_some())) {
+                return Err(invalid());
+            }
+            let children = targets.into_iter().map(|(child, filter)| Ok(SplitTarget {
+                child, filter: filter.ok_or_else(invalid)?,
+            })).collect::<Result<Vec<_>, Anomaly>>()?;
+            TerminalRoute::Split { source, children, retention }
+        };
+        Ok(Self { cut, route })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ForkCut {
     Open,
@@ -47,10 +165,22 @@ impl MemoryDatabase {
     }
 
     pub fn inherited_restore(&self) -> Option<RestoreLink> {
-        self.inherited_restores.as_ref()?.last().copied()
+        let marker = self.birth.reported?;
+        self.inherited_restores.as_ref()?.iter().rev().find(|link| link.marker == marker).copied()
     }
 
-    pub fn birth_position(&self) -> u64 { self.birth }
+    pub fn birth_position(&self) -> u64 { self.birth.cut }
+
+    /// The first frame of the local log, if it has been published.
+    pub fn first_frame_position(&self) -> Option<u64> {
+        self.birth.first().filter(|&at| at <= self.head)
+    }
+
+    pub(in crate::memory) fn reported_through(&self, cut: u64, root: u64) -> Option<Version> {
+        self.restore_history().rev().find(|link| {
+            transition_step::marked_by(link.marker.0, root) && link.span().reaches(cut)
+        }).map(|link| link.marker).or(self.birth.reported)
+    }
 
     pub(in crate::memory) fn inherited_through(&self, at: u64) -> Vec<RestoreLink> {
         self.inherited_restores.iter().flat_map(|links| links.iter().copied())
@@ -63,12 +193,16 @@ impl MemoryDatabase {
 
     pub fn is_terminal(&self) -> bool { self.terminal_cut().is_some() }
 
-    /// The host decides whether the custody hold is still active. The seal,
-    /// its exact ceiling, the current head and the floor belong to the engine.
-    pub fn fork_cut(&self, at: u64, held: bool) -> ForkCut {
+    pub fn terminal(&self) -> Option<Terminal> {
+        self.erasures.lock().expect("memory erase ledger").seal_record(DatabaseId(self.id)).cloned()
+    }
+
+    pub fn fork_cut(&self, at: u64, now: Timestamp) -> ForkCut {
         use family_step::ForkAccess;
         use rtdb_history::basis::Selection;
-        match family_step::fork_access(at, self.terminal_cut().map(|cut| cut.basis.position()), held) {
+        let terminal = self.terminal();
+        let held = terminal.as_ref().is_some_and(|seal| seal.forkable(Some(now)));
+        match family_step::fork_access(at, terminal.map(|seal| seal.cut.basis.position()), held) {
             ForkAccess::HoldEnded => ForkCut::HoldEnded,
             ForkAccess::PastSeal => ForkCut::PastSeal,
             ForkAccess::Open => match self.basis_selection(at) {
@@ -216,14 +350,25 @@ impl Families {
 
     /// The host has matched the exact order. Publish its route in the same
     /// directory replacement as the host's Attach receipt.
-    pub fn attach_fork(&mut self, child: &MemoryDatabase) -> Result<(), Anomaly> {
+    #[cfg(test)]
+    pub(crate) fn attach_fork(&mut self, child: &MemoryDatabase) -> Result<(), Anomaly> {
+        let preparation = self.preparation(child.id).ok_or_else(|| invalid("Expected a reserved fork"))?;
+        if preparation.key.is_some() { return Err(invalid("A keyed attachment needs its clock witness")); }
+        let lower = LocalClock::Logical.witness(child.state.time).ok_or_else(|| invalid("Missing birth stamp"))?;
+        self.attach_fork_at(child, lower)
+    }
+
+    pub fn attach_fork_at(
+        &mut self, child: &MemoryDatabase, lower: rtdb_value::lapse::WitnessedLower,
+    ) -> Result<(), Anomaly> {
         self.check_member(child)?;
         if child.is_terminal() { return Err(Anomaly::gone("The fork has ended")); }
         let member = self.members.get_mut(&child.id).ok_or_else(|| invalid("Unknown fork"))?;
-        match &mut member.origin {
-            Origin::Fork { attached, .. } if !*attached => *attached = true,
-            Origin::Direct | Origin::Fork { .. } => return Err(invalid("Expected a reserved fork")),
-        }
+        let Origin::Fork { pending, .. } = &mut member.origin else { return Err(invalid("Expected a fork")); };
+        let preparation = (*pending).ok_or_else(|| invalid("Expected a reserved fork"))?;
+        if !preparation.allows_attach(lower) { return Err(invalid("Attachment outside the preparation window")); }
+        self.reservations.remove(&(preparation.deadline().0, child.id));
+        *pending = None;
         Ok(())
     }
 
@@ -298,6 +443,21 @@ impl Families {
     pub fn fork(
         &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
     ) -> Result<MemoryDatabase, Anomaly> {
+        self.reserve_fork(parent, at, child, share, None, super::Preparation::logical(parent))
+    }
+
+    /// The terminal clock is independent of the preparation's retry clock.
+    pub fn fork_at_time(
+        &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
+        now: Timestamp, preparation: super::Preparation,
+    ) -> Result<MemoryDatabase, Anomaly> {
+        self.reserve_fork(parent, at, child, share, Some(now), preparation)
+    }
+
+    fn reserve_fork(
+        &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
+        now: Option<Timestamp>, preparation: super::Preparation,
+    ) -> Result<MemoryDatabase, Anomaly> {
         self.require_published(parent.id)?;
         self.check_member(parent)?;
         self.check_child(child.id)?;
@@ -309,8 +469,11 @@ impl Families {
             ForkShare::Branch(Some(filter)) => Some(fork_filter_digest(&fork_filter_salt(&child.token_key), filter)?),
         };
         let source = FamilyCut { database: parent.id, position: at, time: parent.retained(at)?.time };
-        let db = parent.fork_with_birth(child.id, at, child.token_key, share)?;
-        self.begin()?.register(&db, Some(parent.id), Origin::Fork { source, filter, attached: false })?;
+        let db = {
+            let mut family = parent.erasures.lock().expect("memory erase ledger");
+            parent.fork_with_birth_locked(child.id, at, child.token_key, share, &mut family, now)?
+        };
+        self.begin()?.register(&db, Some(parent.id), Origin::Fork { source, filter, pending: Some(preparation) })?;
         Ok(db)
     }
 
@@ -334,7 +497,7 @@ impl Families {
         if let Some(copy) = &keep { self.check_child(copy.id)?; }
         let changed = transition_step::takes_turn(time.is_some(), keep.is_some());
         if changed { self.check_turn()?; }
-        let (cut, copy) = db.restore_with_copy(selected.position, transition_step::named_or(time, Timestamp::MIN), keep)?;
+        let (cut, copy) = db.restore_member(selected.position, transition_step::named_or(time, Timestamp::MIN), keep)?;
         if changed {
             // Membership, capacity and prior head were checked under the same exclusive borrow.
             let mut turn = self.begin()?;
@@ -436,6 +599,7 @@ impl Turn<'_> {
 
 /// The requested successor and expected commitment. All birth evidence
 /// comes from the live family, never from the split request.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SplitTarget {
     pub child: Id,
     pub filter: [u8; 32],
@@ -483,7 +647,7 @@ impl Families {
     }
 
     pub fn seal_successor(
-        &mut self, parent: &mut MemoryDatabase, expected: FamilyCut, successor: Id,
+        &mut self, parent: &mut MemoryDatabase, expected: FamilyCut, successor: Id, retention: TerminalRetention,
     ) -> Result<TimedCut, SealError> {
         self.require_published(parent.id)?;
         self.check_member(parent)?;
@@ -497,7 +661,7 @@ impl Families {
             family_step::Seal::HeadMoved => Err(SealError::HeadMoved),
             family_step::Seal::WrongParent => Err(SealError::WrongParent),
             family_step::Seal::Admit => {
-                family.seal(id, parent.cut());
+                family.seal(id, Terminal { cut: parent.cut(), route: TerminalRoute::Successor { child: successor, retention } });
                 Ok(parent.cut())
             }
         }
@@ -508,6 +672,7 @@ impl Families {
     /// sealed until all reservations, ancestry and filter commitments agree.
     pub fn seal_split(
         &mut self, parent: &mut MemoryDatabase, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
+        retention: TerminalRetention,
     ) -> Result<Id, SealError> {
         self.require_published(parent.id)?;
         self.check_member(parent)?;
@@ -550,7 +715,10 @@ impl Families {
             }
         }
         let first = children.first().ok_or_else(|| invalid("Missing split successor"))?.child;
-        family.seal(id, parent.cut());
+        family.seal(id, Terminal {
+            cut: parent.cut(),
+            route: TerminalRoute::Split { source: explicit_source.then_some(source), children: children.to_vec(), retention },
+        });
         Ok(first)
     }
 }

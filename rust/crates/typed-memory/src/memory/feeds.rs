@@ -101,7 +101,7 @@ impl MemoryDatabase {
     pub fn admit_change_page(
         &self, database: [u8; 16], after: ChangeCursor, ceiling: u64, limits: ChangeLimits, reply: &Changes,
     ) -> Result<Option<TimedCut>, InvalidPage> {
-        if database != self.id { return Err(InvalidPage::Window); }
+        if database != self.id || self.birth.excludes(after.version().0) { return Err(InvalidPage::Window); }
         match reply {
             Changes::Expired(_) => Ok(None),
             Changes::Restored { cap, at, .. } => {
@@ -130,7 +130,8 @@ impl MemoryDatabase {
         mut project: impl FnMut(usize, TimedCut, ReceiptedChange) -> Result<Option<T>, E>,
     ) -> Result<FeedSpan<Delivery<T>>, ReadError<E>> {
         let Window { after, through, limits, sources, scope, now, holds_nothing, mut work } = window;
-        if !feed_step::open_window(after.0, through.0, self.head, sources.len())
+        if self.birth.excludes(after.0) || self.birth.excludes(through.0)
+            || !feed_step::open_window(after.0, through.0, self.head, sources.len())
             || (holds_nothing && sources.iter().any(|source| matches!(source, Source::Witness(_))))
         {
             return Err(ReadError::Admission(InvalidPage::Window));

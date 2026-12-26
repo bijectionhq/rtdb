@@ -2114,6 +2114,8 @@ entity IndexedSealedChangesWindow {
     -- The terminal seal requires a Cold root whose complete retained history is held on Home's log.
     -- The indexed read certifies that property again before opening registry history.
     -- The hosted and embedded windows compare the same ordered, scoped, erasure-masked membership projections at every complete cut, for at most 64 further positions per window.
+    -- From an inherited cut the next comparison visits the first local frame above the parent root.
+    -- A numeric page limit inside that gap advances to the first local frame, while a caller cannot supply a cursor or exact upper bound in the gap.
     -- Each selector contributes its admitted ordered member stream before destinations are deduplicated across the union.
     -- Explicit valid-time selections stay fixed, and an omitted valid instant uses the system time of each exact cut.
     -- A page affirms registry coverage through its last complete cut, including on an empty page or a page shortened by the group limit.

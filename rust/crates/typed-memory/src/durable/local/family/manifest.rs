@@ -96,8 +96,7 @@ impl Image {
         let id = cut.basis.database_id();
         let floor = db.retained_floor().0;
         let head = cut.basis.position();
-        let expected = head.checked_sub(floor).and_then(|n| n.checked_add(1))
-            .and_then(|n| usize::try_from(n).ok()).ok_or_else(|| invalid("invalid family history extent"))?;
+        let expected = db.retained_count();
         // Only a member in the installed roster has a reusable baseline.
         // An unsuccessful first installation can leave a private candidate
         // with tracked positions but no predecessor in this directory.
@@ -106,12 +105,12 @@ impl Image {
                 .ok_or_else(|| invalid("family member lacks a publication baseline"))?;
             for &at in &dirty { self.cut(db, at)?; }
         } else {
-            for at in floor..=head { self.cut(db, at)?; }
+            for at in db.retained_positions() { self.cut(db, at)?; }
         }
         let root = self.root.as_ref().ok_or_else(|| invalid("empty family manifest"))?;
         require!(root.count(&key(CUT, id, floor), &key(CUT, id, head)) == expected
             && root.count(&key(CUT, id, 0), &key(CUT, id, u64::MAX)) == expected,
-            "noncontiguous family history");
+            "inconsistent family history");
         Ok(())
     }
 
@@ -186,7 +185,7 @@ impl Image {
         };
         for (&id, db) in &members {
             let mut pending = imbl::OrdSet::new();
-            for at in db.retained_floor().0..=db.cut().basis.position() {
+            for at in db.retained_positions() {
                 let part = self.get(&key(CUT, id, at)).ok_or_else(|| invalid("misplaced history record"))?;
                 // Reopening may shed ended rows at the retained floor. Such
                 // a root must publish its new encoding at the next turn.

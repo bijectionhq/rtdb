@@ -12,7 +12,7 @@
     "rust/crates/fold-persisted/src/durable_roots.rs"
   ],
   "required_functions": {
-    "proof::line_start::line_start": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs",
+    "proof::line_start::line_start": "rust/crates/history/src/basis/line_start.rs",
     "proof::laws::first_available_version": "verification/verus/birth_order/laws.rs",
     "proof::birth_order::Done::at_start": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
     "proof::birth_order::Done::and": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
@@ -23,19 +23,19 @@
     "the_child_reuses_the_highest_marker": {
       "defect": "A first position exactly at the inherited bound is mistaken for a free version.",
       "mutate": [
-        {"file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs", "find": "Some(highest) if first <= highest =>", "replace": "Some(highest) if first < highest =>"}
+        {"file": "rust/crates/history/src/basis/line_start.rs", "find": "Some(highest) if first <= highest =>", "replace": "Some(highest) if first < highest =>"}
       ],
       "expect": [
-        {"file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs", "function": "line_start", "category": "postcondition not satisfied"}
+        {"file": "rust/crates/history/src/basis/line_start.rs", "function": "line_start", "category": "postcondition not satisfied"}
       ]
     },
     "the_child_wraps_after_exhaustion": {
       "defect": "The child restarts at version zero after the last representable marker.",
       "mutate": [
-        {"file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs", "find": "if highest == u64::MAX { None }", "replace": "if highest == u64::MAX { Some(0) }"}
+        {"file": "rust/crates/history/src/basis/line_start.rs", "find": "if highest == u64::MAX { None }", "replace": "if highest == u64::MAX { Some(0) }"}
       ],
       "expect": [
-        {"file": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs", "function": "line_start", "category": "postcondition not satisfied"}
+        {"file": "rust/crates/history/src/basis/line_start.rs", "function": "line_start", "category": "postcondition not satisfied"}
       ]
     },
     "the_child_forgets_the_inherited_bound": {

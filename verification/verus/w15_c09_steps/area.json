@@ -95,7 +95,7 @@
   "controls": {
     "inherit_a_later_marker": {
       "defect": "A child can inherit a restore that occurred after its birth.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "find": "if marker > birth { return false; }", "replace": "if marker > head { return false; }"}],
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "find": "if marker > root { return false; }", "replace": "if marker > head { return false; }"}],
       "expect": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "function": "opening_admitted", "category": "postcondition not satisfied"}]
     },
     "retained_untimed_cut_is_absent": {

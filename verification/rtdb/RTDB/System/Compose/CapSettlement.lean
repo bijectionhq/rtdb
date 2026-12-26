@@ -50,6 +50,18 @@ def lineStart (first : Nat) (highest : Option Nat) (limit : Nat) : Option Nat :=
   | none => some first
   | some marker => if marker < limit then some (max first (marker + 1)) else none
 
+/-- Neither a child frame nor any subsequent write can occupy a
+version undone by an inherited restore, even at a birth below the marker. -/
+theorem inherited_gap_unavailable {first highest limit opening marker version write : Nat}
+    (line : lineStart first (some highest) limit = some opening)
+    (covered : marker ≤ highest) (undone : version < marker) (later : opening ≤ write) :
+    version < write := by
+  by_cases room : highest < limit
+  · have eq : max first (highest + 1) = opening := by simpa [lineStart, room] using line
+    have above : highest + 1 ≤ opening := eq ▸ Nat.le_max_right first (highest + 1)
+    omega
+  · simp [lineStart, room] at line
+
 /-- A marker at the version limit leaves no successor, including when the log starts lower. -/
 theorem line_exhausted (first marker limit : Nat) :
     lineStart first (some marker) limit = none ↔ limit ≤ marker := by

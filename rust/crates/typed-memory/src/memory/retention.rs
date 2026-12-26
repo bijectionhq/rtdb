@@ -52,29 +52,35 @@ pub enum CollectionPace {
 pub struct EvidenceRetention {
     floor: Version,
     head: Version,
-    birth: Version,
+    birth: super::BirthLine,
     inherits: bool,
     witness: Option<Timestamp>,
 }
 
 impl MemoryDatabase {
+    pub(crate) fn retained_positions(&self) -> impl Iterator<Item = u64> {
+        self.birth.positions(self.retention.floor, self.head)
+    }
+
+    pub(crate) fn retained_count(&self) -> usize { self.history.len() }
+
     pub fn evidence_retention(&self) -> EvidenceRetention {
         EvidenceRetention {
-            floor: self.retained_floor(), head: Version(self.head), birth: Version(self.birth),
+            floor: self.retained_floor(), head: Version(self.head), birth: self.birth,
             inherits: self.inherited_restores.is_some(), witness: self.storage_witness(),
         }
     }
 }
 
 impl EvidenceRetention {
-    /// The inclusive floor keeps the birth cut and its successor while
+    /// The inclusive floor keeps the birth cut and the first local frame while
     /// birth is readable, and always includes the current or sealed head.
     pub fn frames_from(self) -> Version { self.floor }
 
     /// Every retained position except genesis has a decision or a birth
     /// basis. A positional evidence directory must have no gaps or extras.
     pub fn frame_positions(self) -> impl Iterator<Item = Version> {
-        (self.floor.0.max(1)..=self.head.0).map(Version)
+        self.birth.positions(self.floor.0.max(1), self.head.0).map(Version)
     }
 
     /// Keep a cumulative annotation's last update strictly before the floor,
@@ -89,7 +95,7 @@ impl EvidenceRetention {
     pub fn keeps_receipt(self, at: Version, horizon: Option<Timestamp>) -> bool {
         let lower = self.witness.map(WitnessedLower::from_persisted_widened);
         let expired = horizon.is_some_and(|deadline| rtdb_value::lapse::lapsed(deadline, lower));
-        super::family_step::receipt_evidence(self.inherits, self.birth.0, self.head.0, at.0, expired)
+        !self.birth.excludes(at.0) && super::family_step::receipt_evidence(self.inherits, self.birth.cut, self.head.0, at.0, expired)
     }
 }
 
@@ -118,6 +124,16 @@ impl LocalClock {
     pub fn witness(self, ordered: Option<Timestamp>) -> Option<WitnessedLower> {
         retention_step::clock_witness(self.external_bound(), ordered.map(|at| at.0))
             .map(|at| WitnessedLower::from_persisted_widened(Timestamp(at)))
+    }
+
+    /// A frozen database cannot advance its own logical time. Logical
+    /// terminal holds follow the entire directory, including retired members.
+    /// Assigned order can never move an external clock forward.
+    pub fn terminal_time(self, directory_time: impl FnOnce() -> Timestamp) -> Timestamp {
+        match self {
+            Self::External(lower) => lower.as_timestamp(),
+            Self::Logical => directory_time(),
+        }
     }
 
     pub fn observation(self, ordered: Option<Timestamp>) -> Timestamp {
@@ -189,6 +205,10 @@ struct EmbeddedRegistryHistory<'a> {
 }
 
 impl RegistryHistory for EmbeddedRegistryHistory<'_> {
+    fn comparison_base(&self, after: u64) -> u64 {
+        if after == self.database.birth.cut { self.database.birth.root } else { after }
+    }
+
     async fn capture(&mut self, position: u64) -> Result<RegistrySnapshot> {
         let state = self.database.retained(position)?;
         let cut = self.database.timed_cut(position, state);
@@ -513,7 +533,7 @@ impl MemoryDatabase {
     fn resolve_sealed_bounds(&self, after: u64, through: Option<u64>) -> Result<u64> {
         let ceiling = self.terminal_cut().map_or(self.head, |cut| cut.basis.position());
         let through = through.unwrap_or(ceiling);
-        if !retention_step::sealed_bounds_valid(after, through, ceiling) {
+        if self.birth.excludes(after) || self.birth.excludes(through) || !retention_step::sealed_bounds_valid(after, through, ceiling) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid sealed change page bound"));
         }
         Ok(through)
@@ -522,9 +542,12 @@ impl MemoryDatabase {
     /// Read a complete page of an indexed window over a terminally sealed memory database.
     pub async fn sealed_indexed_changes(
         &self, after: u64, through: Option<u64>, limits: ChangeLimits, interest: (u64, &IndexedSelection),
-        scope: &ReaderScope, budget: usize, expected: Option<Digest>,
+        scope: &ReaderScope, budget: usize, expected: Option<Digest>, now: Timestamp,
     ) -> Result<IndexedSealedChanges> {
         self.require_live()?;
+        if self.terminal().is_none_or(|seal| !seal.readable(now)) {
+            return Err(Anomaly::gone("No retained terminal image"));
+        }
         let erased = self.sealed_closed_units()?;
         let through = self.resolve_sealed_bounds(after, through)?;
         let through = match self.resolve_sealed_through(after, through, scope) {
@@ -894,10 +917,13 @@ impl MemoryDatabase {
 
     pub(super) fn require_collection(&mut self, requested: Version) -> Result<()> {
         self.require_live()?;
+        if self.is_terminal() && requested.0 > self.retention.floor {
+            return Err(Anomaly::gone("A terminal image has a frozen floor"));
+        }
         if rtdb_effects::buggify!("typed_memory.retention.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
         }
-        if !retention_step::reclaim_requested_valid(requested.0, self.head) {
+        if self.birth.excludes(requested.0) || !retention_step::reclaim_requested_valid(requested.0, self.head) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A history floor is raised to a batch at or below the head"));
         }
@@ -969,7 +995,7 @@ impl Retention {
         }
     }
 
-    pub(super) fn decode_snapshot(input: &mut &[u8], floor: u64, head: u64) -> Result<Self> {
+    pub(super) fn decode_snapshot(input: &mut &[u8], birth: super::BirthLine, floor: u64, head: u64) -> Result<Self> {
         let (holds, witnessed_lo, refused, closed, done): (BTreeMap<String, HistoryPinState>, _, _, _, BTreeSet<String>) =
             snapshot_read!(input);
         if done.iter().any(|name| holds.get(name).is_none_or(|pin| pin.cursor_started.is_none())) {
@@ -981,7 +1007,9 @@ impl Retention {
             ..Self::default()
         };
         for (name, pin) in holds {
-            if !retention_step::snapshot_pin_in_bounds(pin.after, pin.at, floor, head) {
+            if pin.after.is_some_and(|at| birth.excludes(at)) || pin.at.is_some_and(|at| birth.excludes(at))
+                || !retention_step::snapshot_pin_in_bounds(pin.after, pin.at, floor, head)
+            {
                 return Err(super::snapshot::invalid());
             }
             pins.install(name, pin);

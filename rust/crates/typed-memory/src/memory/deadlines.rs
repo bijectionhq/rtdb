@@ -231,6 +231,7 @@ impl MemoryDatabase {
     /// position is checked by the ensuing feed read. An event must name
     /// the exact receipt still present in this database.
     pub fn embedded_cursor(&self, cursor: WriterChangeCursor) -> Result<ChangeCursor> {
+        if self.birth.excludes(cursor.version().0) { return Err(stale_lane()); }
         let Some(receipt) = cursor.receipt() else { return Ok(ChangeCursor::Commit(cursor.version())); };
         if !is_writer_change_key(&receipt) { return Err(stale_lane()); }
         let ordinal = std::num::NonZeroU64::new(u64::from_be_bytes(receipt[1..9].try_into().expect("writer ordinal width")))
@@ -346,7 +347,7 @@ impl MemoryDatabase {
             .find(|(version, _)| !self.version_is_undone(*version))
             .map(|(version, _)| LaneWork::Erase(Version(version)));
         // What a birth cut off is lost. The floor does not decide here, since it can differ between engines.
-        erased.or_else(|| deadlines_step::birth_loss_version(observed.0, self.birth, after).map(|v| LaneWork::Lost(Version(v))))
+        erased.or_else(|| deadlines_step::birth_loss_version(observed.0, self.birth.cut, after).map(|v| LaneWork::Lost(Version(v))))
     }
 
     fn version_is_undone(&self, version: u64) -> bool {

@@ -373,6 +373,18 @@ pub(super) enum ForkAccess {
     PastSeal,
 }
 
+/// The exact endpoint and an absent hold both refuse a new opening.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match deadline { None => false, Some(bound) => now < bound }),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.terminalHeld
+pub(super) fn terminal_held(deadline: Option<i64>, now: i64) -> bool {
+    match deadline {
+        Some(end) => now < end,
+        None => false,
+    }
+}
+
 /// A seal is a ceiling while its hold lasts. Expiry takes priority over history evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Open) <==> (terminal is None || (held && cap <= terminal->0)),

@@ -129,7 +129,7 @@ impl Memory {
         let mut dues = Vec::new();
         let mut previous = None;
         loop {
-            let answer = self.parent.pending_deadlines(PendingScope::of_rows(rows), after.as_deref(), 1)?;
+            let answer = self.parent.pending_deadlines(PendingScope::of_rows(rows), after.as_deref(), 1, self.now)?;
             let PendingOutcome::Page(page) = answer else { return Err("unexpected pending restore".into()) };
             if page.cut.through() != Some(self.parent.cut()) || page.terminal != self.parent.is_terminal()
                 || page.last_restore != self.parent.restore_history().next_back()
@@ -320,7 +320,7 @@ impl Runner for Memory {
             Ok(groups.into_iter().flat_map(|group| group.events).map(|event| (event.change.place, event.change.id)).collect())
         };
         match self.parent.sealed_indexed_changes(
-            after, None, ChangeLimits::default(), (1, &indexed), &ReaderScope::Unrestricted, 1 << 20, None,
+            after, None, ChangeLimits::default(), (1, &indexed), &ReaderScope::Unrestricted, 1 << 20, None, self.now,
         ).await? {
             IndexedSealedChanges::Page { changes, .. } => Ok(SealedWindow { keys: keys(changes)?, registry_changed_at: None }),
             IndexedSealedChanges::RegistryChanged { prefix, registry_pin, .. } => Ok(SealedWindow {

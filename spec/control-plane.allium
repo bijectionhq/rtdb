@@ -2396,6 +2396,13 @@ rule AttachPublishesAReservedFork {
     -- A successful reply must prove the fork birth of that child.
     -- An Attach of a child that its fork retry key did not fork is refused as one of an unknown child, whatever the grant covers: ForkReservationMissing, or ReceiptExpired for a key at or below the watermark of the pool that was asked.
     -- On Attach, ForkReservationMissing does not end the fork: the caller's own Fork under the same key can still prepare the child. Its effect is MAY_HAVE_APPLIED for an unknown child and for somebody else's alike, so it does not tell which one it is.
+    -- Registered members create forks and kept copies only through the family directory.
+    -- A local family persists the preparation instant with its hidden birth and rebuilds the ordered timer index on reopen.
+    -- One maintenance visit takes a due hidden birth under the same exclusive turn as Attach.
+    -- A lower bound at the preparation deadline ends the reservation even if the caller never retries.
+    -- The host publishes the disposition, membership retirement and release of the parent's lease together.
+    -- Logical fixtures rotate among independent parent clocks so one stationary parent cannot block another.
+    -- An attached child has no preparation timer, including after a checkpoint or clock rollback.
     -- An Attach whose own Fork is not prepared yet is refused as unavailable. The birth record stands behind the reservation's timer, so the fork is prepared or expires.
     -- An Attach of a fork that ended is refused ForkDiscardSelected, for good. It is NOT_APPLIED, also on a repeat, if the expiry or a discard took the fork, because no attach ever published such a fork (fork_step::never_attached).
     -- Where the fork ended after an attach had claimed it, the caller hears the same reason with MAY_HAVE_APPLIED, because Control can have published the fork before it ended.

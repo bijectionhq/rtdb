@@ -461,18 +461,30 @@ fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
     directory.attach_fork(&branch).unwrap();
     apply(&mut branch, 3, vec![named(ERASED[0], UNIT)]);
     directory.begin().unwrap().observe(child, branch.head, branch.retained_floor().0).unwrap();
-    let closing = branch.seal().unwrap();
-    let mut members = BTreeMap::from([(parent, db), (child, branch)]);
+    let next = [3; 16];
+    let successor = directory.fork(
+        &branch, branch.head, KeptCopy { id: next, token_key: [6; 32] }, ForkShare::Continue,
+    ).unwrap();
+    let hold = crate::memory::family::transition::TerminalRetention::new(
+        Timestamp(3), std::time::Duration::from_micros(10), 10,
+    ).unwrap();
+    let cut = branch.family_cut();
+    let closing = directory.seal_successor(&mut branch, cut, next, hold).unwrap();
+    let mut members = BTreeMap::from([(parent, db), (child, branch), (next, successor)]);
     erase(members.get_mut(&parent).unwrap(), 4);
     let report = directory.begin().unwrap().settle(parent, &mut members).unwrap();
-    assert_eq!(report.resolved.len(), 1);
+    assert!(report.resolved.iter().any(|at| at.basis.database_id() == child));
     let db = &members[&child];
     assert!(db.head > closing.basis.position());
     assert_eq!(db.terminal_cut(), Some(closing));
-    assert_eq!(db.fork_cut(db.head, true), ForkCut::PastSeal);
-    assert!(db.fork([3; 16], db.head, [6; 32], ForkShare::Branch(None)).is_err());
+    assert_eq!(db.fork_cut(db.head, Timestamp(12)), ForkCut::PastSeal);
+    assert!(db.fork([4; 16], db.head, [6; 32], ForkShare::Branch(None)).is_err());
     let bytes = directory.export_full_snapshot_bytes(members.values()).unwrap();
-    let keys = BTreeMap::from([(parent, [8; 32]), (child, [7; 32])]);
+    let keys = BTreeMap::from([(parent, [8; 32]), (child, [7; 32]), (next, [6; 32])]);
     let (_, reopened) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
-    assert_eq!(reopened[&child].terminal_cut(), Some(closing));
+    let sealed = &reopened[&child];
+    assert_eq!(sealed.terminal_cut(), Some(closing));
+    assert_eq!(sealed.terminal().unwrap().successor(), Some(next));
+    assert_eq!(sealed.fork_cut(cut.position, Timestamp(12)), ForkCut::Open);
+    assert_eq!(sealed.fork_cut(cut.position, Timestamp(13)), ForkCut::HoldEnded);
 }

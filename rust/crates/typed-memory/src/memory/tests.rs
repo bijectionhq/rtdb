@@ -775,11 +775,13 @@ fn a_fork_inherits_each_recorded_answer_at_its_cut_and_a_filtered_fork_inherits_
     let mut filtered = parent.fork([4; 16], cut, [8; 32], ForkShare::Branch(Some(&filter))).unwrap();
     assert!(!filtered.evidence_retention().keeps_receipt(Version(cut), None));
     assert!(matches!(again(&mut filtered, 2, 5), (Ok(Evidence::Applied { .. }), true)));
-    assert!(filtered.evidence_retention().keeps_receipt(Version(cut + 1), None));
+    let decided = filtered.cut().basis.version();
+    assert!(!filtered.evidence_retention().keeps_receipt(Version(cut + 1), None));
+    assert!(filtered.evidence_retention().keeps_receipt(decided, None));
     filtered.witness_time(Timestamp(10));
     let retained = filtered.evidence_retention();
-    assert!(!retained.keeps_receipt(Version(cut + 1), Some(Timestamp(10))));
-    assert!(retained.keeps_receipt(Version(cut + 1), Some(Timestamp(11))));
+    assert!(!retained.keeps_receipt(decided, Some(Timestamp(10))));
+    assert!(retained.keeps_receipt(decided, Some(Timestamp(11))));
     assert_eq!(retained.sparse_from(Some(Version(1))), Version(1));
     assert_eq!(retained.sparse_from(None), Version(cut));
 
@@ -9702,7 +9704,10 @@ fn embedded_basis_fork_and_restore_agree_on_surviving_restore_endpoints() {
     assert!(matches!(db.fork([2; 16], undone.0, [8; 32], ForkShare::Branch(None)), Err(error) if error.kind == kind));
     assert_eq!(db.restore(undone.0, Timestamp(4)).unwrap_err().kind, kind);
     assert_eq!(db.cut(), marker);
-    assert_eq!(db.fork([2; 16], cap.0, [8; 32], ForkShare::Branch(None)).unwrap().cut().basis.version(), cap);
+    let child = db.fork([2; 16], cap.0, [8; 32], ForkShare::Branch(None)).unwrap();
+    assert_eq!(child.birth_position(), cap.0);
+    assert_eq!(child.cut().basis.position(), marker.basis.position() + 1);
+    assert_eq!(open(&child, undone).unwrap_err().kind, kind);
 }
 
 #[test]
@@ -10453,7 +10458,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     db.seal().unwrap();
     let selection = direct();
     let sealed = |after, digest| complete(db.sealed_indexed_changes(
-        after, None, ChangeLimits::default(), (7, &selection), &scope, 1 << 20, digest,
+        after, None, ChangeLimits::default(), (7, &selection), &scope, 1 << 20, digest, Timestamp(10),
     ));
     let IndexedSealedChanges::RegistryChanged { prefix, registry_frontier, registry_pin } = sealed(2, None).unwrap()
         else { panic!("the first admitted registry change ends the sealed window") };
@@ -15197,9 +15202,9 @@ fn range_split_checks_every_physical_child_before_it_seals() {
     let target = |child, filter| SplitTarget { child, filter };
     let one = || target(first, first_digest);
     let two = || target(second, second_digest);
-    assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(second, first_digest)]),
+    assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(second, first_digest)], family::transition::TerminalRetention::NONE),
         Err(SealError::WrongFilter(id)) if id == second));
-    assert!(matches!(directory.seal_split(&mut db, closing, None, &[target(first, second_digest), two()]),
+    assert!(matches!(directory.seal_split(&mut db, closing, None, &[target(first, second_digest), two()], family::transition::TerminalRetention::NONE),
         Err(SealError::WrongFilter(id)) if id == first));
     let live = [&db, &a, &b];
     let bytes = directory.export_full_snapshot_bytes(live).unwrap();
@@ -15236,9 +15241,9 @@ fn range_split_checks_every_physical_child_before_it_seals() {
         assert!(directory.attach_fork(reserved).is_err());
         assert!(directory.discard_fork(second, ForkReservation::Born(reserved)).is_err());
         let root = members.get_mut(&parent).unwrap();
-        assert!(matches!(directory.seal_split(root, closing, None, &[one(), two()]), Err(SealError::Database(_))));
+        assert!(matches!(directory.seal_split(root, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE), Err(SealError::Database(_))));
         assert!(!root.is_terminal());
-        assert_eq!(other.seal_split(root, closing, None, &[one(), two()]).unwrap(), first);
+        assert_eq!(other.seal_split(root, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE).unwrap(), first);
         other.drop_member(members.get_mut(&first).unwrap()).unwrap();
         assert_eq!(other.fork_source(first), None);
         assert_eq!(other.filter_digest(first), None);
@@ -15247,7 +15252,7 @@ fn range_split_checks_every_physical_child_before_it_seals() {
     for (n, share) in [(8, ForkShare::Branch(None)), (9, ForkShare::Continue)] {
         let whole = directory.fork(&db, 1, KeptCopy { id: [n; 16], token_key: [n; 32] }, share).unwrap();
         assert_eq!(directory.filter_digest(whole.id), None);
-        assert!(matches!(directory.seal_split(&mut db, closing, Some(closing), &[target(whole.id, first_digest)]),
+        assert!(matches!(directory.seal_split(&mut db, closing, Some(closing), &[target(whole.id, first_digest)], family::transition::TerminalRetention::NONE),
             Err(SealError::WrongFilter(id)) if id == whole.id));
     }
     // A restore copy has the right physical birth but no fork reservation.
@@ -15256,14 +15261,14 @@ fn range_split_checks_every_physical_child_before_it_seals() {
     directory.attach_fork(&ended).unwrap();
     let successor = directory.fork(&ended, 2, KeptCopy { id: [6; 16], token_key: [6; 32] }, ForkShare::Continue).unwrap();
     let cut = ended.family_cut();
-    directory.seal_successor(&mut ended, cut, successor.id).unwrap();
+    directory.seal_successor(&mut ended, cut, successor.id, family::transition::TerminalRetention::NONE).unwrap();
     for invalid in [copy.id, ended.id, [7; 16]] {
-        assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(invalid, first_digest)]),
+        assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(invalid, first_digest)], family::transition::TerminalRetention::NONE),
             Err(SealError::NotReserved(id)) if id == invalid));
     }
-    assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(successor.id, first_digest)]),
+    assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(successor.id, first_digest)], family::transition::TerminalRetention::NONE),
         Err(SealError::WrongCut(id)) if id == successor.id));
-    assert_eq!(directory.seal_split(&mut db, closing, None, &[one(), two()]).unwrap(), first);
+    assert_eq!(directory.seal_split(&mut db, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE).unwrap(), first);
     assert!(db.restore(1, Timestamp(2)).is_err());
     assert_eq!((a.head, b.head), (2, 2));
 }
@@ -15295,12 +15300,12 @@ fn split_source_cannot_cross_the_earliest_intervening_birth() {
     let early_target = || SplitTarget { child: early.id, filter: early_digest };
     // Position two is within the writer's immediate birth but beyond the
     // middle member's birth. The matching root commitment cannot extend it.
-    assert!(directory.seal_split(&mut writer, closing, Some(divergent), &[late_target]).is_err());
+    assert!(directory.seal_split(&mut writer, closing, Some(divergent), &[late_target], family::transition::TerminalRetention::NONE).is_err());
     let altered = family::transition::FamilyCut { time: Some(Timestamp(9)), ..shared };
     assert!(!directory.matches_fork(&early, altered, Some(&filter)).unwrap());
-    assert!(matches!(directory.seal_split(&mut writer, closing, Some(altered), &[early_target()]),
+    assert!(matches!(directory.seal_split(&mut writer, closing, Some(altered), &[early_target()], family::transition::TerminalRetention::NONE),
         Err(SealError::WrongCut(id)) if id == early.id));
-    assert_eq!(directory.seal_split(&mut writer, closing, Some(shared), &[early_target()]).unwrap(), early.id);
+    assert_eq!(directory.seal_split(&mut writer, closing, Some(shared), &[early_target()], family::transition::TerminalRetention::NONE).unwrap(), early.id);
 }
 
 #[test]
@@ -15589,7 +15594,7 @@ fn collected_restore_intervals_survive_two_births_but_stop_at_a_filtered_birth()
     for member in [&db, &child, &copy, &reopened] {
         for (at, marker) in [(2, 3), (4, 5)] {
             assert!(matches!(member.basis_selection(at), Selection::Undone(link) if link.marker.0 == marker));
-            assert!(matches!(member.fork_cut(at, true), family::transition::ForkCut::Undone(link) if link.marker.0 == marker));
+            assert!(matches!(member.fork_cut(at, Timestamp(0)), family::transition::ForkCut::Undone(link) if link.marker.0 == marker));
         }
         assert!(matches!(member.basis_selection(1), Selection::Retired));
         assert!(matches!(member.basis_selection(5), Selection::Admitted));
@@ -15601,4 +15606,99 @@ fn collected_restore_intervals_survive_two_births_but_stop_at_a_filtered_birth()
     let filtered = db.fork([4; 16], 5, [6; 32], ForkShare::Branch(Some(&filter))).unwrap();
     assert!(filtered.inherited_restore().is_none());
     assert!(matches!(filtered.basis_selection(2), Selection::Retired));
+}
+
+#[test]
+fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root() {
+    use rtdb_history::basis::Selection;
+    use rtdb_history::fork_filter::ForkFilter;
+
+    let mut parent = MemoryDatabase::create([1; 16], [1; 32]);
+    apply(&mut parent, 1, vec![definition()]);
+    for at in 2..=19 { apply(&mut parent, at, vec![put(at, "row", b"subject")]); }
+    parent.restore(10, Timestamp(20)).unwrap();
+    apply(&mut parent, 21, vec![put(21, "next", b"subject")]);
+    let filter = ForkFilter::family(table().table_ref(), b"range").unwrap();
+    for (id, cut, share) in [
+        (2, 9, ForkShare::Branch(None)),
+        (3, 10, ForkShare::Branch(None)),
+        (4, 10, ForkShare::Branch(Some(&filter))),
+        (5, 21, ForkShare::Continue),
+    ] {
+        let mut branch = parent.fork_with_birth([id; 16], cut, [1; 32], share).unwrap();
+        assert_eq!(branch.first_frame_position(), Some(22));
+        assert_eq!(branch.inherited_restore().is_some(), matches!(id, 3 | 5));
+        assert!(matches!(branch.basis_selection(22), Selection::Admitted));
+        for position in [11, 15, 19] {
+            assert_eq!(matches!(branch.basis_selection(position), Selection::Undone(link) if link.cap.0 == 10),
+                matches!(id, 3 | 5));
+            assert_eq!(matches!(branch.floor_selection(position), Selection::Undone(link) if link.marker.0 == 20), id != 4);
+            assert!(branch.retained(position).is_err());
+        }
+        let frames = branch.evidence_retention().frame_positions().collect::<Vec<_>>();
+        assert_eq!(frames, [Version(cut), Version(22)]);
+        if cut < 21 {
+            assert!(branch.reclaim(Version(15)).is_err());
+            assert!(branch.feed_span(Version(15), None, None, &ReaderScope::Unrestricted).is_err());
+            assert!(branch.feed_span(Version(cut), Some(Version(15)), None, &ReaderScope::Unrestricted).is_err());
+            assert!(matches!(branch.admit_feed_span(None, ChangeCursor::Commit(Version(cut)), None, 1,
+                None, &ReaderScope::Unrestricted).unwrap(), FeedSpan::Covered(22)));
+        }
+        apply(&mut branch, 23, vec![put(23, "branch", b"subject")]);
+        assert!(branch.retained(23).is_ok());
+        let reopened = MemoryDatabase::from_full_snapshot_bytes([1; 32], &branch.export_full_snapshot_bytes().unwrap()).unwrap();
+        assert_eq!(reopened.retained_positions().collect::<Vec<_>>(), [cut, 22, 23]);
+        assert_eq!(reopened.inherited_restore(), branch.inherited_restore());
+        assert_eq!(matches!(reopened.floor_selection(15), Selection::Undone(_)), id != 4);
+        branch.reclaim(Version(23)).unwrap();
+        let compact = MemoryDatabase::from_full_snapshot_bytes([1; 32], &branch.export_full_snapshot_bytes().unwrap()).unwrap();
+        assert_eq!(compact.retained_floor(), Version(23));
+        assert_eq!(matches!(compact.floor_selection(15), Selection::Undone(_)), id != 4);
+    }
+}
+
+#[test]
+fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint() -> std::io::Result<()> {
+    use crate::durable::LocalFamily;
+    use family::KeptCopy;
+    use std::{fs, io};
+
+    let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let (parent, child) = ([1; 16], [2; 16]);
+    let mut store = LocalFamily::create(&path, parent, &[7; 32], || Timestamp(100))?;
+    store.transaction(|| Timestamp(100), |state| {
+        let mut root = MemoryDatabase::create(parent, [8; 32]);
+        apply(&mut root, 1, vec![definition()]);
+        for at in 2..=12 { apply(&mut root, at, vec![put(at, "row", b"subject")]); }
+        root.restore(3, Timestamp(13)).map_err(io::Error::other)?;
+        state.families.register_root(&root).map_err(io::Error::other)?;
+        let branch = state.families.fork(&root, 3, KeptCopy {
+            id: child, token_key: [9; 32],
+        }, ForkShare::Branch(None)).map_err(io::Error::other)?;
+        state.families.attach_fork(&branch).map_err(io::Error::other)?;
+        state.members.insert(parent, root);
+        state.members.insert(child, branch);
+        Ok(())
+    })?;
+    store.transaction(|| Timestamp(100), |state| {
+        // A later restore on the parent cannot enter the child's birth prefix.
+        let root = state.members.get_mut(&parent).unwrap();
+        root.restore(2, Timestamp(14)).map_err(io::Error::other)?;
+        state.families.begin().map_err(io::Error::other)?.observe(parent, root.head, root.retention.floor)
+            .map_err(io::Error::other)
+    })?;
+    for checkpoint in [false, true] {
+        if checkpoint { store.checkpoint()?; }
+        drop(store);
+        store = LocalFamily::open(&path, parent, &[7; 32], || Timestamp(100))?;
+        let state = store.snapshot()?;
+        let branch = &state.members[&child];
+        assert_eq!(branch.retained_positions().collect::<Vec<_>>(), [3, 14]);
+        assert_eq!(branch.first_frame_position(), Some(14));
+        assert_eq!(branch.undone_by(7).unwrap().marker.0, 13);
+        assert!(branch.retained(3).is_ok());
+        assert!(branch.retained(14).is_ok());
+    }
+    drop(store);
+    fs::remove_dir_all(path)
 }

@@ -31,11 +31,12 @@ fn terminal_time_is_binding(head: u64, closing: snapshot_step::Closing, retained
 
 /// A restore before the child was born can only be inherited, never a local restore.
 fn inherited_marker_precedes_local_markers(
-    spans: &[(u64, u64)], birth: u64, floor: u64, head: u64, inherited: u64, i: usize,
+    spans: &[(u64, u64)], birth: u64, root: u64, floor: u64, head: u64, inherited: u64, i: usize,
 ) {
-    let valid = snapshot_step::opening_admitted(birth, floor, head, spans, Some(inherited), true, true);
+    let valid = snapshot_step::opening_admitted(birth, root, floor, head, spans, Some(inherited), true, true);
     if valid && i < spans.len() {
-        assert(inherited <= birth <= spans@[i as int].0 < spans@[i as int].1 <= head);
+        assert(inherited <= root < spans@[i as int].1);
+        assert(birth <= spans@[i as int].0 < spans@[i as int].1 <= head);
     }
 }
 

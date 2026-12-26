@@ -47,6 +47,10 @@ fn held_retirement(last: i64, nanos: u128, cap: u64) {
     let hold = crate::family_step::terminal_hold(last, nanos, cap);
     if let Some(dropped) = crate::family_step::drop_tick(last) {
         if let crate::family_step::TerminalHold::Until(until) = hold {
+            let readable = crate::family_step::terminal_held(Some(until), last);
+            let expired = crate::family_step::terminal_held(Some(until), until);
+            assert(readable == (nanos / 1000 > 0));
+            assert(!expired);
             let start = crate::family_step::retirement_base(dropped, Some(until));
             assert(start > last && start >= until);
             assert((start == dropped) == (nanos / 1000 <= 1));

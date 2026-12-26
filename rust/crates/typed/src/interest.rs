@@ -152,6 +152,9 @@ pub struct IndexedChangeWindow {
 pub const INDEXED_CHANGE_WINDOW: u64 = 64;
 
 pub trait RegistryHistory {
+    /// The last reserved version before the next local frame. Only the
+    /// inherited cut of a historical fork can skip a range of numbers.
+    fn comparison_base(&self, after: u64) -> u64;
     fn capture(&mut self, position: u64) -> impl Future<Output = Result<RegistrySnapshot>> + Send;
 }
 
@@ -169,8 +172,10 @@ pub async fn indexed_change_window(
     }
     let mut through_cut = opening.pin.cut;
     let mut changed = None;
-    let mut compared = after;
-    while let Some(position) = scan::next(after, compared, through, INDEXED_CHANGE_WINDOW) {
+    let base = history.comparison_base(after).min(through);
+    if base < after { return Err(DerivedReadToken::invalid()); }
+    let mut compared = base;
+    while let Some(position) = scan::next(base, compared, through, INDEXED_CHANGE_WINDOW) {
         let snapshot = history.capture(position).await?;
         let at = snapshot.pin.cut.basis;
         if !interest_step::is_next(at.database_id() == opening.pin.cut.basis.database_id(), at.position(), position) {

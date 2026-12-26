@@ -14,10 +14,7 @@ use rtdb_catalog::ForkCap;
 
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage, Retention};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod line_start;
-
-use line_start::line_start;
+use rtdb_history::basis::line_start;
 
 /// The version frontier and line time of the root a child is born on.
 #[derive(Clone, Copy)]

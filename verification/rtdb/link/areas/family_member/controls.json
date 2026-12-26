@@ -1,5 +1,12 @@
 [
   {
+    "name": "terminal_hold_at_expiry",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "None => false, Some(bound) => now < bound",
+    "replace": "None => false, Some(bound) => now <= bound",
+    "theorem": "link_terminal_held"
+  },
+  {
     "name": "spec_discard_after_attach",
     "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "find": "if won { BornDiscard::KeepAttached } else { BornDiscard::End }",

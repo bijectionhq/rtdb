@@ -32,7 +32,7 @@ pub mod transaction;
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
-type StoredFork = (Id, u64, Option<Timestamp>, Option<[u8; 32]>, bool);
+type StoredFork = (Id, u64, Option<Timestamp>, Option<[u8; 32]>, Option<(Option<[u8; 32]>, i64)>);
 type Snapshot = (u64, Vec<(Id, Option<Id>)>, Vec<(Id, Id, u64, Vec<Id>, Heads, Option<StoredFork>)>);
 
 /// A live WAL owns one independent root. Even shared views cannot attach
@@ -114,6 +114,9 @@ pub struct Families {
     pub(crate) publication: Publication,
     epoch: u64,
     members: BTreeMap<Id, Member>,
+    // Derived from the pending births. No second durable timer owner.
+    reservations: BTreeSet<(i64, Id)>,
+    logical_cursor: Option<(i64, Id)>,
     roots: BTreeMap<Id, BTreeMap<u64, Id>>,
     // Every retired identity is permanently fenced. Only a born member
     // names a lineage and consumes a birth epoch and a root revision.
@@ -140,29 +143,100 @@ impl MemberRoute {
     }
 }
 
+/// A preparation has a fixed timer even when the embedding installation
+/// has no network retry keys. A retry or reopening cannot re-arm it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Preparation {
+    pub key: Option<[u8; 32]>,
+    pub began_millis: i64,
+}
+
+impl Preparation {
+    pub fn keyed(key: [u8; 32], began_millis: i64) -> Self {
+        Self { key: Some(key), began_millis }
+    }
+
+    fn logical(parent: &MemoryDatabase) -> Self {
+        Self { key: None, began_millis: parent.state.time.map_or(0, |t| t.0.div_euclid(1_000)) }
+    }
+
+    pub fn deadline(self) -> Timestamp {
+        Timestamp(rtdb_value::birth::reservation_end(self.began_millis).saturating_mul(1_000))
+    }
+
+    fn allows_attach(self, lower: rtdb_value::lapse::WitnessedLower) -> bool {
+        use rtdb_value::lapse::{AttachWindow, ForkWindow};
+        match self.key {
+            Some(key) => rtdb_value::retry_identity::lifecycle_parts(&key).is_some_and(|(issued, _)|
+                ForkWindow::attachment(issued, self.began_millis, lower) == AttachWindow::Open),
+            None => lower.as_micros().div_euclid(1_000) >= self.began_millis
+                && !rtdb_value::lapse::lapsed(self.deadline(), Some(lower)),
+        }
+    }
+}
+
+impl Families {
+    pub fn preparation(&self, id: Id) -> Option<Preparation> {
+        match self.members.get(&id)?.origin {
+            Origin::Fork { pending, .. } => pending,
+            Origin::Direct => None,
+        }
+    }
+
+    /// Schedule the first pending birth. A wake is a hint, never a clock witness.
+    pub fn next_reservation(&self) -> Option<Timestamp> {
+        self.reservations.first().map(|&(deadline, _)| Timestamp(deadline))
+    }
+
+    /// One bounded visit under the caller's exclusive turn. On a shared
+    /// external clock only the earliest deadline matters. Logical histories
+    /// have independent clocks, so rotate, even past a stationary parent.
+    pub fn due_reservation(
+        &mut self, clock: LocalClock, ordered: impl FnOnce(Id, Id) -> Option<Timestamp>,
+    ) -> Option<(Id, Preparation, rtdb_value::lapse::WitnessedLower)> {
+        let first = *self.reservations.first()?;
+        let (deadline, id) = match clock {
+            LocalClock::External(_) => first,
+            LocalClock::Logical => {
+                let next = self.logical_cursor.and_then(|cursor|
+                    self.reservations.range((Excluded(cursor), std::ops::Bound::Unbounded)).next().copied())
+                    .unwrap_or(first);
+                self.logical_cursor = Some(next);
+                next
+            }
+        };
+        let lower = match clock {
+            LocalClock::External(lower) => lower,
+            LocalClock::Logical => clock.witness(ordered(self.fork_source(id)?.database, id))?,
+        };
+        if !rtdb_value::lapse::lapsed(Timestamp(deadline), Some(lower)) { return None; }
+        Some((id, self.preparation(id)?, lower))
+    }
+}
+
 /// A direct member (root or retained restore copy) has no fork order.
 /// The selection itself never enters the directory. Attachment changes
 /// visibility only, and retirement drops the entire commitment.
 #[derive(Clone, Copy)]
 enum Origin {
     Direct,
-    Fork { source: FamilyCut, filter: Option<[u8; 32]>, attached: bool },
+    Fork { source: FamilyCut, filter: Option<[u8; 32]>, pending: Option<Preparation> },
 }
 
 impl Origin {
     fn route(self) -> MemberRoute {
         match self {
             Self::Direct => MemberRoute::Direct,
-            Self::Fork { attached: false, .. } => MemberRoute::Reserved,
-            Self::Fork { attached: true, .. } => MemberRoute::Attached,
+            Self::Fork { pending: Some(_), .. } => MemberRoute::Reserved,
+            Self::Fork { pending: None, .. } => MemberRoute::Attached,
         }
     }
 
     fn stored(self) -> Option<StoredFork> {
         match self {
             Self::Direct => None,
-            Self::Fork { source, filter, attached } =>
-                Some((source.database, source.position, source.time, filter, attached)),
+            Self::Fork { source, filter, pending } =>
+                Some((source.database, source.position, source.time, filter, pending.map(|p| (p.key, p.began_millis)))),
         }
     }
 }
@@ -307,6 +381,9 @@ impl Families {
         let revision = self.revisions.entry(slot.get().root).or_default();
         let Some(next) = family_step::next_revision(*revision, self.epoch) else { return false };
         let member = slot.remove();
+        if let Origin::Fork { pending: Some(p), .. } = member.origin {
+            self.reservations.remove(&(p.deadline().0, id));
+        }
         self.retired.insert(id, Some(member.root));
         *revision = next;
         if let Some(roster) = self.roots.get_mut(&member.root) {
@@ -416,11 +493,13 @@ impl Families {
             let ancestors: BTreeSet<_> = ancestry.iter().copied().collect();
             let origin = match fork {
                 None => Origin::Direct,
-                Some((database, position, time, filter, attached)) => {
+                Some((database, position, time, filter, pending)) => {
                     if !ancestors.contains(&database) || (position == 0) != time.is_none()
                         || heads.front().is_none_or(|(_, head)| *head <= position)
                     { return Err(bad()); }
-                    Origin::Fork { source: FamilyCut { database, position, time }, filter, attached }
+                    let pending = pending.map(|(key, began_millis)| Preparation { key, began_millis });
+                    if let Some(p) = pending { index.reservations.insert((p.deadline().0, id)); }
+                    Origin::Fork { source: FamilyCut { database, position, time }, filter, pending }
                 }
             };
             if !family_step::birth_slot(born, epoch, births.insert(born)) || !index.fresh(id)
@@ -478,6 +557,9 @@ impl Turn<'_> {
         self.families.epoch = born;
         self.added = true;
         roster.insert(born, id);
+        if let Origin::Fork { pending: Some(p), .. } = origin {
+            self.families.reservations.insert((p.deadline().0, id));
+        }
         self.families.members.insert(id, Member { origin, authority, root, born, ancestors, heads: VecDeque::from([(born, head)]) });
         Ok(())
     }
@@ -510,7 +592,7 @@ pub fn retain_until(now: Timestamp, duration: Duration, max_micros: u64) -> Resu
 }
 
 /// Drop is ordered after all prior entries. The unreadability obligation starts no earlier than the hold end.
-pub fn retirement(last: Timestamp, hold: Option<Timestamp>) -> Result<(Timestamp, Timestamp), Anomaly> {
+fn retirement(last: Timestamp, hold: Option<Timestamp>) -> Result<(Timestamp, Timestamp), Anomaly> {
     let at = family_step::drop_tick(last.0).ok_or_else(|| invalid("The drop time is out of range"))?;
     let start = family_step::retirement_base(at, hold.map(|until| until.0));
     let deadline = rtdb_history::erasure_time::legal_erase_by(Timestamp(start))
@@ -524,23 +606,42 @@ pub struct KeptCopy {
 }
 
 impl MemoryDatabase {
+    /// A host cannot shorten the legal erasure interval by omitting the
+    /// terminal hold when it retires the database.
+    pub fn retirement(&self, last: Timestamp) -> Result<(Timestamp, Timestamp), Anomaly> {
+        let hold = self.terminal().and_then(|seal| seal.retention()).and_then(transition::TerminalRetention::until);
+        retirement(last, hold)
+    }
+
+    // A raw birth would add a lease and ledger edge without registering
+    // either the child or its expiry with the directory that owns the parent.
+    pub(super) fn require_detached_birth(&self) -> Result<(), Anomaly> {
+        if self.publication.membership().upgrade().is_some() {
+            return Err(invalid("Reserve a linked child through its family directory"));
+        }
+        Ok(())
+    }
+
     /// A named child starts with one native control frame. Its birth never installs
     /// a user global, a retry receipt, or an external time witness.
     pub fn fork_with_birth(&self, id: Id, at: u64, token_key: [u8; 32], share: ForkShare<'_>) -> Result<Self, Anomaly> {
+        self.require_detached_birth()?;
         let mut family = self.erasures.lock().expect("memory erase ledger");
-        self.fork_with_birth_locked(id, at, token_key, share, &mut family)
+        self.fork_with_birth_locked(id, at, token_key, share, &mut family, None)
     }
 
     pub(super) fn fork_with_birth_locked(
         &self, id: Id, at: u64, token_key: [u8; 32], share: ForkShare<'_>, family: &mut super::purge::Family,
+        now: Option<Timestamp>,
     ) -> Result<Self, Anomaly> {
         let basis = self.open_retained(rtdb_history::basis::BasisSelector::Exact(rtdb_value::coord::Version(at)))?;
         let retained = basis.into_coverage();
         let inherited = retained.as_ref().time;
         let stamp = retention_step::child_stamp(inherited.map(|time| time.0), self.state.time.map(|time| time.0))
             .map(Timestamp).ok_or_else(|| invalid("Child birth time exhausted"))?;
-        let position = family_step::successor(at).ok_or_else(|| invalid("Child birth position exhausted"))?;
-        let mut child = self.fork_locked(id, at, token_key, share, retained, family)?;
+        let position = rtdb_history::basis::line_start(1, Some(self.head))
+            .ok_or_else(|| invalid("Child birth position exhausted"))?;
+        let mut child = self.fork_locked(id, at, token_key, share, retained, family, now)?;
         let mut state = child.state.as_ref().clone();
         state.end_shown_erased(stamp, &family.closed_units(rtdb_value::coord::DatabaseId(id)));
         state.time = Some(stamp);
@@ -752,8 +853,8 @@ mod tests {
         let reopen = |born, at, ancestors| {
             let image: Snapshot = (5, vec![], vec![
                 (root, root, 1, vec![], Heads::from([(1, 0)]), None),
-                (parent, root, 3, vec![root], Heads::from([(3, 1)]), Some((root, 0, None, None, true))),
-                (child, root, born, ancestors, Heads::from([(at, 2)]), Some((parent, 1, Some(Timestamp(1)), None, false))),
+                (parent, root, 3, vec![root], Heads::from([(3, 1)]), Some((root, 0, None, None, None))),
+                (child, root, born, ancestors, Heads::from([(at, 2)]), Some((parent, 1, Some(Timestamp(1)), None, Some((None, 0))))),
             ]);
             Families::reopen(&bincode::serialize(&image).unwrap())
         };
@@ -766,6 +867,39 @@ mod tests {
         assert!(reopen(4, 5, vec![parent]).is_err());
         assert!(reopen(4, 5, vec![root, root]).is_err());
         assert!(reopen(4, 5, vec![root, child]).is_err());
+    }
+
+    #[test]
+    fn registered_parent_cannot_create_an_untracked_lease() {
+        let root = MemoryDatabase::create([1; 16], [1; 32]);
+        let mut directory = Families::default();
+        directory.register_root(&root).unwrap();
+        assert!(root.fork([2; 16], 0, [2; 32], ForkShare::Continue).is_err());
+        assert!(root.fork_with_birth([2; 16], 0, [2; 32], ForkShare::Continue).is_err());
+        directory.export_full_snapshot_bytes([&root]).unwrap();
+        let copy = KeptCopy { id: [2; 16], token_key: [2; 32] };
+        let child = directory.fork(&root, 0, copy, ForkShare::Continue).unwrap();
+        assert_eq!(directory.next_reservation(), directory.preparation(child.id).map(Preparation::deadline));
+    }
+
+    #[test]
+    fn stalled_logical_parent_does_not_hide_another_familys_deadline() {
+        let mut directory = Families::default();
+        let mut members = Vec::new();
+        for n in [1, 2] {
+            let root = MemoryDatabase::create([n; 16], [n; 32]);
+            directory.register_root(&root).unwrap();
+            let copy = KeptCopy { id: [n + 2; 16], token_key: [n + 2; 32] };
+            let child = directory.fork(&root, 0, copy, ForkShare::Branch(None)).unwrap();
+            members.extend([root, child]);
+        }
+        let deadline = directory.next_reservation().unwrap();
+        let ordered = |parent, _| if parent == [1; 16] { Some(Timestamp(0)) } else { Some(deadline) };
+        assert!(directory.due_reservation(LocalClock::Logical, ordered).is_none());
+        let (id, _, lower) = directory.due_reservation(LocalClock::Logical, ordered).unwrap();
+        assert_eq!(id, [4; 16]);
+        assert_eq!(lower.as_timestamp(), deadline);
+        assert!(directory.attach_fork_at(&members[3], lower).is_err());
     }
 
     #[test]
@@ -880,7 +1014,7 @@ mod tests {
             &branch, branch.family_cut().position, KeptCopy { id: next, token_key: [9; 32] }, ForkShare::Continue,
         ).unwrap();
         let closing = branch.family_cut();
-        directory.seal_successor(&mut branch, closing, next).unwrap();
+        directory.seal_successor(&mut branch, closing, next, transition::TerminalRetention::NONE).unwrap();
         assert_eq!(directory.replay_fork(child, Some(&branch), ForkReceipt::Born(1)).unwrap(), ForkReplay::Spent);
         directory.drop_member(&mut branch).unwrap();
         directory.discard_fork(vacant, ForkReservation::Unborn).unwrap();
@@ -1072,8 +1206,8 @@ mod tests {
         assert!(child.named_global_history.is_empty());
         assert!(directory.restore(&mut db, original, copy()).is_err());
         assert_eq!(directory.epoch(), 2);
-        assert!(directory.seal_successor(&mut db, original, [3; 16]).is_err());
-        assert_eq!(directory.seal_successor(&mut db, original, child.id).unwrap(), db.cut());
+        assert!(directory.seal_successor(&mut db, original, [3; 16], transition::TerminalRetention::NONE).is_err());
+        assert_eq!(directory.seal_successor(&mut db, original, child.id, transition::TerminalRetention::NONE).unwrap(), db.cut());
         assert!(db.restore(0, Timestamp(3)).is_err());
     }
 
@@ -1089,8 +1223,8 @@ mod tests {
         let (mut detached, mut copies) = directory.fork_members([&db, &next]).unwrap();
         let copy = copies.get_mut(&root).unwrap();
         let closing = copy.family_cut();
-        assert!(directory.seal_successor(copy, closing, child).is_err());
-        assert_eq!(detached.seal_successor(copy, closing, child).unwrap(), db.cut());
+        assert!(directory.seal_successor(copy, closing, child, transition::TerminalRetention::NONE).is_err());
+        assert_eq!(detached.seal_successor(copy, closing, child, transition::TerminalRetention::NONE).unwrap(), db.cut());
         assert!(copy.restore(0, Timestamp(1)).is_err());
         assert!(db.restore(0, Timestamp(1)).is_ok());
     }

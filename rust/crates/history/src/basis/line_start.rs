@@ -11,13 +11,13 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn natural(version: Option<u64>) -> Option<nat> {
+pub open spec fn natural(version: Option<u64>) -> Option<nat> {
     match version { Some(at) => Some(at as nat), None => None }
 }
 
 /// The child's first available version under a finite version bound.
 // lean-link: cap_settlement = RTDB.System.Compose.CapSettlement.lineStart
-pub(super) open spec fn line_start_spec(first: nat, taken: Option<nat>, limit: nat) -> Option<nat> {
+pub open spec fn line_start_spec(first: nat, taken: Option<nat>, limit: nat) -> Option<nat> {
     match taken {
         None => Some(first),
         Some(marker) => if marker < limit {
@@ -40,7 +40,7 @@ pub(super) open spec fn line_start_spec(first: nat, taken: Option<nat>, limit: n
     },
     out is None <==> taken == Some(u64::MAX),
 ))]
-pub(super) fn line_start(first: u64, taken: Option<u64>) -> Option<u64> {
+pub fn line_start(first: u64, taken: Option<u64>) -> Option<u64> {
     match taken {
         Some(highest) if first <= highest => if highest == u64::MAX { None } else { Some(highest + 1) },
         _ => Some(first),

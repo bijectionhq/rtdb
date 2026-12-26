@@ -112,6 +112,40 @@ theorem discard_excludes_roots_and_substitutions {id child : Nat} {root : Option
   obtain ⟨rfl, different⟩ := bound
   exact ⟨named, rfl, different, fun bad => bad.2 rfl⟩
 
+/-- A timer firing supplies no authority. The reservation must still be
+hidden under this exact identity, with a witnessed lower bound at its end. -/
+def expires (id child : Nat) (root : Option Nat) (attached : Option Bool)
+    (deadline : Int) (lower : Option Int) : Prop :=
+  bornDiscard id child root attached = .endChild ∧
+    ∃ clock, lower = some clock ∧ deadline ≤ clock
+
+theorem expiry_needs_hidden_witness (id child : Nat) (root : Option Nat)
+    (attached : Option Bool) (deadline clock : Int) :
+    expires id child root attached deadline (some clock) ↔
+      reservedChild id child root ∧ attached = some false ∧ deadline ≤ clock := by
+  simp [expires, discard_ends_only_reserved, and_assoc]
+
+theorem expiry_preserves_attached (id child : Nat) (root : Option Nat)
+    (deadline : Int) (lower : Option Int) :
+    ¬ expires id child root (some true) deadline lower :=
+  fun h => attach_prevents_discard id child root h.1
+
+theorem expiry_without_witness_impossible (id child : Nat) (root : Option Nat)
+    (attached : Option Bool) (deadline : Int) :
+    ¬ expires id child root attached deadline none := by
+  simp [expires]
+
+/-- Every consumer uses the same strict terminal deadline, including
+a fork from a sealed parent with a stationary ordered clock. -/
+def terminalHeld (deadline : Option Int) (now : Int) : Prop :=
+  ∃ untilTime, deadline = some untilTime ∧ now < untilTime
+
+theorem terminal_expiry_stable {deadline : Option Int} {now later : Int}
+    (ended : ¬ terminalHeld deadline now) (advances : now ≤ later) :
+    ¬ terminalHeld deadline later := by
+  rintro ⟨d, bound, live⟩
+  exact ended ⟨d, bound, Int.lt_of_le_of_lt advances live⟩
+
 def takesTurn (rewind keep : Bool) : Prop := rewind = true ∨ keep = true
 
 def pendingResume (sameContext : Bool) (issued head : Nat) (inRange : Bool) : Prop :=

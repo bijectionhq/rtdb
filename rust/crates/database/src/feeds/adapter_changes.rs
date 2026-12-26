@@ -719,6 +719,13 @@ struct SealedRegistryHistory<'a> {
 }
 
 impl RegistryHistory for SealedRegistryHistory<'_> {
+    fn comparison_base(&self, after: u64) -> u64 {
+        let meta = &self.head.fold().meta;
+        if meta.inherited_birth_version() == Some(Version(after)) {
+            meta.birth_root_version().map_or(after, |root| root.0.max(after))
+        } else { after }
+    }
+
     async fn capture(&mut self, position: u64) -> Result<RegistrySnapshot> {
         let current = self.head.cut();
         let system_time = batch_time_at(self.head, self.storage, current, position).await?;

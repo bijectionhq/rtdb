@@ -29,6 +29,7 @@ use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity};
 use rtdb_typed::instant::{Edit, Op, Sample};
 
 use super::erase_turn::{EraseTurn, erase_turn};
+use super::family::transition::{StoredTerminal, Terminal};
 use super::purge_step;
 use super::{
     CarryBook, Effects, Entry, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, Shared,
@@ -163,7 +164,7 @@ pub(super) struct Family {
 struct Member {
     parent: Option<(DatabaseId, Version)>,
     lease: Weak<MemberHistory>,
-    terminal: Option<TimedCut>,
+    terminal: Option<Terminal>,
     closed_units: Shared<BTreeSet<UnitDigest>>,
     mask_cover: Option<u64>,
     purged_generations: Shared<rtdb_value::unit_digest::PurgedGenerations>,
@@ -775,12 +776,16 @@ impl Family {
         })
     }
 
-    pub(super) fn seal(&mut self, id: DatabaseId, closing: TimedCut) -> TimedCut {
-        *self.members.get_mut(&id).expect("a memory database is registered").terminal.get_or_insert(closing)
+    pub(super) fn seal(&mut self, id: DatabaseId, closing: Terminal) -> TimedCut {
+        self.members.get_mut(&id).expect("a memory database is registered").terminal.get_or_insert(closing).cut
+    }
+
+    pub(super) fn seal_record(&self, id: DatabaseId) -> Option<&Terminal> {
+        self.members.get(&id).and_then(|member| member.terminal.as_ref())
     }
 
     pub(super) fn terminal(&self, id: DatabaseId) -> Option<TimedCut> {
-        self.members.get(&id).and_then(|member| member.terminal)
+        self.seal_record(id).map(|seal| seal.cut)
     }
 
     pub(super) fn open(&self, id: DatabaseId) -> bool { self.members[&id].open() }
@@ -1332,7 +1337,7 @@ impl Family {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Linked databases require a family checkpoint"));
         }
-        snapshot_write!(out, (member.terminal, member.mask_cover, &*member.purged_generations, self.erases.len()));
+        snapshot_write!(out, (member.terminal.as_ref().map(Terminal::store), member.mask_cover, &*member.purged_generations, self.erases.len()));
         for erase in self.erases.values() {
             let Some(MemberPurge::Settled { observed, work }) = erase.members.get(&id) else {
                 return Err(super::snapshot::invalid());
@@ -1344,7 +1349,7 @@ impl Family {
     }
 
     pub(super) fn decode_snapshot(id: DatabaseId, head: u64, input: &mut &[u8]) -> Result<(Self, Arc<MemberHistory>)> {
-        let (terminal, cover, generations, count): (Option<TimedCut>, Option<u64>, _, usize) = snapshot_read!(input);
+        let (terminal, cover, generations, count): (Option<StoredTerminal>, Option<u64>, _, usize) = snapshot_read!(input);
         let mut family = Self::default();
         let lease = family.join(id, None)?;
         let mut previous = 0;
@@ -1367,7 +1372,7 @@ impl Family {
             previous = at;
         }
         let member = family.members.get_mut(&id).ok_or_else(super::snapshot::invalid)?;
-        member.terminal = terminal;
+        member.terminal = terminal.map(|seal| Terminal::load(id.0, seal)).transpose()?;
         member.mask_cover = cover;
         member.purged_generations = Shared(Arc::new(generations));
         Ok((family, lease))
@@ -1398,7 +1403,7 @@ impl Family {
             snapshot_write!(out, (
                 member_id,
                 member.parent,
-                member.terminal,
+                member.terminal.as_ref().map(Terminal::store),
                 &*member.closed_units,
                 member.mask_cover,
                 &*member.purged_generations,
@@ -1427,11 +1432,12 @@ impl Family {
         let mut members = BTreeMap::new();
         for _ in 0..member_count {
             let (member_id, parent, terminal, closed_units, mask_cover, purged_generations): (
-                DatabaseId, Option<(DatabaseId, Version)>, Option<TimedCut>, BTreeSet<UnitDigest>, Option<u64>,
+                DatabaseId, Option<(DatabaseId, Version)>, Option<StoredTerminal>, BTreeSet<UnitDigest>, Option<u64>,
                 rtdb_value::unit_digest::PurgedGenerations,
             ) = snapshot_read!(input);
             let member = Member {
-                parent, lease: histories.get(&member_id).map(Arc::downgrade).unwrap_or_default(), terminal,
+                parent, lease: histories.get(&member_id).map(Arc::downgrade).unwrap_or_default(),
+                terminal: terminal.map(|seal| Terminal::load(member_id.0, seal)).transpose()?,
                 closed_units: Shared(Arc::new(closed_units)), mask_cover, purged_generations: Shared(Arc::new(purged_generations)),
             };
             if members.insert(member_id, member).is_some() { return Err(super::snapshot::invalid()); }
