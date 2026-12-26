@@ -5808,8 +5808,8 @@
         "probe_replaces_basis": {
           "function": "rtdb_adapter_server::data::service::family_subjects::member_step::probe_basis",
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-          "find": "Some(false) => None,",
-          "replace": "Some(false) => Some(observed),"
+          "find": "match prior_agrees {\n        Some(false) => None,",
+          "replace": "match prior_agrees {\n        Some(false) => Some(observed),"
         },
         "probe_replaces_mark": {
           "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::new_issuer",

@@ -547,15 +547,15 @@
       "mutate": [
         {
           "file": "verification/verus/w21_c04_steps/laws.rs",
-          "find": "(to_end, true), (by_custody, false)",
-          "replace": "(to_end, false), (by_custody, false)"
+          "find": "let read = loss_step::basis_read(written);",
+          "replace": "let read = loss_step::basis_read(if written == 1 { 2 } else { written });"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/w21_c04_steps/laws.rs",
           "function": "a_told_basis_is_read_back",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
