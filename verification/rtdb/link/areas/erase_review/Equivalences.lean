@@ -60,6 +60,14 @@ theorem link_next_stop (driven : Bool) (start paging : Int) :
 /-- The model's entry has no staging flag: it only names what an undischarged database owes. -/
 def modelEntry (member : Member) : Review.Entry := ⟨member.retired, member.claimed, member.disposed⟩
 
+theorem link_covers_audit (roots passes : Bool) :
+    covers_audit roots passes ↔ Review.CoversAudit roots passes := by
+  simp [covers_audit, Review.CoversAudit]
+
+theorem link_stands_again (reached answered : Bool) :
+    stands_again reached answered ↔ Review.RepeatWalk reached answered := by
+  cases reached <;> cases answered <;> simp [stands_again, Review.RepeatWalk]
+
 theorem link_leave_open_spec (found judged : Bool) :
     leave_open_spec found judged ↔ Review.LeftOpen found judged := by
   cases found <;> cases judged <;> simp [leave_open_spec, Review.LeftOpen]
@@ -155,6 +163,8 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_proves_birth_spec
 #print axioms link_pages
 #print axioms link_next_stop
+#print axioms link_covers_audit
+#print axioms link_stands_again
 #print axioms link_leave_open_spec
 #print axioms link_owes_reading_spec
 #print axioms link_passed_spec

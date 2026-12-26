@@ -89,6 +89,15 @@ proof fn a_restore_without_a_time_holds_the_oldest_pin(held: Option<i64>)
 {
 }
 
+/// A walk missing a pass can neither replace this audit nor stand without a new record outside its reach.
+fn walks_need_the_same_evidence(knew: bool, answered: bool, reached: bool) {
+    let sufficient = walk_step::covers_audit(knew, answered);
+    let repeat = walk_step::stands_again(reached, answered);
+    assert(sufficient ==> !repeat && knew && answered);
+    assert(!answered ==> !sufficient && (repeat == !reached));
+    assert(reached && !knew ==> !sufficient && !repeat);
+}
+
 /// Masks that hold an erase hold every erase before it, and no mask holds none.
 proof fn masks_hold_every_earlier_erase(masked: Option<u64>, position: u64, earlier: u64)
     requires earlier <= position,

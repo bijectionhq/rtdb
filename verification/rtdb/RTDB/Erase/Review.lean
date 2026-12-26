@@ -63,6 +63,24 @@ theorem ready_cohort_holds_nothing {Object : Type} {erased : Int} (members : Nat
   obtain ⟨framed, imaged⟩ := ready.2.2.2 db inCohort
   exact ⟨reviewed_frames_are_destroyed (frames db framed), reviewed_images_hold_nothing (images db imaged)⟩
 
+def CoversAudit (knewRoots answered : Bool) : Prop :=
+  knewRoots = true ∧ answered = true
+
+def RepeatWalk (reached answered : Bool) : Prop :=
+  reached = false ∧ answered = false
+
+/-- Two incomplete walks cannot substitute for one that witnessed both sets of obligations. -/
+theorem a_missing_witness_prevents_reuse {Walk : Type} (walks : List Walk)
+    (knows answers : Walk → Bool)
+    (missing : ∀ w ∈ walks, knows w = false ∨ answers w = false) :
+    ¬ ∃ w ∈ walks, CoversAudit (knows w) (answers w) := by
+  rintro ⟨w, present, roots, passes⟩
+  simpa [roots, passes] using missing w present
+
+theorem a_later_failure_requires_a_fresh_record (roots : Bool) :
+    ¬ CoversAudit roots false ∧ RepeatWalk false false ∧ ¬ RepeatWalk true false := by
+  simp [CoversAudit, RepeatWalk]
+
 /-- A row with unreadable units may belong to the erase unless its slot is already named. -/
 def NeedsReading (whole before named : Bool) : Prop :=
   (whole = true ∨ before = true) ∧ named = false

@@ -209,7 +209,9 @@ impl Collector {
         let answers = self.answered(erased, pass, evidence).await?;
         for member in members.iter().filter(|member| reached.contains(&member.database)) {
             let knew = audited.judged(member.database, &evidence.owed_of(member.database));
-            if walks.get(&member.database).is_some_and(|walks| walks.iter().any(|walk| knew.is_subset(&walk.knew) && answers.is_subset(&walk.answers))) { continue; }
+            if walks.get(&member.database).is_some_and(|earlier| earlier.iter().any(|walk| {
+                walk_step::covers_audit(knew.is_subset(&walk.knew), answers.is_subset(&walk.answers))
+            })) { continue; }
             let Some(walk) = self.walk(erased, member).await? else { continue };
             let walk = Walk { knew, answers: answers.clone(), ..walk };
             self.record_walk(progress, erased, member.database, &walk).await?;

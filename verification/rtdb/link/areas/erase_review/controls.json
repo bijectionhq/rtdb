@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_partial_walk_replaces_the_audit",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "ensures out == (knew_roots && answered)",
+    "replace": "ensures out == (knew_roots || answered)",
+    "theorem": "link_covers_audit"
+  },
+  {
+    "name": "an_unanswered_failure_needs_no_new_record",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "ensures out <==> (!reached && !answered)",
+    "replace": "ensures out <==> (!reached && answered)",
+    "theorem": "link_stands_again"
+  },
+  {
     "name": "a_later_root_hides_a_known_miss",
     "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "find": "if unfinished && missed == 0 { None } else { Some(missed) }",

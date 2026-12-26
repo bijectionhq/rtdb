@@ -49,11 +49,36 @@ pub(super) fn is_settled(owed: usize) -> bool {
     owed == 0
 }
 
+/// The same earlier walk must know all the judged roots and answer all the passes of this audit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (knew_roots && answered),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.CoversAudit
+pub(super) fn covers_audit(knew_roots: bool, answered: bool) -> bool {
+    knew_roots && answered
+}
+
 /// Whether a pass records an earlier walk again under what its audit answers. It does not where it walked the database
 /// itself, nor where the walk came after all of that already.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!reached && !answered),
 ))]
+// lean-link: erase_review = RTDB.Erase.Review.RepeatWalk
 pub(super) fn stands_again(reached: bool, answered: bool) -> bool {
     !reached && !answered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_walks_cannot_supply_each_others_evidence() {
+        let earlier = [(true, false), (false, true)];
+        assert!(!earlier.into_iter().any(|(roots, passes)| covers_audit(roots, passes)));
+        assert!(covers_audit(true, true));
+        assert!(!stands_again(true, false));
+        assert!(stands_again(false, false));
+        assert!(!stands_again(false, true));
+    }
 }

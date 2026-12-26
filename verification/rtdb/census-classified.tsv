@@ -9822,6 +9822,7 @@ rust/crates/erasure/src/passes/erasure/walks.rs	of	shell	Reads each birth source
 rust/crates/erasure/src/passes/erasure/walks.rs	record_joins	shell	Persists each previously judged clean join before inserting the same walk in memory
 rust/crates/erasure/src/passes/erasure/walks.rs	record_judged	shell	joins::all_judged decides; writes what the audit judged
 rust/crates/erasure/src/passes/erasure/walks.rs	record_walk	shell	Writes the supplied walk fields as one progress record and returns the write result
+rust/crates/erasure/src/passes/erasure/walks.rs	record_walks	shell	Passes both subset checks from one prior walk to covers_audit and persists each new walk before inserting it, guarded by answer-guard. Open callees include answered and walk.
 rust/crates/erasure/src/passes/erasure/walks.rs	repeat_walks	shell	walk_step::stands_again decides; records the earlier walks again
 rust/crates/erasure/src/passes/erasure/walks.rs	resolves	shell	reads the head and the staging custody index when inspect_image requests it, passing the full read result to StagingCheck::finish
 rust/crates/erasure/src/passes/erasure/walks.rs	settled_root	shell	walk_step::is_settled decides; reads the place of a root
