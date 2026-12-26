@@ -10,7 +10,7 @@
 #[path = "parameter_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod parameter_step;
-use parameter_step::{Input, Slot, bind_value, covers_slots};
+use parameter_step::{Input, Slot, bind_value, bound_value, covers_slots, parameter_number};
 
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -90,8 +90,8 @@ impl BoundParameters {
     }
 
     pub fn get(&self, index: ParameterIndex) -> Result<&Value> {
-        self.values.get(index.0).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::MISSING_PARAMETER, format!("Parameter ${} is not bound", index.0 + 1))
+        bound_value(&self.values, index.0).map_err(|number| {
+            Anomaly::from_code(crate::errors::MISSING_PARAMETER, format!("Parameter ${number} is not bound"))
         })
     }
 }
@@ -107,13 +107,25 @@ fn bind_slot(idx: usize, slot: Option<&ParameterSlot>, value: Value) -> Result<V
         _ => Input::Other(value),
     };
     bind_value(slot, input, Value::Null).ok_or_else(|| {
-        Anomaly::from_code(crate::errors::PATCH_ENDPOINT, format!("PATCH endpoint parameter ${} requires a datetime or NULL", idx + 1))
+        Anomaly::from_code(crate::errors::PATCH_ENDPOINT, format!("PATCH endpoint parameter ${} requires a datetime or NULL", parameter_number(idx)))
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_parameters_keep_their_one_based_number_even_after_the_last_slot() {
+        let bound = BoundParameters::bind(&[], vec![Value::I64(4), Value::I64(8)]).unwrap();
+        assert_eq!(bound.get(ParameterIndex(1)).unwrap(), &Value::I64(8));
+        for (index, number) in [(2, 3u128), (usize::MAX, 1u128 << usize::BITS)] {
+            let failure = bound.get(ParameterIndex(index)).unwrap_err();
+            assert_eq!(failure.code, crate::errors::MISSING_PARAMETER);
+            let expected = format!("Parameter ${number} is not bound");
+            assert_eq!(failure.message.as_deref(), Some(expected.as_str()));
+        }
+    }
 
     #[test]
     fn only_ordinary_slots_normalize_undefined_and_the_tail_is_preserved() {

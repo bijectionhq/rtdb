@@ -8,10 +8,38 @@
   ],
   "required_functions": {
     "proof::parameter_step::covers_slots": "rust/crates/plan/src/parameter_step.rs",
+    "proof::parameter_step::parameter_number": "rust/crates/plan/src/parameter_step.rs",
+    "proof::parameter_step::bound_value": "rust/crates/plan/src/parameter_step.rs",
     "proof::parameter_step::bind_value": "rust/crates/plan/src/parameter_step.rs",
     "proof::laws::untyped_tail": "verification/verus/plan_parameters/laws.rs"
   },
   "controls": {
+    "plan_parameter_zero_based_error": {
+      "defect": "The missing parameter is reported by its internal slot index.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/parameter_step.rs",
+        "find": "    index as u128 + 1",
+        "replace": "    index as u128"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/parameter_step.rs",
+        "function": "parameter_number",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "plan_parameter_first_value": {
+      "defect": "A later bound slot reads the first supplied value.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/parameter_step.rs",
+        "find": "Ok(&values[index])",
+        "replace": "Ok(&values[0])"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/parameter_step.rs",
+        "function": "bound_value",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "plan_parameters_refuse_exact_arity": {
       "defect": "The last declared parameter demands an extra argument.",
       "mutate": [

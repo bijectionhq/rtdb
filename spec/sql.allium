@@ -58,6 +58,7 @@
 -- A refused recursion entry consumes neither depth nor work.
 -- A JSON parameter is bounded in nesting as SQL expressions are, so no text a client sends can exhaust the stack and abort the process.
 -- Resolving expression operands preserves lexical parameter order on the same admitted syntax regardless of the calling thread stack.
+-- Looking up a missing bound parameter reports its exact one-based number even when the zero-based index is the largest addressable index.
 -- SQL array subscripts index from one; integer JSON access indexes from zero.
 -- Both yield null for an index outside the array.
 -- The selected parameter row never evaluates an unreached expression operand.

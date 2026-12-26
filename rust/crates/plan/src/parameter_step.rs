@@ -18,6 +18,27 @@ pub(crate) fn covers_slots(slots: usize, values: usize) -> bool {
     values >= slots
 }
 
+/// The one-based spelling of the last possible index needs one more bit than a slot index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == index + 1))]
+pub(crate) fn parameter_number(index: usize) -> u128 {
+    index as u128 + 1
+}
+
+/// Read exactly the addressed value or report the missing parameter in SQL numbering.
+#[allow(clippy::indexing_slicing, reason = "The branch bounds the index by the supplied values.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> index < values@.len(),
+    out matches Ok(value) ==> (index < values@.len() && *value == values@[index as int]),
+    out matches Err(number) ==> number == index + 1,
+))]
+pub(crate) fn bound_value<T>(values: &[T], index: usize) -> Result<&T, u128> {
+    if index < values.len() {
+        Ok(&values[index])
+    } else {
+        Err(parameter_number(index))
+    }
+}
+
 /// Only ordinary slots normalize undefined values to SQL null.
 /// A PATCH endpoint retains the supplied datetime or absence and refuses any other value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
