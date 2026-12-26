@@ -18522,7 +18522,6 @@ rust/crates/lang/src/functions/arithmetic.rs	whole_overload	shell	thin arithmeti
 rust/crates/lang/src/functions/arithmetic.rs	whole_type	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	with_float	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/bitwise.rs	binary_bit	shell	Unpacks two operands for bit_pair, obtains the promoted scalar from ResultRule and wraps combined at that type.
-rust/crates/lang/src/functions/bitwise.rs	bit_binary_def	shell	Registers a fixed pair of signed parameters with the supplied result rule and row function.
 rust/crates/lang/src/functions/bitwise.rs	bit_err	shell	constructs the typed function mismatch anomaly
 rust/crates/lang/src/functions/bitwise.rs	bit_input	shell	Projects NULL and Undefined to BitInput::Null and delegates integer extraction to numeric::integer.
 rust/crates/lang/src/functions/bitwise.rs	defs	shell	Wires the six fixed bitwise names to the corresponding signed kernels and result rules.
