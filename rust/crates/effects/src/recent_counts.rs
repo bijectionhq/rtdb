@@ -92,6 +92,21 @@ mod tests {
     }
 
     #[test]
+    fn a_full_turn_sums_live_seconds_across_the_physical_wrap() {
+        let mut counts = RecentCounts::default();
+        for second in 90..150 {
+            counts.record(second, 1, second - 89);
+        }
+        assert_eq!(counts.observe(148).total, 1770);
+        assert_eq!(counts.observe(149).total, 1830);
+        assert_eq!(counts.observe(150).total, 1829);
+        counts.record(150, 2, u64::MAX);
+        assert_eq!(counts.observe(150).total, u64::MAX);
+        assert_eq!(counts.observe(209).heaviest, [(2, u64::MAX)]);
+        assert_eq!(counts.observe(210).total, 0);
+    }
+
+    #[test]
     fn a_reused_bucket_discards_its_old_keys_and_excludes_future_samples() {
         let mut counts = RecentCounts::default();
         counts.record(u64::MAX - 60, 1, 5);

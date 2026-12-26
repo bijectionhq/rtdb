@@ -500,6 +500,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`receipt_evidence`](areas/receipt_evidence/Equivalences.lean) | `link_owes_none`, `link_reads_log`, `link_reads_settled`, `link_reads_owned` |
 | [`receipt_step`](areas/receipt_step/Equivalences.lean) | `link_admission_code`, `link_finish_code`, `link_attach_recovery_spec`, `link_attach_abandoned_spec`, `link_fork_replay_spec`, `link_preparation_matches_spec` |
 | [`receipt_write`](areas/receipt_write/Equivalences.lean) | `link_decode_failure`, `link_unfinished_of`, `link_same_fork_stamp`, `link_reserved_child` |
+| [`recent_counts`](areas/recent_counts/Equivalences.lean) | `link_before_spec`, `link_slot_spec`, `link_live_spec`, `link_add_spec`, `link_advance_spec`, `link_needs_victim_spec`, `link_contribute_spec`, `link_retain_ranked_spec` |
 | [`reclaim_kernel`](areas/reclaim_kernel/Equivalences.lean) | `link_history_floor_refuses` |
 | [`reclaim_kernel_step`](areas/reclaim_kernel_step/Equivalences.lean) | `link_hold_until`, `link_removal_code`, `link_skips_code`, `link_lost_code`, `link_unread_code`, `link_owed_code`, `link_writer_code`, `link_fence_code`, `link_suspend_code`, `link_dropped_code`, `link_later_code` |
 | [`record_charge`](areas/record_charge/Equivalences.lean) | `link_retained` |

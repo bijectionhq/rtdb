@@ -42,6 +42,7 @@ theorem link_retain_ranked_spec (size : Nat) :
 
 #print axioms link_contribute_spec
 #print axioms link_retain_ranked_spec
+#print axioms RecentCounts.observe_exact
 #print axioms link_before_spec
 #print axioms link_slot_spec
 #print axioms link_live_spec

@@ -95,6 +95,40 @@ theorem two_contributions {a b now previous first second : Int}
   unfold live at ha hb
   simp [contribute, ha, hb, group_seconds (b := first) hp hs]
 
+/-- Read the physical buckets in their storage order, skipping each absent contribution. -/
+def observe (now : Int) : Int → List (Int × Nat) → Int
+  | previous, [] => previous
+  | previous, (stamp, demand) :: rest =>
+    observe now ((contribute stamp now previous demand).getD previous) rest
+
+/-- Sum the visible demand without any machine bound. -/
+def liveDemand (now : Int) : List (Int × Nat) → Nat
+  | [] => 0
+  | (stamp, demand) :: rest =>
+    if 0 ≤ now - stamp ∧ now - stamp < 60 then demand + liveDemand now rest else liveDemand now rest
+
+/-- Saturating after every live bucket gives the same answer as capping the full demand once.
+The physical order may straddle a slot wrap and need not be chronological. -/
+theorem observe_exact (now previous : Int) (buckets : List (Int × Nat))
+    (bounded : previous ≤ 18446744073709551615) :
+    observe now previous buckets = total previous (liveDemand now buckets) := by
+  induction buckets generalizing previous with
+  | nil =>
+    simp only [observe, liveDemand, total]
+    omega
+  | cons bucket rest ih =>
+    obtain ⟨stamp, demand⟩ := bucket
+    by_cases active : 0 ≤ now - stamp ∧ now - stamp < 60
+    · have capped : total previous demand ≤ 18446744073709551615 := by
+        unfold total
+        omega
+      simp only [observe, liveDemand, contribute, if_pos active, Option.getD_some]
+      rw [ih _ capped]
+      unfold total
+      omega
+    · simp only [observe, liveDemand, contribute, if_neg active, Option.getD_none]
+      exact ih previous bounded
+
 /-- Inserting a missing key after making room retains exactly the smaller of the new size and the bound. -/
 theorem inserted_size (keys : Nat) (bounded : keys ≤ 64) :
     (if keys = 64 then keys - 1 else keys) + 1 = min (keys + 1) 64 ∧

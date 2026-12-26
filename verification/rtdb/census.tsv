@@ -1351,7 +1351,7 @@ rust/crates/effects/src/plan/contract.rs	rust/crates/effects	kernel	1	0	0	0	0	0	
 rust/crates/effects/src/plan/driver.rs	rust/crates/effects	kernel	1	1	0	0	0	0	0	0	0	0	1	0	plan_driver
 rust/crates/effects/src/plan/lent.rs	rust/crates/effects	kernel	2	2	0	0	0	0	0	0	0	0	1	0	plan_driver
 rust/crates/effects/src/plan/outcome.rs	rust/crates/effects	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
-rust/crates/effects/src/recent_counts.rs	rust/crates/effects	kernel+test	11	0	0	0	0	0	0	4	7	0	0	0	-
+rust/crates/effects/src/recent_counts.rs	rust/crates/effects	kernel+test	12	0	0	0	0	0	0	4	8	0	0	0	-
 rust/crates/effects/src/recent_counts/window.rs	rust/crates/effects	kernel	9	2	7	0	0	0	0	0	0	0	9	0	recent_counts
 rust/crates/effects/src/system.rs	rust/crates/effects	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/erase-ledger/src/carried.rs	rust/crates/erase-ledger	kernel+test	24	0	0	2	0	0	0	16	6	0	0	0	-
