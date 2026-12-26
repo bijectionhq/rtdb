@@ -16839,11 +16839,23 @@
           "find": "            return true;\n",
           "replace": "            return false;\n"
         },
+        "bury_staging_debt": {
+          "function": "rtdb_erasure::receipt::window::judge",
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "        Err(Debt::StagingHeld)",
+          "replace": "        Err(Debt::Rewrite)"
+        },
         "claim_discharges_retired": {
           "function": "rtdb_erasure::receipt::window::judge",
           "file": "rust/crates/erasure/src/receipt/window.rs",
           "find": "    if !member.retired && member.claimed {",
           "replace": "    if member.claimed {"
+        },
+        "misreport_deferred_rewrite": {
+          "function": "rtdb_erasure::receipt::window::discharge",
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "Some(at) => Err((at, Debt::Rewrite)),",
+          "replace": "Some(at) => Err((at, Debt::Disposal)),"
         },
         "closing_step_accepts_one_open": {
           "function": "rtdb_erasure::progress::closing_step::with",

@@ -42,6 +42,13 @@ verus! {
         }
     }
 
+    /// The reason an undischarged member holds up its window.
+    pub(super) open spec fn debt_of(member: Member) -> Debt {
+        if member.retired { Debt::Disposal }
+        else if member.staged { Debt::StagingHeld }
+        else { Debt::Rewrite }
+    }
+
     // lean-link: erase_review = RTDB.Erase.Review.Entry.Discharged
     pub(super) open spec fn dischargeable(member: Member) -> bool {
         member.disposed || (member.claimed && !member.retired)
@@ -52,6 +59,7 @@ verus! {
     ensures
         (out is Ok) == dischargeable(member),
         out matches Ok(way) ==> discharges(member, way),
+        out matches Err(debt) ==> debt == debt_of(member),
 ))]
 fn judge(member: Member) -> Result<Way, Debt> {
     if !member.retired && member.claimed {
@@ -73,7 +81,8 @@ fn judge(member: Member) -> Result<Way, Debt> {
     ensures
         out matches Ok(ways) ==> ways@.len() == members@.len()
             && forall|i: int| 0 <= i < members@.len() ==> discharges(members@[i], #[trigger] ways@[i]),
-        out matches Err(owed) ==> owed.0 < members@.len() && !dischargeable(members@[owed.0 as int]),
+        out matches Err(owed) ==> owed.0 < members@.len() && !dischargeable(members@[owed.0 as int])
+            && owed.1 == debt_of(members@[owed.0 as int]),
 ))]
 pub(super) fn discharge(members: &[Member]) -> Result<Vec<Way>, (usize, Debt)> {
     let mut ways: Vec<Way> = Vec::new();
@@ -84,7 +93,8 @@ pub(super) fn discharge(members: &[Member]) -> Result<Vec<Way>, (usize, Debt)> {
             i <= members@.len(),
             rewrite.is_none() ==> ways@.len() == i
                 && forall|j: int| 0 <= j < i ==> discharges(members@[j], #[trigger] ways@[j]),
-            rewrite matches Some(at) ==> at < i && !dischargeable(members@[at as int]),
+            rewrite matches Some(at) ==> at < i && !dischargeable(members@[at as int])
+                && debt_of(members@[at as int]) == Debt::Rewrite,
         decreases members@.len() - i,
     ))]
     while i < members.len() {
@@ -139,6 +149,7 @@ mod tests {
     #[test]
     fn one_undischarged_database_withholds_every_other() {
         let claimed = Member { claimed: true, ..NONE };
+        assert_eq!(discharge(&[NONE, Member { retired: true, staged: true, ..NONE }]), Err((1, Debt::Disposal)));
         assert_eq!(discharge(&[claimed, NONE, claimed]), Err((1, Debt::Rewrite)));
         assert_eq!(discharge(&[NONE, Member { staged: true, ..NONE }]), Err((1, Debt::StagingHeld)));
         assert_eq!(discharge(&[claimed, Member { disposed: true, ..NONE }]), Ok(vec![Way::Claimed, Way::Disposed]));
