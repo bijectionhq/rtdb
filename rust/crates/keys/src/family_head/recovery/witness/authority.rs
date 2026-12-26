@@ -7,8 +7,8 @@ use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::OnlineBounds;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
-use uuid::Uuid;
+use rtdb_value::error::{Anomaly, Result};
+use super::super::cell::cell_step;
 
 use super::{ExposureRecord, RecoveryWitness};
 use keyhome::Key32;
@@ -274,7 +274,9 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
     /// the exposure, then confirm the family head did not move across the registration.
     async fn register_exposure(&self, exposure: RecoveryExposure<'_>) -> Result<Exposure> {
         let RecoveryExposure { cut, region, fence, observed_family, replacement, now } = exposure;
-        if fence.loss.source_cell != self.cell || replacement == Uuid::nil() || !cut.bucket.regional_keys.contains(region) {
+        if !cell_step::exposure_bound(
+            fence.loss.source_cell == self.cell, replacement.as_u128(), cut.bucket.regional_keys.contains(region),
+        ) {
             return Err(fault("Recovery exposure names another Cell, region or replacement"));
         }
         let view = self.witness.view(&self.cell, &[cut.bucket.database]).await?;
@@ -286,7 +288,7 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
             "The certified recovery generation is not live",
         ))?;
         check_live_bucket(&cut.bucket, &live.bucket, live.window, view.now)?;
-        if Version(cut.covered_version) < live.restorable_floor {
+        if !cell_step::cut_retained(cut.covered_version, live.restorable_floor.0) {
             return Err(Anomaly::from_code(
                 rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired).code(),
                 "Recovery exposure precedes the restorable floor",

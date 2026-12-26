@@ -915,3 +915,12 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
     assert!(verify_cell_cut(&certificate, "source", &CellRecoveryView { head: advanced, ..view(25, 7, digest) }).is_err(),
         "the witness moved past the certificate without its successor links");
 }
+
+#[test]
+fn exposure_requires_a_named_replacement_in_the_fenced_cell_and_region() {
+    use super::cell::cell_step::exposure_bound;
+    assert!(exposure_bound(true, 1, true));
+    assert!(!exposure_bound(false, 1, true));
+    assert!(!exposure_bound(true, 0, true));
+    assert!(!exposure_bound(true, 1, false));
+}

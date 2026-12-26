@@ -230,3 +230,11 @@ pub(crate) fn witness_bound(requested: bool, witnessed: bool, issuer: u128, reco
 pub(crate) fn birth_bound(at_cut: bool, same_certificate: bool, birth: Birth) -> bool {
     at_cut && same_certificate && birth_certified(birth)
 }
+
+/// Only the fenced Cell can expose a named replacement through a region of this cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_cell && replacement > 0 && listed),
+))]
+pub(crate) fn exposure_bound(same_cell: bool, replacement: u128, listed: bool) -> bool {
+    same_cell && replacement != 0 && listed
+}

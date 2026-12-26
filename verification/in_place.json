@@ -32812,6 +32812,7 @@
         "rtdb_keys::family_head::recovery::bucket_step::schedule_allowed": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::start_of": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::term": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+        "rtdb_keys::family_head::recovery::cell::cell_step::exposure_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::birth_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::witness_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::manifest_admitted": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
@@ -33003,6 +33004,12 @@
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs"
       },
       "controls": {
+        "recovery_exposure_unlisted_region": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::exposure_bound",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "same_cell && replacement != 0 && listed",
+          "replace": "same_cell && replacement != 0"
+        },
         "a_lease_runs_at_its_end": {
           "function": "rtdb_keys::keyrings::lease_step::is_running",
           "file": "rust/crates/keys/src/keyrings/lease_step.rs",

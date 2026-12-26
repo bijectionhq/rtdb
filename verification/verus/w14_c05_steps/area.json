@@ -5,6 +5,7 @@
     "rust/crates/host/src/logging/template.rs",
     "rust/crates/keys/src/family_head/recovery/cell.rs",
     "rust/crates/keys/src/family_head/recovery/verified.rs",
+    "rust/crates/keys/src/family_head/recovery/witness/authority.rs",
     "rust/crates/unit-store/src/unit.rs",
     "rust/crates/host/src/logkeeper_logs.rs",
     "rust/crates/adapter-server/src/data/service/family_subjects.rs"
@@ -17,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cell_step::exposure_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::uri_step::scan_byte": "rust/crates/value/src/uri/uri_step.rs",
     "proof::uri_step::scheme_byte": "rust/crates/value/src/uri/uri_step.rs",
     "proof::uri_step::label_byte": "rust/crates/value/src/uri/uri_step.rs",
@@ -99,6 +101,23 @@
     "proof::family_subjects_step::member_served": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs"
   },
   "controls": {
+    "recovery_exposure_unlisted_region": {
+      "defect": "Exposes the replacement through a region absent from the certified bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "same_cell && replacement != 0 && listed",
+          "replace": "same_cell && replacement != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "exposure_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "recovery_birth_bound_defect": {
       "defect": "A birth with the wrong source certificate is accepted.",
       "mutate": [
