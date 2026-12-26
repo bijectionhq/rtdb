@@ -23743,6 +23743,9 @@ rust/crates/tx/src/transact.rs	table_of_rows	shell	reads the one row effect of t
 rust/crates/tx/src/transact.rs	typed_request	shell	lowers literal unions and puts an empty submission together
 rust/crates/tx/src/transact.rs	with_publication_premises	shell	refuses parts that name different incarnations, and joins their claims
 rust/crates/tx/src/transact.rs	written_rows	shell	collects the rows of puts and deletes, and refuses a put without an id
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	removal_ops	shell	Projects operations and continuation from named_ops for held copies
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	resolution_ops	shell	Passes the unit set, cut and byte budget to named_ops
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	versions	shell	Looks up the supplied row key in bound evidence and returns EvidenceUnavailable on a miss
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_binding_and_removable_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_read_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_rows_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
