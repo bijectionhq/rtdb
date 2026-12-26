@@ -13,6 +13,7 @@
     "--triggers-mode",
     "silent"
   ],
+  "foreign_contracts": ["logkeeper-count-admits-one"],
   "required_functions": {
     "proof::join_step::build_side": "rust/crates/query/src/join_step.rs",
     "proof::join_step::left_has_fewer": "rust/crates/query/src/join_step.rs",
@@ -21,7 +22,12 @@
     "proof::join_step::added": "rust/crates/query/src/join_step.rs",
     "proof::join_step::after_flushed": "rust/crates/query/src/join_step.rs",
     "proof::join_step::after_partition": "rust/crates/query/src/join_step.rs",
-    "proof::label_step::named_lane": "rust/crates/budget/src/traffic_lane/label_step.rs",
+    "proof::budget::count_admits_one": "rust/crates/value/src/budget.rs",
+    "proof::lanes::fold_byte": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::matches_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::parse_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::Lanes::take": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::laws::a_request_takes_only_the_lane_it_spells": "verification/verus/w25_c10_steps/laws.rs",
     "proof::due_step::news_of": "rust/crates/cell/src/passes/due_step.rs",
     "proof::due_step::rests_first": "rust/crates/cell/src/passes/due_step.rs",
     "proof::number::compare": "rust/crates/value/src/order/number.rs",
@@ -33,6 +39,36 @@
     "proof::laws::the_order_of_numbers_reverses": "verification/verus/w25_c10_steps/laws.rs"
   },
   "controls": {
+    "w25_c10_lane_folds_punctuation": {
+      "defect": "The byte following Z is treated as an uppercase letter.",
+      "mutate": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","find":"byte <= b'Z' { byte + 32 }","replace":"byte <= b'[' { byte + 32 }"}],
+      "expect": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","function":"fold_byte","category":"postcondition not satisfied"}]
+    },
+    "w25_c10_lane_ignores_a_difference": {
+      "defect": "A mismatching byte makes a label succeed.",
+      "mutate": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","find":"if fold_byte(raw[at]) != label[at] { return false; }","replace":"if fold_byte(raw[at]) != label[at] { return true; }"}],
+      "expect": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","function":"matches_label","category":"postcondition not satisfied"}]
+    },
+    "w25_c10_lane_defaults_to_interactive": {
+      "defect": "An unknown label gains access to the interactive reserve.",
+      "mutate": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","find":"{ Some(TrafficLane::Background) }\n    else { None }","replace":"{ Some(TrafficLane::Background) }\n    else { Some(TrafficLane::Interactive) }"}],
+      "expect": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","function":"parse_label","category":"postcondition not satisfied"}]
+    },
+    "w25_c10_lane_refuses_after_charging": {
+      "defect": "The gate reports a refusal after taking a place.",
+      "mutate": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","find":"        Ok(())\n","replace":"        Err(Exhausted::Lane)\n"}],
+      "expect": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","function":"take","category":"postcondition not satisfied"}]
+    },
+    "w25_c10_lane_crosses_wire_labels": {
+      "defect": "The parser receives the bulk and background labels in each other's positions.",
+      "mutate": [{"file":"verification/verus/w25_c10_steps/laws.rs","find":"parse_label(raw, interactive, bulk, background)","replace":"parse_label(raw, interactive, background, bulk)"}],
+      "expect": [{"file":"verification/verus/w25_c10_steps/laws.rs","function":"a_request_takes_only_the_lane_it_spells","category":"assertion failed"}]
+    },
+    "w25_c10_lane_charges_the_wrong_limit": {
+      "defect": "The caller charges an interactive place regardless of the parsed label.",
+      "mutate": [{"file":"verification/verus/w25_c10_steps/laws.rs","find":"gate.take(lane)","replace":"gate.take(TrafficLane::Interactive)"}],
+      "expect": [{"file":"verification/verus/w25_c10_steps/laws.rs","function":"a_request_takes_only_the_lane_it_spells","category":"postcondition not satisfied"}]
+    },
     "w25_c10_join_build_side": {
       "defect": "A right join builds the right side at a tie.",
       "mutate": [

@@ -110,6 +110,21 @@ mod tests {
     }
 
     #[test]
+    fn a_mixed_case_request_spends_only_the_place_its_label_names() {
+        let gate = LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 1, 1, 2));
+        let bulk = gate.try_acquire(TrafficLane::parse("bUlK").unwrap()).unwrap();
+        let background = gate.try_acquire(TrafficLane::parse("BaCkGrOuNd").unwrap()).unwrap();
+        let before = gate.snapshot();
+        assert_eq!(before, LaneConcurrencySnapshot { active_interactive: 0, active_bulk: 1, active_background: 1 });
+        assert!(gate.try_acquire(TrafficLane::parse("BULK").unwrap()).is_err());
+        assert_eq!(gate.snapshot(), before);
+        drop(bulk);
+        assert_eq!(gate.snapshot(), LaneConcurrencySnapshot { active_interactive: 0, active_bulk: 0, active_background: 1 });
+        drop(background);
+        assert_eq!(gate.snapshot().active_total(), 0);
+    }
+
+    #[test]
     fn default_lane_limits_round_only_after_scaling() {
         for total in [2, 3, 64, 99, 100, 101, usize::MAX / 60 + 1, usize::MAX] {
             let limits = LaneConcurrencyLimits::from_total(total);
