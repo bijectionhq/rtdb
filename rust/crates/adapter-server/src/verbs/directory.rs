@@ -130,27 +130,27 @@ fn owner_page(page: &proto::RowChangePage, request: crate::protocol::decode::dat
     if owner_change_evidence(page, through, request.through) && through != page.after { Ok(()) } else { Err(invalid_changes_page()) }
 }
 
-/// A page with a certificate has no other proof, and its certificate stands at its end.
-fn certified_page(page: &proto::RowChangePage, certificate: &proto::CutCertificate, through: u64) -> Result<(), Status> {
-    let others = [page.sealed.is_some(), page.frame.is_some(), page.inherited.is_some()];
-    if certificate.version == through && directory_step::none_there(&others) { Ok(()) } else { Err(invalid_changes_page()) }
-}
-
 fn change_page_proof(
     page: &proto::RowChangePage, request: crate::protocol::decode::data::SealedChangeRange, cut: &proto::Cut, through: u64,
 ) -> Result<(), Status> {
-    let invalid = invalid_changes_page;
-    if page.owner_complete_through.is_some() { return Err(invalid()); }
-    if let Some(certificate) = &page.certificate { return certified_page(page, certificate, through); }
-    if page.inherited.is_some() {
-        rtdb_adapter_api::evidence::certificate::verify_inherited_page(page, request.database.0, request.after).map_err(|_| invalid())?;
-    } else if through > 0 {
-        sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
-        seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
-    } else if page.sealed.is_some() || page.frame.is_some() {
-        return Err(invalid());
+    use super::change_step::{PageProof, page_proof};
+
+    match page_proof(
+        through, page.owner_complete_through.is_some(), page.certificate.as_ref().map(|proof| proof.version),
+        page.inherited.is_some(), page.sealed.is_some(), page.frame.is_some(),
+    ) {
+        PageProof::Genesis | PageProof::Certificate => Ok(()),
+        PageProof::CheckInheritance => {
+            rtdb_adapter_api::evidence::certificate::verify_inherited_page(page, request.database.0, request.after)
+                .map_err(|_| invalid_changes_page())?;
+            Ok(())
+        }
+        PageProof::CheckSeal => {
+            sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
+            seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)
+        }
+        PageProof::Refuse => Err(invalid_changes_page()),
     }
-    Ok(())
 }
 
 /// A sealed page carries its historical Exact seal, the birth record of the history it ends in, or its placed feed certificate.

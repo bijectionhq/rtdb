@@ -1932,6 +1932,7 @@
         "rtdb_adapter_server::verbs::change_step::moves_on": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::owner_proves": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::page_fits": "rust/crates/adapter-server/src/verbs/change_step.rs",
+        "rtdb_adapter_server::verbs::change_step::page_proof": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::proves_its_end": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::within_limits": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",

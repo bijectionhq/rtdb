@@ -100,6 +100,51 @@ pub(super) fn within_limits(deliveries: usize, most: usize, bytes: usize, most_b
     deliveries <= most && (deliveries == 1 || bytes <= most_bytes)
 }
 
+/// The remaining validation for a sealed page outside an owner-scoped feed.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PageProof {
+    Genesis,
+    Certificate,
+    CheckInheritance,
+    CheckSeal,
+    Refuse,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Genesis <==> !owner && certificate is None && !inherited && through == 0 && !sealed && !framed,
+        out is Certificate <==> !owner && certificate == Some(through) && !inherited && !sealed && !framed,
+        out is CheckInheritance <==> !owner && certificate is None && inherited,
+        out is CheckSeal <==> !owner && certificate is None && !inherited && through > 0,
+        out is Refuse <==> owner || (certificate is Some && (certificate != Some(through) || inherited || sealed || framed))
+            || (certificate is None && !inherited && through == 0 && (sealed || framed)),
+))]
+pub(super) fn page_proof(
+    through: u64, owner: bool, certificate: Option<u64>, inherited: bool, sealed: bool, framed: bool,
+) -> PageProof {
+    if owner {
+        return PageProof::Refuse;
+    }
+    if let Some(version) = certificate {
+        return if version == through && !inherited && !sealed && !framed {
+            PageProof::Certificate
+        } else {
+            PageProof::Refuse
+        };
+    }
+    if inherited {
+        PageProof::CheckInheritance
+    } else if through > 0 {
+        PageProof::CheckSeal
+    } else if sealed || framed {
+        PageProof::Refuse
+    } else {
+        PageProof::Genesis
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -108,6 +153,18 @@ mod tests {
         through: 9, certificate: None, owner: None, inherited: false, framed: false, sealed: false, exact: false, groups: 2,
     };
     const FEED: FeedTerms = FeedTerms { after: 4, end: None, groups: 0, evidence: true };
+
+    #[test]
+    fn certificates_preclude_other_proofs_and_only_bare_genesis_skips_seal_validation() {
+        assert_eq!(page_proof(0, false, None, false, false, false), PageProof::Genesis);
+        assert_eq!(page_proof(0, false, None, false, true, false), PageProof::Refuse);
+        assert_eq!(page_proof(1, false, None, false, false, false), PageProof::CheckSeal);
+        assert_eq!(page_proof(1, false, None, true, false, false), PageProof::CheckInheritance);
+        assert_eq!(page_proof(1, false, Some(1), false, false, false), PageProof::Certificate);
+        assert_eq!(page_proof(1, false, Some(0), false, false, false), PageProof::Refuse);
+        assert_eq!(page_proof(1, false, Some(1), true, false, false), PageProof::Refuse);
+        assert_eq!(page_proof(1, true, Some(1), false, false, false), PageProof::Refuse);
+    }
 
     #[test]
     fn a_page_at_the_end_proves_it() {

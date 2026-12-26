@@ -1783,9 +1783,8 @@ rust/crates/adapter-server/src/verbs.rs	write_at_bound	shell	thin verb dispatch 
 rust/crates/adapter-server/src/verbs.rs	writer_continuation	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs/directory.rs	anchor_of	shell	maps each anchor of the evidence to its case
 rust/crates/adapter-server/src/verbs/directory.rs	attach_recovery_coverage	shell	reads the latest certificate; verify_latest_cell_cut decides
-rust/crates/adapter-server/src/verbs/directory.rs	certified_page	shell	none_there decides; compares the version of the certificate with the end of the page
 rust/crates/adapter-server/src/verbs/directory.rs	challenge_answered	shell	compares the challenge with the one of the request
-rust/crates/adapter-server/src/verbs/directory.rs	change_page_proof	shell	takes the first proof that the page has; its verifier decides
+rust/crates/adapter-server/src/verbs/directory.rs	change_page_proof	shell	dispatches the page_proof verdict to the inheritance or Exact seal verifier
 rust/crates/adapter-server/src/verbs/directory.rs	change_page_stands	shell	place_fits and none_there decide; compares the database with the asked one
 rust/crates/adapter-server/src/verbs/directory.rs	contents_stand	shell	is_early and groups_stand decide; an unknown census has the one reason that is allowed
 rust/crates/adapter-server/src/verbs/directory.rs	cover_reply	shell	covered_cut decides; a scope of another cell stays as it was

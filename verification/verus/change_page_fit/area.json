@@ -18,7 +18,9 @@
     "proof::laws::no_end_is_claimed_without_a_proof": "verification/verus/change_page_fit/laws.rs",
     "proof::laws::no_evidence_comes_unasked": "verification/verus/change_page_fit/laws.rs",
     "proof::laws::no_owner_time_goes_unwitnessed": "verification/verus/change_page_fit/laws.rs",
-    "proof::laws::no_page_stands_still": "verification/verus/change_page_fit/laws.rs"
+    "proof::laws::no_page_stands_still": "verification/verus/change_page_fit/laws.rs",
+    "proof::change_step::page_proof": "rust/crates/adapter-server/src/verbs/change_step.rs",
+    "proof::laws::direct_evidence": "verification/verus/change_page_fit/laws.rs"
   },
   "controls": {
     "a_page_ends_past_the_feed": {
@@ -153,6 +155,57 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
           "function": "within_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owner_leaks": {
+      "defect": "An owner proof passes on an ordinary feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "    if owner {",
+          "replace": "    if owner && framed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "page_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "certificate_mixes": {
+      "defect": "A placed certificate coexists with an inherited proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "version == through && !inherited && !sealed && !framed",
+          "replace": "version == through && !sealed && !framed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "page_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "positive_genesis": {
+      "defect": "Position one skips its Exact seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "} else if through > 0 {",
+          "replace": "} else if through > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "page_proof",
           "category": "postcondition not satisfied"
         }
       ]
