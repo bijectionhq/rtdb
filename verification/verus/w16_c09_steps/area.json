@@ -17,6 +17,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::control_step::session_access": "rust/crates/sql/src/control_step.rs",
+    "proof::control_step::commit_mode": "rust/crates/sql/src/control_step.rs",
+    "proof::control_step::discard_target": "rust/crates/sql/src/control_step.rs",
     "proof::transaction_option::option_name": "rust/crates/sql-syntax/src/transaction_option.rs",
     "proof::window::FeedWindow::part": "rust/crates/fold-persisted/src/persisted/read_set/feed/window.rs",
     "proof::window::fallen": "rust/crates/fold-persisted/src/persisted/read_set/feed/window.rs",
@@ -102,6 +105,21 @@
     "proof::laws::mirroring_twice_changes_nothing": "verification/verus/w16_c09_steps/laws.rs"
   },
   "controls": {
+    "session_promotes_read_only": {
+      "defect": "A read-only session binds as read-write.",
+      "mutate": [{"file":"rust/crates/sql/src/control_step.rs","find":"Some(ast::AccessMode::ReadOnly) => Some(AccessMode::ReadOnly)","replace":"Some(ast::AccessMode::ReadOnly) => Some(AccessMode::ReadWrite)"}],
+      "expect": [{"file":"rust/crates/sql/src/control_step.rs","function":"session_access","category":"postcondition not satisfied"}]
+    },
+    "commit_drops_sync": {
+      "defect": "An explicit synchronous commit defers to the session.",
+      "mutate": [{"file":"rust/crates/sql/src/control_step.rs","find":"Some(ast::CommitMode::Sync) => Some(ControlCommitMode::Sync)","replace":"Some(ast::CommitMode::Sync) => None"}],
+      "expect": [{"file":"rust/crates/sql/src/control_step.rs","function":"commit_mode","category":"postcondition not satisfied"}]
+    },
+    "discard_temp_clears_all": {
+      "defect": "Discarding temporary objects resets all session state.",
+      "mutate": [{"file":"rust/crates/sql/src/control_step.rs","find":"ast::DiscardTarget::Temp => DiscardTarget::Temporary","replace":"ast::DiscardTarget::Temp => DiscardTarget::All"}],
+      "expect": [{"file":"rust/crates/sql/src/control_step.rs","function":"discard_target","category":"postcondition not satisfied"}]
+    },
     "time_consumes_any_second_word": {
       "defect": "TIME consumes the next token even when it is not ZONE.",
       "mutate": [

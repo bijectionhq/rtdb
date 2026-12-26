@@ -82146,7 +82146,10 @@
         "rtdb_sql::column_bindings::column_bindings_step::next_outward": "rust/crates/sql/src/column_bindings_step.rs",
         "rtdb_sql::column_bindings::column_bindings_step::settles_wildcard": "rust/crates/sql/src/column_bindings_step.rs",
         "rtdb_sql::column_bindings::column_bindings_step::shows_from": "rust/crates/sql/src/column_bindings_step.rs",
+        "rtdb_sql::control::control_step::commit_mode": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::copies_out": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::discard_target": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::session_access": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::latest": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::lexical_bytes": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::literal": "rust/crates/sql/src/control_step.rs",
@@ -82290,6 +82293,24 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
       },
       "controls": {
+        "session_promotes_read_only": {
+          "function": "rtdb_sql::control::control_step::session_access",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "Some(ast::AccessMode::ReadOnly) => Some(AccessMode::ReadOnly)",
+          "replace": "Some(ast::AccessMode::ReadOnly) => Some(AccessMode::ReadWrite)"
+        },
+        "commit_forces_async": {
+          "function": "rtdb_sql::control::control_step::commit_mode",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "Some(ast::CommitMode::Sync) => Some(ControlCommitMode::Sync)",
+          "replace": "Some(ast::CommitMode::Sync) => Some(ControlCommitMode::Async)"
+        },
+        "discard_temp_clears_all": {
+          "function": "rtdb_sql::control::control_step::discard_target",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "ast::DiscardTarget::Temp => DiscardTarget::Temporary",
+          "replace": "ast::DiscardTarget::Temp => DiscardTarget::All"
+        },
         "decimal_defaults_to_whole": {
           "function": "rtdb_sql::sql_step::sql_decimal_spec",
           "file": "rust/crates/sql/src/sql_step.rs",

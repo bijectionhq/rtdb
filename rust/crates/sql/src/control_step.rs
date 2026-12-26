@@ -8,6 +8,52 @@ use rtdb_sql_syntax::ast::TransactionOptionName;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_plan::{AccessMode, ControlCommitMode, DiscardTarget};
+use rtdb_sql_syntax::ast;
+
+/// An omitted session characteristic leaves the access mode unspecified.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) <==> (mode is None),
+    (out == Some(AccessMode::ReadOnly)) <==> (mode == Some(ast::AccessMode::ReadOnly)),
+    (out == Some(AccessMode::ReadWrite)) <==> (mode == Some(ast::AccessMode::ReadWrite)),
+))]
+pub(super) fn session_access(mode: Option<ast::AccessMode>) -> Option<AccessMode> {
+    match mode {
+        None => None,
+        Some(ast::AccessMode::ReadOnly) => Some(AccessMode::ReadOnly),
+        Some(ast::AccessMode::ReadWrite) => Some(AccessMode::ReadWrite),
+    }
+}
+
+/// A plain COMMIT defers the choice of durability to the session.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) <==> (mode is None),
+    (out == Some(ControlCommitMode::Sync)) <==> (mode == Some(ast::CommitMode::Sync)),
+    (out == Some(ControlCommitMode::Async)) <==> (mode == Some(ast::CommitMode::Async)),
+))]
+pub(super) fn commit_mode(mode: Option<ast::CommitMode>) -> Option<ControlCommitMode> {
+    match mode {
+        None => None,
+        Some(ast::CommitMode::Sync) => Some(ControlCommitMode::Sync),
+        Some(ast::CommitMode::Async) => Some(ControlCommitMode::Async),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is All <==> target is All,
+    out is Plans <==> target is Plans,
+    out is Sequences <==> target is Sequences,
+    out is Temporary <==> target is Temp,
+))]
+pub(super) fn discard_target(target: ast::DiscardTarget) -> DiscardTarget {
+    match target {
+        ast::DiscardTarget::All => DiscardTarget::All,
+        ast::DiscardTarget::Plans => DiscardTarget::Plans,
+        ast::DiscardTarget::Sequences => DiscardTarget::Sequences,
+        ast::DiscardTarget::Temp => DiscardTarget::Temporary,
+    }
+}
+
 /// What the tokens of a source say of it as a control command.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

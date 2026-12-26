@@ -6,6 +6,29 @@ use {rtdb_value::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget
 fn parse(source: &str) -> ControlStatement { parse_control(source, &PrepareOptions::default()).unwrap().unwrap() }
 
 #[test]
+fn omitted_modes_and_discard_targets_survive_control_binding() {
+    use rtdb_plan::{AccessMode, DiscardTarget};
+    assert_eq!(parse("COMMIT"), ControlStatement::Commit(None));
+    for (clause, access) in [
+        ("ISOLATION LEVEL SERIALIZABLE", None),
+        ("READ ONLY", Some(AccessMode::ReadOnly)),
+        ("READ WRITE", Some(AccessMode::ReadWrite)),
+    ] {
+        let statement = format!("SET SESSION CHARACTERISTICS AS TRANSACTION {clause}");
+        assert_eq!(parse(&statement), ControlStatement::SetSessionCharacteristics(access));
+    }
+    for (word, target) in [
+        ("TEMP", DiscardTarget::Temporary),
+        ("TEMPORARY", DiscardTarget::Temporary),
+        ("PLANS", DiscardTarget::Plans),
+        ("SEQUENCES", DiscardTarget::Sequences),
+        ("ALL", DiscardTarget::All),
+    ] {
+        assert_eq!(parse(&format!("DISCARD {word}")), ControlStatement::Discard(target));
+    }
+}
+
+#[test]
 fn sql_parser_begin_with_preserves_defaults_parameters_and_access_specific_options() {
     let ControlStatement::Begin(options) = parse("BEGIN READ ONLY WITH (CLOCK_TIME = ?, SNAPSHOT_TOKEN DEFAULT, TIME ZONE 'Europe/Paris', AWAIT_TOKEN $3)") else { panic!() };
     assert!(matches!(options.timezone, Some(ControlValue::Expression(Expr::Literal(Value::Utf8(ref value)))) if value == "Europe/Paris"));

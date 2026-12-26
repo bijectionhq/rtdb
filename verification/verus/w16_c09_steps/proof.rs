@@ -1,10 +1,19 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_sql_syntax;
+extern crate self as rtdb_plan;
+
+#[path = "../../../rust/crates/plan/src/control_modes.rs"]
+mod plan_modes;
+pub use plan_modes::{AccessMode, ControlCommitMode, DiscardTarget};
+
+#[path = "../../../rust/crates/sql-syntax/src/control_modes.rs"]
+mod syntax_modes;
 
 #[path = "../../../rust/crates/sql-syntax/src/transaction_option.rs"]
 mod transaction_option;
 pub mod ast {
+    pub use crate::syntax_modes::{AccessMode, CommitMode, DiscardTarget};
     pub use crate::transaction_option::TransactionOptionName;
 }
 

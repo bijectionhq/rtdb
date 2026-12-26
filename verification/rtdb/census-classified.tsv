@@ -27947,6 +27947,7 @@ rust/crates/sql/src/control.rs	insert_tx_opt	shell	Stores the admitted value und
 rust/crates/sql/src/control.rs	is_control_head	shell	names the first words of the control commands
 rust/crates/sql/src/control.rs	is_literal	shell	literal decides over the shape of the expression
 rust/crates/sql/src/control.rs	literal_shape	shell	names the shape of an expression
+rust/crates/sql/src/control.rs	lower_control	shell	Dispatches syntax variants to their binders, normalizes names, slices PREPARE source and wraps session_access, commit_mode and discard_target in plan commands.
 rust/crates/sql/src/control.rs	lower_control_statement	shell	hands a control command and a COPY to their own functions and refuses the rest
 rust/crates/sql/src/control.rs	lower_copy	shell	copies_out decides the format of a query; pairs the target with its direction
 rust/crates/sql/src/control.rs	lower_setting	shell	setting decides over the values

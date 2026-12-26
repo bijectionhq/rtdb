@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_plan::{
-    AccessMode, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget,
+    AccessMode, ControlAccessOptions, ControlStatement, ControlValue,
     ReadOnlyOptions, ReadWriteOptions, ResetTarget, SourceSpan, TransactionOptions,
 };
 use rtdb_sql_syntax::{
@@ -283,19 +283,13 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
             Ok(ControlStatement::SetTransaction(lower_tx_options(input, modes, span)?))
         }
         ast::ControlStatement::SetSessionCharacteristics { access, .. } => {
-            Ok(ControlStatement::SetSessionCharacteristics(access.map(|a| match a {
-                ast::AccessMode::ReadOnly => AccessMode::ReadOnly,
-                ast::AccessMode::ReadWrite => AccessMode::ReadWrite,
-            })))
+            Ok(ControlStatement::SetSessionCharacteristics(step::session_access(access)))
         }
         ast::ControlStatement::Reset { target, .. } => Ok(ControlStatement::Reset(match target {
             ast::ResetTarget::All => ResetTarget::All,
             ast::ResetTarget::Setting(name) => ResetTarget::Setting(name.value.to_lowercase()),
         })),
-        ast::ControlStatement::Commit { mode, .. } => Ok(ControlStatement::Commit(mode.map(|m| match m {
-            ast::CommitMode::Sync => ControlCommitMode::Sync,
-            ast::CommitMode::Async => ControlCommitMode::Async,
-        }))),
+        ast::ControlStatement::Commit { mode, .. } => Ok(ControlStatement::Commit(step::commit_mode(mode))),
         ast::ControlStatement::Rollback { .. } => Ok(ControlStatement::Rollback),
         ast::ControlStatement::CloseAll { .. } => Ok(ControlStatement::CloseAll),
         ast::ControlStatement::UnlistenAll { .. } => Ok(ControlStatement::UnlistenAll),
@@ -314,12 +308,7 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
         }
         ast::ControlStatement::Show { is_time_zone: true, .. } => Ok(ControlStatement::Show { name: "timezone".into() }),
         ast::ControlStatement::Show { name, is_time_zone: false, .. } => lower_show(input, &name),
-        ast::ControlStatement::Discard { target, .. } => Ok(ControlStatement::Discard(match target {
-            ast::DiscardTarget::All => DiscardTarget::All,
-            ast::DiscardTarget::Plans => DiscardTarget::Plans,
-            ast::DiscardTarget::Sequences => DiscardTarget::Sequences,
-            ast::DiscardTarget::Temp => DiscardTarget::Temporary,
-        })),
+        ast::ControlStatement::Discard { target, .. } => Ok(ControlStatement::Discard(step::discard_target(target))),
         ast::ControlStatement::Prepare { name, statement, .. } => {
             let body_span = statement_span(&statement);
             let source_text = input.get(body_span.start..body_span.end).unwrap_or("");
