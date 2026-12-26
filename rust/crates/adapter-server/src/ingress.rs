@@ -144,25 +144,31 @@ impl RoutedIngress {
             let watch = request.uri().path() == WATCH_SESSION;
             let read = request.uri().path() == DATA_READ;
             let bounded = Verb::from_path(request.uri().path()).is_some_and(ingress_step::needs_witness);
-            let family = read && family::requires_family_hits(request.headers());
+            let route = ingress_step::forward(
+                read.then(|| family::requires_family_hits(request.headers())),
+                authorized_pool_feature(request.uri().path()) == Some(FAMILY_RELAY_FEATURE),
+                request.uri().path() == rtdb_adapter_api::data_paths::CHANGES,
+                request.uri().path() == rtdb_adapter_api::data_paths::SUBSCRIBE_GLOBAL_CHANGES,
+            );
             let report_deadline = request.headers().get(GATEWAY_RELAY_WITNESS_HEADER).is_some_and(|value| value == "forward");
             request.headers_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
             if !watch {
                 request.headers_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, http::HeaderValue::from_static("forward"));
             }
-            if family {
-                return Ok(self.forward_family(request, client, hint, remote, pool, fence, report_deadline).await);
-            }
-            if authorized_pool_feature(request.uri().path()) == Some(FAMILY_RELAY_FEATURE) {
-                return Ok(self.forward_member_exchange(request, pool, hint, fence, report_deadline).await);
-            }
-            let mut channel = Arc::clone(&self).channel(pool, hint, watch).await?;
-            if request.uri().path() == rtdb_adapter_api::data_paths::CHANGES {
-                return Ok(self.forward_changes(request, channel, report_deadline).await);
-            }
-            if request.uri().path() == rtdb_adapter_api::data_paths::SUBSCRIBE_GLOBAL_CHANGES {
-                return Ok(self.forward_globals(request, channel, report_deadline).await);
-            }
+            use ingress_step::Forward;
+            let mut channel = match route {
+                Forward::Family => return Ok(self.forward_family(request, client, hint, remote, pool, fence, report_deadline).await),
+                Forward::Member => return Ok(self.forward_member_exchange(request, pool, hint, fence, report_deadline).await),
+                Forward::Changes => {
+                    let channel = Arc::clone(&self).channel(pool, hint, watch).await?;
+                    return Ok(self.forward_changes(request, channel, report_deadline).await);
+                }
+                Forward::Globals => {
+                    let channel = Arc::clone(&self).channel(pool, hint, watch).await?;
+                    return Ok(self.forward_globals(request, channel, report_deadline).await);
+                }
+                Forward::Direct => Arc::clone(&self).channel(pool, hint, watch).await?,
+            };
             let after_handoff = forwarded_effect(request.uri().path());
             let anchor = RelayAnchor::sample(self.effects.monotonic());
             let mut response = Self::send(&mut channel.channel, request, after_handoff, &sent).await?;

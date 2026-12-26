@@ -23,6 +23,39 @@ pub(crate) enum RouteRefusal {
     NoHome,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Forward {
+    Family,
+    Member,
+    Changes,
+    Globals,
+    Direct,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Family <==> read_hits == Some(true),
+        out is Member <==> read_hits != Some(true) && member,
+        out is Changes <==> read_hits != Some(true) && !member && changes,
+        out is Globals <==> read_hits != Some(true) && !member && !changes && globals,
+        out is Direct <==> read_hits != Some(true) && !member && !changes && !globals,
+))]
+pub(crate) fn forward(read_hits: Option<bool>, member: bool, changes: bool, globals: bool) -> Forward {
+    if matches!(read_hits, Some(true)) {
+        Forward::Family
+    } else if member {
+        Forward::Member
+    } else if changes {
+        Forward::Changes
+    } else if globals {
+        Forward::Globals
+    } else {
+        Forward::Direct
+    }
+}
+
 /// A capability probe can be refused by the path router before dispatch.
 /// On a live exchange a typed refusal must reach the caller intact.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -211,6 +244,16 @@ pub(crate) fn answer<T>(first: Option<T>, extra: bool, bounded: bool, terminal: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn family_headers_do_not_redirect_other_methods() {
+        assert_eq!(forward(Some(true), false, false, false), Forward::Family);
+        assert_eq!(forward(Some(false), false, false, false), Forward::Direct);
+        assert_eq!(forward(None, true, false, false), Forward::Member);
+        assert_eq!(forward(None, false, true, false), Forward::Changes);
+        assert_eq!(forward(None, false, false, true), Forward::Globals);
+        assert_eq!(forward(None, false, false, false), Forward::Direct);
+    }
 
     #[test]
     fn only_a_client_route_from_home_can_leave_the_pool() {

@@ -29,7 +29,8 @@
     "proof::laws::remote_steps_are_client_exchanges": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::client_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::remote_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::relay_absent": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs"
+    "proof::ingress_step::relay_absent": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::forward": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs"
   },
   "controls": {
     "a_duplicate_witness_passes": {
@@ -349,6 +350,40 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "function": "relay_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_plain_read_as_family": {
+      "defect": "A plain read enters the family exchange without negotiating family hits.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "    if matches!(read_hits, Some(true)) {",
+          "replace": "    if read_hits.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "forward",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "changes_take_global_route": {
+      "defect": "A change stream uses the global subscription protocol.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "        Forward::Changes\n",
+          "replace": "        Forward::Globals\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "forward",
           "category": "postcondition not satisfied"
         }
       ]
