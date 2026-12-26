@@ -195,9 +195,72 @@ pub(crate) fn needs_no_key(known: usize) -> bool { known == 0 }
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> named == held))]
 pub(crate) fn is_identified(named: u128, held: u128) -> bool { named == held }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_database && recorded == Some(position)),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.memberHead
+pub(super) fn member_head(same_database: bool, recorded: Option<u64>, position: u64) -> bool {
+    match recorded {
+        Some(head) => head == position && same_database,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_key && born == prior_birth && same_root),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.memberIdentity
+pub(super) fn member_identity(same_key: bool, born: u64, prior_birth: u64, same_root: bool) -> bool {
+    same_key && same_root && prior_birth == born
+}
+
+/// A stationary position cannot substitute a different system time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (prior < position || (prior == position && same_cut)),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.memberMotion
+pub(super) fn member_motion(prior: u64, position: u64, same_cut: bool) -> bool {
+    position > prior || (same_cut && position == prior)
+}
+
+/// The installation and the entry found under the issuer's own id must
+/// agree. A detached entry is insufficient even at an identical timed cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (current && entry == Some((true, true))),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.publishedIssuer
+pub(super) fn published_issuer(current: bool, entry: Option<(bool, bool)>) -> bool {
+    match entry {
+        Some((key, cut)) => current && key && cut,
+        None => false,
+    }
+}
+
 /// Whether a recovery changed a projection that the owner then has to publish.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> lineages > 0))]
 pub(crate) fn owes_turn(lineages: usize) -> bool { lineages != 0 }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_stationary_member_keeps_its_identity_and_needs_the_installed_issuer() {
+    assert!(member_head(true, Some(0), 0));
+    assert!(!member_head(true, None, 0));
+    assert!(!member_head(false, Some(8), 8));
+    assert!(!member_head(true, Some(7), 8));
+    assert!(member_identity(true, 5, 5, true));
+    assert!(!member_identity(false, 5, 5, true));
+    assert!(!member_identity(true, 5, 4, true));
+    assert!(!member_identity(true, 5, 5, false));
+    assert!(member_motion(u64::MAX, u64::MAX, true));
+    assert!(!member_motion(8, 8, false));
+    assert!(!member_motion(8, 7, false));
+    assert!(member_motion(8, 9, false));
+    assert!(!published_issuer(true, None));
+    assert!(!published_issuer(false, Some((true, true))));
+    assert!(!published_issuer(true, Some((true, false))));
+    assert!(!published_issuer(true, Some((false, true))));
+    assert!(published_issuer(true, Some((true, true))));
+}
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]

@@ -224,12 +224,13 @@ impl Published {
             let route = families.route(id).ok_or_else(|| invalid("missing family route"))?;
             let birth = families.birth(id).ok_or_else(|| invalid("missing family birth"))?;
             let cut = db.cut();
-            require!(cut.basis.database_id() == id && families.head_at(id, families.epoch()) == Some(cut.basis.position()),
-                "family publication head mismatch");
+            require!(family_step::member_head(
+                cut.basis.database_id() == id, families.head_at(id, families.epoch()), cut.basis.position(),
+            ), "family publication head mismatch");
             let outstanding = db.checkpoint_erases().last_key_value().map(|(at, _)| *at);
             require!(live.insert(id, Member { route, key, root, birth, cut, outstanding }).is_none(), "repeated family member");
         }
-        require!(live.len() == families.len(), "incomplete family publication");
+        require!(family_step::roster_is_whole(members.len(), live.len(), families.len()), "incomplete family publication");
         Ok(Self { epoch: families.epoch(), live, retired: families.retired_roots().clone() })
     }
 
@@ -243,12 +244,14 @@ impl Published {
         let mut replace = self.retired.iter().any(|(id, root)| root.is_some() && !before.retired.contains_key(id));
         for (id, prior) in &before.live {
             if let Some(next) = self.live.get(id) {
-                require!(next.key == prior.key && next.birth == prior.birth && next.root == prior.root,
-                    "family member changed identity");
+                require!(family_step::member_identity(
+                    next.key == prior.key, next.birth, prior.birth, next.root == prior.root,
+                ), "family member changed identity");
                 require!(next.route == prior.route || (prior.route == MemberRoute::Reserved && next.route == MemberRoute::Attached),
                     "family member changed its publication");
-                require!(next.cut == prior.cut || next.cut.basis.position() > prior.cut.basis.position(),
-                    "family member rewound its head");
+                require!(family_step::member_motion(
+                    prior.cut.basis.position(), next.cut.basis.position(), next.cut == prior.cut,
+                ), "family member rewound its head");
                 replace |= next.outstanding > prior.outstanding;
             } else {
                 require!(self.retired.get(id) == Some(&Some(prior.root)), "family publication omitted a live member");
@@ -267,7 +270,7 @@ impl Published {
 
 fn named<'a>(members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>) -> io::Result<Vec<&'a MemoryDatabase>> {
     members.into_iter().map(|(id, db)| {
-        require!(id == db.cut().basis.database_id(), "wrong family slot");
+        require!(identified((&id, db)), "wrong family slot");
         Ok(db)
     }).collect()
 }
@@ -351,8 +354,8 @@ impl FamilyDirectory {
                 "Reopen the family directory after an uncertain turn"));
         }
         let (id, key) = db.family_opening();
-        if !db.publication.matches(Some(&self.generation))
-            || self.roster.live.get(&id).is_none_or(|member| member.key != key || member.cut != db.cut()) {
+        let entry = self.roster.live.get(&id).map(|member| (member.key == key, member.cut == db.cut()));
+        if !family_step::published_issuer(db.publication.matches(Some(&self.generation)), entry) {
             return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
                 "Erasure inquiry does not name the published member"));
         }

@@ -3,6 +3,17 @@ use vstd::prelude::*;
 
 verus! {
 
+fn stationary_member(same_key: bool, born: u64, before: u64, same_root: bool,
+                     position: u64, same_cut: bool) {
+    let identity = crate::family_step::member_identity(same_key, born, before, same_root);
+    let motion = crate::family_step::member_motion(position, position, same_cut);
+    if identity && motion {
+        let current = crate::family_step::published_issuer(true, Some((same_key, same_cut)));
+        let stale = crate::family_step::published_issuer(false, Some((same_key, same_cut)));
+        assert(born == before && same_root && current && !stale);
+    }
+}
+
 fn selected_prefix(length: u64, committed: u64, limit: u64, checkpoint: u64,
                    frame: u64, suffix: u64, remaining: u64) {
     let file = crate::family_step::file_covers(length, committed, limit);

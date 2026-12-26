@@ -130,6 +130,30 @@ theorem bounded_journal_replay {checkpoint committed frame suffix used count len
 
 def familyRoster (members tokens live : Nat) : Prop := members = tokens ∧ tokens = live
 
+def memberHead (sameDatabase : Bool) (recorded : Option Nat) (position : Nat) : Prop :=
+  sameDatabase = true ∧ recorded = some position
+
+def memberIdentity (sameKey : Bool) (born priorBirth : Nat) (sameRoot : Bool) : Prop :=
+  sameKey = true ∧ born = priorBirth ∧ sameRoot = true
+
+def memberMotion (prior position : Nat) (sameCut : Bool) : Prop :=
+  prior < position ∨ (prior = position ∧ sameCut = true)
+
+def publishedIssuer (current : Bool) (entry : Option (Bool × Bool)) : Prop :=
+  current = true ∧ entry = some (true, true)
+
+theorem stationary_member {sameDatabase sameKey sameRoot sameCut : Bool}
+    {position born priorBirth : Nat} {recorded : Option Nat}
+    (head : memberHead sameDatabase recorded position)
+    (identity : memberIdentity sameKey born priorBirth sameRoot)
+    (motion : memberMotion position position sameCut) :
+    sameDatabase = true ∧ recorded = some position ∧ born = priorBirth ∧ sameRoot = true ∧
+      publishedIssuer true (some (sameKey, sameCut)) ∧
+      ¬ publishedIssuer false (some (sameKey, sameCut)) := by
+  have cut := (Or.resolve_left motion (Nat.lt_irrefl _)).2
+  exact ⟨head.1, head.2, identity.2.1, identity.2.2,
+    ⟨rfl, by rw [identity.1, cut]⟩, fun h => Bool.noConfusion h.1⟩
+
 /-- Every publishable generation passes the reopen sequence check.
 An empty opening map implies an empty directory and an empty stream of members. -/
 theorem family_checkpoint_bounds {stopped : Bool} {current next members tokens live : Nat}

@@ -31,6 +31,11 @@
     "proof::family_step::checkpoint_end": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::family_step::replay_complete": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::selected_prefix": "verification/verus/embedded_wal/laws.rs",
+    "proof::family_step::member_head": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::member_identity": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::member_motion": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::published_issuer": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::laws::stationary_member": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::family_retry_needs_reopen": "verification/verus/embedded_wal/laws.rs",
     "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
@@ -118,6 +123,26 @@
       "defect": "The tail digest alone authenticates an incorrect reconstruction.",
       "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"same_tail && same_image && remaining == 0","replace":"same_tail && remaining == 0"}],
       "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"replay_complete","category":"postcondition not satisfied"}]
+    },
+    "missing_intake_head": {
+      "defect": "A live candidate with no visible intake head enters the publication.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"Some(head) => head == position && same_database,\n        None => false,","replace":"Some(head) => head == position && same_database,\n        None => true,"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"member_head","category":"postcondition not satisfied"}]
+    },
+    "replace_lineage": {
+      "defect": "A continuing member can move between roots.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"same_key && same_root && prior_birth == born","replace":"same_key && prior_birth == born"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"member_identity","category":"postcondition not satisfied"}]
+    },
+    "retime_stationary_member": {
+      "defect": "A stationary member can substitute a new system time.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"position > prior || (same_cut && position == prior)","replace":"position >= prior"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"member_motion","category":"postcondition not satisfied"}]
+    },
+    "stale_issuer": {
+      "defect": "An old opening can report durable erasure from a matching cut.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"current && key && cut","replace":"key && cut"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"published_issuer","category":"postcondition not satisfied"}]
     },
     "forget_copied_bytes": {
       "defect": "Every delta run receives the entire output capacity.",

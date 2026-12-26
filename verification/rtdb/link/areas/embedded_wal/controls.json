@@ -1,5 +1,33 @@
 [
   {
+    "name": "spec_missing_intake_head",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "same_database && recorded == Some(position)",
+    "replace": "recorded == Some(position)",
+    "theorem": "link_member_head"
+  },
+  {
+    "name": "spec_replace_lineage",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "same_key && born == prior_birth && same_root",
+    "replace": "same_key && same_root",
+    "theorem": "link_member_identity"
+  },
+  {
+    "name": "spec_retime_stationary_member",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "prior < position || (prior == position && same_cut)",
+    "replace": "prior < position",
+    "theorem": "link_member_motion"
+  },
+  {
+    "name": "spec_stale_issuer",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "current && entry == Some((true, true))",
+    "replace": "current && entry == Some((true, false))",
+    "theorem": "link_published_issuer"
+  },
+  {
     "name": "spec_short_committed_file",
     "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "find": "committed <= length && length <= limit",

@@ -148,6 +148,29 @@ theorem link_delta_extent (used count length : Nat) :
 #print axioms EmbeddedWal.journal_receipt_at_base
 #print axioms EmbeddedWal.bounded_journal_replay
 
+theorem link_member_head (sameDatabase : Bool) (recorded : Option Nat) (position : Nat) :
+    member_head sameDatabase recorded position ↔ EmbeddedWal.memberHead sameDatabase recorded position := by
+  simp [member_head, EmbeddedWal.memberHead]
+
+theorem link_member_identity (sameKey : Bool) (born priorBirth : Nat) (sameRoot : Bool) :
+    member_identity sameKey born priorBirth sameRoot ↔
+      EmbeddedWal.memberIdentity sameKey born priorBirth sameRoot := by
+  simp [member_identity, EmbeddedWal.memberIdentity, and_assoc]
+
+theorem link_member_motion (prior position : Nat) (sameCut : Bool) :
+    member_motion prior position sameCut ↔ EmbeddedWal.memberMotion prior position sameCut := by
+  simp [member_motion, EmbeddedWal.memberMotion]
+
+theorem link_published_issuer (current : Bool) (entry : Option (Bool × Bool)) :
+    published_issuer current entry ↔ EmbeddedWal.publishedIssuer current entry := by
+  simp [published_issuer, EmbeddedWal.publishedIssuer]
+
+#print axioms link_member_head
+#print axioms link_member_identity
+#print axioms link_member_motion
+#print axioms link_published_issuer
+#print axioms EmbeddedWal.stationary_member
+
 theorem link_family_successor (stopped : Bool) (current next : Nat) :
     family_successor stopped current next ↔ EmbeddedWal.familySuccessor stopped current next := by
   cases stopped <;> simp [family_successor, EmbeddedWal.familySuccessor]

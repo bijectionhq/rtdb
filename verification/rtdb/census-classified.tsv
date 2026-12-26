@@ -38714,6 +38714,9 @@ rust/crates/tx/src/unexplained.rs	new	shell	initializes empty record storage and
 rust/crates/tx/src/unexplained.rs	report	shell	collects distinct kinds with include and emits the first report under the replay guard
 rust/crates/tx/src/unexplained.rs	report_early	shell	uses the separate early record set and logs only its first insertion
 rust/crates/tx/src/unexplained.rs	totals	shell	reads the four labelled counters under the report mutex
+rust/crates/typed-memory/src/durable/local/family.rs	named	shell	Passes each named slot through identified before collecting its database.
+rust/crates/typed-memory/src/durable/local/family.rs	admit_generation	shell	Installs one newly allocated generation on the directory and every supplied member.
+rust/crates/typed-memory/src/durable/local/family.rs	erase_status	shell	Looks up the issuer and forwards to durable_erase_status under the local certainty check or the directory generation, key and cut check in published_issuer.
 rust/crates/typed-memory/src/durable/local/family.rs	checkpoint	shell	Compacts the committed journal between staged and landed states after require_certain admits the owner.
 rust/crates/typed-memory/src/durable/local/family.rs	cipher	shell	Derives the cipher of a scope that names_scope takes.
 rust/crates/typed-memory/src/durable/local/family.rs	create_root	shell	Creates a database, registers it as a root and keeps it under its id.

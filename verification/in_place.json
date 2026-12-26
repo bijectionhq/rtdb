@@ -105478,6 +105478,10 @@
         "rtdb_typed_memory::durable::local::family::family_step::sealed_size": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::checkpoint_end": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::replay_complete": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::member_head": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::member_identity": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::member_motion": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::published_issuer": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::names_scope": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::needs_no_key": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -107629,6 +107633,30 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
           "find": "same_tail && same_image && remaining == 0",
           "replace": "same_tail && remaining == 0"
+        },
+        "family_missing_intake_head": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::member_head",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "Some(head) => head == position && same_database,\n        None => false,",
+          "replace": "Some(head) => head == position && same_database,\n        None => true,"
+        },
+        "family_replace_lineage": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::member_identity",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "same_key && same_root && prior_birth == born",
+          "replace": "same_key && prior_birth == born"
+        },
+        "family_retime_stationary_member": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::member_motion",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "position > prior || (same_cut && position == prior)",
+          "replace": "position >= prior"
+        },
+        "family_stale_issuer": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::published_issuer",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "current && key && cut",
+          "replace": "key && cut"
         },
         "family_journal_ignores_prior_run": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::delta_extent",
