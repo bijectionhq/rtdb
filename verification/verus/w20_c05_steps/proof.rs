@@ -12,6 +12,10 @@ mod answer_step;
 mod reply_step;
 #[path = "../../../rust/crates/eval/src/run/arrays/array_step.rs"]
 mod array_step;
+#[path = "../../../rust/crates/erasure/src/passes/erasure/census_names/census_step.rs"]
+mod census_step;
+#[path = "../../../rust/crates/erasure/src/passes/erasure/named_rows.rs"]
+mod named_rows;
 #[path = "../../../rust/crates/query/src/text_score_admission/score_step.rs"]
 mod score_step;
 

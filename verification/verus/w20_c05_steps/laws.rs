@@ -3,6 +3,7 @@
 use vstd::prelude::*;
 use crate::{array_step, operator_step, physical_step, score_step};
 use crate::{answer_step, reply_step};
+use crate::{census_step, named_rows};
 
 verus! {
 
@@ -69,8 +70,53 @@ proof fn an_index_within_an_array_names_a_place(index: int, len: usize)
 {
 }
 
+/// Expiry pages resume at the smallest extension of the last key.
+fn a_page_never_begins_at_the_last_key_again(last: Vec<u8>) {
+    let ghost before = last@;
+    let next = census_step::key_after(last);
+    assert(next@.len() == before.len() + 1);
+    assert(next@ != before);
+    assert(next@[before.len() as int] == 0u8);
+    assert(forall|i: int| 0 <= i < before.len() ==> #[trigger] next@[i] == before[i]);
+}
 
+/// A whole-row erase needs a newer visible write even when the version mask is clear.
+fn a_counter_needs_an_unmasked_version(ended: named_rows::Ended, reflected: u64, version: u64, masked: Option<bool>) {
+    let shown = census_step::is_unheld(masked);
+    let live = named_rows::counted_row_stands(ended, reflected, version, shown);
+    let held = named_rows::retains_name(Some(live));
+    assert(!held <==> (masked == Some(false) && (ended is Whole ==> reflected < version)));
+}
 
+/// A prefix collision cannot discharge a group with several places.
+fn a_group_needs_an_unambiguous_place(places: usize, unique: Option<bool>, same: bool, masked: Option<bool>) {
+    let alone = census_step::is_one_place(places);
+    let told = census_step::tells_place(unique);
+    let at_place = named_rows::identifies_place(alone, told, same);
+    let live = at_place && census_step::is_unheld(masked);
+    let held = named_rows::retains_name(Some(live));
+    assert(!held <==> (masked == Some(false) && (places == 1 || (unique == Some(true) && same))));
+}
+
+/// A missing listing never provides an exclusion for a live expiry entry.
+fn missing_expiry_evidence_cannot_release_an_entry(live: usize) {
+    let unread = census_step::holds_unread(false, live);
+    let unrooted = census_step::holds_without_root(live);
+    let may_reach = census_step::may_reach(None);
+    let asked = named_rows::asks_live_end(None);
+    let held = named_rows::retains_name(None);
+    assert(unread == unrooted && (live > 0 ==> unread));
+    assert(may_reach && asked && held);
+}
+
+/// An earlier unaccounted expiry entry cannot be skipped in favour of a later incident.
+fn the_first_missing_end_blocks_the_page(entries: &[named_rows::NamedEnd], Ghost(i): Ghost<int>)
+    requires 0 <= i < entries@.len(), entries@[i].asked, !entries@[i].left@.contains(entries@[i].at),
+{
+    let hit = named_rows::holds_erase(entries);
+    assert(!named_rows::may_stay(entries@[i]));
+    assert(hit matches Some(at) && at <= i);
+}
 
 /// Sharing a scorer never costs more than binding it, also where a length does not hold the sum.
 proof fn a_shared_scorer_costs_no_more_than_a_new_one(probe: nat)

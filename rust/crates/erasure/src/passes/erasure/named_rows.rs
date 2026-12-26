@@ -124,6 +124,7 @@ fn has_its_version(entry: &NamedEnd) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> forall|i: int| 0 <= i < entries@.len() ==> may_stay(#[trigger] entries@[i]),
     out matches Some(at) ==> at < entries@.len() && !may_stay(entries@[at as int]),
+    out matches Some(at) ==> (forall|j: int| 0 <= j < at ==> may_stay(#[trigger] entries@[j])),
 ))]
 pub(super) fn holds_erase(entries: &[NamedEnd]) -> Option<usize> {
     let mut i = 0;

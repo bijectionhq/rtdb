@@ -1289,8 +1289,8 @@ rust/crates/erasure/src/passes/erasure/audit.rs	rust/crates/erasure	kernel	34	0	
 rust/crates/erasure/src/passes/erasure/audit/content_step.rs	rust/crates/erasure	kernel+test	14	10	2	0	0	0	0	0	1	1	12	0	w14_c02_steps
 rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs	rust/crates/erasure	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	unnamed_row
 rust/crates/erasure/src/passes/erasure/audit/verdict.rs	rust/crates/erasure	kernel+test	7	5	1	0	0	0	0	0	1	0	6	0	audit_verdict
-rust/crates/erasure/src/passes/erasure/census_names.rs	rust/crates/erasure	kernel+test	28	0	0	0	0	8	0	6	13	1	0	0	-
-rust/crates/erasure/src/passes/erasure/census_names/census_step.rs	rust/crates/erasure	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w19_c04_steps
+rust/crates/erasure/src/passes/erasure/census_names.rs	rust/crates/erasure	kernel+test	29	0	0	0	0	8	0	6	14	1	0	0	-
+rust/crates/erasure/src/passes/erasure/census_names/census_step.rs	rust/crates/erasure	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w19_c04_steps;w20_c05_steps
 rust/crates/erasure/src/passes/erasure/content.rs	rust/crates/erasure	kernel	7	0	0	1	0	4	0	2	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/deadline.rs	rust/crates/erasure	kernel+test	7	2	2	0	0	0	0	0	3	0	4	0	erase_deadline
 rust/crates/erasure/src/passes/erasure/drops.rs	rust/crates/erasure	kernel	2	1	0	0	0	0	0	0	0	1	1	0	covered_drops
@@ -1308,7 +1308,7 @@ rust/crates/erasure/src/passes/erasure/images_step.rs	rust/crates/erasure	kernel
 rust/crates/erasure/src/passes/erasure/joins.rs	rust/crates/erasure	kernel+test	19	7	3	0	0	0	0	1	7	1	10	0	erase_joins;outside_readers
 rust/crates/erasure/src/passes/erasure/line_step.rs	rust/crates/erasure	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	line_versions
 rust/crates/erasure/src/passes/erasure/member_due.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	member_due
-rust/crates/erasure/src/passes/erasure/named_rows.rs	rust/crates/erasure	kernel	9	7	0	0	0	0	0	0	0	2	7	0	named_rows
+rust/crates/erasure/src/passes/erasure/named_rows.rs	rust/crates/erasure	kernel	9	7	0	0	0	0	0	0	0	2	7	0	named_rows;w20_c05_steps
 rust/crates/erasure/src/passes/erasure/pass_state.rs	rust/crates/erasure	kernel	3	2	0	0	0	0	0	0	0	1	2	0	pass_state
 rust/crates/erasure/src/passes/erasure/patch.rs	rust/crates/erasure	kernel+test	23	0	0	2	0	11	0	5	4	1	0	0	-
 rust/crates/erasure/src/passes/erasure/patch/patch_step.rs	rust/crates/erasure	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w19_c03_steps

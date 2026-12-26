@@ -350,6 +350,19 @@ mod tests {
         assert!(!asks_live_end(Some(false)));
     }
 
+    #[test]
+    fn expiry_review_stops_at_the_first_asked_end_with_no_matching_version() {
+        let entries = [
+            NamedEnd { at: 1, left: vec![], asked: false },
+            NamedEnd { at: 2, left: vec![1, 2], asked: true },
+            NamedEnd { at: 3, left: vec![2], asked: asks_live_end(None) },
+            NamedEnd { at: 4, left: vec![], asked: true },
+        ];
+        assert_eq!(holds_erase(&entries[..2]), None);
+        assert_eq!(holds_erase(&entries), Some(2));
+        assert_eq!(census_step::key_after(vec![0xff, 0]), vec![0xff, 0, 0]);
+    }
+
     fn table() -> TableRef { TableRef::new("app", "totals") }
 
     fn whole(iid: Iid, version: u64) -> ErasedSubjects {

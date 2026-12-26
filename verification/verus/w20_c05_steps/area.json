@@ -51,14 +51,28 @@
     "proof::reply_step::may_name_events": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::needs_exact_seal": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::laws::every_reported_answer_gets_one_work_receipt": "verification/verus/w20_c05_steps/laws.rs",
-    "proof::names_step::names_nothing": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
-    "proof::names_step::holds_by_name": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
-    "proof::names_step::prefix_tells": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
-    "proof::names_step::is_only_place": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
-    "proof::names_step::holds_unread": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
-    "proof::names_step::may_have_reached": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
-    "proof::names_step::page_after": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
-    "proof::names_step::generation_of": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
+    "proof::census_step::names_nothing": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::is_unheld": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::counts_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::is_one_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::tells_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::generation_of": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::masks_bytes": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::holds_unread": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::holds_without_root": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::may_reach": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::key_after": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::named_rows::is_standing": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::counted_row_stands": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::identifies_place": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::retains_name": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::has_its_version": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::laws::a_counter_needs_an_unmasked_version": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::a_group_needs_an_unambiguous_place": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::missing_expiry_evidence_cannot_release_an_entry": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::the_first_missing_end_blocks_the_page": "verification/verus/w20_c05_steps/laws.rs",
     "proof::score_step::aliases_left": "rust/crates/query/src/text_score_admission/score_step.rs",
     "proof::score_step::is_alias": "rust/crates/query/src/text_score_admission/score_step.rs",
     "proof::score_step::scorer_bytes": "rust/crates/query/src/text_score_admission/score_step.rs",
@@ -80,6 +94,54 @@
     "proof::laws::a_longer_probe_reserves_no_less": "verification/verus/w20_c05_steps/laws.rs"
   },
   "controls": {
+    "release_a_counter_at_the_erase_version": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "find": "Ended::Whole => Reached::Through(reflected_at),",
+        "replace": "Ended::Whole => Reached::Versions,"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "counted_row_stands", "category": "postcondition not satisfied"}]
+    },
+    "a_matching_prefix_releases_a_colliding_place": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "find": "    alone || (unique_prefix && matches_prefix)\n",
+        "replace": "    alone || matches_prefix\n"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "identifies_place", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_listing_excludes_expiry_entries": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "find": "match reached { Some(found) => found, None => true }",
+        "replace": "match reached { Some(found) => found, None => false }"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs", "function": "may_reach", "category": "postcondition not satisfied"}]
+    },
+    "skip_the_zero_extension_of_the_last_key": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "find": "next.push(0);",
+        "replace": "next.push(1);"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs", "function": "key_after", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_root_releases_a_name": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "find": "match sighting { Some(live) => !live, None => true }",
+        "replace": "match sighting { Some(live) => !live, None => false }"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "retains_name", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_expiry_end_is_overlooked": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "find": "            return Some(i);",
+        "replace": "            return None;"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "holds_erase", "category": "postcondition not satisfied"}]
+    },
     "applied_frame_short_digest": {
       "defect": "A truncated digest identifies a commit frame.",
       "mutate": [

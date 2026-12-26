@@ -20394,8 +20394,10 @@
         "rtdb_erasure::passes::erasure::member_due::review": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::wake": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "rtdb_erasure::passes::erasure::named_rows::counted_row_stands": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::has_its_version": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "rtdb_erasure::passes::erasure::named_rows::identifies_place": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::is_standing": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::retains_name": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::pass_state::PassState::finish": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
@@ -21034,6 +21036,18 @@
           "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
           "find": "    if next <= end {\n        let gap = (next, end);",
           "replace": "    if next < end {\n        let gap = (next, end);"
+        },
+        "whole_row_erase_spares_the_counter": {
+          "function": "rtdb_erasure::passes::erasure::named_rows::counted_row_stands",
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "Ended::Whole => Reached::Through(reflected_at),",
+          "replace": "Ended::Whole => Reached::Versions,"
+        },
+        "colliding_prefix_releases_a_place": {
+          "function": "rtdb_erasure::passes::erasure::named_rows::identifies_place",
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "    alone || (unique_prefix && matches_prefix)\n",
+          "replace": "    alone || matches_prefix\n"
         },
         "one_closed_unit_skips_staging": {
           "function": "rtdb_erasure::passes::erasure::joins::inspect_image",
