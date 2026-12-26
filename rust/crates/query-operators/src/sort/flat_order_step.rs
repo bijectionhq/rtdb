@@ -22,6 +22,7 @@ pub open spec fn padded(bytes: Seq<u8>, at: int) -> u8 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!variable_bytes && !fixed_bytes),
 ))]
+// lean-link: bound_cutoff = RTDB.Query.RankCutoff.wordDecides
 pub(super) fn word_decides(variable_bytes: bool, fixed_bytes: bool) -> bool {
     !variable_bytes && !fixed_bytes
 }
@@ -77,15 +78,25 @@ pub(super) fn prefix_byte(bytes: &[u8], at: usize) -> u8 {
 
 #[allow(clippy::indexing_slicing, reason = "Each slot of the eight-byte word is filled once.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures forall|i: int| 0 <= i < 8 ==> #[trigger] out[i] == padded(bytes@, i),
+    ensures forall|i: int| 0 <= i < 8 ==> #[trigger] out@[i] == padded(bytes@, i),
 ))]
 pub(super) fn prefix(bytes: &[u8]) -> [u8; 8] {
+    if bytes.len() >= 8 {
+        let full = [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < 8 implies #[trigger] full@[i] == padded(bytes@, i) by {
+                assert(i == 0 || i == 1 || i == 2 || i == 3 || i == 4 || i == 5 || i == 6 || i == 7);
+            }
+        }
+        return full;
+    }
     let mut word = [0u8; 8];
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= 8,
-            forall|i: int| 0 <= i < at ==> #[trigger] word[i] == padded(bytes@, i),
+            forall|i: int| 0 <= i < at ==> #[trigger] word@[i] == padded(bytes@, i),
         decreases 8 - at,
     ))]
     while at < 8 {

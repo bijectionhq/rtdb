@@ -59503,6 +59503,12 @@
           "find": "    match agreement {\n        None => true,\n",
           "replace": "    match agreement {\n        None => false,\n"
         },
+        "full_prefix_repeats_a_byte": {
+          "function": "rtdb_query_operators::sort::flat_order::flat_order_step::prefix",
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "        return full;",
+          "replace": "        return [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[6]];"
+        },
         "w21_c19_flat_order_prefix": {
           "function": "rtdb_query_operators::sort::flat_order::flat_order_step::prefix",
           "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",

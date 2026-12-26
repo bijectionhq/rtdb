@@ -34815,17 +34815,16 @@ rust/crates/plan/src/rules/equalities.rs	exact_equality_type	shell	Unwraps the o
 rust/crates/plan/src/rules/equalities.rs	imply	shell	Reads column identifiers and labels for same_class and implies.
 rust/crates/plan/src/rules/equalities.rs	new	shell	Collects equations and indexes the labels returned by equal_columns::classes when has_classes holds.
 rust/crates/plan/src/rules/equalities.rs	typed_position	shell	Passes the schema lookup and field type comparison to equality_step::typed_position.
-rust/crates/query-operators/src/sort/flat_order.rs	bind	shell	checks kind compatibility and downcasts the Arrow storage
-rust/crates/query-operators/src/sort/flat_order.rs	bytes	shell	reads a binary cell only for a non-word sort kind
-rust/crates/query-operators/src/sort/flat_order.rs	cells	shell	reads ordering words or complete byte slices according to the kind
-rust/crates/query-operators/src/sort/flat_order.rs	directed	shell	delegates present comparisons and null placement to key order
-rust/crates/query-operators/src/sort/flat_order.rs	first_word	shell	reads a full big endian word or pads the short prefix
-rust/crates/query-operators/src/sort/flat_order.rs	fixed_bytes	shell	reads the fixed binary value only for a present cell
-rust/crates/query-operators/src/sort/flat_order.rs	is_word	shell	checks whether the sort kind needs a full byte comparison
-rust/crates/query-operators/src/sort/flat_order.rs	key_word	shell	dispatches the key cell to its scalar or prefix encoding
-rust/crates/query-operators/src/sort/flat_order.rs	of	shell	maps logical scalar types to their flat column representations
-rust/crates/query-operators/src/sort/flat_order.rs	word	shell	reads the present Arrow cell and applies its scalar order encoding
-rust/crates/query-operators/src/sort/flat_order.rs	words	shell	passes the word comparator to the directed order
+rust/crates/query-operators/src/sort/flat_order.rs	bind	shell	Downcasts the Arrow storage selected by the key kind after kind_fits accepts the logical type.
+rust/crates/query-operators/src/sort/flat_order.rs	bytes	shell	Borrows the bytes of a variable or fixed binary cell for a full comparison.
+rust/crates/query-operators/src/sort/flat_order.rs	cells	shell	Dispatches to the word or full byte comparator selected by is_word.
+rust/crates/query-operators/src/sort/flat_order.rs	directed	shell	Delegates comparison direction and null placement to key_order.
+rust/crates/query-operators/src/sort/flat_order.rs	first_word	shell	Interprets the eight bytes returned by prefix in big-endian order.
+rust/crates/query-operators/src/sort/flat_order.rs	fixed_bytes	shell	Reads a fixed binary cell when present accepts its Arrow validity bit.
+rust/crates/query-operators/src/sort/flat_order.rs	is_word	shell	Projects the key kind and its variable and fixed byte flags for word_decides.
+rust/crates/query-operators/src/sort/flat_order.rs	key_word	shell	Dispatches a key cell to its signed, boolean or byte prefix encoder.
+rust/crates/query-operators/src/sort/flat_order.rs	word	shell	Reads a present Arrow cell and passes it to the encoder for its physical type.
+rust/crates/query-operators/src/sort/flat_order.rs	words	shell	Adapts the order from compare_words to the directed comparator.
 rust/crates/query-scan/src/fragment.rs	decode_wire	shell	checks the format tag and portability around typed CBOR decoding
 rust/crates/query-scan/src/fragment.rs	encode_wire	shell	checks predicate portability and writes tagged CBOR into charged storage
 rust/crates/query-scan/src/fragment.rs	evaluate_fragment_batches	shell	checks the snapshot and transaction before opening and encoding batches

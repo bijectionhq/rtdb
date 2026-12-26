@@ -1,5 +1,12 @@
 [
   {
+    "name": "binary_prefix_is_a_full_key",
+    "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "find": "    !variable_bytes && !fixed_bytes\n",
+    "replace": "    !variable_bytes\n",
+    "theorem": "link_word_decides"
+  },
+  {
     "name": "unknown_bound_iid_is_earlier",
     "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
     "find": "None => false,\n                    Some(bound) => iid_before(descending, row, bound),",

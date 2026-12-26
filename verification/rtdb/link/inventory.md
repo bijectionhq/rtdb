@@ -255,7 +255,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`batch_order`](areas/batch_order/Equivalences.lean) | `link_covers`, `link_closes_spec` |
 | [`birth_debt`](areas/birth_debt/Equivalences.lean) | - |
 | [`birth_release`](areas/birth_release/Equivalences.lean) | `link_releasable` |
-| [`bound_cutoff`](areas/bound_cutoff/Equivalences.lean) | `link_may_consult`, `link_breaks_ties_by_iid`, `link_iid_before`, `link_row_before` |
+| [`bound_cutoff`](areas/bound_cutoff/Equivalences.lean) | `link_word_decides`, `link_may_consult`, `link_breaks_ties_by_iid`, `link_iid_before`, `link_row_before` |
 | [`burst_step`](areas/burst_step/Equivalences.lean) | `link_sends_next`, `link_none_held`, `link_every_absent`, `link_goes_again` |
 | [`byte_difference`](areas/byte_difference/Equivalences.lean) | `link_chunk_difference` |
 | [`canonical_number`](areas/canonical_number/Equivalences.lean) | `link_bytes` |

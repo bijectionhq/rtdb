@@ -5,9 +5,13 @@
     "--verify-module",
     "production",
     "--verify-module",
+    "flat_order_step",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::flat_order_step::word_decides": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+    "proof::flat_order_step::prefix": "rust/crates/query-operators/src/sort/flat_order_step.rs",
     "proof::production::consults": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
     "proof::production::iid_tie": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
     "proof::production::iid_precedes": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
@@ -24,6 +28,40 @@
     "proof::laws::a_misdirected_or_foreign_tie_column_never_breaks_ties": "verification/verus/bound_cutoff/laws.rs"
   },
   "controls": {
+    "full_prefix_repeats_a_byte": {
+      "defect": "The eighth byte of a complete word repeats the seventh.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "        return full;",
+          "replace": "        return [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[6]];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "text_word_claims_complete_equality": {
+      "defect": "Equal text prefixes are treated as equal full keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "find": "    !variable_bytes && !fixed_bytes\n",
+          "replace": "    !fixed_bytes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
+          "function": "word_decides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unknown_bound_iid_is_earlier": {
       "defect": "A bound without an `_iid` is treated as later than every row at its key.",
       "mutate": [

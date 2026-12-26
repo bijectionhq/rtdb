@@ -153,7 +153,7 @@ impl<'a> SortColumn<'a> {
 
 #[inline]
 fn fixed_bytes(array: &FixedSizeBinaryArray, row: usize) -> Option<&[u8]> {
-    (!array.is_null(row)).then(|| array.value(row))
+    flat_order_step::present(array.nulls().map(|nulls| nulls.is_valid(row))).then(|| array.value(row))
 }
 
 #[inline]
@@ -169,13 +169,24 @@ fn key_word(cell: KeyCell<'_>) -> Option<u64> {
 /// The first eight bytes, filled up with zeros. Two texts whose words differ order as the words do.
 #[inline]
 fn first_word(bytes: &[u8]) -> u64 {
-    if let Some(word) = bytes.first_chunk() { return u64::from_be_bytes(*word); }
     u64::from_be_bytes(flat_order_step::prefix(bytes))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tied_word_keeps_the_suffix_in_both_directions() {
+        let array = arrow_array::StringArray::from(vec!["abcdefghz", "abcdefgha"]);
+        let column = SortColumn::Key(KeyColumn::Utf8(&array));
+        assert_eq!(column.word(0), Some(u64::from_be_bytes(*b"abcdefgh")));
+        assert_eq!(column.word(0), column.word(1));
+        for descending in [false, true] {
+            let key = SortKey { kind: SortKind::Key(KeyKind::Utf8), descending, nulls_first: false };
+            assert_eq!(key.cells(column, 0, column, 1), if descending { Ordering::Less } else { Ordering::Greater });
+        }
+    }
 
     #[test]
     fn a_word_never_contradicts_the_order_of_its_bytes() {

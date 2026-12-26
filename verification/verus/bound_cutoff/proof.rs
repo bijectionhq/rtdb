@@ -7,6 +7,8 @@ pub mod truth;
 
 #[path = "../../../rust/crates/query-operators/src/sort/bound_cutoff.rs"]
 mod production;
+#[path = "../../../rust/crates/query-operators/src/sort/flat_order_step.rs"]
+mod flat_order_step;
 
 mod laws;
 

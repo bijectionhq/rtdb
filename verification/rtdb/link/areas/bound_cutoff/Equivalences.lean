@@ -5,6 +5,10 @@ namespace RTDB.Link.bound_cutoff
 
 open RTDB.Query.RankCutoff
 
+theorem link_word_decides (variableBytes fixedBytes : Bool) :
+    word_decides variableBytes fixedBytes ↔ wordDecides variableBytes fixedBytes := by
+  cases variableBytes <;> cases fixedBytes <;> simp [word_decides, wordDecides]
+
 theorem link_may_consult (directionsAgree comparable : Bool) (limit ordered : Nat) :
     may_consult directionsAgree comparable limit ordered ↔
       mayConsult directionsAgree comparable limit ordered := by

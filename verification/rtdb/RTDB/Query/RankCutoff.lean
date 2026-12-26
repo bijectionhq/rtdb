@@ -107,6 +107,20 @@ the bound's direction (`Ordering`, the Rust `Comparison`); a key tie is broken o
 known `_iid` on both sides, compared in the sort's direction.
 -/
 
+/-- A word tie settles equality only when the key is neither variable nor fixed binary data. -/
+def wordDecides (variableBytes fixedBytes : Bool) : Prop :=
+  variableBytes = false ∧ fixedBytes = false
+
+theorem a_tied_prefix_still_needs_the_suffix (variableBytes fixedBytes : Bool)
+    (bytes : variableBytes = true ∨ fixedBytes = true)
+    (head left right : List UInt8) (width : head.length = 8) (different : left ≠ right) :
+    (head ++ left).take 8 = (head ++ right).take 8 ∧
+      head ++ left ≠ head ++ right ∧ ¬ wordDecides variableBytes fixedBytes := by
+  refine ⟨?_, fun same => different (List.append_cancel_left same), ?_⟩
+  · simp only [List.take_left' width]
+  · rintro ⟨variableOff, fixedOff⟩
+    simp [variableOff, fixedOff] at bytes
+
 /-- The run consults the bound only over a key in the bound's direction and type, with a
 cutoff row present: `1 ≤ limit ≤ ordered`. -/
 def mayConsult (directionsAgree comparable : Bool) (limit ordered : Nat) : Prop :=
