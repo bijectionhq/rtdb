@@ -10,21 +10,44 @@ use vstd::prelude::*;
 verus! {
 
 /// The masks reached the erase at `position`. Without a mask they reached none.
+// lean-link: erase_review
 pub open spec fn masks(masked: Option<u64>, position: u64) -> bool {
     masked matches Some(through) && position <= through
 }
 
 /// The one root that the walk opened first: a position alone does not name it.
+// lean-link: erase_review
 pub open spec fn is_opened(at: u64, opened: u64, same_digest: bool) -> bool {
     at == opened && same_digest
 }
 
+// lean-link: erase_review = RTDB.Erase.ForkScope.debt
+pub(super) open spec fn debt_spec<T, R, E>(position: u64, root: T, receipt: Result<Option<R>, E>) -> Result<Option<(u64, T)>, E> {
+    match receipt {
+        Err(reason) => Err(reason),
+        Ok(read) => match read { Some(_) => Ok(None), None => Ok(Some((position, root))) },
+    }
+}
+
+}
+
+/// An unmasked root owes this erase unless the archive has a published receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == debt_spec(position, root, receipt),
+))]
+pub(super) fn debt<T, R, E>(position: u64, root: T, receipt: Result<Option<R>, E>) -> Result<Option<(u64, T)>, E> {
+    match receipt {
+        Ok(None) => Ok(Some((position, root))),
+        Ok(Some(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Whether the masks that a root was written under hold the erase at `position`, so that the root owes it nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == masks(masked, position),
 ))]
+// lean-link: erase_review = RTDB.Erase.ForkScope.Masked
 pub(super) fn is_masked(masked: Option<u64>, position: u64) -> bool {
     match masked {
         Some(through) => position <= through,
@@ -35,16 +58,18 @@ pub(super) fn is_masked(masked: Option<u64>, position: u64) -> bool {
 /// Whether a walk opens a listed root. The root that it opened first is judged already, and one that is not readable
 /// proves nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (readable && !is_opened(at, opened, same_digest)),
+    ensures out == (readable && !is_opened(at, opened, same_digest)),
 ))]
+// lean-link: erase_review = RTDB.Erase.ForkScope.Reopen
 pub(super) fn opens_listed(at: u64, opened: u64, same_digest: bool, readable: bool) -> bool {
     readable && !(at == opened && same_digest)
 }
 
 /// Whether a stored root that owes `owed` erases is settled.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> owed == 0,
+    ensures out == (owed == 0),
 ))]
+// lean-link: erase_review = RTDB.Erase.ForkScope.Settled
 pub(super) fn is_settled(owed: usize) -> bool {
     owed == 0
 }
@@ -71,6 +96,20 @@ pub(super) fn stands_again(reached: bool, answered: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unmasked_root_needs_the_receipt_at_this_erase() {
+        let root = (11, [7u8; 32]);
+        assert!(is_masked(Some(9), 9));
+        assert!(!is_masked(Some(9), 10));
+        assert!(!is_masked(None, 0));
+        assert_eq!(debt::<_, u8, u8>(10, root, Ok(None)), Ok(Some((10, root))));
+        assert_eq!(debt::<_, _, u8>(10, root, Ok(Some(8))), Ok(None));
+        assert_eq!(debt::<_, u8, _>(10, root, Err(4)), Err(4));
+        assert!(opens_listed(11, 11, false, is_settled(0)));
+        assert!(!opens_listed(11, 11, true, true));
+        assert!(!opens_listed(11, 11, false, is_settled(1)));
+    }
 
     #[test]
     fn incomplete_walks_cannot_supply_each_others_evidence() {

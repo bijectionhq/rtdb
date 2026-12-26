@@ -10,6 +10,33 @@ namespace RTDB.Link.erase_review
 
 open RTDB.Erase
 
+theorem link_is_masked (cut : Option Nat) (position : Nat) :
+    is_masked cut position ↔ ForkScope.Masked cut position := by
+  cases cut <;> simp [is_masked, masks, ForkScope.Masked]
+
+theorem link_is_settled (owed : Nat) :
+    is_settled owed ↔ ForkScope.Settled owed := by
+  simp [is_settled, ForkScope.Settled]
+
+theorem link_opens_listed (pos opened : Nat) (same readable : Bool) :
+    opens_listed pos opened same readable ↔ ForkScope.Reopen pos opened same readable := by
+  cases same <;> cases readable <;> simp [opens_listed, is_opened, ForkScope.Reopen]
+
+theorem link_debt_spec {T R E : Type} [Nonempty T] [Nonempty R] [Nonempty E]
+    (position : Nat) (root : T) (reading : Except E (Option R)) :
+    debt_spec position root reading = ForkScope.debt position root reading := by
+  cases reading with
+  | error => rfl
+  | ok record => cases record <;> rfl
+
+#print axioms link_is_masked
+#print axioms link_is_settled
+#print axioms link_opens_listed
+#print axioms link_debt_spec
+#print axioms ForkScope.omission_requires_a_mask_or_receipt
+#print axioms ForkScope.debt_preserves_the_root
+#print axioms ForkScope.a_digest_change_requires_opening
+
 theorem link_reflected (version : Nat) (ordered : Option Nat) :
     reflected version ordered = FrameBound.reflectedAt version ordered := by
   cases ordered <;> simp [reflected, FrameBound.reflectedAt]

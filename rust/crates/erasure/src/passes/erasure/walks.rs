@@ -156,8 +156,13 @@ impl ErasureStorage {
         let mut facts = Vec::new();
         for position in erase_ledger::listed(self.store().as_ref(), self.domain_name(), issuer).await? {
             if walk_step::is_masked(masked, position) { continue; }
-            if let Some(archive) = self.purge_archive() && archive.read(issuer, position).await?.is_some() { continue; }
-            facts.push((position, EraseProgress::RootOwed { db: *database.as_bytes(), at: root.0, root: root.1 }));
+            let receipt = match self.purge_archive() {
+                Some(archive) => archive.read(issuer, position).await,
+                None => Ok(None),
+            };
+            if let Some((erase, (at, digest))) = walk_step::debt(position, root, receipt)? {
+                facts.push((erase, EraseProgress::RootOwed { db: *database.as_bytes(), at, root: digest }));
+            }
         }
         self.record_progress(issuer, &facts).await?;
         if let Some(archive) = self.purge_archive() {

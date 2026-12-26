@@ -26,6 +26,55 @@ cannot accept: each further one needs a chain of forks one longer.
 
 namespace RTDB.Erase.ForkScope
 
+def Masked (cut : Option Nat) (position : Nat) : Prop :=
+  ∃ through, cut = some through ∧ position ≤ through
+
+def Settled (owed : Nat) : Prop := owed = 0
+
+def Reopen (pos opened : Nat) (same readable : Bool) : Prop :=
+  readable = true ∧ (pos ≠ opened ∨ same = false)
+
+def debt {T R E : Type} (position : Nat) (root : T) :
+    Except E (Option R) → Except E (Option (Nat × T))
+  | .error reason => .error reason
+  | .ok none => .ok (some (position, root))
+  | .ok (some _) => .ok none
+
+/-- Every unmasked root skipped by a successful archive review has a published receipt.
+A missing register has the same obligation as a missing receipt. -/
+theorem omission_requires_a_mask_or_receipt {T R E : Type}
+    (cut : Option Nat) (position : Nat) (root : T) (reading : Except E (Option R)) :
+    (Masked cut position ∨ debt position root reading = .ok none) ↔
+      (∃ through, cut = some through ∧ position ≤ through) ∨
+      (∃ receipt, reading = .ok (some receipt)) := by
+  cases reading with
+  | error => simp [Masked, debt]
+  | ok record => cases record <;> simp [Masked, debt]
+
+theorem debt_preserves_the_root {T R E : Type} {position selected : Nat} {root named : T}
+    {reading : Except E (Option R)} (record : debt position root reading = .ok (some (selected, named))) :
+    reading = .ok none ∧ selected = position ∧ named = root := by
+  cases reading with
+  | error => simp [debt] at record
+  | ok found =>
+    cases found with
+    | some => simp [debt] at record
+    | none =>
+      simp [debt] at record
+      exact ⟨rfl, record.1.symm, record.2.symm⟩
+
+/-- A settled, readable sibling at the opened position still needs its own image read. -/
+theorem a_digest_change_requires_opening {Digest : Type} {actual opened : Digest}
+    (pos : Nat) {owed : Nat} {readable same : Bool} (settled : Settled owed)
+    (listed : owed = 0 → readable = true) (identity : same = true ↔ actual = opened)
+    (other : actual ≠ opened) : Reopen pos pos same readable := by
+  have different : same ≠ true := fun h => other (identity.mp h)
+  exact ⟨listed settled, .inr (by simpa using different)⟩
+
+#print axioms omission_requires_a_mask_or_receipt
+#print axioms debt_preserves_the_root
+#print axioms a_digest_change_requires_opening
+
 /-- A fork: its database, its parent, the parent's root it starts from, and when permanent custody recorded it. -/
 structure Birth where
   child : Nat

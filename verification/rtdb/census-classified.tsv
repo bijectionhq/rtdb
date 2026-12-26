@@ -9333,6 +9333,9 @@ rust/crates/domain/src/claim.rs	record	shell	applies the merge plan under the fo
 rust/crates/domain/src/claim.rs	record_database	shell	installs the database-wide footprint under the transaction lock
 rust/crates/domain/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
 rust/crates/domain/src/claim.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
+rust/crates/erasure/src/passes/erasure/walks.rs	answered	shell	Rereads progress at the same erase and extends to_answer only with this pass when wrote says so. The answer-guard shell pins both the observation and insertion.
+rust/crates/erasure/src/passes/erasure/walks.rs	owe_root	shell	For each listed erase uses is_masked before reading the archive, then writes the debt result before counting it. The answer-guard shell pins the issuer, erase position and exact root.
+rust/crates/erasure/src/passes/erasure/walks.rs	walk	shell	Projects the opened and listed roots through is_settled, is_readable, opens_listed, resolves and collect. The answer-guard shell pins the owner, digest, staging check and refusal path.
 rust/crates/erasure/src/settlement/missing.rs	missing_lines	shell	Collects family, issuer, subject, member, log, resolution and region evidence for a diagnostic report. Uses originates and undated and cannot authorize settlement.
 rust/crates/erasure/src/settlement/missing.rs	publish_settled	shell	Reads publication and debt before state, projects the purged variant and staging error into candidate, then offers only its returned state to archive_settled. The purge-receipt shell binds the debt count and answer.
 rust/crates/erasure/src/settlement/missing.rs	record_unproven	shell	Passes the judged count to give_up and writes the entry and missing lines only on GivenUp. Returns Published or OwedSince unchanged. The purge-receipt shell pins the register and mark arguments.

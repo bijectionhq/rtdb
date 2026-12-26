@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_mask_excludes_its_own_position",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "masked matches Some(through) && position <= through",
+    "replace": "masked matches Some(through) && position < through",
+    "theorem": "link_is_masked"
+  },
+  {
+    "name": "a_root_with_one_debt_is_settled",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "ensures out == (owed == 0)",
+    "replace": "ensures out == (owed <= 1)",
+    "theorem": "link_is_settled"
+  },
+  {
+    "name": "another_digest_uses_the_opened_image",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "    at == opened && same_digest\n",
+    "replace": "    at == opened\n",
+    "theorem": "link_opens_listed"
+  },
+  {
+    "name": "a_failed_receipt_read_excuses_a_root",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "Err(reason) => Err(reason),",
+    "replace": "Err(_) => Ok(None),",
+    "theorem": "link_debt_spec"
+  },
+  {
     "name": "a_single_retirement_allows_history_review",
     "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
     "find": "pending == 0 && !fork_edge",
