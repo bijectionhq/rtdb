@@ -715,11 +715,27 @@ theorem copied_suspension_stays_closed (saved : Image) (link : Link) (d : Demand
     ¬ fresh ⟨saved, some link⟩ d link := by
   simp [fresh, held]
 
-/-- A suspension can leave the epoch unchanged. Compare the old link and
-the entire register before replacing both with one publication. -/
+/-- The first stamp has no host receipt. Reopening an existing member
+cannot reset it to that stamp, even if the old and new epochs agree. -/
+def first (member : Nat) : Image := ⟨member, 1, false, 0⟩
+
+theorem first_binding (member : Nat) (candidate : Link) :
+    bind (reopen (first member)) candidate = some ⟨first member, some candidate⟩ ↔
+      candidate.image = ⟨member, 1, false, 0⟩ := by
+  exact (rebind_exact (first member) candidate).trans eq_comm
+
+/-- A suspension preserves the epoch. Resume and rewind spend one.
+A head copy does not replace the register. -/
+def changes (old next : Image) : Bool :=
+  if old.held then
+    decide (next.held = false ∧ old.epoch < 2 ^ 64 - 1 ∧ next.epoch = old.epoch + 1)
+  else
+    decide (next.held = true ∧ next.epoch = old.epoch)
+
 def replace (m : Member) (old next : Link) : Option Member :=
   if m.live = some old ∧ m.saved = old.image ∧ next.lease = old.lease ∧
-      next.image.member = old.image.member ∧ next.version ≠ old.version then
+      next.image.member = old.image.member ∧ changes old.image next.image = true ∧
+      next.version ≠ old.version then
     some ⟨next.image, some next⟩
   else none
 
@@ -731,7 +747,32 @@ theorem publication_invalidates_prior_link {m out : Member} {old next : Link}
   · rename_i h
     have same := Option.some.inj issued
     subst out
-    exact ⟨rfl, rebind_excludes_original old next d (Or.inr (Ne.symm h.2.2.2.2))⟩
+    exact ⟨rfl, rebind_excludes_original old next d (Or.inr (Ne.symm h.2.2.2.2.2))⟩
+  · contradiction
+
+theorem release_consumes_epoch {m out : Member} {old next : Link}
+    (issued : replace m old next = some out) (held : old.image.held = true) :
+    out.saved.held = false ∧ old.image.epoch < 2 ^ 64 - 1 ∧
+      out.saved.epoch = old.image.epoch + 1 := by
+  unfold replace at issued
+  split at issued
+  · rename_i h
+    have same := Option.some.inj issued
+    subst out
+    simpa [changes, held] using h.2.2.2.2.1
+  · contradiction
+
+theorem suspension_blocks_all {m out : Member} {old next : Link}
+    (issued : replace m old next = some out) (active : old.image.held = false) :
+    out.saved.epoch = old.image.epoch ∧ ∀ d l, ¬ fresh out d l := by
+  unfold replace at issued
+  split at issued
+  · rename_i h
+    have same := Option.some.inj issued
+    subst out
+    have step : next.image.held = true ∧ next.image.epoch = old.image.epoch := by
+      simpa [changes, active] using h.2.2.2.2.1
+    exact ⟨step.2, fun _ _ => by simp [fresh, step.1]⟩
   · contradiction
 
 /-- A caller cannot supply a shorter list for a two-party operation.
