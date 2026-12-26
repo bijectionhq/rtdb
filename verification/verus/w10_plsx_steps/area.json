@@ -1,6 +1,7 @@
 {
   "summary": "Pure Verus-verified state machines and decision steps carved out of plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service).",
   "caller_sources": [
+    "rust/crates/plan/src/rewrite.rs",
     "rust/crates/plan/src/rules.rs",
     "rust/crates/plan/src/expr.rs",
     "rust/crates/plan/src/relation.rs",
@@ -18,6 +19,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::rules_step::changed_child": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::changed_pair": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::highest_column": "rust/crates/plan/src/rules_step.rs",
     "proof::rules_step::rewrite_identity_matches": "rust/crates/plan/src/rules_step.rs",
     "proof::rules_step::selection_movable": "rust/crates/plan/src/rules_step.rs",
     "proof::rules_step::classify_projection": "rust/crates/plan/src/rules_step.rs",
@@ -153,6 +157,58 @@
     "proof::laws::flight_service_ticket_and_closed_session_sound": "verification/verus/w10_plsx_steps/laws.rs"
   },
   "controls": {
+    "plan_rewrite_drops_unary_change": {
+      "defect": "A unary parent keeps a child after the rewrite replaced it.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/rules_step.rs",
+        "find": "    if input.reused { None } else { Some(input.child) }",
+        "replace": "    None"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/rules_step.rs",
+        "function": "changed_child",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "plan_rewrite_ignores_one_sided_change": {
+      "defect": "A rewrite changing only one input is forgotten.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/rules_step.rs",
+        "find": "if left.reused && right.reused { return None; }",
+        "replace": "if left.reused || right.reused { return None; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/rules_step.rs",
+        "function": "changed_pair",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "plan_rewrite_reverses_inputs": {
+      "defect": "Rebuilding a binary operator exchanges the roles of the two inputs.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/rules_step.rs",
+        "find": "    Some((left.child, right.child))",
+        "replace": "    Some((right.child, left.child))"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/rules_step.rs",
+        "function": "changed_pair",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "plan_rewrite_reuses_seen_id": {
+      "defect": "A smaller column identifier erases the highest identifier already seen.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/rules_step.rs",
+        "find": "if seen > prior { seen } else { prior }",
+        "replace": "seen"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/rules_step.rs",
+        "function": "highest_column",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w10_rules_rewrite_identity_always_true": {
       "defect": "Rewrite identity check always returns true regardless of pointer equality.",
       "mutate": [

@@ -8,6 +8,39 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// One result of a child rewrite, with the pointer comparison against that child.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct Mapped<T> {
+    pub(crate) child: T,
+    pub(crate) reused: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if input.reused { None } else { Some(input.child) },
+))]
+pub(crate) fn changed_child<T>(input: Mapped<T>) -> Option<T> {
+    if input.reused { None } else { Some(input.child) }
+}
+
+/// A change on either side keeps both children in their original positions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (left.reused && right.reused),
+    out is Some ==> out == Some((left.child, right.child)),
+))]
+pub(crate) fn changed_pair<T>(left: Mapped<T>, right: Mapped<T>) -> Option<(T, T)> {
+    if left.reused && right.reused { return None; }
+    Some((left.child, right.child))
+}
+
+/// Every field or expression reference raises the lower bound for fresh identifiers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= prior && out >= seen,
+    out == prior || out == seen,
+))]
+pub(crate) fn highest_column(prior: u32, seen: u32) -> u32 {
+    if seen > prior { seen } else { prior }
+}
+
 /// Classification of a relational node's projection shape.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

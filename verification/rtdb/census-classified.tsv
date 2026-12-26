@@ -22378,6 +22378,10 @@ rust/crates/plan/src/relation.rs	validate_set	shell	thin planner relation shell 
 rust/crates/plan/src/relation.rs	validate_values_node	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	validate_window	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	with_ordinality	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
+rust/crates/plan/src/rewrite.rs	after	shell	Folds schema fields and expression references with highest_column and requests a fresh ID from next_u32
+rust/crates/plan/src/rewrite.rs	exhausted	shell	Builds the fixed QUERY_TOO_LARGE anomaly for column identifier exhaustion
+rust/crates/plan/src/rewrite.rs	next	shell	Returns the saved ColumnId after next_u32 succeeds and leaves the counter untouched on refusal
+rust/crates/plan/src/rewrite.rs	with_children	shell	Reuses the original Arc or validates the operator from over_children against the original schema
 rust/crates/plan/src/rules.rs	all_of	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	apply_stack	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	beneath	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step

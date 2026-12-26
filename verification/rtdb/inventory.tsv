@@ -5239,6 +5239,7 @@ rust/crates/plan/src/relation.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1.
 rust/crates/plan/src/relation_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	design	active
 rust/crates/plan/src/rewrite.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	inferred	active
 rust/crates/plan/src/rewrite.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
+rust/crates/plan/src/rewrite.rs	w10_plsx_steps	verus	keep	r-w4-query	Rebuild only a changed parent, keep the order of its inputs and bound fresh identifiers by every column seen.	design	active
 rust/crates/plan/src/row_estimate.rs	row_estimate	verus	keep	r-w4-query	The row guesses that order joins neither overflow nor call an empty join anything else (spec sql.allium)	design	active
 rust/crates/plan/src/row_need.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
 rust/crates/plan/src/row_need.rs	row_need	verus	keep	r-w4-query	RTDB.Query.Semantics Needed, Enough, slice (a_dropped_limit_is_enough, distinct_is_dropped, a_sort_is_dropped, fused_bounds) and RTDB.Query.Aggregates.scanned_count for COUNT over presence (row_need).	design	active

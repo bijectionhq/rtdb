@@ -61435,11 +61435,14 @@
         "rtdb_plan::rules::equalities::equality_step::is_new_constant": "rust/crates/plan/src/rules/equalities/equality_step.rs",
         "rtdb_plan::rules::equalities::equality_step::same_class": "rust/crates/plan/src/rules/equalities/equality_step.rs",
         "rtdb_plan::rules::equalities::equality_step::typed_position": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+        "rtdb_plan::rules_step::changed_child": "rust/crates/plan/src/rules_step.rs",
+        "rtdb_plan::rules_step::changed_pair": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::classify_projection": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::condition_below_join_further_eligible": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::constant_predicate_outcome": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::constants_below_join_eligible": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::encode_filter_in_join_run": "rust/crates/plan/src/rules_step.rs",
+        "rtdb_plan::rules_step::highest_column": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::joins_reordered_admissible": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::mark_predicate_matches_output": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::reads_only_side": "rust/crates/plan/src/rules_step.rs",
@@ -61894,6 +61897,30 @@
           "file": "rust/crates/plan/src/row_need.rs",
           "find": "{ is_count && !distinct }",
           "replace": "{ is_count }"
+        },
+        "plan_rewrite_unary_lost": {
+          "function": "rtdb_plan::rules_step::changed_child",
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    if input.reused { None } else { Some(input.child) }",
+          "replace": "    None"
+        },
+        "plan_rewrite_both_required": {
+          "function": "rtdb_plan::rules_step::changed_pair",
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "if left.reused && right.reused { return None; }",
+          "replace": "if left.reused || right.reused { return None; }"
+        },
+        "plan_rewrite_reversed": {
+          "function": "rtdb_plan::rules_step::changed_pair",
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    Some((left.child, right.child))",
+          "replace": "    Some((right.child, left.child))"
+        },
+        "plan_rewrite_lowered_maximum": {
+          "function": "rtdb_plan::rules_step::highest_column",
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "if seen > prior { seen } else { prior }",
+          "replace": "seen"
         },
         "plan_empty_prefix": {
           "function": "rtdb_plan::sorted_prefix::prefix_width",
