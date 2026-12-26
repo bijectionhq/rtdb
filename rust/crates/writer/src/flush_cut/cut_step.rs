@@ -27,6 +27,32 @@ pub open spec fn behind(holds_rows: bool, flushed: Option<u64>, through: u64) ->
 
 }
 
+/// The batch-time table is synthesized from the stream's batches alone.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Source<T> {
+    Empty,
+    Keyed(T),
+    Reserved,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> frozen == Some(through),
+))]
+pub(super) fn at_cut(frozen: Option<u64>, through: u64) -> bool {
+    match frozen { Some(at) => at == through, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Empty) <==> rows == 0,
+    (out is Reserved) <==> (rows > 0 && local),
+    rows > 0 && !local ==> out == Source::Keyed(table),
+))]
+pub(super) fn source<T>(rows: u32, local: bool, table: T) -> Source<T> {
+    if rows == 0 { Source::Empty }
+    else if local { Source::Reserved }
+    else { Source::Keyed(table) }
+}
+
 /// The size at which a live index is cut under a budget of `unpublished` bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as int == half(unpublished), out > 0))]
 pub(super) fn cut_bytes(unpublished: u64) -> u64 {
@@ -70,6 +96,17 @@ pub(super) fn with_label(total: usize, label: usize, value: usize) -> Option<usi
 ))]
 pub(super) fn weighing_bytes(rows: usize) -> usize {
     if rows > (usize::MAX - 1024) / 64 { usize::MAX } else { rows * 64 + 1024 }
+}
+
+/// Only an empty leaf takes the single empty page without weighing its rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) <==> rows == 0,
+    out matches Some(bytes) ==> bytes as int == if weighing(rows as int) > usize::MAX {
+        usize::MAX as int
+    } else { weighing(rows as int) },
+))]
+pub(super) fn leaf_budget(rows: usize) -> Option<usize> {
+    if rows == 0 { None } else { Some(weighing_bytes(rows)) }
 }
 
 /// Whether no more files are prepared until one is done.

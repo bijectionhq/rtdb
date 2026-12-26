@@ -28,6 +28,11 @@
     "proof::event_step::needs_columns": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::seen_of": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::opens_delete": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+    "proof::cut_step::at_cut": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::source": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::leaf_budget": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::laws::an_exact_cut_has_one_position_and_no_local_file": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::a_nonempty_leaf_reserves_before_weighing": "verification/verus/w19_c01_steps/laws.rs",
     "proof::cut_step::cut_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
     "proof::cut_step::is_due": "rust/crates/writer/src/flush_cut/cut_step.rs",
     "proof::cut_step::precedes": "rust/crates/writer/src/flush_cut/cut_step.rs",
@@ -52,6 +57,21 @@
     "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
   },
   "controls": {
+    "frozen_history_has_no_position": {
+      "defect": "A frozen batch without a version can produce a publication.",
+      "mutate": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "find": "Some(at) => at == through, None => false", "replace": "Some(at) => at == through, None => true"}],
+      "expect": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "function": "at_cut", "category": "postcondition not satisfied"}]
+    },
+    "a_reserved_table_becomes_a_file": {
+      "defect": "The reserved stream-local table is published beside the synthesized batch times.",
+      "mutate": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "find": "else if local { Source::Reserved }", "replace": "else if local { Source::Keyed(table) }"}],
+      "expect": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "function": "source", "category": "postcondition not satisfied"}]
+    },
+    "a_singleton_leaf_loses_its_only_row": {
+      "defect": "A nonempty leaf is represented by an empty page.",
+      "mutate": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "find": "if rows == 0 { None } else { Some(weighing_bytes(rows)) }", "replace": "if rows <= 1 { None } else { Some(weighing_bytes(rows)) }"}],
+      "expect": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "function": "leaf_budget", "category": "postcondition not satisfied"}]
+    },
     "export_starts_only_at_the_witness": {
       "defect": "A multi-record suffix is skipped up to the tenure witness.",
       "mutate": [

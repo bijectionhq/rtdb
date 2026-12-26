@@ -123,6 +123,21 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
 
+    def test_frozen_sources_are_checked_before_page_output(self):
+        for law, original, mutant in (
+            ("a flush checks the frozen version before selecting tables",
+             "require_position(frozen, through)?;", ""),
+            ("a flush checks the frozen version before selecting tables",
+             "frozen.hi().version().map(|at| at.0)", "Some(through.0)"),
+            ("only selected keyed tables enter the ordered frozen set",
+             "table_class(name) == TableClass::StreamLocal", "false"),
+            ("only selected keyed tables enter the ordered frozen set",
+             "cut_step::source(table.row_count(), local,", "cut_step::source(0, local,"),
+            ("each nonempty leaf reserves its weighing budget before cutting",
+             "let _scratch = memory.reserve(budget)?;", ""),
+        ):
+            self.check_rejected_replacements("segment-unit-filter", law, original, (mutant,))
+
     def test_live_reader_pins_hold_both_floors(self):
         for law, original, mutant in (
             ("pin acquisition holds the requested version and time under the same lock",

@@ -9714,10 +9714,10 @@ rust/crates/writer/src/due/report_step.rs	due_report	verus	keep	r-w1-core	RTDB.D
 rust/crates/writer/src/flush_cut.rs	page_cut	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
 rust/crates/writer/src/flush_cut.rs	retry_identity	verus	keep	r-w1-core	Physical receipt horizon projection into Retained.expired_without_row [P6-08]	design	active
 rust/crates/writer/src/flush_cut.rs	root_cover	verus	keep	r-w10-system	RTDB.System.Compose.CutCoverage and Bijection RootAdmission (rootable_iff, flush, group_safe, lands, cold), CheckpointLife window: the files a cut owes, what leaves the live index, when a root may claim the cut, and a publication only from an object put under a live claim	inferred	active
-rust/crates/writer/src/flush_cut.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the frozen transaction against the file publication version	design	active
+rust/crates/writer/src/flush_cut.rs	segment_boundary	verus	keep	r-w2-fold	Checks the optional frozen transaction version against the file publication version	design	active
 rust/crates/writer/src/flush_cut.rs	trie_insert	verus	keep	r-w10-system	RTDB.Read.LiveFold a_row_is_found_by_its_key (insertRows, Grows) and RTDB.Repr.Layout.MemoryTrie addAll_preserves_rows: an insertion keeps every row once, in the leaf its IID leads to	inferred	active
 rust/crates/writer/src/flush_cut.rs	w19_c01_steps	verus	keep	r-w1-core	W19-C01: Pure decisions for erase windows, catalog page layouts, masked events, flush cuts and image exports. (w19_c01_steps)	inferred	active
-rust/crates/writer/src/flush_cut/cut_step.rs	w19_c01_steps	verus	keep	r-w1-core	W19-C01: Pure decisions for erase windows, catalog page layouts, masked events, flush cuts and image exports. (w19_c01_steps)	design	active
+rust/crates/writer/src/flush_cut/cut_step.rs	w19_c01_steps	verus	keep	r-w1-core	Exact frozen position, keyed file selection, leaf reservation, cut thresholds and checked metadata charges	design	active
 rust/crates/writer/src/flush_cut/receipt.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached, minimal summary for receipt reclamation and failure on invalid columns [P6-08, P7-06]	design	active
 rust/crates/writer/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads decoded bodies without the quota projection	design	active
 rust/crates/writer/src/image_export.rs	opening_step	verus	keep	r-w1-core	Records above the recovery root and exact cut tenure (opening_step)	design	active

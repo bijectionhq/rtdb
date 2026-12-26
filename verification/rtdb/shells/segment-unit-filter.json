@@ -14,7 +14,10 @@
       ],
       "require": {
         "every flushed data page supplies its attached units": "units\\.observe_page\\(page, memory\\)\\?;\\s*if\\s*is_receipts\\s*\\{\\s*observe_receipt_horizons\\(",
-        "a flushed descriptor carries the segment unit filter": "unit_filter: Some\\(evidence\\.filter\\),"
+        "a flushed descriptor carries the segment unit filter": "unit_filter: Some\\(evidence\\.filter\\),",
+        "a flush checks the frozen version before selecting tables": "require_position\\(frozen, through\\)\\?;\\s*let batch_table = batches_table\\(\\);\\s*let tables = frozen_tables\\(frozen\\)\\?;[\\s\\S]*?fn require_position\\(frozen: &FrozenLive, through: Version\\) -> Result<\\(\\)> \\{\\s*if !cut_step::at_cut\\(frozen\\.hi\\(\\)\\.version\\(\\)\\.map\\(\\|at\\| at\\.0\\), through\\.0\\) \\{\\s*return Err\\(invalid\\(",
+        "only selected keyed tables enter the ordered frozen set": "let mut tables = BTreeMap::new\\(\\);\\s*for \\(name, table\\) in frozen\\.tables\\(\\) \\{\\s*let local = table_class\\(name\\) == TableClass::StreamLocal;\\s*match cut_step::source\\(table\\.row_count\\(\\), local, \\(name, table\\.as_ref\\(\\)\\)\\) \\{\\s*cut_step::Source::Empty => \\{\\}\\s*cut_step::Source::Keyed\\(\\(name, live\\)\\) => \\{ tables\\.insert\\(name, live\\); \\}\\s*cut_step::Source::Reserved => return Err\\(invalid\\(\"[^\"]+\"\\)\\),\\s*\\}\\s*\\}\\s*Ok\\(tables\\.into_iter\\(\\)\\.collect\\(\\)\\)",
+        "each nonempty leaf reserves its weighing budget before cutting": "let cuts = match cut_step::leaf_budget\\(rows\\.len\\(\\)\\) \\{\\s*None => vec!\\[Cut::Page\\(0, 0\\)\\],\\s*Some\\(budget\\) => \\{\\s*let _scratch = memory\\.reserve\\(budget\\)\\?;\\s*let \\(ids, bytes\\) = pages\\.weighed\\(&rows\\)\\?;\\s*cut_pages\\(&ids, &bytes, limit, leaf\\.path\\(\\)\\.len\\(\\)\\)"
       }
     },
     {

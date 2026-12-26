@@ -106446,6 +106446,9 @@
         "rtdb_writer::due::report_step::is_below": "rust/crates/writer/src/due/report_step.rs",
         "rtdb_writer::due::report_step::report_step": "rust/crates/writer/src/due/report_step.rs",
         "rtdb_writer::flush_cut::cut_step::both_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::at_cut": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::leaf_budget": "rust/crates/writer/src/flush_cut/cut_step.rs",
+        "rtdb_writer::flush_cut::cut_step::source": "rust/crates/writer/src/flush_cut/cut_step.rs",
         "rtdb_writer::flush_cut::cut_step::cut_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
         "rtdb_writer::flush_cut::cut_step::is_due": "rust/crates/writer/src/flush_cut/cut_step.rs",
         "rtdb_writer::flush_cut::cut_step::is_full": "rust/crates/writer/src/flush_cut/cut_step.rs",
@@ -109341,6 +109344,24 @@
           "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
           "find": "        Some(same) => !enrolled || !same,\n",
           "replace": "        Some(same) => !enrolled && !same,\n"
+        },
+        "a_frozen_cut_accepts_an_earlier_position": {
+          "function": "rtdb_writer::flush_cut::cut_step::at_cut",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(at) => at == through, None => false",
+          "replace": "Some(at) => at <= through, None => false"
+        },
+        "a_reserved_table_becomes_a_file": {
+          "function": "rtdb_writer::flush_cut::cut_step::source",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "else if local { Source::Reserved }",
+          "replace": "else if !local { Source::Reserved }"
+        },
+        "a_leaf_bypasses_the_weighing_charge": {
+          "function": "rtdb_writer::flush_cut::cut_step::leaf_budget",
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(weighing_bytes(rows))",
+          "replace": "Some(0)"
         },
         "w19_c01_cut_both_bytes": {
           "function": "rtdb_writer::flush_cut::cut_step::both_bytes",

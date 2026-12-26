@@ -137,7 +137,7 @@ async fn settle_first<T, F: Future<Output = Result<T>>>(pending: &mut FuturesOrd
 
 /// Refuses a frozen transaction that `through` is not the log position of.
 fn require_position(frozen: &FrozenLive, through: Version) -> Result<()> {
-    if frozen.hi().version() != Some(through) {
+    if !cut_step::at_cut(frozen.hi().version().map(|at| at.0), through.0) {
         return Err(invalid(
             "The frozen transaction is at a different log position",
         ));
@@ -147,20 +147,16 @@ fn require_position(frozen: &FrozenLive, through: Version) -> Result<()> {
 
 /// The frozen tables that hold a row, in the order of their names.
 fn frozen_tables(frozen: &FrozenLive) -> Result<Vec<(&TableRef, &LiveTable)>> {
-    let tables = frozen
-        .tables()
-        .filter(|(_, table)| table.row_count() != 0)
-        .map(|(name, table)| (name, table.as_ref()))
-        .collect::<BTreeMap<_, _>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    // Only the cutting stream writes its stream-local rows, from its own batches below; a frozen table never holds them.
-    if tables.iter().any(|&(table, _)| table_class(table) == TableClass::StreamLocal) {
-        return Err(invalid(
-            "The frozen data contains the reserved batch-time table",
-        ));
+    let mut tables = BTreeMap::new();
+    for (name, table) in frozen.tables() {
+        let local = table_class(name) == TableClass::StreamLocal;
+        match cut_step::source(table.row_count(), local, (name, table.as_ref())) {
+            cut_step::Source::Empty => {}
+            cut_step::Source::Keyed((name, live)) => { tables.insert(name, live); }
+            cut_step::Source::Reserved => return Err(invalid("The frozen data contains the reserved batch-time table")),
+        }
     }
-    Ok(tables)
+    Ok(tables.into_iter().collect())
 }
 
 /// The files that the cut owes, and the position that the files of the batch times reach.
@@ -439,10 +435,13 @@ async fn write_leaf(
 ) -> Result<WrittenNode> {
     let rows = leaf.sorted_rows(pages.live_table())?;
     let limit = PageLimit::of_rows(pages.live_table().trie().config().page_limit());
-    let cuts = if rows.is_empty() { vec![Cut::Page(0, 0)] } else {
-        let _scratch = memory.reserve(cut_step::weighing_bytes(rows.len()))?;
-        let (ids, bytes) = pages.weighed(&rows)?;
-        cut_pages(&ids, &bytes, limit, leaf.path().len()).ok_or_else(|| invalid("A leaf's rows are not in the order of their ids"))?
+    let cuts = match cut_step::leaf_budget(rows.len()) {
+        None => vec![Cut::Page(0, 0)],
+        Some(budget) => {
+            let _scratch = memory.reserve(budget)?;
+            let (ids, bytes) = pages.weighed(&rows)?;
+            cut_pages(&ids, &bytes, limit, leaf.path().len()).ok_or_else(|| invalid("A leaf's rows are not in the order of their ids"))?
+        }
     };
     let mut written = Vec::with_capacity(cuts.len());
     for cut in cuts {
@@ -542,6 +541,21 @@ mod tests {
     /// The store key a published name resolves to, which is where its producer wrote it.
     fn object_key(name: ObjectName) -> Result<ObjectKey> {
         Ok(ObjectKey::new(published_object_key(name)?)?)
+    }
+
+    #[test]
+    fn a_cut_requires_its_exact_version_and_synthesizes_only_its_own_stream_rows() {
+        use cut_step::Source;
+        assert!(!cut_step::at_cut(None, 0));
+        assert!(cut_step::at_cut(Some(0), 0));
+        assert!(!cut_step::at_cut(Some(1), 2));
+        assert!(!cut_step::at_cut(Some(2), 1));
+        assert!(matches!(cut_step::source(0, true, 7), Source::Empty));
+        assert!(matches!(cut_step::source(1, true, 7), Source::Reserved));
+        assert!(matches!(cut_step::source(1, false, 7), Source::Keyed(7)));
+        assert_eq!(cut_step::leaf_budget(0), None);
+        assert_eq!(cut_step::leaf_budget(1), Some(1088));
+        assert_eq!(cut_step::leaf_budget(usize::MAX), Some(usize::MAX));
     }
 
     #[test]

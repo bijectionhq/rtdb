@@ -67,6 +67,23 @@ fn the_barrier_gets_its_epoch_only_at_the_cut(root: u64, cut: u64, record: u64, 
     assert(start <= record && root < cut ==> part.suffix);
 }
 
+/// No nonempty stream-local table can masquerade as an ordinary file, even at the exact cut.
+fn an_exact_cut_has_one_position_and_no_local_file(frozen: Option<u64>, through: u64, other: u64, rows: u32) {
+    let accepted = cut_step::at_cut(frozen, through);
+    let alternative = cut_step::at_cut(frozen, other);
+    let local = cut_step::source(rows, true, through);
+    let keyed = cut_step::source(rows, false, through);
+    assert(accepted && alternative ==> through == other);
+    assert(!(local is Keyed));
+    assert(rows > 0 ==> local is Reserved && keyed == cut_step::Source::Keyed(through));
+}
+
+/// A nonempty leaf never bypasses the reservation, even when the estimate saturates.
+fn a_nonempty_leaf_reserves_before_weighing(rows: usize) {
+    let budget = cut_step::leaf_budget(rows);
+    assert(rows > 0 ==> budget matches Some(bytes) && bytes >= 1024);
+}
+
 /// While one cut is in flight, as much again can stay unpublished as the cut took.
 proof fn a_cut_leaves_room_for_another(unpublished: u64)
     requires unpublished >= 2,
