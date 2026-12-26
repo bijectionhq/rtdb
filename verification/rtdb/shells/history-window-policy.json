@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/replay/compared.rs"],
+      "require": {
+        "the newest root must replay before the bounded second comparison": "let newest = read\\(self\\.through, None\\)\\.await\\.map_err\\(super::ReplayError::into_anomaly\\)\\?;\\s*let mut found = self\\.unlike\\(\"the newest root\", &newest\\)\\.await\\?;\\s*let begin = Lsn\\(compared_step::replay_start\\(newest\\.log_floor\\.0, self\\.through\\.0\\)\\);\\s*let whole = match read\\(begin, None\\)\\.await \\{\\s*Ok\\(first\\) => read\\(self\\.through, Some\\(first\\)\\)\\.await,\\s*refused => refused,\\s*\\};",
+        "only a collected root excuses failure of the older comparison": "match whole\\.map_err\\(super::ReplayError::into_anomaly\\) \\{\\s*Ok\\(whole\\) => found\\.extend\\(self\\.unlike\\(\"the beginning of the log\", &whole\\)\\.await\\?\\),\\s*Err\\(refused\\) => compared_step::replay_failure\\(\\s*refused\\.code == rtdb_fold_persisted::errors::ROOT_COLLECTED, refused,\\s*\\)\\?,\\s*\\}\\s*Ok\\(found\\)",
+        "the two compared heads supply their own positions and erase sets": "let \\(end, applied, erased\\) = compared_step::head_differences\\(\\s*position\\(self\\), position\\(other\\), erases\\(&self\\.head\\) == erases\\(&other\\.head\\),\\s*\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/history/compared.rs"],
       "require": {
         "replay compares the union of section families before expanding changed holds": "own\\.sections\\(\\)\\.iter\\(\\)\\.chain\\(other\\.sections\\(\\)\\)\\.map\\(\\|section\\| section\\.family\\(\\)\\)\\.collect\\(\\);\\s*for family in families \\{\\s*let same = own\\.section\\(family\\) == other\\.section\\(family\\);\\s*match compared_step::told_as\\(family == HeadCut::NAME, same, family == Retention::NAME\\) \\{\\s*Told::Nothing => \\{\\}\\s*Told::Holds => parts\\.extend\\(self\\.retention\\(\\)\\.differences\\(replayed\\.retention\\(\\)\\)\\),\\s*Told::Family => parts\\.push\\(family\\.to_owned\\(\\)\\),",

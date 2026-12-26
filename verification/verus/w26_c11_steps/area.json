@@ -71,6 +71,7 @@
     "proof::laws::no_held_successor_is_a_cold_transition": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::a_recovery_and_a_held_end_are_exclusive": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::replaying_to_an_earlier_cut_never_advances_the_start": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::comparison_cannot_excuse_an_ordinary_failure": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::an_erase_conflict_is_independent_of_comparison_order": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::a_witness_preserves_the_requested_start": "verification/verus/w26_c11_steps/laws.rs"
   },

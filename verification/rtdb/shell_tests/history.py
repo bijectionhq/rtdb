@@ -5024,6 +5024,14 @@ class HistoryShellTests(ShellCase):
 
     def test_history_window_policy(self):
         for law, original, mutant in (
+            ("the newest root must replay before the bounded second comparison",
+             "compared_step::replay_start(newest.log_floor.0, self.through.0)", "newest.log_floor.0"),
+            ("the newest root must replay before the bounded second comparison",
+             "read(self.through, Some(first)).await", "read(begin, Some(first)).await"),
+            ("only a collected root excuses failure of the older comparison",
+             "refused.code == rtdb_fold_persisted::errors::ROOT_COLLECTED", "true"),
+            ("the two compared heads supply their own positions and erase sets",
+             "erases(&self.head) == erases(&other.head)", "true"),
             ("replay compares the union of section families before expanding changed holds",
              "chain(other.sections())", "chain(own.sections())"),
             ("replay compares the union of section families before expanding changed holds",

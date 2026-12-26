@@ -4246,7 +4246,8 @@ rust/crates/tx/src/replay/birth.rs	rust/crates/tx	kernel	5	3	0	0	0	0	0	0	0	2	2	0
 rust/crates/tx/src/replay/chain.rs	rust/crates/tx	kernel	8	8	0	0	0	0	0	0	0	0	8	0	fold
 rust/crates/tx/src/replay/charges.rs	rust/crates/tx	kernel	7	7	0	0	0	0	0	0	0	0	7	0	fold
 rust/crates/tx/src/replay/checkpoint.rs	rust/crates/tx	kernel+test	23	3	7	0	0	0	0	0	9	4	10	0	fold
-rust/crates/tx/src/replay/compared.rs	rust/crates/tx	kernel	4	0	0	1	0	3	0	0	0	0	0	0	-
+rust/crates/tx/src/replay/compared.rs	rust/crates/tx	kernel+test	7	0	0	1	0	0	0	5	1	0	0	0	-
+rust/crates/tx/src/replay/compared_step.rs	rust/crates/tx	kernel	8	6	2	0	0	0	0	0	0	0	8	0	w26_c11_steps
 rust/crates/tx/src/replay/control_order.rs	rust/crates/tx	kernel	5	5	0	0	0	0	0	0	0	0	5	0	control_order
 rust/crates/tx/src/replay/cut.rs	rust/crates/tx	kernel	20	8	6	0	0	0	0	0	0	6	14	0	own_cut;segment_boundary
 rust/crates/tx/src/replay/decided.rs	rust/crates/tx	kernel	8	7	0	0	0	0	0	0	0	1	6	0	header_commitment

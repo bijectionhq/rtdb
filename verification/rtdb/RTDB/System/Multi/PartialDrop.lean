@@ -152,6 +152,23 @@ theorem the_log_begins_under_the_root {tail : List TailSegment} {active : TailSe
     · exact low
     · exact (unread (above_the_root_every_position_reads whole run (by omega) (by omega) (by omega))).elim
 
+/-- The optional comparison against an older root starts no later than the served end. -/
+def comparisonStart (floor through : Nat) : Nat := min floor through
+
+def comparisonFailure {E : Type} (collected : Bool) (failure : E) : Except E Unit :=
+  match collected with
+  | true => .ok ()
+  | false => .error failure
+
+theorem earlier_comparison_cannot_advance {early late : Nat} (floor : Nat) (ordered : early ≤ late) :
+    comparisonStart (comparisonStart floor late) early = comparisonStart floor early := by
+  simp only [comparisonStart, Nat.min_def] <;> grind
+
+theorem only_a_collected_root_excuses_comparison {E : Type} (collected : Bool) (failure : E) :
+    (comparisonFailure collected failure = .ok () ↔ collected = true) ∧
+    (collected = false → comparisonFailure collected failure = .error failure) := by
+  cases collected <;> simp [comparisonFailure]
+
 /-- `checkpoint::first_replayed`: where a recovery over an image through `image` starts in a log that begins at `floor`.
 `checked` says that the records under the image can be checked from the root at their predecessor. -/
 def firstReplayed (floor image : Nat) (checked : Bool) : Option Nat :=

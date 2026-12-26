@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_later_floor_advances_the_comparison",
+    "file": "rust/crates/tx/src/replay/compared_step.rs",
+    "find": "if through < floor { through } else { floor }",
+    "replace": "if through < floor { floor } else { through }",
+    "theorem": "link_floor_at"
+  },
+  {
+    "name": "ordinary_failures_are_excused",
+    "file": "rust/crates/tx/src/replay/compared_step.rs",
+    "find": "if !collected { Err(failure) } else { Ok(()) }",
+    "replace": "if collected { Err(failure) } else { Ok(()) }",
+    "theorem": "link_replay_failure_spec"
+  },
+  {
     "name": "the_record_after_the_image_is_skipped",
     "file": "rust/crates/tx/src/replay/checkpoint.rs",
     "find": "        Some(image + 1)\n    }\n}\n\n} // verus!",
