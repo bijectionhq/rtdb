@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::batch_shape::{Coalesce, coalesce, full};
+
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 
@@ -36,12 +38,14 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
         loop {
             self.context.check_cancelled()?;
             let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { break; };
-            if self.seen < 100 {
-                self.seen = self.seen.saturating_add(batch.len);
-                return Ok(Some(batch));
+            match coalesce(self.seen, rows, batch.len) {
+                Coalesce::Forward(seen) => {
+                    self.seen = seen;
+                    return Ok(Some(batch));
+                }
+                Coalesce::SkipEmpty => continue,
+                Coalesce::Gather => {}
             }
-            if batch.len >= 100 && sources.is_empty() { return Ok(Some(batch)); }
-            if batch.len == 0 { continue; }
             let entry_bytes = std::mem::size_of::<Arc<ColumnBatch>>()
                 + std::mem::size_of::<std::ops::Range<usize>>()
                 + std::mem::size_of::<ColumnBatch>();
@@ -54,7 +58,7 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
             spans.push(0..batch.len);
             rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
             sources.push(Arc::new(batch));
-            if rows >= 100 { break; }
+            if full(rows) { break; }
         }
         rtdb_columnar::gather::gather_batch_spans(sources, &spans, rows, memory)
     }

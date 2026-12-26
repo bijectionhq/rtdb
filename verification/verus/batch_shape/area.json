@@ -1,9 +1,10 @@
 {
-  "summary": "How SQL operators read the dates of a stream of batches. Two inputs are read as projected as soon as one of them is, in either order. Cross products and UNNEST pages check their row, column and ordinal storage bounds.",
+  "summary": "How SQL operators read the dates of a stream of batches. Two inputs are read as projected as soon as one of them is, in either order. Cross products and UNNEST pages check their row, column and ordinal storage bounds. A large batch can bypass gathering only if no earlier rows are buffered.",
   "caller_sources": [
     "rust/crates/query/src/operators.rs",
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/cross.rs",
+    "rust/crates/query-operators/src/cursors.rs",
     "rust/crates/query-operators/src/unnest.rs"
   ],
   "flags": [
@@ -15,9 +16,62 @@
     "proof::batch_shape::product_rows": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::joined_width": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "coalesce_late": {
+      "defect": "Exactly one hundred rows fail to fill a batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "{ rows >= 100 }",
+          "replace": "{ rows > 100 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coalesce_reorders_rows": {
+      "defect": "A large batch overtakes an earlier buffered row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "if buffered == 0 && full(len)",
+          "replace": "if full(len)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "coalesce",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coalesce_loses_prefix": {
+      "defect": "Forwarding a second batch forgets the first batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Coalesce::Forward(seen.saturating_add(len))",
+          "replace": "Coalesce::Forward(len)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "coalesce",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_first_input_decides": {
       "defect": "The rows of two inputs together are read as the first input is.",
       "mutate": [

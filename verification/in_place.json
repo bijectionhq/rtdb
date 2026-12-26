@@ -41356,6 +41356,8 @@
         "rtdb_query_operators::batch_keys_step::projection_position_valid": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_keys_step::projection_width": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_keys_step::use_select_keys_compaction": "rust/crates/query-operators/src/batch_keys_step.rs",
+        "rtdb_query_operators::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::joined_width": "rust/crates/query-operators/src/batch_shape.rs",
@@ -41773,6 +41775,24 @@
         "rtdb_query_operators::window_target::run_span": "rust/crates/query-operators/src/window_target.rs"
       },
       "controls": {
+        "coalesce_late": {
+          "function": "rtdb_query_operators::batch_shape::full",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "{ rows >= 100 }",
+          "replace": "{ rows > 100 }"
+        },
+        "coalesce_reorders_rows": {
+          "function": "rtdb_query_operators::batch_shape::coalesce",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "if buffered == 0 && full(len)",
+          "replace": "if full(len)"
+        },
+        "coalesce_loses_prefix": {
+          "function": "rtdb_query_operators::batch_shape::coalesce",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Coalesce::Forward(seen.saturating_add(len))",
+          "replace": "Coalesce::Forward(len)"
+        },
         "ordinal_bytes_defect": {
           "function": "rtdb_query_operators::batch_shape::ordinal_bytes",
           "file": "rust/crates/query-operators/src/batch_shape.rs",

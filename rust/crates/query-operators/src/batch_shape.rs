@@ -29,6 +29,35 @@ impl BatchShape {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Coalesce {
+    Forward(usize),
+    SkipEmpty,
+    Gather,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (rows >= 100)))]
+pub(crate) fn full(rows: usize) -> bool { rows >= 100 }
+
+/// Forward the first hundred rows in their original batches.
+/// Once gathering starts, even a large incoming batch must follow the buffered rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Forward <==> (seen < 100 || (buffered == 0 && len >= 100)),
+        out matches Coalesce::Forward(next) ==> next == (
+            if seen >= 100 { seen as int }
+            else if seen + len > usize::MAX { usize::MAX as int }
+            else { seen + len }
+        ),
+        out is SkipEmpty <==> (seen >= 100 && len == 0),
+        out is Gather <==> (seen >= 100 && len > 0 && (buffered > 0 || len < 100)),
+))]
+pub(crate) fn coalesce(seen: usize, buffered: usize, len: usize) -> Coalesce {
+    if !full(seen) { return Coalesce::Forward(seen.saturating_add(len)); }
+    if buffered == 0 && full(len) { return Coalesce::Forward(seen); }
+    if len == 0 { Coalesce::SkipEmpty } else { Coalesce::Gather }
+}
+
 /// A cross product must fit both the machine and the signed page row count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -86,6 +115,16 @@ pub(crate) fn ordinal_bytes(rows: usize, width: usize, name: usize) -> Option<us
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod expansion_tests {
     use super::*;
+
+    #[test]
+    fn large_batches_cannot_pass_a_buffered_row() {
+        assert!(matches!(coalesce(99, 0, 2), Coalesce::Forward(101)));
+        assert!(matches!(coalesce(99, 0, usize::MAX), Coalesce::Forward(usize::MAX)));
+        assert!(matches!(coalesce(100, 0, 100), Coalesce::Forward(100)));
+        assert!(matches!(coalesce(100, 1, 100), Coalesce::Gather));
+        assert!(matches!(coalesce(100, 1, 0), Coalesce::SkipEmpty));
+        assert!(matches!(coalesce(100, 0, 99), Coalesce::Gather));
+    }
 
     #[test]
     fn product_and_width_have_independent_bounds() {
