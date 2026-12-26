@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::receipt_attachments": "verification/verus/masked_row/laws.rs",
+    "proof::event_step::needs_columns": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+    "proof::event_step::seen_of": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::opens_delete": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::masked_row::masked_row": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
     "proof::laws::the_live_index_holds_what_the_mask_leaves": "verification/verus/masked_row/laws.rs",
@@ -18,6 +21,24 @@
     "proof::laws::a_masked_read_discloses_only_the_permitted_operation": "verification/verus/masked_row/laws.rs"
   },
   "controls": {
+    "receipt_requires_existing_closure": {
+      "defect": "Require a prior closure before reading receipt dependencies.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/erasure/event_step.rs", "find": "    receipt || closures", "replace": "    receipt && closures"}
+      ],
+      "expect": [
+        {"file": "rust/crates/fold-persisted/src/erasure/event_step.rs", "function": "needs_columns", "category": "postcondition not satisfied"}
+      ]
+    },
+    "zero_version_is_absent": {
+      "defect": "Treat the first receipt version as a missing dependency coordinate.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/erasure/event_step.rs", "find": "    if receipt { Some(recorded) } else { None }", "replace": "    if receipt && recorded != 0 { Some(recorded) } else { None }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/fold-persisted/src/erasure/event_step.rs", "function": "seen_of", "category": "postcondition not satisfied"}
+      ]
+    },
     "a_stripped_delete_reads_as_unchanged": {
       "defect": "A delete that carried a unit name is not counted as changed, so the live index keeps the name.",
       "mutate": [

@@ -40,4 +40,20 @@ pub(crate) fn a_masked_read_discloses_only_the_permitted_operation(
     }
 }
 
+/// A receipt can need put columns even without closed units. Its dependency
+/// lookup uses the recorded version, including version zero. A coordinate
+/// already masked never reopens columns or delete attachments.
+fn receipt_attachments(
+    op: EventOp, receipt: bool, recorded: u64, closures: bool, has_unit_columns: bool, masked: bool,
+) {
+    let needs = crate::event_step::needs_columns(receipt, closures);
+    let version = crate::event_step::seen_of(receipt, recorded);
+    let read = crate::read_op::attachments(op, masked, needs && has_unit_columns, closures);
+    assert(masked ==> read is Skip);
+    assert(read is Columns <==> op is Put && !masked && has_unit_columns && (closures || version is Some));
+    assert(read is DeleteUnits <==> op is Delete && !masked && closures);
+    assert(receipt ==> version == Some(recorded));
+    assert(!receipt && !closures ==> read is Skip);
+}
+
 }
