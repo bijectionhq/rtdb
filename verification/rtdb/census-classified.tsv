@@ -2471,6 +2471,8 @@ rust/crates/budget/src/credit.rs	try_resize	shell	reserves by credit_step::resiz
 rust/crates/budget/src/credit.rs	with_chunk	shell	builds an empty credit
 rust/crates/budget/src/fair/tenant.rs	admit	shell	lock the pool and forward the database, request and root readings to share_step::grant
 rust/crates/budget/src/fair/tenant.rs	available_bytes	shell	lock the pool and pass the database and root readings to MemoryShares::available
+rust/crates/budget/src/future.rs	boxed	shell	pins the one future returned by the supplied constructor
+rust/crates/budget/src/future.rs	boxed_with	shell	passes the receiver to the constructor once and pins its future
 rust/crates/budget/src/memory.rs	absorb	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 4 <= 8)
 rust/crates/budget/src/memory.rs	available_bytes	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 5 <= 8)
 rust/crates/budget/src/memory.rs	cause	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 3 <= 8)
@@ -2480,15 +2482,10 @@ rust/crates/budget/src/memory.rs	cover	shell	thin wrapper delegating pure decisi
 rust/crates/budget/src/memory.rs	drop	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 2 <= 8)
 rust/crates/budget/src/memory.rs	empty_reservation	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	extend	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
-rust/crates/budget/src/memory.rs	give_share	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
-rust/crates/budget/src/memory.rs	grant	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
-rust/crates/budget/src/memory.rs	hold	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 4 <= 8)
 rust/crates/budget/src/memory.rs	into_anomaly	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 5 <= 8)
 rust/crates/budget/src/memory.rs	into_refusal	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 3 <= 8)
 rust/crates/budget/src/memory.rs	is_prepaid	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	lease	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
-rust/crates/budget/src/memory.rs	lease_of	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 1 <= 8)
-rust/crates/budget/src/memory.rs	lower	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	make_room	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 1 <= 8)
 rust/crates/budget/src/memory.rs	may_go_beyond	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 2 <= 8)
 rust/crates/budget/src/memory.rs	pages_of_erase	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 7 <= 8)
@@ -2496,10 +2493,8 @@ rust/crates/budget/src/memory.rs	parent	shell	thin wrapper delegating pure decis
 rust/crates/budget/src/memory.rs	peak_bytes	shell	one atomic load
 rust/crates/budget/src/memory.rs	prepay	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	prepay_reclaimable	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
-rust/crates/budget/src/memory.rs	raise	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 1 <= 8)
 rust/crates/budget/src/memory.rs	refuse	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	refused_count	shell	one atomic load
-rust/crates/budget/src/memory.rs	repay	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 3 <= 8)
 rust/crates/budget/src/memory.rs	replay_overdraft_in_turn	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 2 <= 8)
 rust/crates/budget/src/memory.rs	reservation_lease_count	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 1 <= 8)
 rust/crates/budget/src/memory.rs	reserve	shell	admit decides; the lease holds what it admitted; open callees: admit (this file)
@@ -2507,7 +2502,6 @@ rust/crates/budget/src/memory.rs	reserve_turn	shell	thin wrapper delegating pure
 rust/crates/budget/src/memory.rs	reserve_with_backing	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	root	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 1 <= 8)
 rust/crates/budget/src/memory.rs	scope_of_read	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
-rust/crates/budget/src/memory.rs	set_lease	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	settle_to	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	shown	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	snapshot_budget	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 4 <= 8)
@@ -2533,6 +2527,8 @@ rust/crates/budget/src/paid.rs	size_hint	shell	forwards to the iterator
 rust/crates/budget/src/paid.rs	too_large	shell	names one error
 rust/crates/budget/src/paid.rs	truncate	shell	forwards to the vector
 rust/crates/budget/src/paid.rs	with_capacity	shell	an empty vector and one move to its capacity
+rust/crates/budget/src/qos.rs	admit_request	shell	wraps the locked RequestSlots::take result in a lease for the same database or a typed refusal
+rust/crates/budget/src/qos.rs	refusal	shell	formats the two RequestSlots refusal reasons as a connections overload for that database
 rust/crates/catalog/src/cold_manifest.rs	corrupt	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
 rust/crates/catalog/src/cold_manifest.rs	covers	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
 rust/crates/catalog/src/cold_manifest.rs	decode	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections

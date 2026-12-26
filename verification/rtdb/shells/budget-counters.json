@@ -1,6 +1,21 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/budget/src/future.rs"],
+      "require": {
+        "a future is made once and pinned without polling": "fn boxed<[^{}]+\\{\\s*Box::pin\\(make\\(\\)\\)\\s*\\}",
+        "the given receiver is passed directly to the pinned future": "fn boxed_with<[^{}]+\\{\\s*Box::pin\\(make\\(receiver\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/budget/src/qos.rs"],
+      "require": {
+        "a request leases exactly the database admitted by the governor": "fn admit_request\\([^{}]+\\{\\s*match self\\.slots\\(\\)\\.take\\(database\\) \\{\\s*Ok\\(\\(\\)\\) => Ok\\(QosLease \\{ governor: Arc::clone\\(self\\), database \\}\\),\\s*Err\\(refused\\) => Err\\(refusal\\(refused, database\\)\\),\\s*\\}\\s*\\}",
+        "dropping a request returns its own database slot once": "impl Drop for QosLease \\{\\s*fn drop\\(&mut self\\) \\{\\s*self\\.governor\\.slots\\(\\)\\.give_back\\(self\\.database\\);\\s*\\}\\s*\\}",
+        "slot exhaustion reports the connections overload and preserves the refusal reason": "fn refusal\\([^{}]+\\{\\s*Anomaly::overloaded\\(Overload::Connections, match refused \\{\\s*Refused::Full => format!\\(\"Every request slot of the node is in use, so database \\{database\\} gets none\"\\),\\s*Refused::OverShare => format!\\(\"Database \\{database\\} has its fair share of the request slots, and the free ones are for others\"\\),\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/memory.rs"],
       "require": {
         "raise propagates a failed exchange before updating the peak": "fn raise\\(&mut self, level: &MemoryBudget, from: usize, to: usize\\) -> std::result::Result<\\(\\), usize> \\{\\s*let counts = &level\\.state;\\s*counts\\.used_bytes\\.compare_exchange_weak\\(from, to, Ordering::AcqRel, Ordering::Relaxed\\)\\?;\\s*if memory_step::peak_should_update\\(to, counts\\.peak_bytes\\.load\\(Ordering::Relaxed\\)\\) \\{\\s*counts\\.peak_bytes\\.fetch_max\\(to, Ordering::Relaxed\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",

@@ -31,6 +31,18 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("keyed-adapters", law, original, (mutant,))
 
+    def test_pinned_futures_and_request_leases(self):
+        for law, original, mutant in (
+            ("a future is made once and pinned without polling", "Box::pin(make())", "Box::new(make())"),
+            ("the given receiver is passed directly to the pinned future", "Box::pin(make(receiver))", "Box::pin(make(other))"),
+            ("a request leases exactly the database admitted by the governor", "self.slots().take(database)", "self.slots().take(other)"),
+            ("a request leases exactly the database admitted by the governor", "Err(refusal(refused, database))", "Err(refusal(Refused::Full, database))"),
+            ("dropping a request returns its own database slot once", "self.governor.slots().give_back(self.database);", ""),
+            ("slot exhaustion reports the connections overload and preserves the refusal reason",
+             "Anomaly::overloaded(Overload::Connections, match refused", "Anomaly::overloaded(Overload::IoLane, match refused"),
+        ):
+            self.check_rejected_replacements("budget-counters", law, original, (mutant,))
+
     def test_budget_counter_forwarding(self):
         for law, original, mutant in (
             ("raise propagates a failed exchange before updating the peak",
