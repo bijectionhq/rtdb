@@ -62,13 +62,25 @@ pub(super) fn fits_width(width: Option<i32>, children: usize) -> bool {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: column_cell = RTDB.Read.ValueColumns.maskedWidth
+pub open spec fn padding_spec(width: Option<int>) -> int {
+    match width {
+        Some(n) => if n > 0 { n } else { 0 },
+        None => 0,
+    }
+}
+}
+
 /// How many children stand in for an absent list.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out as int == padding_spec(match width { Some(n) => Some(n as int), None => None }),
         width is Some && width->Some_0 > 0 ==> out == width->Some_0,
         width is None || width->Some_0 <= 0 ==> out == 0,
 ))]
-pub(super) fn padding(width: Option<i32>) -> usize {
+pub(crate) fn padding(width: Option<i32>) -> usize {
     match width {
         Some(width) if width > 0 => width as usize,
         _ => 0,

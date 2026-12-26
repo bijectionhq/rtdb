@@ -7,7 +7,8 @@ use arrow_schema::{DataType, Field, Fields, Schema};
 use rtdb_budget::{allocation::allocation_overflow as overflow, memory::MemoryBudget};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType}};
 
-use crate::{FundedColumn, column_presence::{Presence, visible_presence}, from_field, memory::sole_charge};
+use crate::{FundedColumn, column_presence::{Presence, retype_column, visible_presence}, from_field, memory::sole_charge};
+use crate::values_funded::values_funded_step::padding;
 use super::batch::{canonical_mutation_scalar, ingest_layout};
 
 /// `content`, which has no null row, as it is stored: each column in buffers that hold nothing but its rows, and typed by its
@@ -51,10 +52,10 @@ fn copied(field: &Field, column: &ArrayRef, memory: &Arc<MemoryBudget>) -> Resul
 /// its legs, so another type is another layout of its rows. An absent column has no cell to go by. The parts of a map and of
 /// a period, and those of a value that is one scalar to a reader, belong to their type, so only the column itself is typed.
 fn stored_field(field: &Field, array: &dyn Array, shown: Option<&NullBuffer>) -> Result<Field> {
-    if matches!(field.data_type(), DataType::Null | DataType::Union(..) | DataType::RunEndEncoded(..)) {
-        return Ok(field.clone());
-    }
-    let logical = match from_field(field)? { LogicalType::Maybe(inner) => *inner, logical => logical };
+    let layout = field.data_type();
+    let encoded = matches!(layout, DataType::Union(..) | DataType::RunEndEncoded(..));
+    if !retype_column(layout == &DataType::Null, encoded) { return Ok(field.clone()); }
+    let logical = from_field(field)?;
     let own = array.logical_nulls();
     let both = NullBuffer::union(shown, own.as_ref());
     let hidden = shown.map_or(0, NullBuffer::null_count);
@@ -65,21 +66,48 @@ fn stored_field(field: &Field, array: &dyn Array, shown: Option<&NullBuffer>) ->
         Presence::Filled => false,
         Presence::Nullable => true,
     };
+    let layout = stored_layout(layout, &logical, array, both.as_ref())?;
+    Ok(field.clone().with_data_type(layout).with_nullable(nullable))
+}
+
+fn stored_layout(layout: &DataType, logical: &LogicalType, array: &dyn Array, shown: Option<&NullBuffer>) -> Result<DataType> {
+    let logical = match logical { LogicalType::Maybe(inner) => inner.as_ref(), logical => logical };
     let own_items = matches!(logical, LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set, .. });
-    let layout = match field.data_type() {
-        DataType::Struct(fields) if matches!(logical, LogicalType::Struct(_)) => {
+    Ok(match (layout, logical) {
+        (DataType::Struct(fields), LogicalType::Struct(_)) => {
             DataType::Struct(fields.iter().zip(array.as_struct().columns())
-                .map(|(field, column)| stored_field(field, column.as_ref(), both.as_ref())).collect::<Result<Fields>>()?)
+                .map(|(field, column)| stored_field(field, column.as_ref(), shown)).collect::<Result<Fields>>()?)
         }
         // A column in its own buffers has no item outside of its lists, and none in a list that is null.
-        DataType::List(item) if own_items => {
+        (DataType::List(item), _) if own_items => {
             DataType::List(Arc::new(stored_field(item, array.as_list::<i32>().values().as_ref(), None)?))
         }
-        DataType::FixedSizeList(item, width) if own_items => {
-            let items = both.as_ref().map(|rows| rows.expand(usize::try_from(*width).unwrap_or(0)));
+        (DataType::FixedSizeList(item, width), _) if own_items => {
+            let items = shown.map(|rows| rows.expand(padding(Some(*width))));
             DataType::FixedSizeList(Arc::new(stored_field(item, array.as_fixed_size_list().values().as_ref(), items.as_ref())?), *width)
         }
-        layout => layout.clone(),
-    };
-    Ok(field.clone().with_data_type(layout).with_nullable(nullable))
+        (layout, _) => layout.clone(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow_array::{FixedSizeListArray, Int64Array};
+
+    #[test]
+    fn a_masked_parent_hides_all_its_fixed_slots() {
+        let item = Arc::new(Field::new("item", DataType::Int64, true));
+        let values = Arc::new(Int64Array::from(vec![None, None, Some(1), Some(2)]));
+        let lists = FixedSizeListArray::try_new(item, 2, values, Some(NullBuffer::from(vec![false, true]))).unwrap();
+        let field = Field::new("items", lists.data_type().clone(), true);
+        let stored = stored_field(&field, &lists, None).unwrap();
+        assert!(stored.is_nullable());
+        assert!(matches!(stored.data_type(), DataType::FixedSizeList(child, 2)
+            if !child.is_nullable() && child.data_type() == &DataType::Int64));
+        assert_eq!(padding(None), 0);
+        assert_eq!(padding(Some(-1)), 0);
+        assert_eq!(padding(Some(0)), 0);
+        assert_eq!(padding(Some(i32::MAX)), i32::MAX as usize);
+    }
 }

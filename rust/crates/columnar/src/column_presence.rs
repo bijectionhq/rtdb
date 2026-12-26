@@ -11,6 +11,16 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Absent columns have no observations.
+/// Union and run layouts encode presence in their children.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!absent && !encoded),
+))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.retypeColumn
+pub(crate) fn retype_column(absent: bool, encoded: bool) -> bool {
+    !(absent || encoded)
+}
+
 /// A field with no metadata requires no conversion.
 /// A failed conversion is a mismatch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -226,6 +236,9 @@ mod tests {
 
     #[test]
     fn only_visible_children_determine_the_stored_type() {
+        assert!(retype_column(false, false));
+        assert!(!retype_column(true, false));
+        assert!(!retype_column(false, true));
         assert_eq!(visible_presence(2, 2, 2), Presence::Unseen);
         assert_eq!(visible_presence(4, 4, 2), Presence::Null);
         assert_eq!(visible_presence(4, 2, 2), Presence::Filled);

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_union_can_be_retyped_by_its_mask",
+    "file": "rust/crates/columnar/src/column_presence.rs",
+    "find": "out == (!absent && !encoded)",
+    "replace": "out == (!absent)",
+    "theorem": "link_retype_column"
+  },
+  {
+    "name": "a_singleton_list_has_no_padding",
+    "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "find": "Some(n) => if n > 0 { n } else { 0 }",
+    "replace": "Some(n) => if n > 1 { n } else { 0 }",
+    "theorem": "link_padding_spec"
+  },
+  {
     "name": "unmarked_fields_are_refused",
     "file": "rust/crates/columnar/src/column_presence.rs",
     "find": "out == (roundtrip is None || roundtrip == Some(true))",

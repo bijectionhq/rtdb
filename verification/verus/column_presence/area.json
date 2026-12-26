@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::column_presence::retype_column": "rust/crates/columnar/src/column_presence.rs",
     "proof::column_presence::preserves_metadata": "rust/crates/columnar/src/column_presence.rs",
     "proof::column_presence::review_leg": "rust/crates/columnar/src/column_presence.rs",
     "proof::laws::dense_leg_obligations": "verification/verus/column_presence/laws.rs",
@@ -27,6 +28,11 @@
     "proof::laws::there_is_a_column_of_each_kind": "verification/verus/column_presence/laws.rs"
   },
   "controls": {
+    "encoded_presence_is_overwritten": {
+      "defect": "A run or union loses the type carried by its children.",
+      "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "!(absent || encoded)", "replace": "!absent"}],
+      "expect": [{"file": "rust/crates/columnar/src/column_presence.rs", "function": "retype_column", "category": "postcondition not satisfied"}]
+    },
     "metadata_mismatch_is_ignored": {
       "defect": "A failed extension round trip is accepted as if the field had no metadata.",
       "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "Some(equal) => equal,", "replace": "Some(equal) => true,"}],

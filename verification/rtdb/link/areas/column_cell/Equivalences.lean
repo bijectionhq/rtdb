@@ -5,6 +5,27 @@ namespace RTDB.Link.column_cell
 
 open RTDB.Read.ValueColumns
 
+theorem link_retype_column (absent encoded : Bool) :
+    retype_column absent encoded ↔ retypeColumn absent encoded := by
+  cases absent <;> cases encoded <;> simp [retype_column, retypeColumn]
+
+theorem link_padding_spec (width : Option Int) :
+    padding_spec width = maskedWidth width := by
+  cases width with
+  | none => decide
+  | some n =>
+    simp only [padding_spec, maskedWidth, Option.getD, Int.max_def]
+    (repeat' split) <;> omega
+
+theorem fixed_child_mask_has_full_width {width : Int} (valid : 0 ≤ width) :
+    padding_spec (some width) = width := by
+  rw [link_padding_spec, fixed_child_slots valid]
+
+#print axioms link_retype_column
+#print axioms link_padding_spec
+#print axioms fixed_child_mask_has_full_width
+#print axioms encoded_columns_keep_layout
+
 theorem link_preserves_metadata (roundtrip : Option Bool) :
     preserves_metadata roundtrip ↔ preservesMetadata roundtrip := by
   cases roundtrip with

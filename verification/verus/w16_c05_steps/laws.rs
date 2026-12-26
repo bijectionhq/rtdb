@@ -1,9 +1,23 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::{lost_holds_step, range_step};
+use crate::{lost_holds_step, range_step, values_funded_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// A hidden fixed list consumes precisely the children counted by the funded builder.
+fn fixed_list_mask_agrees_with_writer(width: i32) -> (out: usize)
+    ensures
+        width <= 0 ==> out == 0,
+        width > 0 ==> out == width,
+{
+    let mask = values_funded_step::padding(Some(width));
+    let written = values_funded_step::child_count(None, Some(mask));
+    assert(written == mask);
+    let fits = values_funded_step::fits_width(Some(width), written);
+    assert(fits <==> width >= 0);
+    written
+}
 
 /// Two ranges that lie apart have no instant in common.
 proof fn ranges_apart_share_no_instant(one: (i64, i64), other: (i64, i64), at: i64)

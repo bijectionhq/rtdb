@@ -29,6 +29,19 @@ open RTDB.Read.PageBytes (Distinct read)
 
 variable {V W C D : Type}
 
+/-- Encoded or absent columns keep their declared layout regardless of the parent mask. -/
+def retypeColumn (absent encoded : Bool) : Prop := ¬ (absent = true ∨ encoded = true)
+
+theorem encoded_columns_keep_layout (absent : Bool) : ¬ retypeColumn absent true := by
+  simp [retypeColumn]
+
+/-- A hidden fixed list occupies its entire width in the child mask. -/
+def maskedWidth (width : Option Int) : Int := max 0 (width.getD 0)
+
+theorem fixed_child_slots {width : Int} (valid : 0 ≤ width) :
+    maskedWidth (some width) = width := by
+  exact Int.max_eq_right valid
+
 /-- Every marked field must round trip unchanged. -/
 def preservesMetadata (roundtrip : Option Bool) : Prop := roundtrip ≠ some false
 

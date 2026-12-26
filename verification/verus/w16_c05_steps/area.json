@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for certificate keys, flush bases, funded columns, series ranges, move fences and lost holds.",
   "caller_sources": [
+    "rust/crates/columnar/src/documents/stored.rs",
     "rust/crates/columnar/src/iid.rs",
     "rust/crates/identity/src/node.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
@@ -17,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::fixed_list_mask_agrees_with_writer": "verification/verus/w16_c05_steps/laws.rs",
     "proof::node_step::certifies": "rust/crates/identity/src/node/node_step.rs",
     "proof::node_step::seconds": "rust/crates/identity/src/node/node_step.rs",
     "proof::flush_step::asks_claims": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
@@ -59,6 +61,11 @@
     "proof::lost_holds_step::grew": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs"
   },
   "controls": {
+    "the_mask_disappears_for_an_absent_list": {
+      "defect": "The writer drops every padding slot for a masked fixed-width row.",
+      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "values_funded_step::child_count(None, Some(mask))", "replace": "values_funded_step::child_count(None, None)"}],
+      "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "fixed_list_mask_agrees_with_writer", "category": "assertion failed"}]
+    },
     "w16_c05_node_certifies": {
       "defect": "A key of another length counts as the process's own.",
       "mutate": [
