@@ -147,11 +147,13 @@
         "rtdb_adapter_api::evidence::purge::purge_step::seal_form": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::seal_items": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::signed_receipt": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+        "rtdb_adapter_api::evidence::read_selection::selection_step::admit_binding": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::attests": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::binds": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::oid_stands": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::one_oid_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::same_cut": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+        "rtdb_adapter_api::evidence::read_selection::selection_step::sole_window": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::bucket_holds": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::has_evidence": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -992,6 +994,18 @@
           "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
           "find": "    distinct_oids == distinct_names\n",
           "replace": "    distinct_oids >= distinct_names\n"
+        },
+        "selection_first_of_many": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::sole_window",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "if windows.len() == 1",
+          "replace": "if windows.len() >= 1"
+        },
+        "selection_wrong_refusal": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::admit_binding",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "return Err(BindingFault::Malformed);",
+          "replace": "return Err(BindingFault::ScanWindow);"
         },
         "selection_mixed_scan": {
           "function": "rtdb_adapter_api::evidence::pool_step::scan_window",

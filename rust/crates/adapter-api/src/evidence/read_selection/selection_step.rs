@@ -53,6 +53,42 @@ pub(super) fn binds(tables: bool, ordered: bool, row_cells: usize) -> bool {
     tables && ordered && row_cells == 0
 }
 
+/// A matching first window cannot vouch for other windows in the same scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> windows@.len() == 1,
+    out matches Some(window) ==> *window == windows@[0],
+))]
+#[allow(clippy::indexing_slicing, reason = "The sole window is indexed only at length one.")]
+pub(super) fn sole_window<T>(windows: &[T]) -> Option<&T> {
+    if windows.len() == 1 { Some(&windows[0]) } else { None }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum BindingFault {
+    Malformed,
+    ScanWindow,
+}
+
+/// Malformed binding data takes precedence over a mismatch with the strict scan certificate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Err(BindingFault::Malformed) <==> (!tables || !ordered || row_cells != 0),
+    out is Ok <==> (tables && ordered && row_cells == 0 && (
+        (exact is None && !certified) || (exact == Some(true) && certified && queries == 1)
+    )),
+    out == Err(BindingFault::ScanWindow) <==> (tables && ordered && row_cells == 0 && (
+        (exact is None && certified) || (exact is Some && (exact != Some(true) || !certified || queries != 1))
+    )),
+))]
+pub(super) fn admit_binding(
+    tables: bool, ordered: bool, row_cells: usize, exact: Option<bool>, certified: bool, queries: usize,
+) -> Result<(), BindingFault> {
+    if !binds(tables, ordered, row_cells) { return Err(BindingFault::Malformed); }
+    if !super::pool_step::scan_window(exact, certified, queries) { return Err(BindingFault::ScanWindow); }
+    Ok(())
+}
+
 /// Once each OID has one name, equality of the two cardinalities excludes aliases.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (distinct_names == distinct_oids),

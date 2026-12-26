@@ -70,6 +70,23 @@ fn windows_apart_stay_apart(ordered: bool, end: u128, start: u64, later: u64) {
     assert(end > u64::MAX ==> !first && !next);
 }
 
+/// A certified scan leaves no second binding or extra window beside the requested one.
+fn certified_scan_is_exclusive(
+    tables: bool, ordered: bool, rows: usize, queries: usize, bindings: usize, windows: &[u64], expected: u64,
+) {
+    let complete = pool_step::bound_queries(queries, bindings);
+    let exact = match selection_step::sole_window(windows) {
+        Some(only) => *only == expected,
+        None => false,
+    };
+    let result = selection_step::admit_binding(tables, ordered, rows, Some(exact), true, queries);
+    if complete && result.is_ok() {
+        assert(queries == 1 && bindings == 1 && windows@.len() == 1);
+        assert(windows@[0] == expected && tables && ordered && rows == 0);
+    }
+    assert(!tables || !ordered || rows > 0 ==> result == Err(selection_step::BindingFault::Malformed));
+}
+
 fn a_certificate_answers_one_kind_of_read(exact: Option<bool>, certified: bool, count: usize) {
     let window = pool_step::scan_window(exact, certified, count);
     assert(window && certified ==> exact == Some(true) && count == 1);

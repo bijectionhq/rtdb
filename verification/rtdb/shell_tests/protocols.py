@@ -65,6 +65,23 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
+    def test_signed_selection_requires_the_requested_scope_and_all_windows(self):
+        scope = "The original request and signer scope are checked before pairing any signed bindings"
+        binding = "Each placed query carries its exact tables ordered windows and strict scan certificate"
+        returned = "The returned selection retains the verified cut and page digest"
+        for law, original, mutant in (
+            (scope, "bound_queries(queries.len(), bindings.queries.len())", "bound_queries(queries.len(), queries.len())"),
+            (scope, "statement.activation, slot.version()", "statement.activation, statement.activation"),
+            (scope, "statement.digest, digest(cut, certificate, query_digest(queries))?", "statement.digest, statement.digest"),
+            (binding, "selection_step::sole_window(&windows)", "windows.first()"),
+            (binding, "before.end_wide(), after.start", "before.start as u128, after.start"),
+            (binding, "binding.row_cells.len()", "0"),
+            (binding, "exact, certificate.scan_window.is_some(), queries.len()", "exact, exact.is_some(), 1"),
+            (binding, "BindingFault::ScanWindow => Invalid::ScanWindow.anomaly()", "BindingFault::ScanWindow => invalid()"),
+            (returned, "certificate_digest: super::certificate::page_digest(certificate)", "certificate_digest: statement.digest"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_placed_selection_framing_and_reopening(self):
         frame = "The binding covers the named cut and frames every field after clearing only the selection seal"
         pair = "A selection compares its stored cut and certificate against the presented pair"

@@ -213,6 +213,7 @@ rust/crates/adapter-api/src/evidence/read_selection.rs	encode_cbor	shell	Writes 
 rust/crates/adapter-api/src/evidence/read_selection.rs	opens	shell	Projects both complete cuts into same_cut before comparing the presented page digest with the stored one
 rust/crates/adapter-api/src/evidence/read_selection.rs	query_digest	shell	hashes the domain separator and length-delimited protobuf messages in request order
 rust/crates/adapter-api/src/evidence/read_selection.rs	seal	shell	can_seal checks fresh bindings before protobuf projection and signing the cut digest
+rust/crates/adapter-api/src/evidence/read_selection.rs	verify	shell	verifies the pool signature and projects signed query pairs into bound_queries, in_scope, attests, oid_stands, ordered_windows, sole_window and admit_binding before checking one_oid_each on ReadBinding coverage
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	census_micros	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	covered_cut	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	database_cut	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys

@@ -38,6 +38,8 @@
     "proof::selection_step::attests": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "proof::selection_step::oid_stands": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "proof::pool_step::ordered_windows": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::selection_step::admit_binding": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::sole_window": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "proof::selection_step::binds": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "proof::pool_step::scan_window": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::selection_step::one_oid_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
@@ -65,6 +67,7 @@
     "proof::laws::a_chunk_keeps_off_the_footer": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_dictionary_opens_its_chunk": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::windows_apart_stay_apart": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::certified_scan_is_exclusive": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_certificate_answers_one_kind_of_read": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_seal_keeps_its_digest": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_reused_oid_retains_its_name": "verification/verus/w22_c09_steps/laws.rs",
@@ -77,6 +80,16 @@
     "proof::laws::a_selection_reopens_at_the_same_named_cut": "verification/verus/w22_c09_steps/laws.rs"
   },
   "controls": {
+    "selection_first_of_many": {
+      "defect": "Let the first of multiple signed windows answer a strict scan.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"if windows.len() == 1","replace":"if windows.len() >= 1"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","function":"sole_window","category":"postcondition not satisfied"}]
+    },
+    "selection_wrong_refusal": {
+      "defect": "Report malformed query data as an ordinary scan mismatch.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"return Err(BindingFault::Malformed);","replace":"return Err(BindingFault::ScanWindow);"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","function":"admit_binding","category":"postcondition not satisfied"}]
+    },
     "selection_other_digest": {
       "defect": "The signature for a different request passes.",
       "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"    same\n}","replace":"    true\n}"}],

@@ -206,22 +206,21 @@ pub fn verify(
                 .iter()
                 .map(|range| CellRange::new(range.start.ok_or_else(invalid)?, range.end))
                 .collect::<Result<Vec<_>>>()?;
-            if !selection_step::binds(
+            let exact = match &query.shape {
+                rtdb_typed::query::Shape::StrictScan { cells, .. } => Some(selection_step::sole_window(&windows) == Some(cells)),
+                _ => None,
+            };
+            selection_step::admit_binding(
                 tables.iter().map(|(name, _)| name).eq(expected.iter()),
                 windows.is_sorted_by(|before, after| {
                     pool_step::ordered_windows(before < after, before.end_wide(), after.start)
                 }),
                 binding.row_cells.len(),
-            ) {
-                return Err(invalid());
-            }
-            let exact_window = match &query.shape {
-                rtdb_typed::query::Shape::StrictScan { cells, .. } => Some(windows == [*cells]),
-                _ => None,
-            };
-            if !pool_step::scan_window(exact_window, certificate.scan_window.is_some(), queries.len()) {
-                return Err(Invalid::ScanWindow.anomaly());
-            }
+                exact, certificate.scan_window.is_some(), queries.len(),
+            ).map_err(|fault| match fault {
+                selection_step::BindingFault::Malformed => invalid(),
+                selection_step::BindingFault::ScanWindow => Invalid::ScanWindow.anomaly(),
+            })?;
             Ok(ReadBinding {
                 tables: tables.into_iter().collect(),
                 windows,
@@ -347,6 +346,22 @@ mod tests {
         certificate.read_selection.as_mut().unwrap().queries[0].tables[0].oid = 20;
         assert!(!selected.opens(&cut, &certificate));
         assert!(verify(&cut, &certificate, &request).is_err());
+    }
+
+    #[test]
+    fn malformed_bindings_precede_scan_mismatch_and_a_scan_takes_one_window() {
+        use selection_step::{BindingFault, admit_binding, sole_window};
+        for (tables, ordered, rows) in [(false, true, 0), (true, false, 0), (true, true, 1)] {
+            assert_eq!(admit_binding(tables, ordered, rows, Some(false), true, 2), Err(BindingFault::Malformed));
+        }
+        let wanted = CellRange::new(1, Some(2)).unwrap();
+        let other = CellRange::new(2, None).unwrap();
+        for windows in [vec![], vec![other], vec![wanted, other]] {
+            let exact = sole_window(&windows) == Some(&wanted);
+            assert_eq!(admit_binding(true, true, 0, Some(exact), true, 1), Err(BindingFault::ScanWindow));
+        }
+        let exact = sole_window(&[wanted]) == Some(&wanted);
+        assert_eq!(admit_binding(true, true, 0, Some(exact), true, 1), Ok(()));
     }
 
     #[test]
