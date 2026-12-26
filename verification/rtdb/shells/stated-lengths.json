@@ -46,7 +46,7 @@
         "rust/crates/net/src/lib.rs"
       ],
       "require": {
-        "the bytes of a peer are read as they arrive": "let mut arriving = Stated::new\\(u64::from\\(stated\\)\\)\\.arriving\\(grant\\)[\\s\\S]{0,260}?while let Some\\(next\\) = arriving\\.step\\(\\) \\{\\s*bytes\\.resize\\(next\\.end, 0\\);\\s*stream\\.read_exact\\(bytes\\.split_at_mut\\(next\\.start\\)\\.1\\)\\.await\\?;"
+        "the bytes of a peer are read as they arrive": "pub async fn read_stated\\([^{}]*\\) -> std::io::Result<Vec<u8>> \\{\\s*let mut arriving = Stated::new\\(u64::from\\(stated\\)\\)\\.arriving\\(grant\\)\\s*\\.map_err\\(\\|_\\| std::io::Error::new\\(std::io::ErrorKind::InvalidData, format!\\(\"[^\"]*\"\\)\\)\\)\\?;\\s*let mut bytes = Vec::new\\(\\);\\s*while let Some\\(next\\) = arriving\\.step\\(\\) \\{\\s*bytes\\.resize\\(next\\.end, 0\\);\\s*stream\\.read_exact\\(bytes\\.split_at_mut\\(next\\.start\\)\\.1\\)\\.await\\?;\\s*\\}\\s*Ok\\(bytes\\)\\s*\\}"
       }
     },
     {

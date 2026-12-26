@@ -25,6 +25,26 @@ fn short_writes_resume_at_the_first_unwritten_byte() {
     }
 }
 
+#[tokio::test]
+async fn stated_frames_preserve_every_room_and_leave_the_following_frame() {
+    use rtdb_value::stated::FIRST_ROOM;
+    use std::io::ErrorKind;
+
+    let len = 2 * FIRST_ROOM + 1;
+    let frame: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+    let stream = [frame.as_slice(), b"tail"].concat();
+    let mut reader = stream.as_slice();
+    assert_eq!(crate::read_stated(&mut reader, len as u32, len - 1).await.unwrap_err().kind(), ErrorKind::InvalidData);
+    assert_eq!(reader, stream.as_slice());
+    assert!(crate::read_stated(&mut reader, 0, 0).await.unwrap().is_empty());
+    assert_eq!(crate::read_stated(&mut reader, len as u32, len).await.unwrap(), frame);
+    assert_eq!(reader, b"tail");
+    assert_eq!(crate::read_stated(&mut reader, 4, len).await.unwrap().as_slice(), b"tail");
+    assert!(reader.is_empty());
+    let mut truncated = &frame[..len - 1];
+    assert_eq!(crate::read_stated(&mut truncated, len as u32, len).await.unwrap_err().kind(), ErrorKind::UnexpectedEof);
+}
+
 /// Exercises bind, dial, full-duplex echo, ephemeral bind, and unknown-address refusal
 /// over any [`Network`] implementation (memory, TCP, or decorated under an empty fault plan).
 async fn exercise(network: Arc<dyn Network>, bind_addr: NetAddress, missing_addr: NetAddress) {

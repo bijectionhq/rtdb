@@ -5492,7 +5492,7 @@ rust/crates/native-api/src/transact.rs	timestamp_floor	verus	keep	r-w1-core	A ti
 rust/crates/native-api/src/transact.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/native-api/src/transact.rs	w16_c09_steps	verus	keep	r-w1-core	W16-C09: Pure decisions for tests in stages, control commands, feed pages, requests, disposal evidence and edges against a box. (w16_c09_steps)	inferred	active
 rust/crates/native-api/src/transact_step.rs	w16_c09_steps	verus	keep	r-w1-core	W16-C09: Pure decisions for tests in stages, control commands, feed pages, requests, disposal evidence and edges against a box. (w16_c09_steps)	design	active
-rust/crates/net/src/lib.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+rust/crates/net/src/lib.rs	stated_length	verus	keep	r-w1-core	A granted peer frame reads contiguous rooms, rejects truncation and leaves exactly the following bytes (stated_length)	design	active
 rust/crates/net/src/lib.rs	w16_c03_steps	verus	keep	r-w1-core	W16-C03: Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes. (w16_c03_steps)	inferred	active
 rust/crates/net/src/listen.rs	listen_step	verus	keep	r-w1-core	The listener projects the default limits and both free permit counts into service, refusal or close, and bounds a peer wait from its first instant (listen_step)	inferred	active
 rust/crates/net/src/listen.rs	pause_step	verus	keep	r-w1-core	The pause of a repeated step: the first one, then doubled up to the longest (pause_step)	inferred	active

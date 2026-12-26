@@ -55,4 +55,49 @@ fn a_stated_length_takes_room_as_it_arrives(stated: u64, grant: usize) -> (out: 
     Some(held)
 }
 
+/// Model each successful read_exact by the next slice of the input stream.
+/// A short last read cannot yield a frame, and the next frame is never part of the one returned.
+fn peer_frame_preserves_the_suffix(input: &[u8], stated: u32, grant: usize) -> (out: Option<usize>)
+    ensures
+        out is None <==> stated > grant || stated > input@.len(),
+        out matches Some(n) ==> n == stated,
+{
+    let mut arriving = match Stated::new(stated as u64).arriving(grant) {
+        Err(_) => return None,
+        Ok(arriving) => arriving,
+    };
+    let mut held = 0usize;
+    let ghost mut collected: Seq<u8> = Seq::empty();
+    assert(collected =~= input@.subrange(0, 0));
+    loop
+        invariant
+            arriving.held() == held, arriving.stated() == stated,
+            held <= stated <= grant, held <= input@.len(),
+            collected == input@.subrange(0, held as int),
+        decreases stated - held,
+    {
+        let next = match arriving.step() {
+            None => {
+                let rest = input.split_at(held).1;
+                assert(collected == input@.subrange(0, stated as int));
+                assert(collected + rest@ =~= input@);
+                return Some(held);
+            }
+            Some(next) => next,
+        };
+        if input.len() < next.end {
+            assert(input@.len() < stated);
+            return None;
+        }
+        let through = input.split_at(next.end).0;
+        let chunk = through.split_at(next.start).1;
+        proof {
+            assert(chunk@ =~= input@.subrange(held as int, next.end as int));
+            collected = collected + chunk@;
+            assert(collected =~= input@.subrange(0, next.end as int));
+        }
+        held = next.end;
+    }
+}
+
 }

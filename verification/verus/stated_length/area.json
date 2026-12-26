@@ -17,9 +17,25 @@
     "proof::stated::Arriving::step": "rust/crates/value/src/stated.rs",
     "proof::laws::every_counted_item_has_its_bytes": "verification/verus/stated_length/laws.rs",
     "proof::laws::a_stated_length_takes_room_as_it_arrives": "verification/verus/stated_length/laws.rs",
+    "proof::laws::peer_frame_preserves_the_suffix": "verification/verus/stated_length/laws.rs",
     "proof::laws::a_count_that_fits_is_not_refused": "verification/verus/stated_length/laws.rs"
   },
   "controls": {
+    "a_later_chunk_overwrites_the_first": {
+      "defect": "The reader restarts at byte zero on a later room grant.",
+      "mutate": [{"file":"verification/verus/stated_length/laws.rs","find":"let chunk = through.split_at(next.start).1;","replace":"let chunk = through.split_at(0).1;"}],
+      "expect": [{"file":"verification/verus/stated_length/laws.rs","function":"peer_frame_preserves_the_suffix","category":"assertion failed"}]
+    },
+    "an_exact_frame_needs_an_extra_byte": {
+      "defect": "An exact final room is mistaken for a truncated frame.",
+      "mutate": [{"file":"verification/verus/stated_length/laws.rs","find":"if input.len() < next.end {","replace":"if input.len() <= next.end {"}],
+      "expect": [{"file":"verification/verus/stated_length/laws.rs","function":"peer_frame_preserves_the_suffix","category":"assertion failed"}]
+    },
+    "a_following_frame_is_lost": {
+      "defect": "Reading one frame consumes the entire following stream.",
+      "mutate": [{"file":"verification/verus/stated_length/laws.rs","find":"let rest = input.split_at(held).1;","replace":"let rest = input.split_at(input.len()).1;"}],
+      "expect": [{"file":"verification/verus/stated_length/laws.rs","function":"peer_frame_preserves_the_suffix","category":"assertion failed"}]
+    },
     "items_without_their_bytes": {
       "defect": "A count is held to the bytes as if each item had one.",
       "mutate": [
