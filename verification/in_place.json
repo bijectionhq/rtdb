@@ -78147,8 +78147,8 @@
         "a_cut_page_moves_its_cursor_to_the_head": {
           "function": "rtdb_typed::submit::global_changes::resume::cursor",
           "file": "rust/crates/typed/src/submit/global_changes/resume.rs",
-          "find": "{ if whole { Some(head) } else { last } }",
-          "replace": "{ Some(head) }"
+          "find": "    (count, last)\n}",
+          "replace": "    (count, head)\n}"
         },
         "expiry_window_forgets_found_row": {
           "function": "rtdb_typed::read::first_expiry::proved::after_window",

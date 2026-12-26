@@ -4654,7 +4654,7 @@ rust/crates/typed/src/submit/evidence.rs	rust/crates/typed	kernel	1	0	0	0	0	0	0	
 rust/crates/typed/src/submit/fit.rs	rust/crates/typed	kernel	7	7	0	0	0	0	0	0	0	0	7	0	adapter_submit_judge
 rust/crates/typed/src/submit/global_changes.rs	rust/crates/typed	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
 rust/crates/typed/src/submit/global_changes/page_cut.rs	rust/crates/typed	kernel	1	1	0	0	0	0	0	0	0	0	1	0	typed_steps
-rust/crates/typed/src/submit/global_changes/resume.rs	rust/crates/typed	kernel+test	4	0	0	0	0	2	0	0	1	1	0	0	-
+rust/crates/typed/src/submit/global_changes/resume.rs	rust/crates/typed	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	typed_steps
 rust/crates/typed/src/submit/guard_order.rs	rust/crates/typed	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	submit_order
 rust/crates/typed/src/submit/instant.rs	rust/crates/typed	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	valid_selection
 rust/crates/typed/src/submit/label_ceiling.rs	rust/crates/typed	kernel	2	1	0	0	0	0	0	0	0	1	1	0	label_ceiling

@@ -75,10 +75,7 @@ pub fn page<Versions: IntoIterator<Item = Version>>(
     }
     changes.sort_unstable();
     let positions: Vec<_> = changes.iter().map(|(generation, _)| generation.0).collect();
-    let count = page_cut::page_cut(&positions, VERSIONS_PER_PAGE);
-    let last = changes.get(..count).and_then(<[_]>::last).map(|(last, _)| last.0);
-    // A page that leaves changes out holds one, by the contract of `page_cut`.
-    let position = resume::cursor(count >= changes.len(), last, head.position.0).unwrap_or(after.position.0);
+    let (count, position) = resume::cursor(&positions, VERSIONS_PER_PAGE, head.position.0);
     let cursor = Cursor { position: Version(position), ..head };
     let changes = changes.into_iter().take(count).map(|(generation, key)| Change { generation, key: key.clone() }).collect();
     Ok(Page { cursor, changes })

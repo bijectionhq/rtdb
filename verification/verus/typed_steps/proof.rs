@@ -12,6 +12,8 @@ pub mod whole_part;
 mod earliest_end;
 #[path = "../../../rust/crates/typed/src/submit/global_changes/page_cut.rs"]
 mod page_cut;
+#[path = "../../../rust/crates/typed/src/submit/global_changes/resume.rs"]
+mod resume;
 #[path = "../../../rust/crates/typed/src/query/window/recharge.rs"]
 mod recharge;
 #[path = "../../../rust/crates/typed/src/query/tuple_expr/rescale.rs"]
@@ -20,5 +22,7 @@ mod rescale;
 mod seed_tranche;
 #[path = "../../../rust/crates/typed/src/query/join_chain/stage.rs"]
 mod stage;
+
+mod laws;
 
 fn main() {}

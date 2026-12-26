@@ -14,12 +14,25 @@
   "required_functions": {
     "proof::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "proof::page_cut::page_cut": "rust/crates/typed/src/submit/global_changes/page_cut.rs",
+    "proof::resume::resume": "rust/crates/typed/src/submit/global_changes/resume.rs",
+    "proof::resume::cursor": "rust/crates/typed/src/submit/global_changes/resume.rs",
+    "proof::laws::the_next_seek_starts_after_the_whole_page": "verification/verus/typed_steps/laws.rs",
     "proof::recharge::recharge": "rust/crates/typed/src/query/window/recharge.rs",
     "proof::rescale::rescaled": "rust/crates/typed/src/query/tuple_expr/rescale.rs",
     "proof::seed_tranche::tranche": "rust/crates/typed/src/maintained/seed_tranche.rs",
     "proof::stage::Stages::next": "rust/crates/typed/src/query/join_chain/stage.rs"
   },
   "controls": {
+    "same_position_after_restore": {
+      "defect": "A position below the new floor masks an incarnation change.",
+      "mutate": [{"file": "rust/crates/typed/src/submit/global_changes/resume.rs", "find": "if !same_incarnation {", "replace": "if !same_incarnation && after >= floor {"}],
+      "expect": [{"file": "rust/crates/typed/src/submit/global_changes/resume.rs", "function": "resume", "category": "postcondition not satisfied"}]
+    },
+    "skip_the_first_unreturned_commit": {
+      "defect": "A partial page resumes at the first unreturned position and loses every key there.",
+      "mutate": [{"file": "rust/crates/typed/src/submit/global_changes/resume.rs", "find": "    (count, last)\n}", "replace": "    (count, positions[count])\n}"}],
+      "expect": [{"file": "rust/crates/typed/src/submit/global_changes/resume.rs", "function": "cursor", "category": "postcondition not satisfied"}]
+    },
     "work_outlives_an_admission": {
       "defect": "Dated work goes on after an admission that it rests on.",
       "mutate": [
