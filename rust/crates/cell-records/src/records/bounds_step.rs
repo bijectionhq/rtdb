@@ -71,6 +71,58 @@ pub(crate) fn permitted_edit(edit: Option<Charges>, born: Charges) -> bool {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum EditAdmission { Unrouted, ExceedsBirth, Allowed }
+
+/// Even a disablement needs a live route. Check the route before reporting a bad ceiling.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unrouted <==> !routed,
+    out is Allowed <==> routed && match edit {
+        None => true,
+        Some(asked) => asked.attempt_micros <= born.attempt_micros && asked.stock_count <= born.stock_count
+            && asked.stock_micros <= born.stock_micros,
+    },
+))]
+pub(crate) fn admit_edit(routed: bool, edit: Option<Charges>, born: Charges) -> EditAdmission {
+    if !routed {
+        EditAdmission::Unrouted
+    } else if permitted_edit(edit, born) {
+        EditAdmission::Allowed
+    } else {
+        EditAdmission::ExceedsBirth
+    }
+}
+
+/// Only an exact replay at the numbered register can recover an earlier answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> held == edit))]
+pub(crate) fn repeats_edit(held: Option<Charges>, edit: Option<Charges>) -> bool {
+    match (held, edit) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.attempt_micros == b.attempt_micros && a.stock_count == b.stock_count
+            && a.stock_micros == b.stock_micros,
+        (None, Some(_)) | (Some(_), None) => false,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum LimitRead<T> { MissingBirth, Shared, ReadOverride(T) }
+
+/// A shared database has no stock, but a missing birth cannot answer the question.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        LimitRead::MissingBirth => ordering is None,
+        LimitRead::Shared => ordering == Some(None),
+        LimitRead::ReadOverride(born) => ordering == Some(Some(born)),
+    },
+))]
+pub(crate) fn limit_read<T>(ordering: Option<Option<T>>) -> LimitRead<T> {
+    match ordering {
+        None => LimitRead::MissingBirth,
+        Some(None) => LimitRead::Shared,
+        Some(Some(born)) => LimitRead::ReadOverride(born),
+    }
+}
+
 /// Only an absent row inherits the provision. A recorded disablement must survive a fresh read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     recorded is None ==> out == Some(born),

@@ -15443,6 +15443,7 @@
         "rtdb_cell_records::records::authority_cut::cut_rule_step::next_separator": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::plan_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::stands_at": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+        "rtdb_cell_records::records::bounds_step::admit_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::data_pool_allowed": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::database_letter": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::database_name_fits": "rust/crates/cell-records/src/records/bounds_step.rs",
@@ -15450,8 +15451,10 @@
         "rtdb_cell_records::records::bounds_step::follows_in_page": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::is_a_split": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::kept_from": "rust/crates/cell-records/src/records/bounds_step.rs",
+        "rtdb_cell_records::records::bounds_step::limit_read": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::permitted_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::pool_class_fits": "rust/crates/cell-records/src/records/bounds_step.rs",
+        "rtdb_cell_records::records::bounds_step::repeats_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::seeing": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::within_birth": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::claim_run::ClaimRun::on": "rust/crates/cell-records/src/records/claim_run.rs",
@@ -16332,6 +16335,24 @@
           "file": "rust/crates/cell-records/src/records/records_step.rs",
           "find": "{\n    key_matches && expires_at_millis > now_millis\n}",
           "replace": "{\n    key_matches && expires_at_millis >= now_millis\n}"
+        },
+        "reservation_edit_ignores_route": {
+          "function": "rtdb_cell_records::records::bounds_step::admit_edit",
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "if !routed {",
+          "replace": "if !routed && edit.is_some() {"
+        },
+        "reservation_replay_ignores_stock_time": {
+          "function": "rtdb_cell_records::records::bounds_step::repeats_edit",
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "&& a.stock_micros == b.stock_micros,",
+          "replace": "&& a.stock_micros <= b.stock_micros,"
+        },
+        "reservation_missing_birth_is_shared": {
+          "function": "rtdb_cell_records::records::bounds_step::limit_read",
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "None => LimitRead::MissingBirth,",
+          "replace": "None => LimitRead::Shared,"
         },
         "reservation_edit_skips_birth_ceiling": {
           "function": "rtdb_cell_records::records::bounds_step::permitted_edit",

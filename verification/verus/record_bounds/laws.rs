@@ -4,6 +4,22 @@ use vstd::prelude::*;
 
 verus! {
 
+fn routing_gates_edits_and_replay_is_exact(edit: Option<Charges>, born: Charges, retry: Option<Charges>) {
+    let unrouted = admit_edit(false, edit, born);
+    let routed = admit_edit(true, edit, born);
+    let permitted = permitted_edit(edit, born);
+    assert(unrouted is Unrouted);
+    assert(routed is Allowed <==> permitted);
+    assert(routed is ExceedsBirth <==> !permitted);
+    let plan = limit_read(Some(Some(born)));
+    assert(plan is ReadOverride);
+    if let LimitRead::ReadOverride(provision) = plan {
+        let read = effective_limits(provision, Some(edit));
+        let repeated = repeats_edit(read, retry);
+        assert(repeated <==> edit == retry);
+    }
+}
+
 /// A fresh read after an accepted edit returns exactly the edit, including a disablement.
 fn accepted_limits_survive_readback(edit: Option<Charges>, born: Charges) {
     let accepted = permitted_edit(edit, born);

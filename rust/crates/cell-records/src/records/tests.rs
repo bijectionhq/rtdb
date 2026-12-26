@@ -1315,13 +1315,24 @@ async fn reservation_limits_require_a_routed_dedicated_birth_and_preserve_its_ce
     let recorded = records.set_reservation_limits(&cell, db, 0, Some(policy(2))).await.unwrap();
     assert!(matches!(recorded, ReservationLimitEdit::Recorded(_)));
     assert_eq!(records.set_reservation_limits(&cell, db, 0, Some(policy(2))).await.unwrap(), recorded);
+    let mut shorter_attempt = policy(2);
+    shorter_attempt.attempt_lease_micros = 9.try_into().unwrap();
+    let mut shorter_stock = policy(2);
+    shorter_stock.stock.lease_micros = 99.try_into().unwrap();
+    for changed in [policy(1), shorter_attempt, shorter_stock] {
+        let conflict = records.set_reservation_limits(&cell, db, 0, Some(changed)).await.unwrap();
+        assert!(matches!(conflict, ReservationLimitEdit::Conflict(Some(held)) if held.limits == Some(policy(2))));
+    }
     assert_eq!(records.read(&cell, db).await.unwrap(), Some(policy(2)));
     assert!(matches!(records.set_reservation_limits(&cell, db, 0, None).await.unwrap(), ReservationLimitEdit::Conflict(_)));
-    records.set_reservation_limits(&cell, db, 1, None).await.unwrap();
+    let disabled = records.set_reservation_limits(&cell, db, 1, None).await.unwrap();
+    assert_eq!(records.set_reservation_limits(&cell, db, 1, None).await.unwrap(), disabled);
     assert_eq!(records.read(&cell, db).await.unwrap(), None);
     assert_eq!(records.named(&cell, db).await.unwrap().unwrap().value.ordering, birth.ordering);
     let shared = Db(Uuid::from_u128(13));
+    assert!(records.read(&cell, shared).await.is_err());
     records.create_named(&cell, shared, &NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))).await.unwrap();
     records.publish_unnamed_route(&cell, &pool, shared).await.unwrap();
+    assert_eq!(records.read(&cell, shared).await.unwrap(), None);
     assert!(records.set_reservation_limits(&cell, shared, 0, Some(policy(1))).await.is_err());
 }

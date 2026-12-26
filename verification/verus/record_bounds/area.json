@@ -21,6 +21,10 @@
     "proof::bounds_step::database_letter": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::bounds_step::database_name_fits": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::bounds_step::pool_class_fits": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::admit_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::limit_read": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::repeats_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::laws::routing_gates_edits_and_replay_is_exact": "verification/verus/record_bounds/laws.rs",
     "proof::bounds_step::permitted_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::bounds_step::effective_limits": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::laws::accepted_limits_survive_readback": "verification/verus/record_bounds/laws.rs",
@@ -99,6 +103,57 @@
         {
           "file": "rust/crates/cell-records/src/records/bounds_step.rs",
           "function": "pool_class_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reservation_edit_ignores_route": {
+      "defect": "A disablement proceeds without a current route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "if !routed {",
+          "replace": "if !routed && edit.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "admit_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reservation_replay_ignores_stock_time": {
+      "defect": "A larger stock lease passes as a replay of a smaller one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "&& a.stock_micros == b.stock_micros,",
+          "replace": "&& a.stock_micros <= b.stock_micros,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "repeats_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reservation_missing_birth_is_shared": {
+      "defect": "A missing ordering provision is answered as shared.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "None => LimitRead::MissingBirth,",
+          "replace": "None => LimitRead::Shared,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "limit_read",
           "category": "postcondition not satisfied"
         }
       ]
