@@ -3315,6 +3315,9 @@ rust/crates/cell-records/src/records/drop.rs	ordered	shell	require_dropped decid
 rust/crates/cell-records/src/records/due_reports.rs	due_items	shell	opens the DueItemState register
 rust/crates/cell-records/src/records/due_reports.rs	due_reports	shell	opens the DueReport register
 rust/crates/cell-records/src/records/ended.rs	ended	shell	one read of the ended database
+rust/crates/cell-records/src/records/ended.rs	record_end	shell	Creates the end record once under its family key and propagates store failures
+rust/crates/cell-records/src/records/ended.rs	record_unborn	shell	Creates the unborn record once under its family key and propagates store failures
+rust/crates/cell-records/src/records/ended.rs	unborn_birth	shell	Reads the unborn record by family key and projects its value
 rust/crates/cell-records/src/records/fork.rs	attach_start	shell	asks fork_step::attach_start about the phase and attach_end_step::is_own
 rust/crates/cell-records/src/records/fork.rs	attach_step	shell	asks fork_step::attach_step about the phase
 rust/crates/cell-records/src/records/fork.rs	attach_told	shell	asks fork_step::attach_told about the phase
@@ -4208,6 +4211,7 @@ rust/crates/cell/src/followers.rs	subscribe	shell	subscribes once to the feed of
 rust/crates/cell/src/followers.rs	subscriber_count	shell	asks the feed for its count
 rust/crates/cell/src/followers.rs	suspended_head	shell	reads the head and asks the standing, which decides
 rust/crates/cell/src/followers.rs	unobserved	shell	gives a refused read its anomaly
+rust/crates/cell/src/handoff.rs	fmt	shell	Debug projects the successor pool and member to the formatter
 rust/crates/cell/src/head_access.rs	admitted	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	admitted_birth_feed_key	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	binding	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
@@ -6716,6 +6720,7 @@ rust/crates/database/src/feeds/adapter_read.rs	visit_columnar_versions	shell	thi
 rust/crates/database/src/feeds/adapter_read.rs	whole	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	written	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (database/src/retained_batches.rs)
+rust/crates/database/src/feeds/feed.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
 rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded
 rust/crates/database/src/held_read.rs	floor_held	shell	delegates the floor check to the held view
 rust/crates/database/src/lib.rs	applied_head	shell	seat_head of the verified handle_step decides where a seat's head comes from
@@ -15222,6 +15227,7 @@ rust/crates/keys/src/keyrings/keyring/rotation.rs	successors	shell	iterates the 
 rust/crates/keys/src/keyrings/leases.rs	ends_by	shell	lease_step::ends_by selects one of the two supplied durations by its nanoseconds
 rust/crates/keys/src/keyrings/leases.rs	live	shell	passes the key to live_cached; open callees: live_cached (this file)
 rust/crates/keys/src/keyrings/leases.rs	live_cached	shell	reads one cached entry under the lock and returns its value only when runs accepts its deadline
+rust/crates/keys/src/keyrings/leases.rs	lock	shell	Awaits the lease slot gate and returns its guard
 rust/crates/keys/src/keyrings/leases.rs	now	shell	reads the clock
 rust/crates/keys/src/keyrings/leases.rs	runs	shell	passes both times in nanoseconds to lease_step::is_running, which decides
 rust/crates/keys/src/keyrings/leases.rs	tried_since	shell	reads the optional unanswered time under the lock and passes both clock readings to lease_step::shares_attempt
@@ -21060,7 +21066,14 @@ rust/crates/session/src/admission.rs	transaction_writer	shell	puts each value in
 rust/crates/session/src/admission.rs	tx_status	shell	reads the receipt between two checks of the attachment
 rust/crates/session/src/admission.rs	write_provenance	shell	passes the permit or the configured grant to its own provenance
 rust/crates/session/src/capture.rs	admitted_snapshot	shell	passes the admitted read to DatabaseSnapshot::admitted
+rust/crates/session/src/capture.rs	clone	shell	Preserves the capture variant and clones only its Arc
+rust/crates/session/src/capture.rs	cut	shell	Forwards to the cut of the stored capture
+rust/crates/session/src/capture.rs	floor_held	shell	Asks the held read of the matching capture about the unchanged floor
+rust/crates/session/src/capture.rs	fmt	shell	Debug forwards the cut or the matching capture to the formatter
 rust/crates/session/src/capture.rs	held	shell	gives back what it holds
+rust/crates/session/src/capture.rs	holds	shell	Reports whether the weak held read upgraded
+rust/crates/session/src/capture.rs	of_transaction	shell	Reads the stop flag for a kept snapshot and delegates failure mapping to told_after
+rust/crates/session/src/capture.rs	snapshot	shell	Passes held read presence to snapshot_for
 rust/crates/session/src/connection/attached_connection.rs	admit_await_floor	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	admit_retained_catalog	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	admit_retained_statement	shell	revalidates and passes the read to the node, which decides
