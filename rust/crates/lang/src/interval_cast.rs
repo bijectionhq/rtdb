@@ -17,8 +17,9 @@ use crate::{
     EvalContext, IntervalField as F, IntervalQualifier,
     errors::{self, overflow},
     interval_fields::{
-        Fields, IntervalParts, Normalization, SecondScale, compound, compound_pattern, duration_nanos, fraction_slot,
-        integer_interval, interval_scratch, measured, negative_sign, normalization, second_fraction, second_scale, whole_field, whole_slot, with_days,
+        Fields, IntervalParts, IntervalText, Normalization, SecondScale, compound, compound_pattern, duration_nanos,
+        fraction_slot, integer_interval, interval_scratch, interval_text, measured, negative_sign, normalization,
+        second_fraction, second_scale, whole_field, whole_slot, with_days,
     },
 };
 
@@ -35,10 +36,14 @@ pub(crate) fn cast(
     let parts = if let Value::Utf8(text) = value {
         let scratch = context.allocation.scratch();
         scratch.reserve(interval_scratch(text.len()).ok_or_else(overflow)?)?;
-        let read = if qualifier.end.is_some() { multi(text, qualifier)? } else { single(text, qualifier.start)? };
+        let read = match interval_text(qualifier.start, qualifier.end) {
+            IntervalText::Qualified => multi(text, qualifier)?,
+            IntervalText::Whole(field) => whole_text(text, field)?,
+            IntervalText::Seconds => seconds_text(text)?,
+        };
         normalize(read, qualifier)?
     } else if let Some(value) = integer(value) {
-        integer_interval(i64::try_from(value).map_err(|_| overflow())?, qualifier.start).ok_or_else(overflow)?
+        integer_interval(value, qualifier.start).ok_or_else(overflow)?
     } else if let Value::Duration { value, unit } = value {
         let micros = matches!(target, ScalarType::IntervalMonthDayMicro);
         let nanos = duration_nanos(unit.nanos(*value), micros).ok_or_else(overflow)?;
@@ -86,15 +91,16 @@ pub(crate) fn cast(
     })
 }
 
-fn single(text: &str, field: F) -> Result<IntervalParts> {
-    if field != F::Second {
-        let invalid = || {
-            Anomaly::from_code(errors::INVALID_INTERVAL, "Parse error. Single field INTERVAL string must contain a positive or negative integer.").with_context("interval", text.into())
-        };
-        let normalized = rtdb_value::decimal_text::decimal_spelling(text).map_err(|_| invalid())?;
-        let value = normalized.ascii().parse::<i32>().map_err(|_| invalid())?;
-        return integer_interval(i64::from(value), field).ok_or_else(overflow);
-    }
+fn whole_text(text: &str, field: F) -> Result<IntervalParts> {
+    let invalid = || {
+        Anomaly::from_code(errors::INVALID_INTERVAL, "Parse error. Single field INTERVAL string must contain a positive or negative integer.").with_context("interval", text.into())
+    };
+    let normalized = rtdb_value::decimal_text::decimal_spelling(text).map_err(|_| invalid())?;
+    let value = normalized.ascii().parse::<i32>().map_err(|_| invalid())?;
+    integer_interval(i128::from(value), field).ok_or_else(overflow)
+}
+
+fn seconds_text(text: &str) -> Result<IntervalParts> {
     let decimal = rtdb_value::decimal_text::parse_decimal(text).map_err(|_| {
         Anomaly::from_code(errors::INVALID_INTERVAL, "Parse error. SECOND INTERVAL string must contain a positive or negative integer or decimal.")
             .with_context("interval", text.into())
@@ -178,6 +184,14 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
         },
     };
     measured(negative, fields).ok_or_else(overflow)
+}
+
+#[cfg(test)]
+#[test]
+fn whole_fields_reject_fractions_and_seconds_truncate_toward_zero() {
+    assert!(whole_text("1.5", F::Minute).is_err());
+    assert_eq!(whole_text("-2", F::Year), Ok(IntervalParts { months: -24, days: 0, nanos: 0 }));
+    assert_eq!(seconds_text("-1.0000000019"), Ok(IntervalParts { months: 0, days: 0, nanos: -1_000_000_001 }));
 }
 
 #[cfg(test)]

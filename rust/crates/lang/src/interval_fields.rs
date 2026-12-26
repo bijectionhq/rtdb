@@ -205,6 +205,26 @@ pub(crate) fn fraction_slot(shape: Compound) -> Option<usize> {
     }
 }
 
+/// Only a standalone SECOND accepts a decimal in place of a single signed integer.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum IntervalText { Qualified, Whole(IntervalField), Seconds }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Qualified <==> end is Some,
+    out is Seconds <==> (end is None && start is Second),
+    out is Whole <==> (end is None && !(start is Second)),
+    out matches IntervalText::Whole(field) ==> field == start,
+))]
+pub(crate) fn interval_text(start: IntervalField, end: Option<IntervalField>) -> IntervalText {
+    match (start, end) {
+        (_, Some(_)) => IntervalText::Qualified,
+        (IntervalField::Second, None) => IntervalText::Seconds,
+        (field, None) => IntervalText::Whole(field),
+    }
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -411,7 +431,9 @@ pub fn measured(negative: bool, fields: Fields) -> Option<IntervalParts> {
         && parts.days == whole_days(field, value as int)
         && parts.nanos == whole_nanos(field, value as int),
 ))]
-pub(crate) fn integer_interval(value: i64, field: IntervalField) -> Option<IntervalParts> {
+pub(crate) fn integer_interval(value: i128, field: IntervalField) -> Option<IntervalParts> {
+    if value < i64::MIN as i128 || value > i64::MAX as i128 { return None; }
+    let value = value as i64;
     let mut fields = Fields { years: 0, months: 0, days: 0, hours: 0, minutes: 0, seconds: 0, billionths: 0 };
     match field {
         IntervalField::Year => fields.years = value,
@@ -450,11 +472,23 @@ mod tests {
             (Hour, 0, 0, -7_200_000_000_000), (Minute, 0, 0, -120_000_000_000), (Second, 0, 0, -2_000_000_000),
         ] {
             assert_eq!(integer_interval(-2, field), Some(IntervalParts { months, days, nanos }));
-            assert_eq!(integer_interval(i64::MIN, field), None);
-            assert_eq!(integer_interval(i64::MAX, field), None);
+            assert_eq!(integer_interval(i128::from(i64::MIN), field), None);
+            assert_eq!(integer_interval(i128::from(i64::MAX), field), None);
+            assert_eq!(integer_interval(i128::from(u64::MAX), field), None);
+            assert_eq!(integer_interval(i128::MIN, field), None);
         }
-        assert!(integer_interval(i64::from(i32::MIN), Day).is_some());
-        assert!(integer_interval(i64::from(i32::MAX) / 12 + 1, Year).is_none());
+        assert!(integer_interval(i128::from(i32::MIN), Day).is_some());
+        assert_eq!(integer_interval(i128::from(i32::MAX), Day), Some(IntervalParts { months: 0, days: i32::MAX, nanos: 0 }));
+        assert!(integer_interval(i128::from(i32::MAX) / 12 + 1, Year).is_none());
+    }
+
+    #[test]
+    fn a_second_tail_keeps_the_compound_grammar() {
+        assert_eq!(interval_text(F::Minute, Some(F::Second)), IntervalText::Qualified);
+        assert_eq!(interval_text(F::Second, None), IntervalText::Seconds);
+        for field in [F::Year, F::Month, F::Day, F::Hour, F::Minute] {
+            assert_eq!(interval_text(field, None), IntervalText::Whole(field));
+        }
     }
 
     #[test]

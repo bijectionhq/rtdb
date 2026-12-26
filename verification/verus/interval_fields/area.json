@@ -18,6 +18,7 @@
     "proof::interval_fields::fitting_nanos": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::integer_interval": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::interval_scratch": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::interval_text": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::second_scale": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::refused_prefix": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
@@ -26,6 +27,21 @@
     "proof::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs"
   },
   "controls": {
+    "interval_rejects_representable_days": {
+      "defect": "The input gate rejects the largest representable number of days.",
+      "mutate": [{"file":"rust/crates/lang/src/interval_fields.rs","find":"value < i64::MIN as i128 || value > i64::MAX as i128","replace":"value < i64::MIN as i128 || value >= i32::MAX as i128"}],
+      "expect": [{"file":"rust/crates/lang/src/interval_fields.rs","function":"integer_interval","category":"postcondition not satisfied"}]
+    },
+    "interval_qualified_as_decimal": {
+      "defect": "A qualifier with an end field skips its compound grammar.",
+      "mutate": [{"file":"rust/crates/lang/src/interval_fields.rs","find":"(_, Some(_)) => IntervalText::Qualified,","replace":"(_, Some(_)) => IntervalText::Seconds,"}],
+      "expect": [{"file":"rust/crates/lang/src/interval_fields.rs","function":"interval_text","category":"postcondition not satisfied"}]
+    },
+    "interval_minute_as_month": {
+      "defect": "Single whole fields lose their declared unit.",
+      "mutate": [{"file":"rust/crates/lang/src/interval_fields.rs","find":"(field, None) => IntervalText::Whole(field),","replace":"(_, None) => IntervalText::Whole(IntervalField::Month),"}],
+      "expect": [{"file":"rust/crates/lang/src/interval_fields.rs","function":"interval_text","category":"postcondition not satisfied"}]
+    },
     "drop_residual_months": {
       "defect": "YEAR TO MONTH cuts to whole years.",
       "mutate": [{

@@ -5,7 +5,8 @@
         "rust/crates/lang/src/interval_cast.rs"
       ],
       "require": {
-        "the text of an interval goes where the interval goes": "let\\ read\\ =\\ if\\ qualifier\\.end\\.is_some\\(\\)\\ \\{\\ multi\\(text,\\ qualifier\\)\\?\\ \\}\\ else\\ \\{\\ single\\(text,\\ qualifier\\.start\\)\\?\\ \\};\\\n\\ \\ \\ \\ \\ \\ \\ \\ normalize\\(read,\\ qualifier\\)\\?",
+        "the text of an interval goes where the interval goes": "let read = match interval_text\\(qualifier\\.start, qualifier\\.end\\) \\{\\s*IntervalText::Qualified => multi\\(text, qualifier\\)\\?,\\s*IntervalText::Whole\\(field\\) => whole_text\\(text, field\\)\\?,\\s*IntervalText::Seconds => seconds_text\\(text\\)\\?,\\s*\\};\\s*normalize\\(read, qualifier\\)\\?",
+        "wide integers reach the interval unit before narrowing": "if let Some\\(value\\) = integer\\(value\\) \\{\\s*integer_interval\\(value, qualifier\\.start\\)\\.ok_or_else\\(overflow\\)\\?",
         "full days are carried by the one function": "carried\\(parts\\.days,\\ parts\\.nanos,\\ tick\\)\\.ok_or_else\\(overflow\\)\\?",
         "an interval is cut toward zero": "cut_tick\\(parts\\.nanos,\\ tick,\\ Cut::TowardZero\\)"
       }

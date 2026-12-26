@@ -60256,6 +60256,7 @@
         "rtdb_lang::interval_fields::negative_sign": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::refused_prefix": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::interval_text": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::second_scale": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::whole_field": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::normalization": "rust/crates/lang/src/interval_fields.rs",
@@ -60836,6 +60837,12 @@
           "find": "    Some(value)\n}",
           "replace": "    Some(0)\n}"
         },
+        "interval_rejects_representable_days": {
+          "function": "rtdb_lang::interval_fields::integer_interval",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "value < i64::MIN as i128 || value > i64::MAX as i128",
+          "replace": "value < i64::MIN as i128 || value >= i32::MAX as i128"
+        },
         "interval_fields_hours_as_days": {
           "function": "rtdb_lang::interval_fields::integer_interval",
           "file": "rust/crates/lang/src/interval_fields.rs",
@@ -60859,6 +60866,18 @@
           "file": "rust/crates/lang/src/interval_fields.rs",
           "find": "if text.is_empty() { None }",
           "replace": "if text.len() <= 1 { None }"
+        },
+        "interval_qualified_as_decimal": {
+          "function": "rtdb_lang::interval_fields::interval_text",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "(_, Some(_)) => IntervalText::Qualified,",
+          "replace": "(_, Some(_)) => IntervalText::Seconds,"
+        },
+        "interval_minute_as_month": {
+          "function": "rtdb_lang::interval_fields::interval_text",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "(field, None) => IntervalText::Whole(field),",
+          "replace": "(_, None) => IntervalText::Whole(IntervalField::Month),"
         },
         "interval_fields_skip_exact_discard": {
           "function": "rtdb_lang::interval_fields::second_scale",

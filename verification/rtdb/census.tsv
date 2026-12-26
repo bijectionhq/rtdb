@@ -2938,9 +2938,9 @@ rust/crates/lang/src/functions/string.rs	rust/crates/lang	kernel	60	0	0	0	0	0	0	
 rust/crates/lang/src/functions/temporal.rs	rust/crates/lang	kernel+test	68	0	0	1	0	0	0	66	1	0	0	0	-
 rust/crates/lang/src/functions/volatile_effects.rs	rust/crates/lang	kernel	3	0	0	0	0	1	0	2	0	0	0	0	-
 rust/crates/lang/src/integer_result.rs	rust/crates/lang	kernel	3	3	0	0	0	0	0	0	0	0	3	0	integer_result;operator_row
-rust/crates/lang/src/interval_cast.rs	rust/crates/lang	kernel+test	6	0	0	0	0	2	0	3	1	0	0	0	-
+rust/crates/lang/src/interval_cast.rs	rust/crates/lang	kernel+test	8	0	0	0	0	1	0	5	2	0	0	0	-
 rust/crates/lang/src/interval_field.rs	rust/crates/lang	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
-rust/crates/lang/src/interval_fields.rs	rust/crates/lang	kernel+test	27	16	0	0	0	0	0	0	8	3	16	0	interval_fields
+rust/crates/lang/src/interval_fields.rs	rust/crates/lang	kernel+test	30	17	0	0	0	0	0	0	9	4	17	0	interval_fields
 rust/crates/lang/src/kernel.rs	rust/crates/lang	kernel	9	0	0	0	0	0	0	4	0	5	0	0	-
 rust/crates/lang/src/kernel_step.rs	rust/crates/lang	kernel+test	22	12	0	0	0	0	0	0	6	4	12	0	lang_kernel
 rust/crates/lang/src/lib.rs	rust/crates/lang	test	13	0	0	0	0	0	0	0	13	0	0	0	-

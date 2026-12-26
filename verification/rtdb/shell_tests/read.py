@@ -1660,8 +1660,13 @@ class ReadShellTests(ShellCase):
 
     def test_an_interval_and_its_text_are_cut_by_one_function(self):
         for law, original, mutant in (
-            ("the text of an interval goes where the interval goes", "let read = if qualifier.end.is_some() { multi(text, qualifier)? } else { single(text, qualifier.start)? };\n        normalize(read, qualifier)?",
-             "if qualifier.end.is_some() { multi(text, qualifier)? } else { single(text, qualifier.start)? }"),
+            ("the text of an interval goes where the interval goes", "normalize(read, qualifier)?", "read"),
+            ("the text of an interval goes where the interval goes", "interval_text(qualifier.start, qualifier.end)",
+             "interval_text(qualifier.start, None)"),
+            ("the text of an interval goes where the interval goes", "IntervalText::Whole(field) => whole_text(text, field)?",
+             "IntervalText::Whole(_) => seconds_text(text)?"),
+            ("wide integers reach the interval unit before narrowing", "integer_interval(value, qualifier.start)",
+             "integer_interval(value as i64 as i128, qualifier.start)"),
             ("full days are carried by the one function", "carried(parts.days, parts.nanos, tick).ok_or_else(overflow)?",
              "(parts.days, parts.nanos)"),
             ("an interval is cut toward zero", "cut_tick(parts.nanos, tick, Cut::TowardZero)",
