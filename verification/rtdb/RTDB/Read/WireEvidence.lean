@@ -90,6 +90,23 @@ theorem read_page_obligations {asked strictScan hasWindow complete : Bool} {posi
       (exactSealRequired asked position strictScan ↔ asked = true ∧ position ≠ some 0)) := by
   cases strictScan <;> cases complete <;> simp_all [scanWindow, terminalRead, exactSealRequired]
 
+def familyToken (bytes maximum : Nat) : Prop := 1 ≤ bytes ∧ bytes ≤ maximum
+
+def familyResume (queries : Nat) (hasSection family : Bool) : Prop :=
+  queries = 1 ∧ hasSection = false ∧ family = true
+
+/-- In the family branch the only removable bytes are the token field and the growth of
+the two enclosing length delimiters. All other received bytes stay charged. -/
+theorem family_budget {queries token maximum frame field scanGrowth queryGrowth credit envelope allowance : Nat}
+    {hasSection family : Bool}
+    (eligible : credit = 0 ∨ (familyResume queries hasSection family ∧ familyToken token maximum ∧
+      credit = field + scanGrowth + queryGrowth))
+    (charged : frame - credit ≤ envelope) (bounded : credit ≤ allowance) (extra : envelope < frame) :
+    queries = 1 ∧ hasSection = false ∧ family = true ∧ 0 < token ∧ token ≤ maximum ∧
+      frame ≤ envelope + field + scanGrowth + queryGrowth ∧ frame ≤ envelope + allowance := by
+  obtain ⟨⟨one, noSection, shape⟩, ⟨positive, fits⟩, exactCredit⟩ := eligible.resolve_left (by omega)
+  exact ⟨one, noSection, shape, by omega, fits, by omega, by omega⟩
+
 def sectionCredit (token maximum : Nat) (database : Option Nat) : Prop :=
   0 < token ∧ token ≤ maximum ∧ database = some 16
 

@@ -48,6 +48,7 @@
     "proof::data_step::family_cursor_len_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::section_credit": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::payload_bytes": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::laws::family_frame_budget": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::section_frame_budget": "verification/verus/w8_acs_steps/laws.rs",
     "proof::data_step::read_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::write_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",

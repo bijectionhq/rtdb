@@ -2689,6 +2689,20 @@ class ProtocolsShellTests(ShellCase):
         self.check_rejected_replacements("resumable-tokens", emission, "last.resume_cursor = self.resume.encode_for_session()?;",
                                          ("last.resume_cursor = self.resume.encode_to_vec().into();",))
 
+    def test_family_credit_excludes_other_cursors_and_charges_both_delimiter_deltas(self):
+        chosen = "only a single live family without a section receives family credit"
+        measured = "family credit measures the bounded field and both delimiter deltas"
+        for law, original, mutant in (
+            (chosen, "self.queries.len(), has_section, family.is_some()", "1, has_section, family.is_some()"),
+            (chosen, "first.is_some_and(|query| query.section_after.is_some())", "false"),
+            (chosen, "return family_resume_bytes(query, scan);",
+             "return family_resume_bytes(query, scan) + section_resume_bytes(&self.queries);"),
+            (measured, "scan.after.len(), MAX_FAMILY_SUBJECT_CURSOR_BYTES", "1, MAX_FAMILY_SUBJECT_CURSOR_BYTES"),
+            (measured, "length_delimiter_len(scan_bytes - field_bytes)", "length_delimiter_len(scan_bytes)"),
+            (measured, "length_delimiter_len(query_bytes - scan_extra)", "length_delimiter_len(query_bytes)"),
+        ):
+            self.check_rejected_replacements("resumable-tokens", law, original, (mutant,))
+
     def test_typed_section_cursor_allowance_preserves_the_query_budget(self):
         law = "section cursors fit alongside a full query budget and only their recognized bytes receive credit (R83)"
         for original, mutants in (

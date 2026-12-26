@@ -113,6 +113,21 @@ fn decode_data_bounds_fail_closed(wait_millis: u32, max_millis: u64, cursor_len:
     assert(wait <= max_millis && wait <= wait_millis as u64);
 }
 
+/// An oversized read can rely on family credit only for a singleton without a section cursor.
+fn family_frame_budget(
+    queries: usize, section: bool, family: bool, token: usize, maximum: usize,
+    frame: usize, measured: usize, envelope: usize, allowance: usize,
+) {
+    let selected = read_uses_family_resume(queries, section, family);
+    let bounded = family_cursor_len_valid(token, maximum);
+    let credit = if selected && bounded { measured } else { 0usize };
+    let payload = payload_bytes(frame, credit);
+    assert(payload <= envelope && frame > envelope ==>
+        queries == 1 && !section && family && 0 < token <= maximum && measured > 0);
+    assert(payload <= envelope && credit <= allowance ==> frame <= envelope + allowance);
+    assert(measured <= frame && selected && bounded ==> payload + measured == frame);
+}
+
 /// A section cannot also receive family credit, and bytes outside the cursor stay charged.
 fn section_frame_budget(
     token: usize, maximum: usize, database: Option<usize>, cursor: usize, frame: usize,

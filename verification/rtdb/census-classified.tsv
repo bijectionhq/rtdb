@@ -2099,7 +2099,7 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	decode_read_frame	shell	t
 rust/crates/adapter-server/src/protocol/decode/data.rs	decode_read_witness	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	default	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	encoder	shell	passes the call on with its own arguments
-rust/crates/adapter-server/src/protocol/decode/data.rs	family_resume_bytes	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-server/src/protocol/decode/data.rs	family_resume_bytes	shell	Measures the admitted after field and growth of the scan and query delimiters with Prost.
 rust/crates/adapter-server/src/protocol/decode/data.rs	feed_fault_status	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	from	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	is_complete_query_shape	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
@@ -2115,7 +2115,7 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	require_database	shell	th
 rust/crates/adapter-server/src/protocol/decode/data.rs	require_read_frame_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	require_read_request_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	resume_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-server/src/protocol/decode/data.rs	resume_bytes	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-server/src/protocol/decode/data.rs	resume_bytes	shell	Projects first shape, section presence and actual query count to read_uses_family_resume for live reads. Sealed reads use section credit alone and the default grants none.
 rust/crates/adapter-server/src/protocol/decode/data.rs	section_resume_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	section_resume_bytes	shell	Projects token and database widths into section_credit and sums only the eligible fields.
 rust/crates/adapter-server/src/protocol/decode/data.rs	section_resume_wire_bytes	shell	Measures the Prost field and the enclosing delimiter change for one eligible section cursor.

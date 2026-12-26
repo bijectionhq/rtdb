@@ -186,18 +186,16 @@ fn family_resume_bytes(query: &proto::Query, scan: &proto::query::FamilySubjects
 impl ReadFrame for proto::ReadRequest {
     fn resume_budget() -> usize { section_resume_budget() }
     fn resume_bytes(&self) -> usize {
-        let single_family = match self.queries.as_slice() {
-            [query] => match &query.shape {
-                Some(proto::query::Shape::FamilySubjects(scan)) => Some((query, scan)),
-                _ => None,
-            },
+        let first = self.queries.first();
+        let family = first.and_then(|query| match &query.shape {
+            Some(proto::query::Shape::FamilySubjects(scan)) => Some((query, scan)),
             _ => None,
-        };
-        let has_section = self.queries.first().is_some_and(|query| query.section_after.is_some());
-        if data_step::read_uses_family_resume(self.queries.len(), has_section, single_family.is_some()) {
-            if let Some((query, scan)) = single_family {
-                return family_resume_bytes(query, scan);
-            }
+        });
+        let has_section = first.is_some_and(|query| query.section_after.is_some());
+        if data_step::read_uses_family_resume(self.queries.len(), has_section, family.is_some())
+            && let Some((query, scan)) = family
+        {
+            return family_resume_bytes(query, scan);
         }
         section_resume_bytes(&self.queries)
     }
@@ -1830,6 +1828,33 @@ mod tests {
         let mut oversized = live;
         oversized.database = "x".repeat(READ_ENVELOPE_BYTES);
         assert!(decode_read_frame::<proto::ReadRequest>(oversized.encode_to_vec().as_slice(), &DecodeMemory::alone()).is_err());
+    }
+
+    #[test]
+    fn family_credit_tracks_both_delimiters_and_never_stacks_with_sections() {
+        for size in [0, 1, 125, 127, 128, MAX_FAMILY_SUBJECT_CURSOR_BYTES, MAX_FAMILY_SUBJECT_CURSOR_BYTES + 1] {
+            let mut query = proto::Query {
+                shape: Some(proto::query::Shape::FamilySubjects(Default::default())),
+                ..Default::default()
+            };
+            let mut read = proto::ReadRequest { queries: vec![query.clone()], ..Default::default() };
+            let bare = read.encoded_len();
+            let Some(proto::query::Shape::FamilySubjects(scan)) = &mut query.shape else { unreachable!() };
+            scan.after = vec![3; size].into();
+            read.queries[0] = query.clone();
+            let added = read.encoded_len() - bare;
+            assert_eq!(read.resume_bytes(), if size <= MAX_FAMILY_SUBJECT_CURSOR_BYTES { added } else { 0 });
+            read.queries.push(proto::Query::default());
+            assert_eq!(read.resume_bytes(), 0);
+            let before = read.queries[0].encoded_len();
+            query.section_after = Some(proto::SectionCursor {
+                cut: Some(proto::Cut { database_id: Bytes::from_static(&[5; 16]), ..Default::default() }),
+                token: Bytes::from_static(b"section"),
+            });
+            read.queries = vec![query];
+            assert_eq!(read.resume_bytes(), read.encoded_len() - bare - added);
+            assert!(read.queries[0].encoded_len() > before);
+        }
     }
 
     #[test]

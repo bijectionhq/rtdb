@@ -50,6 +50,7 @@ pub(super) fn payload_bytes(frame: usize, credit: usize) -> usize {
     ensures
         ok == (1 <= len && len <= max_len),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.familyToken
 pub fn family_cursor_len_valid(len: usize, max_len: usize) -> bool {
     1 <= len && len <= max_len
 }
@@ -59,6 +60,7 @@ pub fn family_cursor_len_valid(len: usize, max_len: usize) -> bool {
     ensures
         use_family == (query_count == 1 && !has_section_after && is_family_subjects),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.familyResume
 pub fn read_uses_family_resume(
     query_count: usize,
     has_section_after: bool,
