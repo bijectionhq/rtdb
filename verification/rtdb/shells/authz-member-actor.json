@@ -17,7 +17,7 @@
     {
       "paths": ["rust/crates/wire/src/admission.rs"],
       "require": {
-        "delegated actor decoding requires the proved arm and checks the realm": "(?s)fn open_proved_actor\\(.*?let actor = decode_proved_actor\\(wire\\)\\?;\\s*actor\\.member_in\\(realm\\)\\.ok_or_else\\(invalid\\)\\?;.*?fn decode_proved_actor\\(.*?if !matches!\\(read_proof\\(wire\\.proof\\), Some\\(ActorProof::Proved\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}"
+        "delegated actor decoding requires the proved arm and checks the realm": "(?s)fn open_proved_actor\\(.*?if !matches!\\(read_proof\\(wire\\.proof\\), Some\\(ActorProof::Proved\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let actor = decode_actor_identity\\(wire\\)\\?;\\s*actor\\.member_in\\(realm\\)\\.ok_or_else\\(invalid\\)\\?;"
       }
     },
     {

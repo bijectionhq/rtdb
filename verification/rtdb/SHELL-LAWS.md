@@ -52,7 +52,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
 | [`authz-root-observation-cell`](shells/authz-root-observation-cell.json) | 4 | 0 | - | `cell-records`, `trust` |
 | [`authz-signed-pools`](shells/authz-signed-pools.json) | 8 | 0 | - | `adapter-server`, `trust` |
-| [`authz-write-admission-evidence`](shells/authz-write-admission-evidence.json) | 8 | 0 | - | `domain`, `wire` |
+| [`authz-write-admission-evidence`](shells/authz-write-admission-evidence.json) | 11 | 0 | - | `domain`, `wire` |
 | [`automatic-expiry`](shells/automatic-expiry.json) | 8 | 1 | - | `row-deadlines`, `writer` |
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |
 | [`aws-sdk-https`](shells/aws-sdk-https.json) | 0 | 2 | `cargo_aws_https` | `**/Cargo.toml` |

@@ -85216,6 +85216,7 @@
     "rust/crates/wire": {
       "required": {
         "rtdb_wire::admission_rule::authority_admits": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::authority_form": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::delivery_limit": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::exact_bytes": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
@@ -85224,6 +85225,7 @@
         "rtdb_wire::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::position_form": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::proof_wire_number": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::read_authority": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::read_position": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::revision_offset": "rust/crates/wire/src/admission_rule.rs",
@@ -85296,11 +85298,23 @@
           "find": "    wire_proof == PROOF_PROVED",
           "replace": "    wire_proof == PROOF_PROVED || wire_proof == PROOF_NAMED"
         },
+        "authority_development_proved": {
+          "function": "rtdb_wire::admission_rule::authority_form",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "AuthorityArm::DevelopmentRule => ActorProof::Named,",
+          "replace": "AuthorityArm::DevelopmentRule => ActorProof::Proved,"
+        },
         "authority_epoch_sent_as_version": {
           "function": "rtdb_wire::admission_rule::position_form",
           "file": "rust/crates/wire/src/admission_rule.rs",
           "find": "incarnation: incarnation.as_slice(), version: Some(version)",
           "replace": "incarnation: incarnation.as_slice(), version: Some(epoch)"
+        },
+        "authority_nonlocal_named": {
+          "function": "rtdb_wire::admission_rule::read_authority",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "if !authority_admits(form.arm, form.proof, is_local) {",
+          "replace": "if !authority_admits(form.arm, form.proof, true) {"
         },
         "child_route_checks_wrong_descriptor": {
           "function": "rtdb_wire::fields_rule::field_route",

@@ -123,6 +123,39 @@ pub fn exact_bytes<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
     Some(arr)
 }
 
+/// The actor proof and the authority oneof travel in separate protobuf messages.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct AuthorityForm<'a> {
+    pub arm: AuthorityArm,
+    pub proof: i32,
+    pub identifier: &'a [u8],
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.arm == arm,
+    out.identifier@ == identifier@,
+    out.proof == if arm is DevelopmentRule { PROOF_NAMED } else { PROOF_PROVED },
+))]
+pub(crate) fn authority_form(arm: AuthorityArm, identifier: &[u8; 32]) -> AuthorityForm<'_> {
+    let level = match arm {
+        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => ActorProof::Proved,
+        AuthorityArm::DevelopmentRule => ActorProof::Named,
+    };
+    AuthorityForm { arm, proof: proof_wire_number(level), identifier: identifier.as_slice() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> authority_admits_spec(form.arm, form.proof, is_local) && form.identifier@.len() == 32,
+    out matches Some(pair) ==> pair.0 == form.arm && pair.1@ == form.identifier@,
+))]
+pub(crate) fn read_authority(form: AuthorityForm<'_>, is_local: bool) -> Option<(AuthorityArm, [u8; 32])> {
+    if !authority_admits(form.arm, form.proof, is_local) {
+        return None;
+    }
+    Some((form.arm, exact_bytes(form.identifier)?))
+}
+
 /// The four fields carried by the authority position in a write admission.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

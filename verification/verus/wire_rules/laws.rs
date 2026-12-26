@@ -5,6 +5,7 @@ use crate::admission_rule::{authority_admits, is_proved_wire, proof_wire_number,
 use crate::admission_rule::{delivery_limit, row_delivery, DeliveryLimit, LimitClass, RowDelivery};
 use crate::admission_rule::{FootprintEvidence, permits_footprint, permits_record};
 use crate::admission_rule::{PositionForm, position_form, read_position};
+use crate::admission_rule::{AuthorityForm, authority_form, read_authority};
 use crate::fields_rule::{charge_bytes, charge_each, count_step, descend_depth, field_kind_of, memory_of, WireFieldKind};
 use crate::pool_rule::{check_sole_header, SoleHeaderFault};
 use vstd::prelude::*;
@@ -22,6 +23,26 @@ fn proof_round_trip(level: ActorProof, number: i32) {
             assert(canonical == number);
         },
         None => assert(number != PROOF_PROVED && number != PROOF_NAMED),
+    }
+}
+
+/// M59. The written evidence can only be opened with the same authority and identifier.
+fn authority_round_trip(arm: AuthorityArm, identifier: &[u8; 32], local: bool) {
+    let form = authority_form(arm, identifier);
+    let restored = read_authority(form, local);
+    assert(restored is Some <==> !(arm is DevelopmentRule) || local);
+    if let Some((kind, bytes)) = restored {
+        assert(kind == arm && bytes@ == identifier@);
+    }
+}
+
+/// M59. A decoded proof cannot be normalized into a different level when reissued.
+fn authority_reencodes(form: AuthorityForm<'_>, local: bool) {
+    if let Some((arm, identifier)) = read_authority(form, local) {
+        let encoded = authority_form(arm, &identifier);
+        assert(encoded.arm == form.arm && encoded.proof == form.proof);
+        assert(encoded.identifier@ == form.identifier@);
+        assert(arm is DevelopmentRule ==> local);
     }
 }
 

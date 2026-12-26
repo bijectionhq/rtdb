@@ -32,6 +32,10 @@
     "proof::admission_rule::proof_wire_number": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::authority_admits": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::authority_form": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::read_authority": "rust/crates/wire/src/admission_rule.rs",
+    "proof::laws::authority_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::authority_reencodes": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::exact_bytes": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::position_form": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::read_position": "rust/crates/wire/src/admission_rule.rs",
@@ -67,6 +71,62 @@
     "proof::laws::revision_frame_round_trip": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
+    "development_rule_written_as_proved": {
+      "defect": "The writer upgrades the proof level of a named local account.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "AuthorityArm::DevelopmentRule => ActorProof::Named,",
+          "replace": "AuthorityArm::DevelopmentRule => ActorProof::Proved,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "authority_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "authority_relabelled": {
+      "defect": "The reader passes a chain member off as a configured grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some((form.arm, exact_bytes(form.identifier)?))",
+          "replace": "Some((AuthorityArm::ConfiguredGrant, exact_bytes(form.identifier)?))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "read_authority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "identifier_not_bound": {
+      "defect": "The reader contract forgets which identifier the authority carries.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "pair.0 == form.arm && pair.1@ == form.identifier@,",
+          "replace": "pair.0 == form.arm,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "authority_round_trip",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "authority_reencodes",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "authority_epoch_sent_as_version": {
       "defect": "The position encoder repeats the epoch in the stream version field.",
       "mutate": [
@@ -404,6 +464,11 @@
           "file": "verification/verus/wire_rules/laws.rs",
           "function": "admission_proof_separation",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "read_authority",
+          "category": "postcondition not satisfied"
         }
       ]
     },
