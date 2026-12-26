@@ -29,7 +29,11 @@
         "rust/crates/adapter-server/src/protocol/requirement.rs"
       ],
       "require": {
-        "only a feature of the release passes outside the Data service": "Requirement::Feature\\(name\\) => Asked::Feature \\{ known: has_feature\\(name\\), offered: offered\\(name\\) \\},[\\s\\S]*?judge\\(callee, asked\\)"
+        "only a feature of the release passes outside the Data service": "Requirement::Feature\\(name\\) => Asked::Feature \\{ known: has_feature\\(name\\), offered: offered\\(name\\) \\},[\\s\\S]*?judge\\(callee, asked\\)",
+        "feature matching uses the complete release manifest": "fn has_feature\\(name: &str\\) -> bool \\{\\s*known_feature\\(crate::verbs::data_features\\(\\), name\\)\\s*\\}",
+        "every requirement is parsed and judged in header order up to the first error": "for value in headers\\.get_all\\(REQUIRE_HEADER\\) \\{\\s*let names = value\\.to_str\\(\\)\\.map_err\\(\\|_\\| invalid_request_status\\(\"[^\"]+\"\\)\\)\\?;\\s*for name in names\\.split\\(\\x27,\\x27\\)\\.map\\(str::trim\\)\\.filter\\(\\|name\\| !name\\.is_empty\\(\\)\\) \\{\\s*judge\\(Requirement::parse\\(name\\)\\s*\\.ok_or_else\\(\\|\\| invalid_request_status\\(\"[^\"]+\"\\)\\)\\?\\)\\?;\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)",
+        "only a met feature or served revision admits a call": "let asked = match requirement \\{\\s*Requirement::Feature\\(name\\) => Asked::Feature \\{ known: has_feature\\(name\\), offered: offered\\(name\\) \\},\\s*Requirement::ServedRevision\\(accepted\\) => Asked::Revision \\{ accepted: accepted\\.accepts\\(served\\) \\},\\s*\\};\\s*Err\\(match \\(judge\\(callee, asked\\), requirement\\) \\{\\s*\\(Verdict::Met, _\\) => return Ok\\(\\(\\)\\),\\s*\\(Verdict::NotHeld, _\\) => \\{\\s*unmet_requirement_status\\(SERVED_REVISION_FEATURE,[^\\n]*\\s*\\}\\s*\\(Verdict::Unmet, Requirement::Feature\\(name\\)\\) => unmet_requirement_status\\(name, match callee [^}]*\\}\\.into\\(\\)\\),\\s*\\(Verdict::Unmet, Requirement::ServedRevision\\(accepted\\)\\) => \\{\\s*let served = [^\\n]*\\s*unmet_requirement_status\\(\\s*SERVED_REVISION_FEATURE,",
+        "Data requires the listener offer and non-Data has no offer": "judge_requirements\\(headers, \\|requirement\\| require\\(Callee::Data, &requirement, crate::verbs::served_revision\\(\\), \\|name\\| Some\\(offered\\(name\\)\\)\\)\\)[\\s\\S]*?judge_requirements\\(headers, \\|requirement\\| require\\(Callee::Other, &requirement, crate::verbs::served_revision\\(\\), \\|_\\| None\\)\\)"
       }
     },
     {

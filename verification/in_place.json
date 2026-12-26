@@ -3773,6 +3773,7 @@
         "rtdb_adapter_server::protocol::renewal_step::after_asking": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
         "rtdb_adapter_server::protocol::renewal_step::retry_micros": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
         "rtdb_adapter_server::protocol::requirement_step::judge": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+        "rtdb_adapter_server::protocol::requirement_step::known_feature": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::chain_page::ChainPage::finish": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
         "rtdb_adapter_server::protocol::seal_evidence::chain_page::ChainPage::open": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
         "rtdb_adapter_server::protocol::seal_evidence::chain_page::ChainPage::read": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
@@ -4443,6 +4444,12 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
           "find": "key && epoch != 0",
           "replace": "key"
+        },
+        "unknown_release_feature_passes": {
+          "function": "rtdb_adapter_server::protocol::requirement_step::known_feature",
+          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+          "find": "        at += 1;\n    }\n    false",
+          "replace": "        at += 1;\n    }\n    true"
         },
         "empty_part_name": {
           "function": "rtdb_adapter_server::data::publication_step::name_fits",

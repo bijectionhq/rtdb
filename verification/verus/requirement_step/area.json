@@ -11,7 +11,9 @@
     "proof::requirement_step::judge": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
     "proof::laws::an_absent_feature_is_never_met": "verification/verus/requirement_step/laws.rs",
     "proof::laws::only_a_named_build_answers_a_data_call": "verification/verus/requirement_step/laws.rs",
-    "proof::laws::a_data_listener_has_to_say_what_it_offers": "verification/verus/requirement_step/laws.rs"
+    "proof::laws::a_data_listener_has_to_say_what_it_offers": "verification/verus/requirement_step/laws.rs",
+    "proof::requirement_step::known_feature": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+    "proof::laws::listener_grants_exact_manifest_members": "verification/verus/requirement_step/laws.rs"
   },
   "controls": {
     "a_known_feature_is_enough": {
@@ -61,6 +63,23 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
           "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_release_feature_passes": {
+      "defect": "Report a manifest match after exhausting every advertised feature.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+          "find": "        at += 1;\n    }\n    false",
+          "replace": "        at += 1;\n    }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+          "function": "known_feature",
           "category": "postcondition not satisfied"
         }
       ]

@@ -3,7 +3,7 @@
 use rtdb_adapter_api::{requirement::{REQUIRE_HEADER, Requirement, SERVED_REVISION_FEATURE}, status::invalid_request_status};
 use tonic::Status;
 
-use super::requirement_step::{Asked, Verdict, judge};
+use super::requirement_step::{Asked, Verdict, judge, known_feature};
 use super::status::unmet_requirement_status;
 
 pub(crate) use super::requirement_step::Callee;
@@ -24,7 +24,7 @@ fn judge_requirements(
 
 /// Whether this release has the feature `name`.
 pub(crate) fn has_feature(name: &str) -> bool {
-    crate::verbs::data_features().iter().any(|feature| feature == name)
+    known_feature(crate::verbs::data_features(), name)
 }
 
 /// Judges one requirement of a call to `callee`. `served` is the commit compiled into this process, so no reconnect or pool
@@ -73,6 +73,22 @@ mod tests {
         let mut headers = http::HeaderMap::new();
         for value in values { headers.append(REQUIRE_HEADER, http::HeaderValue::from_static(value)); }
         require_known_features(&headers)
+    }
+
+    #[test]
+    fn a_listener_cannot_offer_a_near_match_or_skip_an_earlier_refusal() {
+        let manifest = ["typed.describe".to_owned(), "changes.owner-relay".to_owned()];
+        assert!(known_feature(&manifest, "changes.owner-relay"));
+        assert!(!known_feature(&[], "typed.describe"));
+        for absent in ["typed", "typed.describe.v2", "Typed.describe", "changes.owner-rela"] {
+            assert!(!known_feature(&manifest, absent));
+        }
+        let mut headers = http::HeaderMap::new();
+        headers.append(REQUIRE_HEADER, http::HeaderValue::from_static(" , typed.describe , typed.future"));
+        headers.append(REQUIRE_HEADER, http::HeaderValue::from_static("admission.served-revision=abc"));
+        let error = require_data_features(&headers, |_| true).unwrap_err();
+        let refusal = decode_status_refusal(&error).unwrap();
+        assert!(matches!(refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"));
     }
 
     #[test]

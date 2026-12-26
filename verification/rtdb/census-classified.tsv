@@ -2169,8 +2169,11 @@ rust/crates/adapter-server/src/protocol/release.rs	released_reply	shell	Released
 rust/crates/adapter-server/src/protocol/renewed.rs	capability	shell	borrows the admitted capability from the renewed principal
 rust/crates/adapter-server/src/protocol/renewed.rs	once	shell	awaits principal revalidation at the wall clock sample before constructing the one-release witness
 rust/crates/adapter-server/src/protocol/renewed.rs	within	shell	polls the live capability and account, samples the two clocks and enacts the retry_micros and after_asking decision
-rust/crates/adapter-server/src/protocol/requirement.rs	require_data_features	shell	requirement_step::judge decides; open callees: judge_requirements (this file), require (adapter-server/src/protocol/fields.rs), served_revision (adapter-server/src/verbs.rs)
-rust/crates/adapter-server/src/protocol/requirement.rs	require_known_features	shell	requirement_step::judge decides; open callees: judge_requirements (this file), require (adapter-server/src/protocol/fields.rs), served_revision (adapter-server/src/verbs.rs)
+rust/crates/adapter-server/src/protocol/requirement.rs	has_feature	shell	Passes the compiled release manifest and complete name to known_feature
+rust/crates/adapter-server/src/protocol/requirement.rs	judge_requirements	shell	Reads each requirement header in order, parses every nonempty comma-delimited name and propagates the first failed parse or judgment
+rust/crates/adapter-server/src/protocol/requirement.rs	require	shell	Projects a parsed name or revision into Asked and renders the verdict from judge as the corresponding RPC status
+rust/crates/adapter-server/src/protocol/requirement.rs	require_data_features	shell	Uses the Data callee, compiled revision and the listener offer for each required name
+rust/crates/adapter-server/src/protocol/requirement.rs	require_known_features	shell	Uses the non-Data callee, compiled revision and no listener offer for each required name
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	birth_evidence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	birth_evidence_bytes	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	created_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
@@ -2299,7 +2302,7 @@ rust/crates/adapter-server/src/verbs.rs	check_sealed_restore_meets	shell	thin ve
 rust/crates/adapter-server/src/verbs.rs	check_sealed_rows_page	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	confirm_scopes	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	create	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	data_features	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-server/src/verbs.rs	data_features	shell	Reads the feature names from the compiled release manifest once and borrows the cached list
 rust/crates/adapter-server/src/verbs.rs	database_end	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	database_route	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	decide_loss_holds	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2352,7 +2355,7 @@ rust/crates/adapter-server/src/verbs.rs	sealed_changes	shell	thin verb dispatch 
 rust/crates/adapter-server/src/verbs.rs	sealed_changes_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	sealed_read	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	seals_after	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	served_revision	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-server/src/verbs.rs	served_revision	shell	Borrows the compiled RTDB revision or the empty string for an unstated build
 rust/crates/adapter-server/src/verbs.rs	serving_scope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	set_authority	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	start_read_stream	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step

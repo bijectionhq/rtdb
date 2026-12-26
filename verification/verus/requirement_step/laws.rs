@@ -1,8 +1,16 @@
 // What a caller may rely on once its requirement is met.
-use crate::requirement_step::{judge, Asked, Callee, Verdict};
+use crate::requirement_step::{judge, known_feature, Asked, Callee, Verdict};
 use vstd::prelude::*;
 
 verus! {
+
+/// A listener's grant can only narrow the features in this process's manifest.
+fn listener_grants_exact_manifest_members(manifest: &[String], name: &str, offered: bool) {
+    let known = known_feature(manifest, name);
+    let out = judge(Callee::Data, Asked::Feature { known, offered: Some(offered) });
+    assert((out is Met) <==> (offered && exists|i: int|
+        0 <= i < manifest@.len() && (#[trigger] manifest@[i])@ == name@));
+}
 
 /// A feature that the release or the listener does not have is never met, whatever the service.
 pub fn an_absent_feature_is_never_met(callee: Callee, known: bool, offered: Option<bool>)
