@@ -1,0 +1,63 @@
+import RTDB.Link.Generated
+import RTDB.Writer.RetentionHolds
+
+namespace RTDB.Link.retention_holds
+
+open RTDB.Writer
+
+theorem link_own (position opening : Nat) (inherited : Option Nat) :
+    own position opening inherited ↔ RetentionHolds.ownFrame position opening inherited := by
+  cases inherited <;> simp [own, RetentionHolds.ownFrame]
+
+theorem link_fence_retired_spec (recorded : Option Int) (floor : Int) :
+    fence_retired_spec recorded floor ↔ RetentionHolds.retired recorded floor := by
+  cases recorded <;> simp [fence_retired_spec, RetentionHolds.retired]
+
+theorem link_need_births_spec (recorded : Option Int) (opening : Int) :
+    need_births_spec recorded opening ↔ RetentionHolds.needBirths recorded opening := by
+  cases recorded <;> simp [need_births_spec, RetentionHolds.needBirths, Int.not_le]
+
+theorem link_window_lane_spec (cursor standing : Option Nat) :
+    window_lane_spec cursor standing = RetentionHolds.lower cursor standing := by
+  cases standing with
+  | none => cases cursor <;> rfl
+  | some v =>
+    cases cursor with
+    | none => rfl
+    | some w =>
+      by_cases le : w ≤ v
+      · simp [window_lane_spec, RetentionHolds.lower, le, Nat.min_eq_left le]
+      · have rev : v ≤ w := by omega
+        simp [window_lane_spec, RetentionHolds.lower, le, Nat.min_eq_right rev]
+
+theorem link_fence_stands (fence : Nat) (raised : Option Nat) (expired : Bool) :
+    fence_stands fence raised expired ↔ RetentionHolds.stands fence raised expired := by
+  cases raised <;> cases expired <;> simp [fence_stands, RetentionHolds.stands]
+
+theorem link_fenced (cursor : Option Nat) (fence : Nat) (raised : Option Nat) (expired : Bool) :
+    fenced cursor fence raised expired = RetentionHolds.fenced cursor fence raised expired := by
+  simp [fenced, link_fence_stands, link_window_lane_spec, RetentionHolds.stands, RetentionHolds.fenced]
+
+theorem link_search_opening_spec (floor opening : Int) :
+    search_opening_spec floor opening ↔ RetentionHolds.searchOpening floor opening := by
+  simp [search_opening_spec, RetentionHolds.searchOpening]
+
+theorem link_opening_held (floor opening : Int) (recorded : Option Int) :
+    opening_held floor opening recorded ↔ RetentionHolds.held floor opening recorded := by
+  cases recorded <;> simp [opening_held, RetentionHolds.held]
+
+#print axioms link_own
+#print axioms link_fence_retired_spec
+#print axioms link_need_births_spec
+#print axioms link_window_lane_spec
+#print axioms link_fence_stands
+#print axioms link_fenced
+#print axioms link_search_opening_spec
+#print axioms link_opening_held
+#print axioms RetentionHolds.unknown_time_protects_both
+#print axioms RetentionHolds.skip_births_requires_evidence
+#print axioms RetentionHolds.no_opening_skipped
+#print axioms RetentionHolds.fence_and_window_both_hold
+#print axioms RetentionHolds.no_frame_at_either_birth
+
+end RTDB.Link.retention_holds

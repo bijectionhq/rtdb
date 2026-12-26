@@ -9,6 +9,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::floor_step::fence_retired": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::need_births": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::window_lane": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::search_opening": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::laws::a_merged_lane_keeps_the_fence_and_the_window": "verification/verus/retention_floor/laws.rs",
     "proof::floor_step::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
     "proof::floor_step::fenced_lane": "rust/crates/writer/src/retention/floor_step.rs",
     "proof::floor_step::lowest_lane": "rust/crates/writer/src/retention/floor_step.rs",
@@ -31,6 +36,42 @@
     "proof::laws::more_records_alone_drop_no_floor": "verification/verus/retention_floor/laws.rs"
   },
   "controls": {
+    "an_undated_suspension_is_retired": {
+      "defect": "Releases the fence when its recording time is absent.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/retention/floor_step.rs",
+        "find": "Some(time) => floor > time, None => false",
+        "replace": "Some(time) => floor > time, None => true"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/retention/floor_step.rs", "function": "fence_retired", "category": "postcondition not satisfied"}]
+    },
+    "the_missing_decision_skips_the_birth_index": {
+      "defect": "Omits a child's hold without evidence that the window keeps the decision.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/retention/floor_step.rs",
+        "find": "Some(time) => opening > time, None => true",
+        "replace": "Some(time) => opening > time, None => false"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/retention/floor_step.rs", "function": "need_births", "category": "postcondition not satisfied"}]
+    },
+    "a_later_hold_displaces_an_earlier_one": {
+      "defect": "Chooses the larger version of two simultaneous holds.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/retention/floor_step.rs",
+        "find": "if cursor < version { after } else { standing }",
+        "replace": "if cursor > version { after } else { standing }"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/retention/floor_step.rs", "function": "window_lane", "category": "postcondition not satisfied"}]
+    },
+    "the_window_search_is_inverted": {
+      "defect": "Skips the search when the floor can advance.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/retention/floor_step.rs",
+        "find": "    opening > floor\n",
+        "replace": "    opening < floor\n"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/retention/floor_step.rs", "function": "search_opening", "category": "postcondition not satisfied"}]
+    },
     "a_birth_cut_never_ends": {
       "defect": "A linked child holds its birth cut after the parent moved on, so the parent keeps its history for ever.",
       "mutate": [

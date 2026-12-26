@@ -5594,8 +5594,8 @@ rust/crates/writer/src/recovery/older_run.rs	rust/crates/writer	kernel	7	2	0	0	0
 rust/crates/writer/src/recovery/recovery_step.rs	rust/crates/writer	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w14_c06_steps
 rust/crates/writer/src/recovery/step.rs	rust/crates/writer	kernel+test	9	2	0	0	0	0	0	0	3	4	2	0	recovery_tail
 rust/crates/writer/src/recovery/tail.rs	rust/crates/writer	kernel	3	3	0	0	0	0	0	0	0	0	3	0	recovery_tail
-rust/crates/writer/src/retention.rs	rust/crates/writer	kernel	8	0	0	1	0	6	0	1	0	0	0	0	-
-rust/crates/writer/src/retention/floor_step.rs	rust/crates/writer	kernel+test	12	7	0	0	0	0	0	0	5	0	7	0	pin_opens;retention_floor
+rust/crates/writer/src/retention.rs	rust/crates/writer	kernel	8	0	0	1	0	2	0	5	0	0	0	0	-
+rust/crates/writer/src/retention/floor_step.rs	rust/crates/writer	kernel+test	18	4	7	0	0	0	0	0	7	0	11	0	pin_opens;retention_floor
 rust/crates/writer/src/root_sizes.rs	rust/crates/writer	kernel+test	6	0	0	1	0	1	0	3	1	0	0	0	-
 rust/crates/writer/src/root_sizes_step.rs	rust/crates/writer	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c18_steps
 rust/crates/writer/src/runtime.rs	rust/crates/writer	kernel+test	31	0	0	2	0	1	0	21	5	2	0	0	-

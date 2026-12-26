@@ -55,10 +55,11 @@ pub open spec fn kept(readable: u64, holds: Seq<u64>, raised: Option<u64>) -> u6
     }
 }
 
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.ownFrame
 pub open spec fn own(position: u64, opening: u64, inherited: Option<u64>) -> bool {
-    position > opening && match inherited {
-        Some(birth) => position > birth,
-        None => true,
+    match inherited {
+        Some(birth) => opening < position && birth < position,
+        None => opening < position,
     }
 }
 
@@ -80,24 +81,80 @@ pub open spec fn lane(after: Option<u64>, decided: Option<u64>, births: Seq<u64>
     }
 }
 
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.retired
+pub open spec fn fence_retired_spec(recorded: Option<i64>, floor: i64) -> bool {
+    match recorded { Some(time) => time < floor, None => false }
+}
+
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.needBirths
+pub open spec fn need_births_spec(recorded: Option<i64>, opening: i64) -> bool {
+    match recorded { Some(time) => time < opening, None => true }
+}
+
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.lower
+pub open spec fn window_lane_spec(after: Option<u64>, standing: Option<u64>) -> Option<u64> {
+    match standing {
+        None => after,
+        Some(version) => match after {
+            None => standing,
+            Some(cursor) => if cursor <= version { after } else { standing },
+        },
+    }
+}
+
 /// Whether the fence of a standing suspension holds history: no read at it is refused yet, neither by the floor that the
 /// owner `raised` nor because its time was `retired`.
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.stands
 pub open spec fn fence_stands(fence: u64, raised: Option<u64>, retired: bool) -> bool {
-    !retired && !(raised is Some && raised->0 > fence)
+    match raised { Some(bound) => !retired && bound <= fence, None => !retired }
 }
 
 /// The lower of `after` and a fence that stands.
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.fenced
 pub open spec fn fenced(after: Option<u64>, fence: u64, raised: Option<u64>, retired: bool) -> Option<u64> {
-    if fence_stands(fence, raised, retired) && !(after is Some && after->0 <= fence) { Some(fence) } else { after }
+    if fence_stands(fence, raised, retired) { window_lane_spec(after, Some(fence)) } else { after }
+}
+
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.searchOpening
+pub open spec fn search_opening_spec(floor: i64, opening: i64) -> bool {
+    floor < opening
 }
 
 /// Whether the commit that stood as the window opened keeps the floor at its time: the window alone would pass it, and the
 /// `floor` in force has not.
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.held
 pub open spec fn opening_held(floor: i64, opening: i64, recorded: Option<i64>) -> bool {
-    recorded matches Some(at) && floor <= at < opening
+    match recorded { Some(time) => floor <= time && time < opening, None => false }
 }
 
 } // verus!
+
+/// An undated fence has no evidence of retirement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fence_retired_spec(recorded, floor)))]
+pub fn fence_retired(recorded: Option<i64>, floor: i64) -> bool {
+    match recorded { Some(time) => floor > time, None => false }
+}
+
+/// The birth index can be skipped only with a dated decision inside the window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == need_births_spec(recorded, opening)))]
+pub fn need_births(recorded: Option<i64>, opening: i64) -> bool {
+    match recorded { Some(time) => opening > time, None => true }
+}
+
+/// Merge the reaction or suspension hold with the first reader of the window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_lane_spec(after, standing)))]
+pub fn window_lane(after: Option<u64>, standing: Option<u64>) -> Option<u64> {
+    match (after, standing) {
+        (Some(cursor), Some(version)) => if cursor < version { after } else { standing },
+        (Some(_), None) => after,
+        (None, _) => standing,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == search_opening_spec(floor, opening)))]
+pub fn search_opening(floor: i64, opening: i64) -> bool {
+    opening > floor
+}
 
 /// Whether a projected floor still holds. Later records only extend the time index that it was read from, but a changed hold,
 /// window or raise can call for another floor, and a restore for another version.
@@ -216,6 +273,28 @@ pub fn held_time(readable: i64, lane: Option<i64>, pin: Option<i64>, recorded: O
         if at < floor { floor = at; }
     }
     floor
+}
+
+#[test]
+fn an_undated_fence_stays_and_an_undated_decision_keeps_the_birth_search() {
+    for (recorded, retired, search) in [
+        (None, false, true), (Some(i64::MIN), true, true),
+        (Some(0), false, false), (Some(i64::MAX), false, false),
+    ] {
+        assert_eq!(fence_retired(recorded, 0), retired);
+        assert_eq!(need_births(recorded, 0), search);
+    }
+}
+
+#[test]
+fn the_window_reader_and_suspension_both_hold_the_floor() {
+    assert!(!search_opening(8, 8));
+    assert!(search_opening(i64::MIN, i64::MAX));
+    assert_eq!(window_lane(None, None), None);
+    assert_eq!(window_lane(None, Some(0)), Some(0));
+    assert_eq!(window_lane(Some(0), None), Some(0));
+    assert_eq!(window_lane(fenced_lane(Some(8), 3, None, false), Some(4)), Some(3));
+    assert_eq!(window_lane(fenced_lane(Some(8), 3, None, false), Some(2)), Some(2));
 }
 
 #[test]

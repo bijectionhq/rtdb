@@ -103,6 +103,17 @@ proof fn the_fence_of_a_suspension_stays(
     the_lowest_is_below_each(readable, holds, holds.len() as int, h);
 }
 
+fn a_merged_lane_keeps_the_fence_and_the_window(
+    after: Option<u64>, fence: u64, raised: Option<u64>, recorded: Option<i64>, floor: i64, version: u64,
+) {
+    let retired = crate::floor_step::fence_retired(recorded, floor);
+    let cursor = crate::floor_step::fenced_lane(after, fence, raised, retired);
+    let held = crate::floor_step::window_lane(cursor, Some(version));
+    assert(held is Some && held->0 <= version);
+    assert(after is Some ==> held->0 <= after->0);
+    assert(recorded is None && (raised is None || raised->0 <= fence) ==> held->0 <= fence);
+}
+
 /// The fence delays no ordered destruction: once the owner raised the floor past it, it holds nothing.
 proof fn an_ordered_raise_ends_the_hold_of_a_fence(after: Option<u64>, fence: u64, raised: u64, retired: bool)
     requires raised > fence,

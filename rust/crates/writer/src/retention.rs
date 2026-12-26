@@ -13,7 +13,7 @@ use rtdb_value::{coord::{SuspensionFence, Version}, error::Result, timestamp::Ti
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod floor_step;
-use floor_step::{fenced_lane, holds_opening, kept_floor, lowest_lane, past_opening};
+use floor_step::{fence_retired, fenced_lane, holds_opening, kept_floor, lowest_lane, need_births, past_opening, search_opening, window_lane};
 
 /// The version whose state stands at `moment`, and its recorded time, which the floor is compared with. A moment that a restore
 /// undid shows the state that the restore kept.
@@ -63,7 +63,7 @@ impl RetentionSnapshot {
     fn fenced(&self, after: Option<Version>) -> Result<Option<Version>> {
         let Some(fence) = self.fence else { return Ok(after) };
         let at = self.stream.version(Lsn(fence.at.0))?;
-        let retired = fence.time_micros.is_some_and(|time| Timestamp(time) < self.head.catalog().fold().read_floor());
+        let retired = fence_retired(fence.time_micros, self.head.catalog().fold().read_floor().0);
         let raised = self.head.meta.raised_floor().map(|raised| raised.position);
         Ok(fenced_lane(after.map(|after| after.0), at.0, raised, retired).map(Version))
     }
@@ -75,7 +75,7 @@ impl RetentionSnapshot {
     /// leaps ahead of the true one: the history before it stays for a whole window of the line that follows it.
     async fn standing_at(&self, opening: Timestamp) -> Result<Option<Version>> {
         let floor = self.head.catalog().fold().read_floor();
-        if opening <= floor { return Ok(None); }
+        if !search_opening(floor.0, opening.0) { return Ok(None); }
         let (at, recorded) = standing(&self.head, &self.buffers, Timestamp(opening.0.saturating_add(1))).await?;
         Ok(holds_opening(floor.0, opening.0, recorded.map(|time| time.0)).then_some(at))
     }
@@ -93,19 +93,16 @@ impl RetentionSnapshot {
         let mut history = self.head.catalog().fold().clone();
         history.fold_publish(through, window, None);
         let opening = history.read_floor();
-        let after = match (after, self.standing_at(opening).await?) {
-            (Some(after), Some(standing)) => Some(after.min(standing)),
-            (after, standing) => after.or(standing),
-        };
+        let standing = self.standing_at(opening).await?;
+        let held = window_lane(after.map(|cursor| cursor.0), standing.map(|version| version.0));
         let decided = self.head.meta.decided_through();
-        if let Some(decided) = decided
-            && self.recorded_time(decided).await?.is_some_and(|time| time >= opening)
-        {
-            return Ok(after);
+        let recorded = self.lane(decided).await?.and_then(|(_, time)| time);
+        if !need_births(recorded.map(|time| time.0), opening.0) {
+            return Ok(held.map(Version));
         }
         let database = uuid::Uuid::from_bytes(self.head.cut().basis.database_id());
         let births = rtdb_lineage::lineage::birth_cuts(self.buffers.object_store().as_ref(), database).await?;
-        Ok(lowest_lane(after.map(|after| after.0), decided.map(|decided| decided.0), &births).map(Version))
+        Ok(lowest_lane(held, decided.map(|decided| decided.0), &births).map(Version))
     }
 
     pub(crate) async fn project(

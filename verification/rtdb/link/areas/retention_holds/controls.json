@@ -1,0 +1,58 @@
+[
+  {
+    "name": "the_inherited_birth_has_a_frame",
+    "file": "rust/crates/writer/src/retention/floor_step.rs",
+    "find": "opening < position && birth < position",
+    "replace": "opening < position && birth <= position",
+    "theorem": "link_own"
+  },
+  {
+    "name": "an_undated_fence_retires",
+    "file": "rust/crates/writer/src/retention/floor_step.rs",
+    "find": "Some(time) => time < floor, None => false",
+    "replace": "Some(time) => time < floor, None => true",
+    "theorem": "link_fence_retired_spec"
+  },
+  {
+    "name": "an_undated_decision_skips_the_birth_index",
+    "file": "rust/crates/writer/src/retention/floor_step.rs",
+    "find": "Some(time) => time < opening, None => true",
+    "replace": "Some(time) => time < opening, None => false",
+    "theorem": "link_need_births_spec"
+  },
+  {
+    "name": "retain_the_later_lane",
+    "file": "rust/crates/writer/src/retention/floor_step.rs",
+    "find": "if cursor <= version { after } else { standing }",
+    "replace": "if cursor >= version { after } else { standing }",
+    "theorem": "link_window_lane_spec"
+  },
+  {
+    "name": "the_raise_to_the_fence_retires_it",
+    "file": "rust/crates/writer/src/retention/floor_step.rs",
+    "find": "!retired && bound <= fence",
+    "replace": "!retired && bound < fence",
+    "theorem": "link_fence_stands"
+  },
+  {
+    "name": "standing_suspension_forgets_the_reaction_cursor",
+    "file": "rust/crates/writer/src/retention/floor_step.rs",
+    "find": "window_lane_spec(after, Some(fence))",
+    "replace": "Some(fence)",
+    "theorem": "link_fenced"
+  },
+  {
+    "name": "search_only_below_the_floor",
+    "file": "rust/crates/writer/src/retention/floor_step.rs",
+    "find": "    floor < opening",
+    "replace": "    floor > opening",
+    "theorem": "link_search_opening_spec"
+  },
+  {
+    "name": "a_retired_commit_holds_the_window",
+    "file": "rust/crates/writer/src/retention/floor_step.rs",
+    "find": "floor <= time && time < opening",
+    "replace": "time < opening",
+    "theorem": "link_opening_held"
+  }
+]

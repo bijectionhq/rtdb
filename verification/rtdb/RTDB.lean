@@ -85,6 +85,7 @@ import RTDB.Writer.ReadPin
 import RTDB.Writer.RecordCharge
 import RTDB.Writer.RecordRelease
 import RTDB.Writer.RetainedRelease
+import RTDB.Writer.RetentionHolds
 import RTDB.Writer.BatchLength
 import RTDB.Writer.FloorRaise
 import RTDB.Writer.FoldedCount

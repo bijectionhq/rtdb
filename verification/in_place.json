@@ -113472,13 +113472,17 @@
         "rtdb_writer::recovery::tail::FencedTail::below": "rust/crates/writer/src/recovery/tail.rs",
         "rtdb_writer::recovery::tail::FencedTail::extend": "rust/crates/writer/src/recovery/tail.rs",
         "rtdb_writer::recovery::tail::FencedTail::opened": "rust/crates/writer/src/recovery/tail.rs",
+        "rtdb_writer::retention::floor_step::fence_retired": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::retention::floor_step::fenced_lane": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::retention::floor_step::held_time": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::retention::floor_step::holds_opening": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::retention::floor_step::holds_stand": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::retention::floor_step::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::retention::floor_step::lowest_lane": "rust/crates/writer/src/retention/floor_step.rs",
+        "rtdb_writer::retention::floor_step::need_births": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::retention::floor_step::past_opening": "rust/crates/writer/src/retention/floor_step.rs",
+        "rtdb_writer::retention::floor_step::search_opening": "rust/crates/writer/src/retention/floor_step.rs",
+        "rtdb_writer::retention::floor_step::window_lane": "rust/crates/writer/src/retention/floor_step.rs",
         "rtdb_writer::runtime::runtime_step::boundary_limit": "rust/crates/writer/src/runtime_step.rs",
         "rtdb_writer::runtime::runtime_step::in_database": "rust/crates/writer/src/runtime_step.rs",
         "rtdb_writer::runtime::runtime_step::birth_route": "rust/crates/writer/src/runtime_step.rs",
@@ -113949,6 +113953,30 @@
           "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
           "find": "pub(super) fn committed_page_valid(same_segment: bool, same_lsn: bool, record_count: usize) -> bool {\n    same_segment && same_lsn && record_count == 1\n}",
           "replace": "pub(super) fn committed_page_valid(same_segment: bool, same_lsn: bool, record_count: usize) -> bool {\n    let _ = record_count;\n    same_segment && same_lsn\n}"
+        },
+        "retention_floor_step_undated_suspension_released": {
+          "function": "rtdb_writer::retention::floor_step::fence_retired",
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(time) => floor > time, None => false",
+          "replace": "Some(time) => floor > time, None => true"
+        },
+        "retention_floor_step_unknown_decision_skips_births": {
+          "function": "rtdb_writer::retention::floor_step::need_births",
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(time) => opening > time, None => true",
+          "replace": "Some(time) => opening > time, None => false"
+        },
+        "retention_floor_step_later_lane": {
+          "function": "rtdb_writer::retention::floor_step::window_lane",
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "if cursor < version { after } else { standing }",
+          "replace": "if cursor > version { after } else { standing }"
+        },
+        "retention_floor_step_invert_opening": {
+          "function": "rtdb_writer::retention::floor_step::search_opening",
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "    opening > floor\n",
+          "replace": "    opening < floor\n"
         },
         "retention_floor_step_holds_stand_ignores_same_log": {
           "function": "rtdb_writer::retention::floor_step::holds_stand",

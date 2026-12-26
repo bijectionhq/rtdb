@@ -37738,7 +37738,11 @@ rust/crates/writer/src/recovery.rs	walk_recorded	shell	passes the call on in the
 rust/crates/writer/src/recovery.rs	walk_through	shell	passes the call on without a look
 rust/crates/writer/src/recovery.rs	walk_through_for_read	shell	passes the call on in the mode of a reader
 rust/crates/writer/src/recovery.rs	walk_through_mode	shell	lists the newest base, walks from it, and reports a damaged root where nothing_stands_in says so
+rust/crates/writer/src/retention.rs	fenced	shell	looks up suspension coordinates and passes the time and raise evidence to fence_retired and fenced_lane
+rust/crates/writer/src/retention.rs	held_lane	shell	joins holds with window_lane and observes the birth index for lowest_lane only where need_births requires it
+rust/crates/writer/src/retention.rs	lane	shell	reads the recording time of a supplied version while preserving both kinds of absence
 rust/crates/writer/src/retention.rs	recorded_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs)
+rust/crates/writer/src/retention.rs	standing_at	shell	queries the first instant after the opening for search_opening and selects the version by holds_opening
 rust/crates/writer/src/runtime.rs	applied_frontier	shell	passes the call on with its own arguments
 rust/crates/writer/src/runtime.rs	authenticated	shell	Binds authenticated stream and follower evidence to a database
 rust/crates/writer/src/runtime.rs	eq	shell	Compares installation identity by Arc pointer equality
