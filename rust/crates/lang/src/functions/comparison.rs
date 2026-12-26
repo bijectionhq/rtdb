@@ -22,7 +22,7 @@ use rtdb_value::{
 
 use crate::arrow_kernel::{ArrowInput, check_row, filled_column};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
-use crate::comparison_step::{self, IdEqAnyStart, TruthInput, sql_truth};
+use crate::comparison_step::{self, IdEqAnyStart, IdEqAnyStep, IdEqArray, TruthInput, sql_truth};
 use crate::context::EvalContext;
 use crate::kernel::{ColumnFn, Kernel, Operand, RowFn};
 use crate::volatility::Volatility;
@@ -451,35 +451,39 @@ fn eval_set_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_id_eq_any_scan(needle: &Value, items: &rtdb_value::list_value::ListValue, ctx: &EvalContext<'_>) -> Result<Value> {
     let key = OrderKey::from_value(needle, ctx.timezone)?;
-    let mut found = Some(false);
+    let mut found = IdEqAnyStep::NoMatch;
     for item in items.iter() {
         let equal = if is_null(&item) {
             None
         } else {
             key.sql_eq(&OrderKey::from_value(&item, ctx.timezone)?)
         };
-        let step = comparison_step::id_eq_any_fold_step(found, equal);
-        found = step.next_found;
-        if step.stop_early {
+        found = comparison_step::id_eq_any_fold_step(found, equal);
+        if matches!(found, IdEqAnyStep::Matched) {
             break;
         }
     }
-    Ok(found.map_or(Value::Null, Value::Bool))
+    Ok(match found {
+        IdEqAnyStep::Matched => Value::Bool(true),
+        IdEqAnyStep::NoMatch => Value::Bool(false),
+        IdEqAnyStep::Unknown => Value::Null,
+    })
 }
 
 fn eval_id_eq_any(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [needle, array] = args else {
         return Err(Anomaly::from_code(crate::errors::INVALID_FUNCTION_ARITY, "ID comparison requires two operands"));
     };
-    let items_opt = match array { Value::List(items) | Value::FixedSizeList(items) => Some(items), _ => None };
-    match comparison_step::id_eq_any_start(is_null(array), items_opt.is_some(), items_opt.is_some_and(|items| items.is_empty()), is_null(needle)) {
+    let array = match array {
+        Value::Null | Value::Undefined => IdEqArray::Null,
+        Value::List(items) | Value::FixedSizeList(items) => IdEqArray::List { items, len: items.len() },
+        _ => IdEqArray::NonList,
+    };
+    match comparison_step::id_eq_any_start((!is_null(needle)).then_some(needle), array) {
         IdEqAnyStart::NullArray | IdEqAnyStart::NullNeedle => Ok(Value::Null),
         IdEqAnyStart::NonList => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Quantified comparison requires an array")),
         IdEqAnyStart::EmptyList => Ok(Value::Bool(false)),
-        IdEqAnyStart::Scan => items_opt.map_or_else(
-            || Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Quantified comparison requires an array")),
-            |items| eval_id_eq_any_scan(needle, items, ctx),
-        ),
+        IdEqAnyStart::Scan { needle, items } => eval_id_eq_any_scan(needle, items, ctx),
     }
 }
 

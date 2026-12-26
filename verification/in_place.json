@@ -65864,14 +65864,26 @@
         "w10_cmp_id_eq_any_empty_scans": {
           "function": "rtdb_lang::comparison_step::id_eq_any_start",
           "file": "rust/crates/lang/src/comparison_step.rs",
-          "find": "    } else if items_empty {\n        IdEqAnyStart::EmptyList",
-          "replace": "    } else if items_empty {\n        IdEqAnyStart::Scan"
+          "find": "            if len == 0 {\n                return IdEqAnyStart::EmptyList;\n            }",
+          "replace": "            let _ = len;"
         },
         "w10_cmp_id_eq_any_fold_never_stops": {
           "function": "rtdb_lang::comparison_step::id_eq_any_fold_step",
           "file": "rust/crates/lang/src/comparison_step.rs",
-          "find": "    let stop_early = matches!(next_found, Some(true));",
-          "replace": "    let stop_early = false;"
+          "find": "(IdEqAnyStep::Matched, _) | (_, Some(true)) => IdEqAnyStep::Matched,",
+          "replace": "(IdEqAnyStep::Matched, _) | (_, Some(true)) => IdEqAnyStep::Unknown,"
+        },
+        "w10_cmp_id_eq_any_loses_unknown": {
+          "function": "rtdb_lang::comparison_step::id_eq_any_fold_step",
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "(IdEqAnyStep::Unknown, Some(false)) | (_, None) => IdEqAnyStep::Unknown,",
+          "replace": "(IdEqAnyStep::Unknown, Some(false)) | (_, None) => IdEqAnyStep::NoMatch,"
+        },
+        "w10_cmp_id_eq_any_refuses_null_needle": {
+          "function": "rtdb_lang::comparison_step::id_eq_any_start",
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "None => IdEqAnyStart::NullNeedle,",
+          "replace": "None => IdEqAnyStart::NonList,"
         },
         "w10_cmp_not_operand_always_true": {
           "function": "rtdb_lang::comparison_step::not_operand_admissible",

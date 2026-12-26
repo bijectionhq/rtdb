@@ -413,6 +413,37 @@ mod tests {
     }
 
     #[test]
+    fn quantified_equality_checks_array_shape_before_null_and_stops_at_a_match() {
+        let catalog = FunctionCatalog::builtins();
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let eval = |needle: Value, array: Value| {
+            let types = [needle.logical_type(), array.logical_type()];
+            let Selected::Compute { dispatch: ComputeDispatch::Single(handle), result_type } =
+                catalog.select_scalar(ScalarId::IdEqAny, &types).unwrap()
+            else { panic!("expected quantified equality") };
+            let kernel = catalog.compute_overload(handle).unwrap().kernel;
+            kernel.eval_row(&[needle, array], &result_type, &ctx)
+        };
+        assert_eq!(eval(Value::Null, Value::I64(0)).unwrap_err().code, crate::errors::FUNCTION_TYPE_MISMATCH);
+        assert_eq!(eval(Value::Null, Value::Null), Ok(Value::Null));
+        assert_eq!(eval(Value::Null, Value::list(vec![])), Ok(Value::Bool(false)));
+        assert_eq!(eval(Value::Null, Value::list(vec![Value::I64(1)])), Ok(Value::Null));
+        for (items, expected) in [
+            (vec![Value::I64(1)], Value::Bool(false)),
+            (vec![Value::Null, Value::I64(1)], Value::Null),
+            (vec![Value::Null, Value::I64(2), Value::Null], Value::Bool(true)),
+        ] {
+            let fixed = Value::FixedSizeList(items.clone().into());
+            assert_eq!(eval(Value::I64(2), fixed).unwrap(), expected);
+            assert_eq!(eval(Value::I64(2), Value::list(items)).unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn the_logarithms_have_the_same_bits_on_every_platform() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();

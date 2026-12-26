@@ -97,6 +97,19 @@ fn comparison_truth_inputs(input: TruthInput) {
     }
 }
 
+/// The prefix is false only when both comparisons are false.
+/// A later true decides an unknown prefix and no suffix can change a match.
+fn comparison_quantified_prefix(first: Option<bool>, second: Option<bool>, suffix: Option<bool>) {
+    let one = id_eq_any_fold_step(IdEqAnyStep::NoMatch, first);
+    let two = id_eq_any_fold_step(one, second);
+    let three = id_eq_any_fold_step(two, suffix);
+    assert(two is NoMatch <==> (first == Some(false) && second == Some(false)));
+    assert(two is Matched <==> (first == Some(true) || second == Some(true)));
+    assert(two is Matched ==> three is Matched);
+    assert(two is Unknown ==> (three is Matched <==> suffix == Some(true)));
+    assert(two is Unknown ==> !(three is NoMatch));
+}
+
 /// `truth_column_scratch_bytes` allocates at least `2` bytes for any non-empty bitmap,
 /// and `ordering_to_signum` stays within `{-1, 0, 1}`.
 proof fn comparison_scratch_and_signum_sound(len: usize, is_less: bool, is_greater: bool)

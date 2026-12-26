@@ -8,25 +8,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Initial dispatch decision for `_id_eq_any(needle, array)`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+/// Both list representations supply the collection and its logical length together.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum IdEqAnyStart {
+pub(crate) enum IdEqArray<T> {
+    Null,
+    NonList,
+    List { items: T, len: usize },
+}
+
+/// Only a nonempty array and a present needle can start a scan.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum IdEqAnyStart<N, T> {
     NullArray,
     NonList,
     EmptyList,
     NullNeedle,
-    Scan,
+    Scan { needle: N, items: T },
 }
 
 /// One step of the 3-valued OR fold inside `_id_eq_any`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct IdEqAnyStep {
-    pub(crate) next_found: Option<bool>,
-    pub(crate) stop_early: bool,
+pub(crate) enum IdEqAnyStep {
+    NoMatch,
+    Unknown,
+    Matched,
 }
 
 /// Whether a binary comparison or equality callable received its required 2 arguments.
@@ -171,48 +178,46 @@ pub(crate) fn truth_column_scratch_bytes(len: usize) -> Option<usize> {
 
 /// Initial dispatch for `_id_eq_any(needle, array)` before scanning elements.
 #[cfg_attr(verus_keep_ghost, verus_spec(start =>
-    ensures
-        array_null ==> (start is NullArray),
-        (!array_null && !array_is_list) ==> (start is NonList),
-        (!array_null && array_is_list && items_empty) ==> (start is EmptyList),
-        (!array_null && array_is_list && !items_empty && needle_null) ==> (start is NullNeedle),
-        (!array_null && array_is_list && !items_empty && !needle_null) ==> (start is Scan),
+    ensures match array {
+        IdEqArray::Null => start is NullArray,
+        IdEqArray::NonList => start is NonList,
+        IdEqArray::List { items, len } => if len == 0 { start is EmptyList } else {
+            match needle {
+                None => start is NullNeedle,
+                Some(key) => start == IdEqAnyStart::Scan { needle: key, items },
+            }
+        },
+    },
 ))]
-pub(crate) fn id_eq_any_start(
-    array_null: bool,
-    array_is_list: bool,
-    items_empty: bool,
-    needle_null: bool,
-) -> IdEqAnyStart {
-    if array_null {
-        IdEqAnyStart::NullArray
-    } else if !array_is_list {
-        IdEqAnyStart::NonList
-    } else if items_empty {
-        IdEqAnyStart::EmptyList
-    } else if needle_null {
-        IdEqAnyStart::NullNeedle
-    } else {
-        IdEqAnyStart::Scan
+pub(crate) fn id_eq_any_start<N, T>(needle: Option<N>, array: IdEqArray<T>) -> IdEqAnyStart<N, T> {
+    match array {
+        IdEqArray::Null => IdEqAnyStart::NullArray,
+        IdEqArray::NonList => IdEqAnyStart::NonList,
+        IdEqArray::List { items, len } => {
+            if len == 0 {
+                return IdEqAnyStart::EmptyList;
+            }
+            match needle {
+                None => IdEqAnyStart::NullNeedle,
+                Some(needle) => IdEqAnyStart::Scan { needle, items },
+            }
+        }
     }
 }
 
-/// Advances the 3-valued OR accumulator inside `_id_eq_any` and reports whether the scan stops early.
+/// A match is terminal, even after an unknown comparison.
 #[cfg_attr(verus_keep_ghost, verus_spec(step =>
     ensures
-        (found == Some(true) || equal == Some(true)) ==> (step.next_found == Some(true) && step.stop_early),
-        (found == Some(false) && equal == Some(false)) ==> (step.next_found == Some(false) && !step.stop_early),
-        ((found is None && equal != Some(true)) || (found == Some(false) && equal is None))
-            ==> (step.next_found is None && !step.stop_early),
+        step is Matched <==> (found is Matched || equal == Some(true)),
+        step is NoMatch <==> (found is NoMatch && equal == Some(false)),
+        step is Unknown <==> ((found is Unknown && equal != Some(true)) || (found is NoMatch && equal is None)),
 ))]
-pub(crate) fn id_eq_any_fold_step(found: Option<bool>, equal: Option<bool>) -> IdEqAnyStep {
-    let next_found = match (found, equal) {
-        (Some(true), _) | (_, Some(true)) => Some(true),
-        (Some(false), Some(false)) => Some(false),
-        _ => None,
-    };
-    let stop_early = matches!(next_found, Some(true));
-    IdEqAnyStep { next_found, stop_early }
+pub(crate) fn id_eq_any_fold_step(found: IdEqAnyStep, equal: Option<bool>) -> IdEqAnyStep {
+    match (found, equal) {
+        (IdEqAnyStep::Matched, _) | (_, Some(true)) => IdEqAnyStep::Matched,
+        (IdEqAnyStep::NoMatch, Some(false)) => IdEqAnyStep::NoMatch,
+        (IdEqAnyStep::Unknown, Some(false)) | (_, None) => IdEqAnyStep::Unknown,
+    }
 }
 
 /// Selects `IS TRUE` (`true`) vs `IS FALSE` (`false`) mode for `truth_column`.

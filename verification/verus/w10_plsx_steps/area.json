@@ -157,6 +157,7 @@
     "proof::laws::cast_hex_and_precision_bounds_sound": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::comparison_scratch_and_signum_sound": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::comparison_truth_inputs": "verification/verus/w10_plsx_steps/laws.rs",
+    "proof::laws::comparison_quantified_prefix": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::query_bind_pipeline_and_returning_sound": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::xtql_unify_priority_and_truth_fold_sound": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::flight_service_ticket_and_closed_session_sound": "verification/verus/w10_plsx_steps/laws.rs"
@@ -1547,8 +1548,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/comparison_step.rs",
-          "find": "    } else if items_empty {\n        IdEqAnyStart::EmptyList",
-          "replace": "    } else if items_empty {\n        IdEqAnyStart::Scan"
+          "find": "            if len == 0 {\n                return IdEqAnyStart::EmptyList;\n            }",
+          "replace": "            let _ = len;"
         }
       ],
       "expect": [
@@ -1560,18 +1561,52 @@
       ]
     },
     "w10_cmp_id_eq_any_fold_never_stops": {
-      "defect": "id_eq_any fold never sets stop_early even on Some(true).",
+      "defect": "A true comparison fails to produce the terminal match.",
       "mutate": [
         {
           "file": "rust/crates/lang/src/comparison_step.rs",
-          "find": "    let stop_early = matches!(next_found, Some(true));",
-          "replace": "    let stop_early = false;"
+          "find": "(IdEqAnyStep::Matched, _) | (_, Some(true)) => IdEqAnyStep::Matched,",
+          "replace": "(IdEqAnyStep::Matched, _) | (_, Some(true)) => IdEqAnyStep::Unknown,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/lang/src/comparison_step.rs",
           "function": "id_eq_any_fold_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_id_eq_any_loses_unknown": {
+      "defect": "An unknown comparison clears the unknown prefix to false.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "(IdEqAnyStep::Unknown, Some(false)) | (_, None) => IdEqAnyStep::Unknown,",
+          "replace": "(IdEqAnyStep::Unknown, Some(false)) | (_, None) => IdEqAnyStep::NoMatch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "id_eq_any_fold_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_id_eq_any_refuses_null_needle": {
+      "defect": "A null needle beside a nonempty array produces a type refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "None => IdEqAnyStart::NullNeedle,",
+          "replace": "None => IdEqAnyStart::NonList,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "id_eq_any_start",
           "category": "postcondition not satisfied"
         }
       ]
