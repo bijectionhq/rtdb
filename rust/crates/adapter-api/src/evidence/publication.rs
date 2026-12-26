@@ -81,10 +81,10 @@ fn invalid() -> Anomaly {
 }
 
 fn commitment_digest(commitment: &proto::PublicationReplyCommitment) -> Result<[u8; 32]> {
-    if commitment.database_id.len() != 16 || commitment.receipt_key.len() != 32 || commitment.manifest.len() != 32
-        || commitment.reply_sha256.len() != 32 || commitment.length == 0
-        || commitment.request_sha256.len() != 32
-    {
+    if !super::pool_step::commitment_shape(
+        commitment.database_id.len(), commitment.receipt_key.len(), commitment.manifest.len(),
+        commitment.reply_sha256.len(), commitment.request_sha256.len(), commitment.length,
+    ) {
         return Err(invalid());
     }
     let canonical = proto::PublicationReplyCommitment { seal: Bytes::new(), ..commitment.clone() };
@@ -117,13 +117,17 @@ pub fn open(
 ) -> Result<proto::SubmitReply> {
     commitment_digest(commitment)?;
     let digest: [u8; 32] = Sha256::digest(&bytes).into();
-    if commitment.length != bytes.len() as u64 || commitment.reply_sha256.as_ref() != digest.as_slice() {
+    if !super::pool_step::complete_payload(
+        commitment.length, bytes.len(), commitment.reply_sha256.as_ref() == digest.as_slice(),
+    ) {
         return Err(invalid());
     }
     super::retired_wire::check_reply_fields::<proto::SubmitReply>(&bytes)
         .map_err(|_| invalid().with_prior_use_unknown())?;
     let reply = proto::SubmitReply::decode(bytes).map_err(|_| invalid())?;
-    if reply.database_id != commitment.database_id || reply.outcome.is_none() { return Err(invalid()); }
+    if !super::pool_step::publication_reply(reply.database_id == commitment.database_id, reply.outcome.is_some()) {
+        return Err(invalid());
+    }
     if let Some(proto::submit_reply::Outcome::Refusal(refusal)) = &reply.outcome {
         refusal.admitted_edep()?;
     }
@@ -173,6 +177,14 @@ mod tests {
         check_request(&commitment, &request).unwrap();
         assert_eq!(open(&commitment, bytes.clone()).unwrap(), reply);
         assert!(open(&commitment, bytes.slice(1..)).is_err());
+        let wrong_length = proto::PublicationReplyCommitment { length: commitment.length + 1, ..commitment.clone() };
+        assert!(open(&wrong_length, bytes.clone()).is_err());
+        let wrong_digest = proto::PublicationReplyCommitment { reply_sha256: Bytes::from_static(&[0; 32]), ..commitment.clone() };
+        assert!(open(&wrong_digest, bytes.clone()).is_err());
+        let wrong_database = proto::PublicationReplyCommitment { database_id: Bytes::from_static(&[8; 16]), ..commitment.clone() };
+        assert!(open(&wrong_database, bytes.clone()).is_err());
+        let mut empty = proto::PublicationReplyCommitment { length: 0, ..commitment.clone() };
+        assert!(seal(&mut empty, "cell", "pool", &signer).is_err());
         // Even a signed reply may have been produced by a peer that adds a field this client cannot interpret.
         let mut extended = bytes.to_vec();
         extended.extend_from_slice(&[0xf8, 0x7f, 0x01]); // unknown field 2047

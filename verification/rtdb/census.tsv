@@ -43,7 +43,7 @@ rust/crates/adapter-api/src/evidence/floors/floors_step.rs	rust/crates/adapter-a
 rust/crates/adapter-api/src/evidence/member_read.rs	rust/crates/adapter-api	kernel+test	13	0	0	1	0	10	0	0	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/mod.rs	rust/crates/adapter-api	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/adapter-api/src/evidence/observation.rs	rust/crates/adapter-api	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	fresh_observation
-rust/crates/adapter-api/src/evidence/pool_step.rs	rust/crates/adapter-api	kernel	5	5	0	0	0	0	0	0	0	0	5	0	adapter_pool_evidence
+rust/crates/adapter-api/src/evidence/pool_step.rs	rust/crates/adapter-api	kernel	8	8	0	0	0	0	0	0	0	0	8	0	adapter_pool_evidence
 rust/crates/adapter-api/src/evidence/publication.rs	rust/crates/adapter-api	kernel+test	12	0	0	0	0	10	0	0	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/purge.rs	rust/crates/adapter-api	kernel+test	16	0	0	0	0	8	0	0	7	1	0	0	-
 rust/crates/adapter-api/src/evidence/read_selection.rs	rust/crates/adapter-api	kernel+test	10	0	0	2	0	7	0	0	1	0	0	0	-
