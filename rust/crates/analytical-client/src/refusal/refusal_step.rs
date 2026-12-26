@@ -4,6 +4,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_value::lex;
+use std::cmp::Ordering;
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const NOT_APPLIED: i32 = 1;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -30,4 +33,18 @@ pub(super) fn single_log_owner(named: bool, placed: bool) -> bool {
 ))]
 pub(super) fn smaller_page(kind: i32) -> bool {
     kind == MESSAGE_SIZE || kind == PAGE_BYTES
+}
+
+/// Both Data.Read and a proxied status carry the diagnostic as an exact name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match code {
+        Some(name) => name@ == erased@,
+        None => false,
+    },
+))]
+pub(super) fn erased_since_basis(code: Option<&[u8]>, erased: &[u8]) -> bool {
+    match code {
+        Some(name) => matches!(lex::compare(name, erased), Ordering::Equal),
+        None => false,
+    }
 }

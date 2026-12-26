@@ -21,7 +21,8 @@
     "proof::reply_step::cursor_position": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::laws::exact_identity": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::same_database": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::known_opening": "rust/crates/analytical-client/src/admission/reply_step.rs"
+    "proof::reply_step::known_opening": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
   },
   "controls": {
     "oversized_frame": {
@@ -377,6 +378,40 @@
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
           "function": "known_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_as_erasure": {
+      "defect": "An unrelated name sorting after the erasure code discards the selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "matches!(lex::compare(name, erased), Ordering::Equal)",
+          "replace": "!matches!(lex::compare(name, erased), Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "erased_since_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unnamed_erasure": {
+      "defect": "A status without a busy diagnostic means erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "        None => false,\n    }\n}",
+          "replace": "        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "erased_since_basis",
           "category": "postcondition not satisfied"
         }
       ]

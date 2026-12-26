@@ -216,6 +216,13 @@ fn erasure_and_byte_limits_survive_refusal_admission() {
         reason: Some(reason), effect: wire::refusal::Effect::NotApplied as i32, ..Default::default()
     }))).unwrap_err();
     assert_eq!(refusal(Reason::ReadOvertaken(wire::Empty {})), ReadError::ErasedSinceBasis);
+    let busy = |code: &str| refusal(Reason::Busy(wire::refusal::Busy { code: code.into() }));
+    let erased = super::ANOMALY_ERASED_SINCE_BASIS;
+    assert_eq!(busy(erased), ReadError::ErasedSinceBasis);
+    let extended = format!("{erased}-other");
+    assert_eq!(busy(&extended), ReadError::Busy(extended.clone()));
+    let status = ReadStatus::encode_busy(&extended, erased);
+    assert!(matches!(ReadStatus::decode(&status), Ok(ReadStatus::Other { .. })));
     for kind in [LimitKind::PageBytes, LimitKind::MessageSize, LimitKind::MemoryBudget] {
         let error = refusal(Reason::LimitExceeded(wire::refusal::LimitExceeded { kind: kind as i32, ..Default::default() }));
         assert_eq!(error.page_size_exceeded(), kind != LimitKind::MemoryBudget);

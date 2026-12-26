@@ -1,9 +1,10 @@
 use rtdb_value::{
     custody_observation::observed,
-    error::{Anomaly, BusyKind, ERASED_SINCE_BASIS, IncorrectKind, Kind, NotFoundKind},
+    error::{Anomaly, BusyKind, IncorrectKind, Kind, NotFoundKind},
 };
 use rtdb_wire::{error::v1::Error, error_codec::decode_error_bytes, fields};
 
+use crate::ANOMALY_ERASED_SINCE_BASIS;
 use crate::data::v1::{self as wire, custody::sent, refusal::{LimitKind, Reason}};
 
 pub use rtdb_wire::error_codec::ERROR_HEADER;
@@ -74,7 +75,9 @@ impl From<wire::Refusal> for ReadError {
             Reason::Moved(_) => Self::Transient("moved"),
             Reason::SpanBusy(_) => Self::Transient("span_busy"),
             Reason::ReadOvertaken(_) => Self::ErasedSinceBasis,
-            Reason::Busy(error) if error.code == ERASED_SINCE_BASIS.name => Self::ErasedSinceBasis,
+            Reason::Busy(error) if refusal_step::erased_since_basis(
+                Some(error.code.as_bytes()), ANOMALY_ERASED_SINCE_BASIS.as_bytes(),
+            ) => Self::ErasedSinceBasis,
             Reason::Busy(error) => Self::Busy(error.code),
             _ => Self::Other,
         }
@@ -106,10 +109,11 @@ impl ReadStatus {
         {
             return Ok(Self::SelectionUnavailable);
         }
-        let busy_code = error.busy_code().map(str::to_owned);
-        if busy_code.as_deref() == Some(ERASED_SINCE_BASIS.name) {
+        let busy_code = error.busy_code();
+        if refusal_step::erased_since_basis(busy_code.map(str::as_bytes), ANOMALY_ERASED_SINCE_BASIS.as_bytes()) {
             return Ok(Self::ErasedSinceBasis { message: error.message });
         }
+        let busy_code = busy_code.map(str::to_owned);
         Ok(Self::Other { message: error.message, busy_code })
     }
 }
