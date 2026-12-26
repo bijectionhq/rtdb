@@ -4147,6 +4147,7 @@ rust/crates/geometry/src/float.rs	seam_cuts	verus	keep	r-w4-query	A ring that is
 rust/crates/geometry/src/float.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
 rust/crates/geometry/src/float.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
 rust/crates/geometry/src/float.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+rust/crates/geometry/src/float.rs	trajectory_split	verus	keep	r-w4-query	Trajectory score ordering and source-index retention after a span split	design	active
 rust/crates/geometry/src/float.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
 rust/crates/geometry/src/float.rs	w22_c06_steps	verus	keep	r-w1-core	W22-C06: Pure steps for submission envelopes, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound. (w22_c06_steps)	design	active
 rust/crates/geometry/src/float.rs	w22_c08_steps	verus	keep	r-w1-core	Geodesic encounter intervals distinguish tangent cuts and select the earlier equal minimum (w22_c08_steps)	design	active
@@ -4154,7 +4155,6 @@ rust/crates/geometry/src/float.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial rea
 rust/crates/geometry/src/float.rs	w23_c06_steps	verus	keep	r-w1-core	W23-C06: Pure decisions for rank certificates, object keys, removal stages, segment distances, follower demand and reclaim evidence. (w23_c06_steps)	design	active
 rust/crates/geometry/src/float.rs	w25_c08_steps	verus	keep	r-w1-core	W25-C08: Pure steps for column gathers, limits of due acts, placed row writes, overlay patches and geodesic caps. (w25_c08_steps)	design	active
 rust/crates/geometry/src/float.rs	w26_c13_steps	verus	keep	r-w4-query	Spatial reservations cover every class and charge a signed key per shape cell, with explicit saturation at the staged byte limit	design	active
-rust/crates/geometry/src/float.rs	w26_c14_steps	verus	keep	r-w1-core	Trajectory score ordering and source-index retention after a span split	design	active
 rust/crates/geometry/src/generator.rs	w14_c04_steps	verus	keep	r-w1-core	W14-C04: chart, buffer and boundary rules of the geometry generators, query boxes, undone intervals of a hold, configuration bounds, row deadline copies and append shapes (w14_c04_steps)	inferred	active
 rust/crates/geometry/src/generator.rs	w19_c19_steps	verus	keep	r-w1-core	W19-C19: Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions. (w19_c19_steps)	inferred	active
 rust/crates/geometry/src/generator/generator_step.rs	w14_c04_steps	verus	keep	r-w1-core	W14-C04: chart, buffer and boundary rules of the geometry generators, query boxes, undone intervals of a hold, configuration bounds, row deadline copies and append shapes (w14_c04_steps)	design	active
@@ -4294,12 +4294,12 @@ rust/crates/geometry/src/topology/sectors.rs	angular_sectors	verus	keep	r-w4-que
 rust/crates/geometry/src/topology/topology_step.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	design	active
 rust/crates/geometry/src/trajectory.rs	w22_c06_steps	verus	keep	r-w1-core	W22-C06: Pure steps for submission envelopes, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound. (w22_c06_steps)	design	active
 rust/crates/geometry/src/trajectory/simplify.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
+rust/crates/geometry/src/trajectory/simplify.rs	trajectory_split	verus	keep	r-w4-query	Original candidate offsets and scores across repeated trajectory splits	inferred	active
 rust/crates/geometry/src/trajectory/simplify.rs	w22_c06_steps	verus	keep	r-w1-core	The selected tolerance preserves each surviving source index in order and excludes ties (w22_c06_steps)	inferred	active
-rust/crates/geometry/src/trajectory/simplify.rs	w26_c14_steps	verus	keep	r-w1-core	W26-C14: Birth reviews, AWS head reads, trajectory splits, declared integer widths, ended labels and page boundaries. (w26_c14_steps)	inferred	active
 rust/crates/geometry/src/trajectory/simplify.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	inferred	active
-rust/crates/geometry/src/trajectory/simplify_step.rs	w26_c14_steps	verus	keep	r-w1-core	W26-C14: Birth reviews, AWS head reads, trajectory splits, declared integer widths, ended labels and page boundaries. (w26_c14_steps)	design	active
+rust/crates/geometry/src/trajectory/simplify_step.rs	trajectory_split	verus	keep	r-w4-query	Original candidate offsets and scores across repeated trajectory splits	design	active
+rust/crates/geometry/src/trajectory_step.rs	trajectory_split	verus	keep	r-w4-query	Trajectory score ordering and source-index retention after a span split	design	active
 rust/crates/geometry/src/trajectory_step.rs	w22_c06_steps	verus	keep	r-w1-core	W22-C06: Pure steps for submission envelopes, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound. (w22_c06_steps)	design	active
-rust/crates/geometry/src/trajectory_step.rs	w26_c14_steps	verus	keep	r-w1-core	Trajectory score ordering and source-index retention after a span split	design	active
 rust/crates/geometry/src/union.rs	w21_c12_steps	verus	keep	r-w1-core	W21-C12: Top-K selection, recovery buckets, keyring fields, retained histories, restore orders and union counts. (w21_c12_steps)	inferred	active
 rust/crates/geometry/src/union.rs	w22_c11_steps	verus	keep	r-w1-core	W22-C11: Union charges, regional birth checks, erase admission, row deadline cancellation, pool feed sweeps and rebuild accounting. (w22_c11_steps)	inferred	active
 rust/crates/geometry/src/union.rs	w7_geometry_steps	verus	keep	r-w4-query	Union stages the checked multiplicity of every canonical leaf before retaining any change (w7_geometry_steps)	inferred	active
@@ -19849,6 +19849,12 @@ verification/verus/traffic_lanes/laws.rs	-	verus	keep	r-w1-core	The places of a 
 verification/verus/traffic_lanes/laws.rs	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
 verification/verus/traffic_lanes/proof.rs	-	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
 verification/verus/traffic_lanes/proof.rs	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
+verification/verus/trajectory_split/area.json	-	verus	keep	r-w4-query	Original candidate offsets and scores across repeated trajectory splits	design	active
+verification/verus/trajectory_split/area.json	trajectory_split	verus	keep	r-w4-query	Original candidate offsets and scores across repeated trajectory splits	design	active
+verification/verus/trajectory_split/laws.rs	-	verus	keep	r-w4-query	Original candidate offsets and scores across repeated trajectory splits	design	active
+verification/verus/trajectory_split/laws.rs	trajectory_split	verus	keep	r-w4-query	Original candidate offsets and scores across repeated trajectory splits	design	active
+verification/verus/trajectory_split/proof.rs	-	verus	keep	r-w4-query	Original candidate offsets and scores across repeated trajectory splits	design	active
+verification/verus/trajectory_split/proof.rs	trajectory_split	verus	keep	r-w4-query	Original candidate offsets and scores across repeated trajectory splits	design	active
 verification/verus/transaction_basis/area.json	-	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
 verification/verus/transaction_basis/area.json	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
 verification/verus/transaction_basis/laws.rs	-	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active

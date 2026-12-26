@@ -1,0 +1,82 @@
+{
+  "summary": "Every simplification split partitions the interior of its original run, keeps the winner as a shared endpoint and preserves the score cap.",
+  "caller_sources": [
+    "rust/crates/geometry/src/trajectory/simplify.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::simplify_step::initial_end": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::simplify_step::has_interior": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::simplify_step::interior_count": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::simplify_step::interior_start": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::simplify_step::source_index": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::simplify_step::children": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::simplify_step::run_bytes": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::simplify_step::candidate_bytes": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::simplify_step::sort_base": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::simplify_step::sort_work": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "proof::trajectory_step::retained_indices": "rust/crates/geometry/src/trajectory_step.rs",
+    "proof::trajectory_step::significant_count": "rust/crates/geometry/src/trajectory_step.rs",
+    "proof::laws::split_at_a_candidate": "verification/verus/trajectory_split/laws.rs",
+    "proof::laws::each_candidate_is_strictly_inside_the_span": "verification/verus/trajectory_split/laws.rs",
+    "proof::laws::splitting_removes_exactly_the_winner": "verification/verus/trajectory_split/laws.rs"
+  },
+  "controls": {
+    "a_triple_is_terminal": {
+      "defect": "A three-point run loses its only candidate.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"if count < 3 { None }","replace":"if count <= 3 { None }"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"initial_end","category":"postcondition not satisfied"}]
+    },
+    "adjacent_endpoints_can_split": {
+      "defect": "A span with no interior attempts a split.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"first < last && last - first > 1","replace":"first < last && last - first >= 1"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"has_interior","category":"postcondition not satisfied"}]
+    },
+    "the_last_endpoint_is_charged_as_a_candidate": {
+      "defect": "The number of candidates also includes the final endpoint.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"    last - first - 1\n","replace":"    last - first\n"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"interior_count","category":"postcondition not satisfied"}]
+    },
+    "the_first_endpoint_can_win": {
+      "defect": "The first candidate is the left endpoint.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"usize { first + 1 }","replace":"usize { first }"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"interior_start","category":"postcondition not satisfied"}]
+    },
+    "the_offset_becomes_the_source_index": {
+      "defect": "A later span stores a zero-based candidate offset as the original source index.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"    interior_start(first) + offset","replace":"    offset"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"source_index","category":"postcondition not satisfied"}]
+    },
+    "the_winning_vertex_is_lost": {
+      "defect": "The right child restarts at the parent endpoint.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"    ((first, winner, cap), (winner, last, cap))","replace":"    ((first, winner, cap), (first, last, cap))"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"children","category":"postcondition not satisfied"}]
+    },
+    "a_run_reserves_only_scores": {
+      "defect": "The work allocation omits stack space.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"count.saturating_mul(40)","replace":"count.saturating_mul(8)"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"run_bytes","category":"postcondition not satisfied"}]
+    },
+    "a_candidate_costs_half": {
+      "defect": "The candidate reservation is halved.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"count.saturating_mul(64)","replace":"count.saturating_mul(32)"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"candidate_bytes","category":"postcondition not satisfied"}]
+    },
+    "a_singleton_uses_a_zero_logarithm": {
+      "defect": "The logarithm base falls below two.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"if count < 2 { 2 } else { count }","replace":"if count < 2 { 1 } else { count }"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"sort_base","category":"postcondition not satisfied"}]
+    },
+    "sorting_omits_one_pass": {
+      "defect": "The charge drops one visit per candidate.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"count.saturating_mul(log as usize + 1)","replace":"count.saturating_mul(log as usize)"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","function":"sort_work","category":"postcondition not satisfied"}]
+    }
+  }
+}
