@@ -4,6 +4,8 @@
 mod release_step;
 #[path = "../../../rust/crates/erasure/src/passes/collection/last_word_step.rs"]
 mod last_word_step;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"]
+mod store_step;
 #[path = "../../../rust/crates/session/src/settings/known_step.rs"]
 mod known_step;
 #[path = "../../../rust/crates/typed/src/series_frames_step.rs"]

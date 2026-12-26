@@ -24,17 +24,10 @@
     "proof::last_word_step::relative": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
     "proof::last_word_step::unless_absent": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
     "proof::last_word_step::settled_end": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-    "proof::root_bytes_step::added": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::times": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::with_lengths": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::entry_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::edit_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::block_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::with_mask": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::with_field": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::mark_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::manifest_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
-    "proof::root_bytes_step::fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::store_step::root_add": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::root_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::root_excess": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::laws::headers_and_parts_survive_the_estimate": "verification/verus/w25_c05_steps/laws.rs",
     "proof::known_step::begins_with": "rust/crates/session/src/settings/known_step.rs",
     "proof::known_step::contains": "rust/crates/session/src/settings/known_step.rs",
     "proof::known_step::of_application": "rust/crates/session/src/settings/known_step.rs",
@@ -65,6 +58,26 @@
     "proof::laws::an_ended_database_applies_nothing": "verification/verus/w25_c05_steps/laws.rs"
   },
   "controls": {
+    "order_loses_the_last_part": {
+      "defect": "Reversing the traversal loses one part.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "root_add(root_add(held, other), one)", "replace": "root_add(root_add(held, other), 0)"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "the_estimate_ignores_the_order_of_parts", "category": "assertion failed"}]
+    },
+    "a_removal_can_exceed_the_limit": {
+      "defect": "A removal without a measurement still refuses.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "root_excess(None, limit)", "replace": "root_excess(Some(total), limit)"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "a_part_less_still_fits", "category": "assertion failed"}]
+    },
+    "one_half_of_a_time_entry_is_free": {
+      "defect": "A manifest accounts for only half a time entry.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "root_add(root_add(header, spans), spans)", "replace": "root_add(root_add(header, spans), 0)"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "both_counts_agree_where_neither_is_cut", "category": "assertion failed"}]
+    },
+    "a_mask_erases_the_block_charge": {
+      "defect": "A mask overwrites the payload contribution.",
+      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "root_add(block, mask)", "replace": "root_add(0, mask)"}],
+      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "headers_and_parts_survive_the_estimate", "category": "assertion failed"}]
+    },
     "w25_c05_release_with_release": {
       "defect": "Drops the release and the closure check of an answer.",
       "mutate": [
