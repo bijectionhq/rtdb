@@ -4,7 +4,8 @@
     "file": "rust/crates/keys/src/keyrings/lease_step.rs",
     "find": "-> bool { now + half < until }",
     "replace": "-> bool { now < until }",
-    "theorem": "link_joint_margin"
+    "theorem": "link_joint_margin",
+    "also_fails": ["link_has_margin"]
   },
   {
     "name": "same_tick_arrival_retries",
@@ -18,14 +19,16 @@
     "file": "rust/crates/keys/src/keyrings/lease_step.rs",
     "find": "-> bool { now + half < until }",
     "replace": "-> bool { now + half <= until }",
-    "theorem": "link_has_margin"
+    "theorem": "link_has_margin",
+    "also_fails": ["link_joint_margin"]
   },
   {
     "name": "ignore_an_earlier_opener",
     "file": "rust/crates/keys/src/keyrings/lease_step.rs",
     "find": "-> bool { opener < own }",
     "replace": "-> bool { own < opener }",
-    "theorem": "link_opener_limits"
+    "theorem": "link_opener_limits",
+    "also_fails": ["link_joint_use", "link_joint_margin"]
   },
   {
     "name": "a_lease_runs_at_its_end",
