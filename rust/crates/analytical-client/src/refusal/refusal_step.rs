@@ -5,6 +5,7 @@
 use vstd::prelude::*;
 
 use rtdb_value::{error::{IncorrectKind, Kind, NotFoundKind}, lex};
+use rtdb_value::custody_observation::{Sent, observed};
 use std::cmp::Ordering;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -19,6 +20,14 @@ pub(super) const MESSAGE_SIZE: i32 = 18;
 ))]
 pub(super) fn read_envelope(effect: i32, recorded: bool, work: usize) -> bool {
     effect == NOT_APPLIED && !recorded && work == 0
+}
+
+/// A refusal can precede the read. An observation present on it must still open at the empty cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (sent is Nothing || sent is Version || sent is NoneThrough),
+))]
+pub(super) fn read_dependency(sent: Sent) -> bool {
+    matches!(sent, Sent::Nothing) || observed(sent, 0).is_ok()
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

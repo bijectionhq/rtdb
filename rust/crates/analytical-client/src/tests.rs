@@ -228,10 +228,14 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
         ..Default::default()
     };
     assert!(admit(valid.clone()).page_size_exceeded());
+    for edep_evidence in [evidence(Base(0)), evidence(NoneThrough(0)), evidence(Base(u64::MAX))] {
+        assert!(admit(wire::Refusal { edep_evidence, ..valid.clone() }).page_size_exceeded());
+    }
     for kind in [i32::MIN, 0, LimitKind::PageSize as i32, i32::MAX] {
         assert!(!(ReadError::LimitExceeded { kind, limit: Some(11) }).page_size_exceeded());
     }
     for malformed in [
+        wire::Refusal { edep_evidence: Some(wire::EdepEvidence::default()), ..valid.clone() },
         wire::Refusal { registry_owners: vec![RegistryOwnerEvidence::default()], ..valid.clone() },
         wire::Refusal {
             registry_owners: vec![RegistryOwnerEvidence { owner: Some(0), edep_evidence: evidence(Base(0)) }],

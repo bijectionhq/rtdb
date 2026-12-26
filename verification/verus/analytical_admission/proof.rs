@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/custody_observation.rs"]
+pub mod custody_observation;
 #[path = "../../../rust/crates/value/src/outcome.rs"]
 pub mod outcome;
 #[path = "../../../rust/crates/value/src/error/kind.rs"]

@@ -1,7 +1,17 @@
 use crate::{lex, reply_step::{Envelope, Selection, advances, envelope, select_cut}};
+use crate::{custody_observation::{Sent, observed}, refusal_step::read_dependency};
 use vstd::prelude::*;
 
 verus! {
+
+/// Admitting a pre-read refusal does not let a successful page omit its observation.
+fn a_page_observation_always_fits_a_refusal(sent: Sent, position: u64) {
+    let page = observed(sent, position);
+    let refusal = read_dependency(sent);
+    assert(page is Ok ==> refusal);
+    assert(sent is Nothing ==> refusal && page is Err);
+    assert(sent is Unnamed ==> !refusal && page is Err);
+}
 
 /// An exact selection cannot splice a cut from another database into an admitted envelope.
 fn exact_identity<T>(

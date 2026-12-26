@@ -18,6 +18,8 @@
     "proof::reply_step::advances": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::laws::forward_only": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::skip_page": "verification/verus/analytical_admission/laws.rs",
+    "proof::refusal_step::read_dependency": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::laws::a_page_observation_always_fits_a_refusal": "verification/verus/analytical_admission/laws.rs",
     "proof::refusal_step::read_envelope": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::refusal_step::single_log_owner": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::refusal_step::smaller_page": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
@@ -28,6 +30,40 @@
     "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
   },
   "controls": {
+    "empty_dependency_bypasses_read": {
+      "defect": "A malformed custody observation permits a retry with a smaller page.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "matches!(sent, Sent::Nothing) || observed(sent, 0).is_ok()",
+          "replace": "matches!(sent, Sent::Nothing | Sent::Unnamed) || observed(sent, 0).is_ok()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "read_dependency",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_pre_read_dependency_refused": {
+      "defect": "A refusal before any read must supply an observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "matches!(sent, Sent::Nothing) || observed(sent, 0).is_ok()",
+          "replace": "observed(sent, 0).is_ok()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "read_dependency",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unwitnessed_rows_escape": {
       "defect": "A Rows payload bypasses the witness agreement required of every answer.",
       "mutate": [

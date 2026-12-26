@@ -1,7 +1,4 @@
-use rtdb_value::{
-    custody_observation::observed,
-    error::{Anomaly, BusyKind, Kind},
-};
+use rtdb_value::error::{Anomaly, BusyKind, Kind};
 use rtdb_wire::{error::v1::Error, error_codec::decode_error_bytes, fields};
 
 use crate::ANOMALY_ERASED_SINCE_BASIS;
@@ -46,7 +43,7 @@ impl From<wire::Refusal> for ReadError {
             return Self::Protocol("invalid Data.Read refusal envelope");
         }
         // A refusal may precede the read. Placed owner evidence has no single-log opening.
-        if (refusal.edep_evidence.is_some() && observed(sent(refusal.edep_evidence.as_ref()), 0).is_err())
+        if !refusal_step::read_dependency(sent(refusal.edep_evidence.as_ref()))
             || refusal.registry_owners.iter().any(|owner| !refusal_step::single_log_owner(owner.owner.is_some(), owner.edep_evidence.is_some()))
         {
             return Self::Protocol("invalid custody evidence on a refusal");

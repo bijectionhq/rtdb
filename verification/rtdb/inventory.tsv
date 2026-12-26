@@ -7382,6 +7382,7 @@ rust/crates/value/src/cosine_range.rs	cosine_range	verus	keep	r-w4-query	A cosin
 rust/crates/value/src/counter.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
 rust/crates/value/src/counter.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
 rust/crates/value/src/counter.rs	work_counts	verus	keep	r-w4-query	EXPLAIN ANALYZE counts each part of a scan and of a spilled join once (spec sql.allium)	design	active
+rust/crates/value/src/custody_observation.rs	analytical_admission	verus	keep	r-w11-adapter	Shared input of analytical_admission for pre-read and page custody observations	inferred	active
 rust/crates/value/src/custody_observation.rs	erase_evidence	verus	keep	r-w11-adapter	RTDB.Read: a page that sends no custody dependency is refused, and one that observed none names the position up to which the server looked [spec/read.allium TypedRead]	design	active
 rust/crates/value/src/custody_observation.rs	w20_c01_steps	verus	keep	r-w1-core	W20-C01: Pure decisions for custody dependencies, lifecycle reads, declared losses, stated ends, recovery buckets and column types. (w20_c01_steps)	inferred	active
 rust/crates/value/src/cut_selection.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: whether a cut lies in the retained interval of a view	inferred	active
