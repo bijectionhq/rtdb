@@ -1,6 +1,7 @@
 {
   "summary": "Pure Verus-verified decision steps carved out of columnar/src/batch.rs, format/src/ipc/read.rs, format/src/metadata.rs, and format/src/batch.rs: filter-slice budgets and relayout/conform/take/join eligibility, sparse-file and IPC frame/header/alignment routing and layout preservation, metadata post-order/recency/prefix/assembly/reservation gates, and event-batch put/tombstone/position/evidence/spill admission and accounting.",
   "caller_sources": [
+    "rust/crates/columnar/src/arguments.rs",
     "rust/crates/columnar/src/batch.rs",
     "rust/crates/format/src/ipc/read.rs",
     "rust/crates/format/src/metadata.rs",
@@ -14,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::col_batch_step::admit_arguments": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::is_absent_null_source": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::filter_slice_within_budget": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::filter_arrow_column_sliceable": "rust/crates/columnar/src/batch_step.rs",
@@ -107,6 +109,11 @@
     "proof::laws::appended_slot_index_in_bounds": "verification/verus/format_col_engine_steps/laws.rs"
   },
   "controls": {
+    "argument_columns_hide_excess_rows": {
+      "defect": "A wide batch can hide a row count refusal.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "else if rows > max_rows { ArgumentAdmission::TooTall }", "replace": "else if rows > max_rows && columns <= max_columns { ArgumentAdmission::TooTall }"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "admit_arguments", "category": "postcondition not satisfied"}]
+    },
     "col_is_absent_null_source_drops_nothing_check": {
       "defect": "Treats bottom Nothing logical type as an absent null placeholder.",
       "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": ") -> bool {\n    is_null_type && is_nullable && !is_nothing_logical\n}", "replace": ") -> bool {\n    is_null_type && is_nullable\n}"}],

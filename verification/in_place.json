@@ -11132,6 +11132,7 @@
         "rtdb_columnar::apply::apply_step::row_at": "rust/crates/columnar/src/apply/apply_step.rs",
         "rtdb_columnar::apply::apply_step::span_rows": "rust/crates/columnar/src/apply/apply_step.rs",
         "rtdb_columnar::apply::apply_step::vector_charge": "rust/crates/columnar/src/apply/apply_step.rs",
+        "rtdb_columnar::batch_step::admit_arguments": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::appended_slot_index": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::cell_copy_bound_step": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::column_batch_capacity_bytes": "rust/crates/columnar/src/batch_step.rs",

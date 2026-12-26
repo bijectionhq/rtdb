@@ -1,4 +1,4 @@
-//! Pure verified decision steps carved from `columnar/src/batch.rs`.
+//! Pure decision steps for column batches and Arrow query arguments.
 //!
 //! Covers absent-null source detection, filter-slice memory budgets and sliceability,
 //! column-batch capacity and appended-slot indexing, unnest capacity and ordinal bounds,
@@ -13,6 +13,29 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ArgumentAdmission {
+    Empty,
+    TooTall,
+    TooWide,
+    Admit,
+}
+
+/// A row refusal takes precedence over a column refusal at every frontend.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Empty <==> rows == 0,
+        out is TooTall <==> rows > max_rows,
+        out is TooWide <==> 0 < rows <= max_rows && columns > max_columns,
+        out is Admit <==> 0 < rows <= max_rows && columns <= max_columns,
+))]
+pub fn admit_arguments(rows: usize, columns: usize, max_rows: usize, max_columns: usize) -> ArgumentAdmission {
+    if rows == 0 { ArgumentAdmission::Empty }
+    else if rows > max_rows { ArgumentAdmission::TooTall }
+    else if columns > max_columns { ArgumentAdmission::TooWide }
+    else { ArgumentAdmission::Admit }
+}
 
 /// Whether a source column represents an absent nullable null placeholder rather than data.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

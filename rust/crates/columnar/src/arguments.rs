@@ -14,7 +14,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{FundedBatch, from_field};
+use crate::{FundedBatch, batch_step::{ArgumentAdmission, admit_arguments}, from_field};
 
 const INVALID_ARGUMENTS: Code = Code::new(
     "rtdb.columnar/invalid-arguments",
@@ -111,40 +111,30 @@ impl ArgumentBatch {
 
 /// Refuses the arguments of a statement that runs once unless they are one row: a second row would be lost in silence.
 pub fn require_one_row(rows: usize) -> Result<()> {
-    check_rows(rows, 1)
+    check_shape(rows, 0, ArgumentLimits::single_row())
 }
 
-fn check_rows(rows: usize, max_rows: usize) -> Result<()> {
-    if rows == 0 {
-        return Err(Anomaly::from_code(
+fn check_shape(rows: usize, columns: usize, limits: ArgumentLimits) -> Result<()> {
+    let ArgumentLimits { max_rows, max_columns } = limits;
+    match admit_arguments(rows, columns, max_rows, max_columns) {
+        ArgumentAdmission::Empty => Err(Anomaly::from_code(
             INVALID_ARGUMENTS,
             "Query parameter batch has no rows",
-        ));
-    }
-    if rows > max_rows {
-        return Err(Anomaly::from_code(
+        )),
+        ArgumentAdmission::TooTall => Err(Anomaly::from_code(
             ARGUMENT_ROWS,
             format!("Query parameter batch has {rows} rows, exceeding limit {max_rows}"),
-        ));
+        )),
+        ArgumentAdmission::TooWide => Err(Anomaly::from_code(
+            ARGUMENT_COLUMNS,
+            format!("Query parameter batch has {columns} columns, exceeding limit {max_columns}"),
+        )),
+        ArgumentAdmission::Admit => Ok(()),
     }
-    Ok(())
 }
 
 fn check_limits(batch: &RecordBatch, limits: ArgumentLimits) -> Result<()> {
-    check_rows(batch.num_rows(), limits.max_rows)?;
-    if batch.num_columns() > limits.max_columns {
-        return Err(
-            Anomaly::from_code(
-                ARGUMENT_COLUMNS,
-                format!(
-                    "Query parameter batch has {} columns, exceeding limit {}",
-                    batch.num_columns(),
-                    limits.max_columns
-                ),
-            ),
-        );
-    }
-    Ok(())
+    check_shape(batch.num_rows(), batch.num_columns(), limits)
 }
 
 pub fn schema_bound(schema: &Schema) -> Result<usize> {
@@ -256,6 +246,15 @@ pub fn first_query_row(
 mod tests {
     use super::*;
     use arrow_array::{ArrayRef, Int64Array};
+
+    #[test]
+    fn argument_refusals_prioritize_rows_and_accept_exact_limits() {
+        assert!(matches!(admit_arguments(0, 1, 0, 0), ArgumentAdmission::Empty));
+        assert!(matches!(admit_arguments(1, 1, 0, 0), ArgumentAdmission::TooTall));
+        assert!(matches!(admit_arguments(1, 1, 1, 0), ArgumentAdmission::TooWide));
+        assert!(matches!(admit_arguments(1, 0, 1, 0), ArgumentAdmission::Admit));
+        assert!(matches!(admit_arguments(usize::MAX, usize::MAX, usize::MAX, usize::MAX), ArgumentAdmission::Admit));
+    }
 
     #[test]
     fn argument_batch_admit_enforces_limits_and_charges_budget() {

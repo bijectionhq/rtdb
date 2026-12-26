@@ -6,6 +6,9 @@
     "rust/crates/lang/src/functions/string.rs",
     "rust/crates/lang/src/functions/temporal.rs",
     "rust/crates/typed/src/changes.rs",
+    "rust/crates/typed/src/changes/declared_key.rs",
+    "rust/crates/typed/src/changes/events.rs",
+    "rust/crates/typed/src/changes/transition.rs",
     "rust/crates/typed/src/query/ranked.rs",
     "rust/crates/eval/src/run/column.rs",
     "rust/crates/typed-memory/src/memory/predecessor.rs"
