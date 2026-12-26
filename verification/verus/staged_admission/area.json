@@ -3,12 +3,24 @@
   "caller_sources": ["rust/crates/typed/src/query/staged.rs"],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::admission::accepts_edit": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::valid_address": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::storage_fits": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs"
   },
   "controls": {
+    "a_later_addition_overwrites_an_earlier_one": {
+      "defect": "The constructor admits two additions at one key.",
+      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "!was_addition && adding", "replace": "adding"}],
+      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "accepts_edit", "category": "postcondition not satisfied"}]
+    },
+    "series_edits_are_invisible": {
+      "defect": "An instant overlay with pending samples appears empty.",
+      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "    rows == 0 && series == 0\n", "replace": "    rows == 0\n"}],
+      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "empty", "category": "postcondition not satisfied"}]
+    },
     "independent_edit_budgets": {
       "defect": "Retractions can spend the whole budget after additions already spent it.",
       "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "removed <= limit - added", "replace": "removed <= limit"}],

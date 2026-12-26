@@ -8,6 +8,11 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: staged_admission = RTDB.Query.StagedAdmission.mayFollow
+pub open spec fn accepts_edit_spec(prior: Option<bool>, adding: bool) -> bool {
+    prior == None || (prior == Some(false) && adding)
+}
+
 // lean-link: staged_admission = RTDB.Query.StagedAdmission.editBudget
 pub open spec fn edits_fit_spec(added: nat, removed: nat, limit: nat) -> bool {
     added + removed <= limit
@@ -23,6 +28,24 @@ pub open spec fn sample_fits_spec(expires: bool, accepted: bool, absolute: bool,
     !accepted && (expires || (!absolute && !relative))
 }
 
+}
+
+/// A key may occur twice only as a retraction followed by its replacement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == accepts_edit_spec(prior, adding),
+))]
+pub(super) fn accepts_edit(prior: Option<bool>, adding: bool) -> bool {
+    match prior {
+        None => true,
+        Some(was_addition) => !was_addition && adding,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows + series == 0),
+))]
+pub(super) fn empty(rows: usize, series: usize) -> bool {
+    rows == 0 && series == 0
 }
 
 /// Count before coalescing a retraction and an addition at the same key.
@@ -58,6 +81,18 @@ pub(super) fn sample_fits(expires: bool, accepted: bool, absolute: bool, relativ
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retracted_key_admits_one_replacement_and_no_second_retraction() {
+        for adding in [false, true] {
+            assert!(accepts_edit(None, adding));
+            assert!(!accepts_edit(Some(true), adding));
+            assert_eq!(accepts_edit(Some(false), adding), adding);
+        }
+        assert!(empty(0, 0));
+        assert!(!empty(0, 1));
+        assert!(!empty(usize::MAX, 1));
+    }
 
     #[test]
     fn both_sides_count_even_past_the_machine_word() {

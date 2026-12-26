@@ -7,6 +7,19 @@ namespace RTDB.Query.StagedAdmission
 
 def editBudget (added removed limit : Nat) : Prop := added + removed ≤ limit
 
+/-- A prior edit is absent, a retraction (false), or an addition (true). -/
+def mayFollow (prior : Option Bool) (adding : Bool) : Prop :=
+  match prior with
+  | none => True
+  | some wasAddition => wasAddition = false ∧ adding = true
+
+theorem two_edits_are_a_replacement (first second : Bool) :
+    mayFollow (some first) second ↔ first = false ∧ second = true := by
+  rfl
+
+theorem no_third_edit (a b c : Bool) : ¬(mayFollow (some a) b ∧ mayFollow (some b) c) := by
+  cases b <;> simp [mayFollow]
+
 def storage (instant : Bool) (rows series limit : Nat) : Prop :=
   if instant then rows = 0 ∧ series ≤ limit else series = 0
 

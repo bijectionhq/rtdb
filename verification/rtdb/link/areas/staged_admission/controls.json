@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_second_retraction_coalesces",
+    "file": "rust/crates/typed/src/query/staged/admission.rs",
+    "find": "prior == None || (prior == Some(false) && adding)",
+    "replace": "prior == None || prior == Some(false)",
+    "theorem": "link_accepts_edit_spec"
+  },
+  {
     "name": "retractions_are_free",
     "file": "rust/crates/typed/src/query/staged/admission.rs",
     "find": "added + removed <= limit",

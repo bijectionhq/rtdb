@@ -4412,8 +4412,8 @@ rust/crates/typed/src/query/section.rs	rust/crates/typed	kernel+test	8	0	0	1	0	5
 rust/crates/typed/src/query/spatial.rs	rust/crates/typed	kernel+test	82	0	0	4	0	0	0	58	17	3	0	0	-
 rust/crates/typed/src/query/spatial/spatial_step.rs	rust/crates/typed	kernel	22	14	0	0	0	0	0	0	0	8	14	0	w10_qqt_steps
 rust/crates/typed/src/query/spatial_join.rs	rust/crates/typed	kernel	11	0	0	0	0	8	0	3	0	0	0	0	-
-rust/crates/typed/src/query/staged.rs	rust/crates/typed	kernel+test	10	0	0	0	0	4	0	4	2	0	0	0	-
-rust/crates/typed/src/query/staged/admission.rs	rust/crates/typed	kernel+test	7	1	3	0	0	0	0	0	3	0	4	0	staged_admission
+rust/crates/typed/src/query/staged.rs	rust/crates/typed	kernel+test	10	0	0	1	0	3	0	4	2	0	0	0	-
+rust/crates/typed/src/query/staged/admission.rs	rust/crates/typed	kernel+test	10	2	4	0	0	0	0	0	4	0	6	0	staged_admission
 rust/crates/typed/src/query/tuple_expr.rs	rust/crates/typed	kernel+test	75	0	0	3	0	1	0	51	17	3	0	0	-
 rust/crates/typed/src/query/tuple_expr/alike.rs	rust/crates/typed	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/typed/src/query/tuple_expr/connective.rs	rust/crates/typed	kernel	4	4	0	0	0	0	0	0	0	0	4	0	tuple_condition

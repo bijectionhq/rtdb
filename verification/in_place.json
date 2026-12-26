@@ -71777,7 +71777,9 @@
         "rtdb_typed::query::spatial::spatial_step::resolve_meet_outcome": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::resumes_at_order": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::split_entry_id_valid": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+        "rtdb_typed::query::staged::admission::accepts_edit": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
+        "rtdb_typed::query::staged::admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::storage_fits": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::valid_address": "rust/crates/typed/src/query/staged/admission.rs",
@@ -72673,6 +72675,18 @@
           "file": "rust/crates/typed/src/read/row_page.rs",
           "find": "(self.rows, self.last)",
           "replace": "(self.rows, None)"
+        },
+        "two_additions_coalesce": {
+          "function": "rtdb_typed::query::staged::admission::accepts_edit",
+          "file": "rust/crates/typed/src/query/staged/admission.rs",
+          "find": "!was_addition && adding",
+          "replace": "adding"
+        },
+        "empty_overlay_ignores_samples": {
+          "function": "rtdb_typed::query::staged::admission::empty",
+          "file": "rust/crates/typed/src/query/staged/admission.rs",
+          "find": "    rows == 0 && series == 0\n",
+          "replace": "    rows == 0\n"
         },
         "spatial_join_ignores_limit_cap": {
           "function": "rtdb_typed::query::answer_admission::join_limit",

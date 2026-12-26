@@ -31,12 +31,12 @@ impl Staged {
         if !admission::edits_fit(additions.len(), retractions.len(), MAX_STAGED_EDITS) {
             return Err("A staged overlay has at most 1024 edits".into());
         }
-        let mut edits = BTreeMap::new();
+        let mut edits: BTreeMap<Vec<u8>, Option<Arc<Row>>> = BTreeMap::new();
         let mut bytes = 0usize;
         for (place, id) in retractions {
             bytes = bytes.saturating_add(place.len()).saturating_add(id.len());
             if !admission::valid_address(place.len(), id.len(), MAX_KEY_BYTES)
-                || edits.insert(row_key(&place, &id), None).is_some()
+                || !admission::accepts_edit(edits.insert(row_key(&place, &id), None).map(|prior| prior.is_some()), false)
             {
                 return Err("A staged retraction must name a distinct, valid row key".into());
             }
@@ -44,7 +44,7 @@ impl Staged {
         for row in additions {
             bytes = bytes.saturating_add(row.charged_bytes());
             if !admission::valid_address(row.place.len(), row.id.len(), MAX_KEY_BYTES)
-                || edits.insert(row.key(), Some(Arc::new(row))).flatten().is_some()
+                || !admission::accepts_edit(edits.insert(row.key(), Some(Arc::new(row))).map(|prior| prior.is_some()), true)
             {
                 return Err("A staged addition must name a distinct, valid row key".into());
             }
@@ -109,7 +109,7 @@ impl Staged {
         self.rows.values().filter_map(Option::as_deref).filter(move |row| row.live_at(now))
     }
 
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.instant_series.is_empty() }
+    pub fn is_empty(&self) -> bool { admission::empty(self.rows.len(), self.instant_series.len()) }
 }
 
 #[test]

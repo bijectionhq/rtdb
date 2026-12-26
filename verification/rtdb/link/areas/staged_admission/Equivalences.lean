@@ -5,6 +5,12 @@ namespace RTDB.Link.staged_admission
 
 open RTDB.Query
 
+theorem link_accepts_edit_spec (prior : Option Bool) (adding : Bool) :
+    accepts_edit_spec prior adding ↔ StagedAdmission.mayFollow prior adding := by
+  cases prior with
+  | none => simp [accepts_edit_spec, StagedAdmission.mayFollow]
+  | some before => cases before <;> cases adding <;> simp [accepts_edit_spec, StagedAdmission.mayFollow]
+
 theorem link_edits_fit_spec (added removed limit : Nat) :
     edits_fit_spec added removed limit ↔ StagedAdmission.editBudget added removed limit := by
   rfl
@@ -18,6 +24,7 @@ theorem link_sample_fits_spec (expires accepted absolute relative : Bool) :
   cases expires <;> cases accepted <;> cases absolute <;> cases relative <;>
     simp [sample_fits_spec, StagedAdmission.lifetime]
 
+#print axioms link_accepts_edit_spec
 #print axioms link_edits_fit_spec
 #print axioms link_storage_fits_spec
 #print axioms link_sample_fits_spec
