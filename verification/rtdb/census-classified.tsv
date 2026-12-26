@@ -332,7 +332,7 @@ rust/crates/adapter-api/src/lib.rs	whole	shell	asks the proved `present` and `ag
 rust/crates/adapter-api/src/pool_relay.rs	authorized_pool_feature	shell	Supplies the owner and family feature strings to pool_feature for the exact path
 rust/crates/adapter-api/src/pool_relay.rs	ingress_only_path	shell	Passes the full path through rpc and ingress_only
 rust/crates/adapter-api/src/pool_relay.rs	owner_feed_path	shell	Passes the full path through rpc and owner_feed
-rust/crates/adapter-api/src/pool_relay.rs	rpc	shell	Maps the six exact Data service paths to the PoolRpc input of the ingress_route policy and labels every other path Other
+rust/crates/adapter-api/src/pool_relay.rs	rpc	shell	Passes the complete path bytes and the three compile-time checked pairs to route_step::classify
 rust/crates/adapter-api/src/status.rs	chain_too_long_status	shell	copies the header limit into the capability chain refusal
 rust/crates/adapter-api/src/status.rs	decode_refusal	shell	walks nonempty details and checks custody evidence before status_effect admits the reason and raw tag
 rust/crates/adapter-api/src/status.rs	edep_refusal	shell	Encodes the unsupported feature selected by evidence_feature or an invalid request and retains open effect and original gRPC metadata.

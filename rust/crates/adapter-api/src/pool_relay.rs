@@ -16,24 +16,19 @@ pub const OWNER_RELAY_FEATURE: &str = "changes.owner-relay";
 /// The feature a pool advertises to serve family member exchanges routed through the client's authorized root pool.
 pub const FAMILY_RELAY_FEATURE: &str = pool_relay_step::family_feature();
 
-// The allowlists below match literal paths. A collision would grant the earlier arm's authority.
+const FEEDS: (&[u8], &[u8]) = (data_paths::CHANGES.as_bytes(), data_paths::SEALED_CHANGES.as_bytes());
+const PRIVATE: (&[u8], &[u8]) = (data_paths::FAMILY_SCAN.as_bytes(), data_paths::FAMILY_RELAY_CAPABILITIES.as_bytes());
+const EXCHANGES: (&[u8], &[u8]) = (data_paths::FAMILY_MEMBER_PAGE.as_bytes(), data_paths::DESCENDANT_BINDING_PROBE.as_bytes());
+
+// A collision would grant the earlier arm's authority.
 const _: () = {
-    let feeds = (data_paths::CHANGES.as_bytes(), data_paths::SEALED_CHANGES.as_bytes());
-    let private = (data_paths::FAMILY_SCAN.as_bytes(), data_paths::FAMILY_RELAY_CAPABILITIES.as_bytes());
-    let exchanges = (data_paths::FAMILY_MEMBER_PAGE.as_bytes(), data_paths::DESCENDANT_BINDING_PROBE.as_bytes());
-    assert!(pool_relay_step::family_paths(private, exchanges));
-    assert!(pool_relay_step::owner_paths(feeds, private, exchanges));
+    assert!(pool_relay_step::family_paths(PRIVATE, EXCHANGES));
+    assert!(pool_relay_step::owner_paths(FEEDS, PRIVATE, EXCHANGES));
     assert!(pool_relay_step::distinct_features(OWNER_RELAY_FEATURE.as_bytes(), FAMILY_RELAY_FEATURE.as_bytes()));
 };
 
 fn rpc(path: &str) -> PoolRpc {
-    match path {
-        data_paths::CHANGES | data_paths::SEALED_CHANGES => PoolRpc::OwnerFeed,
-        data_paths::FAMILY_SCAN => PoolRpc::FamilyScan,
-        data_paths::FAMILY_RELAY_CAPABILITIES => PoolRpc::CapabilityProbe,
-        data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => PoolRpc::MemberExchange,
-        _ => PoolRpc::Other,
-    }
+    route_step::classify(path.as_bytes(), FEEDS, PRIVATE, EXCHANGES)
 }
 
 /// The feed RPC paths that can address a different pool through a certified home pool.
@@ -77,7 +72,8 @@ mod tests {
     #[test]
     fn a_method_name_cannot_authorize_another_service_or_a_longer_path() {
         for path in ["", "/other/Changes", "/rtdb.data.v1.Data/SealedChanges/", "/other/FamilyMemberPage",
-            "/rtdb.data.v1.Data/FamilyRelayCapabilitiesExtra", "/rtdb.data.v1.Data/FamilyScan/"] {
+            "/rtdb.data.v1.Data/FamilyRelayCapabilitiesExtra", "/rtdb.data.v1.Data/FamilyScan/",
+            "/rtdb.data.v1.Data/changes", "/rtdb.data.v1.Data/DescendantBindingProbe\0"] {
             assert!(!owner_feed_path(path));
             assert!(!ingress_only_path(path));
             assert_eq!(authorized_pool_feature(path), None);

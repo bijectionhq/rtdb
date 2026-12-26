@@ -5,6 +5,7 @@ use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness,
 use crate::ingress_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
 use crate::route_step::{PoolRpc, ingress_only, owner_feed, pool_feature};
+use crate::pool_relay_step as relay;
 
 verus! {
 
@@ -22,6 +23,22 @@ fn method_frame_round_trip(path: &[u8], start: usize)
             if start < found { assert(path@[found as int - 1] != 47); }
             assert(found == start);
         },
+    }
+}
+
+/// The same two checks used on the constant path table make client authority exact on raw bytes.
+fn path_bytes_authorize_home(
+    path: &[u8], feeds: (&[u8], &[u8]), private: (&[u8], &[u8]), exchanges: (&[u8], &[u8]),
+    target: u64, home: u64,
+) {
+    if relay::owner_paths(feeds, private, exchanges) && relay::family_paths(private, exchanges) {
+        let rpc = crate::route_step::classify(path, feeds, private, exchanges);
+        let internal = ingress_only(rpc);
+        let feature = pool_feature(rpc, false, true);
+        let route = authorizing_pool(internal, feature.is_some(), &target, Some(&home));
+        assert(internal <==> relay::member(path@, relay::paths(private)));
+        assert(feature == Some(true) <==> path@ == private.1@ || relay::member(path@, relay::paths(exchanges)));
+        assert(route is Ok <==> relay::member(path@, relay::paths(feeds)) || relay::member(path@, relay::paths(exchanges)));
     }
 }
 

@@ -52,6 +52,8 @@
     "proof::ingress_step::remote_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::relay_absent": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::forward": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::route_step::classify": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+    "proof::laws::path_bytes_authorize_home": "verification/verus/ingress_route/laws.rs",
     "proof::route_step::owner_feed": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::route_step::ingress_only": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::route_step::pool_feature": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
@@ -468,6 +470,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "relay_private_as_member": {
+      "defect": "A capability probe gains a client route as a member exchange.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/pool_relay/route_step.rs","find":"        PoolRpc::CapabilityProbe\n    } else if relay::contains(path, exchanges)","replace":"        PoolRpc::MemberExchange\n    } else if relay::contains(path, exchanges)"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/pool_relay/route_step.rs","function":"classify","category":"postcondition not satisfied"}]
+    },
+    "dispatch_private_bytes_as_exchanges": {
+      "defect": "The caller reverses the private and member path tables.",
+      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"classify(path, feeds, private, exchanges)","replace":"classify(path, feeds, exchanges, private)"}],
+      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"path_bytes_authorize_home","category":"assertion failed"}]
     },
     "relay_owner_overread": {
       "defect": "Grants an unrelated method the owner feed policy.",

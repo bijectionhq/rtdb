@@ -81,7 +81,8 @@ rust/crates/adapter-api/src/lib.rs	w17_c05_steps	verus	keep	r-w1-core	W17-C05: P
 rust/crates/adapter-api/src/message_step.rs	w17_c05_steps	verus	keep	r-w1-core	W17-C05: Pure decisions for resumed group pages, the reservation book, SQL lexemes, message counts, census aggregates and key hashes. (w17_c05_steps)	design	active
 rust/crates/adapter-api/src/pool_relay.rs	ingress_route	verus	keep	r-w11-adapter	Only owner feeds and member exchanges may name a home on a client call (ingress_route)	design	active
 rust/crates/adapter-api/src/pool_relay.rs	w25_c16_steps	verus	keep	r-w1-core	W25-C16: Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation. (w25_c16_steps)	inferred	active
-rust/crates/adapter-api/src/pool_relay/route_step.rs	ingress_route	verus	keep	r-w11-adapter	Only owner feeds and member exchanges may name a home on a client call (ingress_route)	design	active
+rust/crates/adapter-api/src/pool_relay/route_step.rs	ingress_route	verus	keep	r-w11-adapter	Only exact owner feed and member exchange paths authorize a client home, excluding the private capability probe	design	active
+rust/crates/adapter-api/src/pool_relay_step.rs	ingress_route	verus	keep	r-w11-adapter	Exact byte comparison and separation of the owner, private and member path tables	design	active
 rust/crates/adapter-api/src/pool_relay_step.rs	w25_c16_steps	verus	keep	r-w1-core	W25-C16: Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation. (w25_c16_steps)	design	active
 rust/crates/adapter-api/src/status.rs	error_table	verus	keep	r-w11-adapter	Evidence refusal feature selection and open effect after a malformed reply	design	active
 rust/crates/adapter-api/src/status.rs	w17_c05_steps	verus	keep	r-w11-adapter	Only a stated reason with a recognized effect survives status decoding (w17_c05_steps)	inferred	active
