@@ -473,7 +473,9 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
             _ => None,
         };
         // No group of a total is guessed from a row that does not tell a cell.
-        if defined.def.expires && lacks.is_empty() && let Some(ended) = ended && let Some(event) = expired_put(&key, ended, at)? {
+        if let Some(ended) = step::expiry_source(defined.def.expires, lacks.len(), ended)
+            && let Some(event) = expired_put(&key, ended, at)?
+        {
             for projection in rtdb_typed::index_projection::expiry_fold_projections(defined, at.0) {
                 let group = expiry_group(defined, projection, at, ended, &event)?;
                 expired.push((projection, ExpiredEvent { group, ..event.clone() }));
@@ -492,7 +494,7 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
     for (table, key, versions, carried, expiries, ends_visible, erased, expired, lacks, expires) in rows {
         let versions: Vec<_> = versions.into_iter().collect();
         batch = erase_posted(batch, &table, &key, carried, &versions, &expiries, None, ends_visible, placed(&table.table_ref()))?;
-        if !lacks.is_empty() && !erased.is_empty() && let Some(defined) = definitions.get(&table) {
+        if step::count_debt(lacks.len(), erased.len()) && let Some(defined) = definitions.get(&table) {
             left.row(&table, rtdb_typed::judge::stays_charged(defined, &lacks), rtdb_typed::judge::goes_uncounted(defined, &lacks, expires, at.0));
         }
         ended.extend(erased.into_iter().map(|row| (table.clone(), row, lacks.clone())));

@@ -61,6 +61,8 @@
     "proof::erasure_step::active_generation": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::attached": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::dropped_with_index": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::expiry_source": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::count_debt": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::sample_writer": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::above_erase": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::carries_units": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
@@ -677,6 +679,40 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
           "function": "dropped_with_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_expiry_source": {
+      "defect": "A damaged image supplies a group to the expiry fold.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "if missing != 0 || !expires { None } else { ended }",
+          "replace": "if !expires { None } else { ended }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "expiry_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_count_debt": {
+      "defect": "An erased row with just one missing cell escapes the count review.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "missing != 0 && erased != 0",
+          "replace": "missing > 1 && erased != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "count_debt",
           "category": "postcondition not satisfied"
         }
       ]

@@ -898,6 +898,11 @@ class TransactionShellTests(ShellCase):
 
     def test_an_erase_by_unit_reaches_the_rows_that_no_live_table_shows(self):
         for shell, law, original, mutants in (
+            ("erased-units", "only complete ended rows supply expiry groups and damaged erased rows are checked for count debt",
+             "step::expiry_source(defined.def.expires, lacks.len(), ended)",
+             ("step::expiry_source(defined.def.expires, 0, ended)", "step::expiry_source(true, lacks.len(), ended)")),
+            ("erased-units", "only complete ended rows supply expiry groups and damaged erased rows are checked for count debt",
+             "step::count_debt(lacks.len(), erased.len())", ("step::count_debt(lacks.len(), 0)", "step::count_debt(0, erased.len())")),
             ("erased-units", "each digest checks its own carrier bit across both suffixes",
              "retire_numbered_posting(&left, *number)", ("retire_numbered_posting(&left, 0)", "true")),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",

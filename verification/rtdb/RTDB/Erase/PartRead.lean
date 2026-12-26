@@ -42,6 +42,38 @@ def imageSource {B K : Type} : Option B → Option K → Option (B × K)
 
 def sampleWriter {Db : Type} (ancestor : Option Db) (head : Db) : Db := ancestor.getD head
 
+def droppedWithIndex (defined indexDropped : Bool) : Prop := defined = false ∧ indexDropped = true
+
+def expirySource {Event : Type} (expires : Bool) (missing : Nat) (ended : Option Event) : Option Event :=
+  if expires = true ∧ missing = 0 then ended else none
+
+def countDebt (missing erased : Nat) : Prop := 0 < missing ∧ 0 < erased
+
+/-- The retained posting leads to the table exactly once even after a drop. -/
+theorem a_posting_has_one_route (defined : Bool) :
+    (defined = true ∨ droppedWithIndex defined true) ∧
+      ¬ (defined = true ∧ droppedWithIndex defined true) := by
+  cases defined <;> simp [droppedWithIndex]
+
+/-- A damaged row that the erase takes incurs debt without supplying an expiry group. -/
+theorem damage_precludes_an_expiry_source {Event : Type} {missing erased : Nat}
+    (debt : countDebt missing erased) (expires : Bool) (ended : Option Event) :
+    expirySource expires missing ended = none := by
+  simp [expirySource, Nat.ne_of_gt debt.1]
+
+theorem a_fold_uses_the_ended_event {Event : Type} {expires : Bool} {missing : Nat}
+    {ended : Option Event} {event : Event} (fold : expirySource expires missing ended = some event) :
+    expires = true ∧ missing = 0 ∧ ended = some event := by
+  unfold expirySource at fold
+  split at fold
+  · rename_i h
+    exact ⟨h.1, h.2, fold⟩
+  · contradiction
+
+#print axioms a_posting_has_one_route
+#print axioms damage_precludes_an_expiry_source
+#print axioms a_fold_uses_the_ended_event
+
 /-- An attachment remains visible as the remainder of the unit column is decoded. -/
 theorem later_units_keep_the_match {prior hit : Bool} (found : hasHit prior hit) (later : Bool) :
     hasHit (prior || hit) later := by

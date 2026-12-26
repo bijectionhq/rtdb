@@ -89304,7 +89304,9 @@
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::active_generation": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::attached": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::carries_units": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+        "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::count_debt": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::dropped_with_index": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+        "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::expiry_source": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::image_source": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::primary_table": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::sample_writer": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
@@ -92657,11 +92659,23 @@
           "find": "    put || delete\n",
           "replace": "    put\n"
         },
+        "w21_c12_erasure_count_debt": {
+          "function": "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::count_debt",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "missing != 0 && erased != 0",
+          "replace": "missing > 1 && erased != 0"
+        },
         "w21_c12_erasure_dropped_with_index": {
           "function": "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::dropped_with_index",
           "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
           "find": "    !defined && index_dropped\n",
           "replace": "    index_dropped\n"
+        },
+        "w21_c12_erasure_expiry_source": {
+          "function": "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::expiry_source",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "if missing != 0 || !expires { None } else { ended }",
+          "replace": "if !expires { None } else { ended }"
         },
         "w21_c12_erasure_image_source": {
           "function": "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::image_source",

@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_dropped_index_is_skipped",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "out == (!defined && index_dropped)",
+    "replace": "out == (defined && index_dropped)",
+    "theorem": "link_dropped_with_index"
+  },
+  {
+    "name": "guess_an_expiry_group",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "if expires && missing == 0 { ended } else { None }",
+    "replace": "if expires { ended } else { None }",
+    "theorem": "link_expiry_source_spec"
+  },
+  {
+    "name": "forget_the_only_damaged_row",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "missing > 0 && erased > 0",
+    "replace": "missing > 0 && erased > 1",
+    "theorem": "link_count_debt_spec"
+  },
+  {
     "name": "read_the_bound_ledger_as_primary",
     "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "find": "out == (!hold && !system && !bound)",

@@ -37,6 +37,16 @@ pub open spec fn image_source_spec<B, K>(basis: Option<B>, key: Option<K>) -> Op
 pub open spec fn sample_writer_spec(ancestor: Option<[u8; 16]>, head: [u8; 16]) -> [u8; 16] {
     match ancestor { Some(writer) => writer, None => head }
 }
+
+// lean-link: erase_part = RTDB.Erase.PartRead.expirySource
+pub open spec fn expiry_source_spec<T>(expires: bool, missing: usize, ended: Option<T>) -> Option<T> {
+    if expires && missing == 0 { ended } else { None }
+}
+
+// lean-link: erase_part = RTDB.Erase.PartRead.countDebt
+pub open spec fn count_debt_spec(missing: usize, erased: usize) -> bool {
+    missing > 0 && erased > 0
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -72,10 +82,27 @@ pub(crate) fn attached(previous: bool, hit: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!defined && index_dropped),
+    ensures out == (!defined && index_dropped),
 ))]
+// lean-link: erase_part = RTDB.Erase.PartRead.droppedWithIndex
 pub(crate) fn dropped_with_index(defined: bool, index_dropped: bool) -> bool {
     !defined && index_dropped
+}
+
+/// Only a complete image can supply the group for an expiry fold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == expiry_source_spec(expires, missing, ended),
+))]
+pub(crate) fn expiry_source<T>(expires: bool, missing: usize, ended: Option<T>) -> Option<T> {
+    if missing != 0 || !expires { None } else { ended }
+}
+
+/// A damaged version matters to the count only where the erase takes a row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == count_debt_spec(missing, erased),
+))]
+pub(crate) fn count_debt(missing: usize, erased: usize) -> bool {
+    missing != 0 && erased != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -112,6 +139,17 @@ pub(crate) fn carries_units(put: bool, delete: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_images_leave_count_debt_without_supplying_an_expiry_group() {
+        assert_eq!(expiry_source(true, 1, Some(11)), None);
+        assert!(count_debt(1, 1));
+        assert!(!count_debt(1, 0));
+        assert!(!count_debt(0, 1));
+        assert_eq!(expiry_source(true, 0, Some(11)), Some(11));
+        assert_eq!(expiry_source(false, 0, Some(11)), None);
+        assert_eq!(expiry_source::<u64>(true, 0, None), None);
+    }
 
     #[test]
     fn retained_images_require_live_generations_and_both_source_coordinates() {

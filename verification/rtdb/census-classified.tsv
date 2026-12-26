@@ -38928,6 +38928,10 @@ rust/crates/tx/src/text_erase.rs	retire_through	shell	collects the sources of ea
 rust/crates/tx/src/text_erase.rs	select	shell	adds the versions that the effect names, or the erase mark of the row
 rust/crates/tx/src/text_erase.rs	selected_places	shell	resolves the row and the places of each effect and adds it to their selections
 rust/crates/tx/src/text_erase.rs	whole_erases	shell	indexes the staged erases by row, with the version of mark_version
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	carrying_keys	shell	Requires inherited index rows before a nonempty seek and groups the returned posting keys by range. The fork-filter-opening law pins the prerequisite.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	settle_ended	shell	Feeds the same ended rows to settle_erased, serving its BoundUnread requests and propagating contradictions or invalid-record errors
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	unit_versions	shell	Reads the image_required partition in full and requests a bounded history only for may_limit_history rows, forwarding failed reads, ends and beyond counts. The erased-units shell binds the partition and limits.
+rust/crates/tx/src/transact/left_counts.rs	tell	shell	Logs the landed database, position, index and row count for each charged bound or uncounted expired total
 rust/crates/tx/src/typed/cells/columnar.rs	event_visibility_label	shell	Projects plain, non-null Arrow binary bytes for visible_label to reject empty labels and keep the exact slice
 rust/crates/tx/src/typed/cells/columnar.rs	float64	shell	Downcasts the plain value to Float64 or widens the Float32 slot
 rust/crates/tx/src/typed/cells/columnar.rs	point	shell	Projects the two named coordinates with float64 and requires both reads

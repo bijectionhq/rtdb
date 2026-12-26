@@ -52,6 +52,26 @@ theorem link_sample_writer_spec (ancestor : Option (Vector UInt8 16)) (head : Ve
     sample_writer_spec ancestor head = PartRead.sampleWriter ancestor head := by
   cases ancestor <;> rfl
 
+theorem link_dropped_with_index (defined indexDropped : Bool) :
+    dropped_with_index defined indexDropped ↔ PartRead.droppedWithIndex defined indexDropped := by
+  cases defined <;> cases indexDropped <;> simp [dropped_with_index, PartRead.droppedWithIndex]
+
+theorem link_expiry_source_spec {Event : Type} [Nonempty Event]
+    (expires : Bool) (missing : Nat) (ended : Option Event) :
+    expiry_source_spec expires missing ended = PartRead.expirySource expires missing ended := by
+  cases expires <;> simp [expiry_source_spec, PartRead.expirySource]
+
+theorem link_count_debt_spec (missing erased : Nat) :
+    count_debt_spec missing erased ↔ PartRead.countDebt missing erased := by
+  simp [count_debt_spec, PartRead.countDebt]
+
+#print axioms link_dropped_with_index
+#print axioms link_expiry_source_spec
+#print axioms link_count_debt_spec
+#print axioms PartRead.a_posting_has_one_route
+#print axioms PartRead.damage_precludes_an_expiry_source
+#print axioms PartRead.a_fold_uses_the_ended_event
+
 #print axioms link_primary_table
 #print axioms link_active_branch_spec
 #print axioms link_active_generation_spec
