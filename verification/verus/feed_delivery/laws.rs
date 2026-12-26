@@ -6,7 +6,7 @@ use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
 use crate::delivery::{Keep, RestoreStep, examined, expired, floor_after, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
 use crate::line_point::LinePoint;
-use crate::page_end::{FeedStop, PageEnd, first_stop, page_end};
+use crate::page_end::{FeedStop, PageBound, PageEnd, first_stop, page_bound, page_end};
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
@@ -16,6 +16,13 @@ use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest,
 use vstd::prelude::*;
 
 verus! {
+
+fn an_admitted_page_reads_to_the_interval_end(after: u64, until: Option<u64>, head: u64)
+    requires after <= head, until matches Some(end) ==> after <= end,
+{
+    let bound = page_bound(after, until, head);
+    assert(bound == PageBound::Through(end_spec(until, head)));
+}
 
 /// A delivery is its version and its rank in the version, by receipt and then by interest. A cursor names a whole
 /// version, or a delivery in it.

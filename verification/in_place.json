@@ -13959,6 +13959,7 @@
         "rtdb_database::feeds::opening::last_passed": "rust/crates/database/src/feeds/opening.rs",
         "rtdb_database::feeds::opening::later": "rust/crates/database/src/feeds/opening.rs",
         "rtdb_database::feeds::opening::shows": "rust/crates/database/src/feeds/opening.rs",
+        "rtdb_database::feeds::page_end::page_bound": "rust/crates/database/src/feeds/page_end.rs",
         "rtdb_database::feeds::page_end::first_stop": "rust/crates/database/src/feeds/page_end.rs",
         "rtdb_database::feeds::page_end::page_end": "rust/crates/database/src/feeds/page_end.rs",
         "rtdb_database::feeds::page_span::due": "rust/crates/database/src/feeds/page_span.rs",
@@ -14127,6 +14128,18 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "feed_ignores_earlier_end": {
+          "function": "rtdb_database::feeds::page_end::page_bound",
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "Some(end) if end < head => end,",
+          "replace": "Some(end) if end < head => head,"
+        },
+        "feed_rejects_empty_range": {
+          "function": "rtdb_database::feeds::page_end::page_bound",
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "Some(end) if end < after => return PageBound::Inverted",
+          "replace": "Some(end) if end <= after => return PageBound::Inverted"
+        },
         "a_tie_of_times_leaves_a_slice_out": {
           "function": "rtdb_database::feeds::line_point::LinePoint::is_through",
           "file": "rust/crates/database/src/feeds/line_point.rs",

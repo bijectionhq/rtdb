@@ -22,6 +22,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::an_admitted_page_reads_to_the_interval_end": "verification/verus/feed_delivery/laws.rs",
+    "proof::page_end::page_bound": "rust/crates/database/src/feeds/page_end.rs",
     "proof::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::within": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::expired": "rust/crates/typed/src/changes/delivery.rs",
@@ -120,6 +122,40 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "feed_ignores_earlier_end": {
+      "defect": "The page reads past the requested endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "Some(end) if end < head => end,",
+          "replace": "Some(end) if end < head => head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "function": "page_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "feed_rejects_empty_range": {
+      "defect": "An interval ending at its cursor is treated as inverted.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "Some(end) if end < after => return PageBound::Inverted",
+          "replace": "Some(end) if end <= after => return PageBound::Inverted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "function": "page_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "retained_scan_loses_upper": {
       "defect": "A retained scan drops the commit exactly at its upper bound.",
       "mutate": [

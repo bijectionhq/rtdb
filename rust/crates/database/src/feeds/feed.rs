@@ -9,10 +9,10 @@ use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
 use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
 use super::batch_order::{Span, superseded};
-use super::page_end::{PageEnd, first_stop, page_end};
+use super::page_end::{PageBound, PageEnd, first_stop, page_bound, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
-use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased, reads_erased_sample, within};
+use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, expired_by_version, read_erased, reads_erased_sample, within};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches, recorded_position};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
@@ -479,18 +479,17 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let position = |basis: Basis| require_database(database_id, basis).map(|()| basis.position());
     request.require_limit()?;
     let after = request.after.map(position).transpose()?.unwrap_or(source.floor);
-    if after < source.floor {
+    if expired_by_version(after, source.floor) {
         return Err(cursor_expired());
     }
     let until = request.until.map(position).transpose()?;
-    if until.is_some_and(|until| until < after) {
-        return Err(Anomaly::from_code(crate::errors::CHANGE_RANGE, "The change interval is inverted"));
-    }
     let head = source.through();
-    if after > head {
-        return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD, "The requested basis has not applied"));
-    }
-    let bound = FeedHistory::from_head(source.head).bound(after, until.unwrap_or(u64::MAX).min(head))?;
+    let through = match page_bound(after, until, head) {
+        PageBound::Inverted => return Err(Anomaly::from_code(crate::errors::CHANGE_RANGE, "The change interval is inverted")),
+        PageBound::Ahead => return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD, "The requested basis has not applied")),
+        PageBound::Through(at) => at,
+    };
+    let bound = FeedHistory::from_head(source.head).bound(after, through)?;
     let upper = bound.through;
     let descending = request.order == ChangeOrder::Descending;
     let interval = FeedHistory::interval(after, until, head, upper, descending, &bound)?;

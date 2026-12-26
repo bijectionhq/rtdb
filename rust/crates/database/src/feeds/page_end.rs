@@ -75,3 +75,39 @@ fn a_page_before_a_stop_says_that_there_is_more_and_the_next_one_is_refused() {
     assert_eq!(page_end(drop, false, true), PageEnd::Dropped);
     assert_eq!(page_end(first_stop(None, None), false, true), PageEnd::Answers { more: false });
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PageBound {
+    Inverted,
+    Ahead,
+    Through(u64),
+}
+
+/// An inverted interval is refused even when the start also exceeds the applied head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Inverted) == (until matches Some(end) && end < after),
+    (out is Ahead) == (after > head && !(out is Inverted)),
+    out matches PageBound::Through(at) ==> after <= at && at <= head
+        && (until matches Some(end) ==> at <= end)
+        && (at == head || until == Some(at)),
+))]
+pub(super) fn page_bound(after: u64, until: Option<u64>, head: u64) -> PageBound {
+    let end = match until {
+        Some(end) if end < after => return PageBound::Inverted,
+        Some(end) if end < head => end,
+        _ => head,
+    };
+    if after > head { PageBound::Ahead } else { PageBound::Through(end) }
+}
+
+#[cfg(test)]
+#[test]
+fn inversion_precedes_lag_and_the_head_clips_a_future_end() {
+    assert_eq!(page_bound(5, Some(4), 3), PageBound::Inverted);
+    assert_eq!(page_bound(5, Some(5), 3), PageBound::Ahead);
+    assert_eq!(page_bound(3, Some(3), 5), PageBound::Through(3));
+    assert_eq!(page_bound(3, Some(u64::MAX), 5), PageBound::Through(5));
+    assert_eq!(page_bound(u64::MAX, None, u64::MAX), PageBound::Through(u64::MAX));
+}
