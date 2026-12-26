@@ -3,7 +3,11 @@ use rtdb_cell_records::seal_history::{HistoryError, HistoryStart};
 use rtdb_log::feed_key;
 use rtdb_value::coord::TerminalCut;
 
-use super::{page_step::{HistoryQuestion, history_goes_on, history_opens, restored_cuts, unsealable_anchor}, *};
+use super::page_step::{
+    HistoryAccess, HistoryQuestion, history_access, history_goes_on, history_opens, position_only, restored_cuts,
+    unsealable_anchor,
+};
+use super::*;
 use crate::protocol::seal_evidence::exact_evidence;
 
 const PAGE_SEALS: usize = 32;
@@ -13,8 +17,11 @@ impl BoundHeads {
     /// The proof, the pool and the birth key of `id`, once its audience and the caller's capability admit a read of all its
     /// rows. `None` for a configured principal, which the caller resolves by name.
     async fn confirmed_capability(&self, id: uuid::Uuid) -> Reply<Option<(AdmittedDatabase, String, Vec<u8>)>> {
-        if !self.principal.is_capability() { return Ok(None); }
-        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = match history_access(self.principal.is_capability(), self.heads.pool_watch.as_ref()) {
+            HistoryAccess::Resolve => return Ok(None),
+            HistoryAccess::Unavailable => return Err(Reason::Unavailable(Empty {})),
+            HistoryAccess::Confirm(watch) => watch,
+        };
         let confirmed = watch.confirm_interval(&self.heads, &self.principal, id).await;
         let (admitted, interval) = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
         Ok(Some((admitted, watch.serving_pool().to_owned(), interval.start)))
@@ -100,7 +107,7 @@ pub(super) fn history_refusal(database_id: &Bytes, question: HistoryQuestion, er
     match error {
         HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
         HistoryError::Retired(position) => Reason::CutRetired(proto::refusal::CutRetired {
-            cut: Some(cut((position, None))),
+            cut: Some(cut(position_only(position))),
         }),
         HistoryError::Undone(mark) => {
             let (marker, cap) = restored_cuts(mark.at, mark.position, mark.cap_time_micros());

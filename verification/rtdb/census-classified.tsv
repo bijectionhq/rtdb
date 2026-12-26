@@ -1236,7 +1236,7 @@ rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	reads	shell	ask
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	reopen_pending_dues	shell	words the refusal of an expired token
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	selection_binding	shell	digests the pool, database and scope of a request
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	wire_row_due	shell	signs the statement of a due and carries it
-rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	confirmed_capability	shell	leaves configured callers to name resolution and passes the watch interval to confirmed_or_end for capability holders
+rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	confirmed_capability	shell	uses history_access to select the required watch and passes its interval to confirmed_or_end
 rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	history_refusal	shell	maps each HistoryError to a typed refusal with the requested cut from unsealable_anchor or marker and cap from restored_cuts
 rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	invalid	shell	constructs the InvalidRequest refusal for an unreadable or unrelated history anchor
 rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	restore_chain_page	shell	reads the chain between scope checks, serializes the recorded end and obtains the directory release

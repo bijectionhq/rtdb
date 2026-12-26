@@ -29,11 +29,14 @@
     "proof::page_admission_step::page_fits": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::group_shape": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::expiry_window": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::seal_history_step::watched": "rust/crates/adapter-server/src/cell/heads/route/seal_history/seal_history_step.rs",
-    "proof::seal_history_step::starts_page": "rust/crates/adapter-server/src/cell/heads/route/seal_history/seal_history_step.rs",
-    "proof::seal_history_step::retired_cut": "rust/crates/adapter-server/src/cell/heads/route/seal_history/seal_history_step.rs",
-    "proof::seal_history_step::undone_cuts": "rust/crates/adapter-server/src/cell/heads/route/seal_history/seal_history_step.rs",
-    "proof::seal_history_step::marker_cut": "rust/crates/adapter-server/src/cell/heads/route/seal_history/seal_history_step.rs",
+    "proof::page_step::history_access": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::history_opens": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::history_goes_on": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::position_only": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::restored_cuts": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::unsealable_anchor": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::laws::history_needs_the_watch_at_release": "verification/verus/w24_c07_steps/laws.rs",
+    "proof::laws::only_the_undone_pair_inherits_cap_time": "verification/verus/w24_c07_steps/laws.rs",
     "proof::incident_step::parks_segment": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
     "proof::incident_step::recorded": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
     "proof::incident_step::proves": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
@@ -51,6 +54,16 @@
     "proof::laws::a_draining_follower_does_not_serve": "verification/verus/w24_c07_steps/laws.rs"
   },
   "controls": {
+    "history_without_a_watch_resolves": {
+      "defect": "A capability whose watch disappeared is treated as a configured principal.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","find":"(true, None) => HistoryAccess::Unavailable,","replace":"(true, None) => HistoryAccess::Resolve,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","function":"history_access","category":"postcondition not satisfied"}]
+    },
+    "history_retirement_invents_a_time": {
+      "defect": "A missing floor instant becomes a stated Unix epoch.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","find":"    (position, None)\n}","replace":"    (position, Some(0))\n}"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","function":"position_only","category":"postcondition not satisfied"}]
+    },
     "w24_c07_page_fused_width": {
       "defect": "Takes a fusion of one leg.",
       "mutate": [

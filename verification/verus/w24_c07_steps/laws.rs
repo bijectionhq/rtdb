@@ -1,9 +1,30 @@
 //! Composition laws for page evidence, incident evidence, the read follower and the memory of a sort.
 
 use crate::{follower_step, incident_step, page_admission_step, sort_step};
+use crate::page_step::{self, HistoryAccess, HistoryQuestion};
 use vstd::prelude::*;
 
 verus! {
+
+/// Losing the watch between opening and release closes the capability path, even on the last page.
+fn history_needs_the_watch_at_release(watch: u64, last: u64, through: u64) {
+    let before = page_step::history_access(true, Some(watch));
+    let after = page_step::history_access(true, None::<u64>);
+    assert(before == HistoryAccess::Confirm(watch));
+    assert(after is Unavailable);
+    let opens = page_step::history_opens(Some(last), through, true, true);
+    let more = page_step::history_goes_on(Some(last), through);
+    assert((opens && !more) == (last == through));
+    assert(more ==> opens);
+}
+
+fn only_the_undone_pair_inherits_cap_time(marker: u64, cap: u64, instant: i64) {
+    let named = page_step::unsealable_anchor(HistoryQuestion::Restores { from_marker: Some(marker) });
+    let retired = page_step::position_only(marker);
+    let (restored, previous) = page_step::restored_cuts(marker, cap, Some(instant));
+    assert(named == Some(retired) && retired == (marker, None::<i64>));
+    assert(restored == (marker, Some(instant)) && previous == (cap, Some(instant)));
+}
 
 /// A window that starts where the last one ended reports only later deadlines, so none is reported twice.
 proof fn consecutive_windows_share_no_deadline(after: i64, middle: i64, end: Option<i64>, one: i64, other: i64)

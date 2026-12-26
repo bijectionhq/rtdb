@@ -2954,7 +2954,9 @@
         "rtdb_adapter_server::cell::heads::route::owner_feed_step::unauthorized_masked_as_unknown": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::beyond_terminal": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::history_goes_on": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_server::cell::heads::route::page_step::history_access": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::history_opens": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_server::cell::heads::route::page_step::position_only": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::restored_cuts": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::resumes": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::room": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
@@ -3665,6 +3667,18 @@
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "find": "            if !relayed { return Carried::NotAPeer; }\n",
           "replace": ""
+        },
+        "history_without_a_watch_resolves": {
+          "function": "rtdb_adapter_server::cell::heads::route::page_step::history_access",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+          "find": "(true, None) => HistoryAccess::Unavailable,",
+          "replace": "(true, None) => HistoryAccess::Resolve,"
+        },
+        "history_retirement_invents_a_time": {
+          "function": "rtdb_adapter_server::cell::heads::route::page_step::position_only",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+          "find": "    (position, None)\n}",
+          "replace": "    (position, Some(0))\n}"
         },
         "history_invents_genesis": {
           "function": "rtdb_adapter_server::cell::heads::route::page_step::unsealable_anchor",

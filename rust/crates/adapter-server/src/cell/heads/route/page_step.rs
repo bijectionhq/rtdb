@@ -71,6 +71,34 @@ pub(super) fn room(empty: bool, held: usize, grown: usize, target: usize, transp
     Room::Takes
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum HistoryAccess<T> {
+    Resolve,
+    Confirm(T),
+    Unavailable,
+}
+
+/// A capability must confirm its interval even if the configured name would resolve.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Resolve) <==> !capability,
+    (out is Unavailable) <==> capability && watch is None,
+    out matches HistoryAccess::Confirm(selected) ==> capability && watch == Some(selected),
+))]
+pub(super) fn history_access<T>(capability: bool, watch: Option<T>) -> HistoryAccess<T> {
+    match (capability, watch) {
+        (false, _) => HistoryAccess::Resolve,
+        (true, Some(selected)) => HistoryAccess::Confirm(selected),
+        (true, None) => HistoryAccess::Unavailable,
+    }
+}
+
+/// A retired floor and a named restore marker each supply a position alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (position, None::<i64>)))]
+pub(super) fn position_only(position: u64) -> (u64, Option<i64>) {
+    (position, None)
+}
+
 /// Whether the seal that a caller presents opens the history of a database through `through`: it is of that database and of
 /// its birth, and it lies within what the caller asks for. `seal` is the last position it covers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -115,7 +143,7 @@ pub(super) enum HistoryQuestion {
 pub(super) fn unsealable_anchor(question: HistoryQuestion) -> Option<(u64, Option<i64>)> {
     match question {
         HistoryQuestion::Seals { through, time_micros } => Some((through, time_micros)),
-        HistoryQuestion::Restores { from_marker: Some(position) } => Some((position, None)),
+        HistoryQuestion::Restores { from_marker: Some(position) } => Some(position_only(position)),
         HistoryQuestion::Restores { from_marker: None } | HistoryQuestion::Floors => None,
     }
 }
@@ -168,6 +196,14 @@ pub(super) fn token_resumes(same_question: bool, after: usize) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_watch_never_sends_a_capability_to_name_resolution() {
+        assert_eq!(history_access(false, Some(4)), HistoryAccess::Resolve);
+        assert_eq!(history_access(true, Some(4)), HistoryAccess::Confirm(4));
+        assert_eq!(history_access(true, None::<u8>), HistoryAccess::Unavailable);
+        assert_eq!(position_only(0), (0, None));
+    }
 
     #[test]
     fn an_item_larger_than_the_target_leaves_alone() {
