@@ -22,6 +22,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::search_keeps_deliveries": "verification/verus/box_tree/laws.rs",
+    "proof::laws::join_keeps_both_decisions": "verification/verus/box_tree/laws.rs",
     "proof::float::ordered_are_numbers": "rust/crates/geometry/src/float.rs",
     "proof::float::in_order": "rust/crates/geometry/src/float.rs",
     "proof::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
@@ -151,6 +153,40 @@
     "proof::laws::a_join_misses_no_pair": "verification/verus/box_tree/laws.rs"
   },
   "controls": {
+    "a_node_is_taken_for_an_item": {
+      "defect": "The search law delivers the next node number in place of the previous item.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let _: Result<bool, E> = walk.visit(item);",
+          "replace": "let _: Result<bool, E> = walk.visit(node);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "search_keeps_deliveries",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_join_delivers_a_self_pair": {
+      "defect": "The law claims that the reported pair contains the first item twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "assert(pair_seen(walk, b, a));",
+          "replace": "assert(pair_seen(walk, a, a));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "join_keeps_both_decisions",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "boxes_that_touch_do_not_meet": {
       "defect": "Boxes that have only an edge in common don't meet.",
       "mutate": [

@@ -113,7 +113,10 @@ impl<S> Pairs<S> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<E, S: Steers<E>> Visits<E> for Search<S> {
+impl<E, S> Visits<E> for Search<S>
+where
+    S: Steers<E>,
+{
     fn enter(&mut self, id: usize) -> Result<bool, E> {
         match self.steer.charge() { Ok(()) => {}, Err(error) => return Err(error) }
         let allowed = self.steer.allow(id);
@@ -130,7 +133,10 @@ impl<E, S: Steers<E>> Visits<E> for Search<S> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<E, S: SteersPairs<E>> VisitsPairs<E> for Pairs<S> {
+impl<E, S> VisitsPairs<E> for Pairs<S>
+where
+    S: SteersPairs<E>,
+{
     fn charge(&mut self) -> Result<(), E> { self.steer.charge() }
 
     fn allow(&mut self, left: usize, right: usize) -> bool {

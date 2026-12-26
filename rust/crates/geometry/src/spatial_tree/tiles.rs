@@ -357,7 +357,10 @@ fn arrange_part(nodes: &Nodes, ids: &mut Vec<usize>, from: usize, to: usize, acr
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<E, W: Spends<E>> Arranges<E> for ByMiddles<W> {
+impl<E, W> Arranges<E> for ByMiddles<W>
+where
+    W: Spends<E>,
+{
     fn tile(&self, length: usize) -> usize { tile_of(length) }
 
     fn arrange(&mut self, nodes: &Nodes, ids: &mut Vec<usize>, from: usize, to: usize, across: bool) -> Result<(), E> {

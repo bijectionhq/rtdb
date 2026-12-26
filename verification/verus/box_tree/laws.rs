@@ -5,10 +5,37 @@ use crate::nearest::Found;
 use crate::owners::{has_boxes, images, stands};
 use crate::nodes::{Arranges, Nodes, Visits, VisitsPairs, both, leads, pair_passed_over, pair_seen, packed, passed_over};
 use crate::float::order_kept;
+use crate::nodes::Members;
+use crate::walks::{Pairs, Search, Steers, SteersPairs};
 use crate::places::{Classification, as_written, box_has, in_circle, in_either, reaches, sought_to, spans};
 use vstd::prelude::*;
 
 verus! {
+
+/// Entering the next node cannot erase the previous delivery, even when the charge fails.
+fn search_keeps_deliveries<E, S: Steers<E>>(steer: S, item: usize, node: usize) {
+    let mut walk = Search::new(steer);
+    let _: Result<bool, E> = walk.visit(item);
+    assert(walk.seen(item));
+    let next: Result<bool, E> = walk.enter(node);
+    assert(walk.seen(item));
+    assert(next matches Ok(false) ==> walk.refused(node));
+}
+
+/// A refused node pair and an emitted item pair survive the next charge together.
+fn join_keeps_both_decisions<E, S: SteersPairs<E>>(steer: S, a: usize, b: usize, left: usize, right: usize)
+    requires a < b,
+{
+    let mut walk = Pairs::new(steer);
+    let _: Result<bool, E> = walk.visit(a, b);
+    assert(walk.seen_pair(a, b));
+    let allowed = <Pairs<S> as VisitsPairs<E>>::allow(&mut walk, left, right);
+    assert(!allowed ==> walk.refused_pair(left, right));
+    assert(walk.seen_pair(a, b));
+    let _: Result<(), E> = walk.charge();
+    assert(!allowed ==> walk.refused_pair(left, right));
+    assert(pair_seen(walk, b, a));
+}
 
 /// Boxes that hold a common point meet, so no two shapes with a common point have boxes that don't.
 proof fn a_common_point_is_in_boxes_that_meet(a: Bounds, b: Bounds, x: f64, y: f64)
