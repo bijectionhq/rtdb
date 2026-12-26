@@ -263,6 +263,12 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let jh_err = head_access_step::judged_head_outcome(false, false, false, false);
     let of_no = head_access_step::owner_feed_name_matches(false, false, true);
     let of_ok = head_access_step::owner_feed_name_matches(true, false, false);
+    let foreign = head_access_step::archive_owner(1, 0);
+    let matching = head_access_step::counter_owner(0, 0, 9, 9);
+    let wrong_db = head_access_step::counter_owner(0, 0, 9, 10);
+    let hot = head_access_step::installed_owner_head(true, in_force);
+    let cold = head_access_step::installed_owner_head(false, in_force);
+    assert(!foreign && matching && !wrong_db && hot == Some(in_force) && cold is None);
     let rc_no = head_access_step::route_changes_should_hold(false, true);
     let before = head_access_step::held_offset(5, 4, 3);
     let last = head_access_step::held_offset(5, 7, 3);

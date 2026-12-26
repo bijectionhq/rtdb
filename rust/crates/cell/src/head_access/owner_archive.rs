@@ -15,7 +15,7 @@ use rtdb_writer::{
 };
 use uuid::Uuid;
 
-use super::{IdleBeacon, Pool};
+use super::{IdleBeacon, Pool, head_access_step};
 
 pub struct ArchiveOwnerCut {
     pub certificate: ArchiveOwnerCertificate,
@@ -38,7 +38,7 @@ impl ArchiveOwnerCertificate {
     pub fn version(&self) -> u64 { self.version }
 
     pub fn owner_database(&self, owner: u32) -> Option<Uuid> {
-        (owner == HOME_OWNER).then(|| Uuid::from_u128(self.frame.genesis.db.db.0))
+        head_access_step::archive_owner(owner, HOME_OWNER).then(|| Uuid::from_u128(self.frame.genesis.db.db.0))
     }
 
     pub fn proof(&self) -> ArchiveOwnerProof<'_> {
@@ -74,7 +74,7 @@ impl OwnerArchive {
     pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.view.handle().read_tokens() }
 
     pub async fn current_counter_owner(&self, owner: u32, database: Uuid) -> Result<CapturedHead> {
-        if owner != HOME_OWNER || database != self.archive.log().database() {
+        if !head_access_step::counter_owner(owner, HOME_OWNER, database.as_u128(), self.archive.log().database().as_u128()) {
             return Err(owner_certificate_required(self.home.cut().basis.version()));
         }
         Ok(self.view.admission().admit_owner(&UnopenedHead::from(&self.home)))
@@ -96,7 +96,7 @@ impl OwnerArchive {
     }
 
     pub async fn owner_head(&self, cut: &ArchiveOwnerCertificate, owner: u32) -> Result<CapturedHead> {
-        if owner != HOME_OWNER {
+        if !head_access_step::archive_owner(owner, HOME_OWNER) {
             return Err(owner_certificate_required(Version(cut.version)));
         }
         Ok(self.view.admission().admit_owner(&UnopenedHead::from(&self.home)))
@@ -107,7 +107,7 @@ impl OwnerArchive {
         let log = self.archive.log();
         let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
         rtdb_log::checked_head(log, &head.value)?;
-        let installed_head = matches!(head.value, Head::Hot { .. }).then_some(head.version.0);
+        let installed_head = head_access_step::installed_owner_head(matches!(head.value, Head::Hot { .. }), head.version.0);
         Ok(LiveOwner { ordinal, database: log.database(), pool: head.pool, installed_head })
     }
 
@@ -122,5 +122,22 @@ impl OwnerArchive {
     /// Clears a page read from this archive once the home's family is rechecked. The erase that refuses it is in `report`.
     pub async fn clear_family<T>(&self, report: &rtdb_typed::read::ReadReport, page: T) -> Result<Cleared<T>> {
         self.view.handle().clear_family(&rtdb_database::read_progress::InflightBasis::of(&self.home), Some(report), page).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_matching_home_ordinal_cannot_substitute_for_the_recorded_database() {
+        let db = Uuid::from_u128((1u128 << 100) | 7);
+        let other = Uuid::from_u128(7);
+        assert!(head_access_step::counter_owner(HOME_OWNER, HOME_OWNER, db.as_u128(), db.as_u128()));
+        assert!(!head_access_step::counter_owner(HOME_OWNER, HOME_OWNER, other.as_u128(), db.as_u128()));
+        assert!(!head_access_step::counter_owner(1, HOME_OWNER, db.as_u128(), db.as_u128()));
+        assert!(!head_access_step::archive_owner(1, HOME_OWNER));
+        assert_eq!(head_access_step::installed_owner_head(false, 7), None);
+        assert_eq!(head_access_step::installed_owner_head(true, 0), Some(0));
     }
 }

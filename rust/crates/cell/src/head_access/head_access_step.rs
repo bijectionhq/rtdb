@@ -177,6 +177,47 @@ pub fn owner_feed_name_matches(
     has_bound && (!has_expected_name || name_eq)
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: archive_owner = RTDB.Cell.ArchiveOwner.owns
+pub open spec fn owns_archive(owner: u32, home: u32) -> bool {
+    owner == home
+}
+
+// lean-link: archive_owner = RTDB.Cell.ArchiveOwner.counterOwner
+pub open spec fn owns_counter(owner: u32, home: u32, requested: u128, database: u128) -> bool {
+    owns_archive(owner, home) && requested == database
+}
+
+// lean-link: archive_owner = RTDB.Cell.ArchiveOwner.installed
+pub open spec fn installed_revision(hot: bool, revision: u64) -> Option<u64> {
+    if hot { Some(revision) } else { None }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == owns_archive(owner, home),
+))]
+pub fn archive_owner(owner: u32, home: u32) -> bool {
+    home == owner
+}
+
+/// A live counter names the captured database as well as the single-log ordinal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == owns_counter(owner, home, requested, database),
+))]
+pub fn counter_owner(owner: u32, home: u32, requested: u128, database: u128) -> bool {
+    archive_owner(owner, home) && database == requested
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == installed_revision(hot, revision),
+))]
+pub fn installed_owner_head(hot: bool, revision: u64) -> Option<u64> {
+    if !hot { return None; }
+    Some(revision)
+}
+
 /// Whether `route_changes` parks on the shared route view (deadline remaining and page empty).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (before_deadline && is_empty_page),

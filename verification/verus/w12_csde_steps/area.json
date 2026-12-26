@@ -9,6 +9,7 @@
     "rust/crates/cell/src/decide.rs",
     "rust/crates/cell/src/head_access.rs",
     "rust/crates/cell/src/head_access/floors.rs",
+    "rust/crates/cell/src/head_access/owner_archive.rs",
     "rust/crates/cell/src/head_access/remote_idle_beacon.rs",
     "rust/crates/cell/src/head_access/route_view.rs",
     "rust/crates/cell/src/lifecycle/acts/birth.rs",
@@ -106,6 +107,9 @@
     "proof::head_access_step::enrollment_head_verdict": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::judged_head_outcome": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::owner_feed_name_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::archive_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::counter_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::installed_owner_head": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::route_changes_should_hold": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::held_offset": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::held_refusal": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -1659,6 +1663,57 @@
         {
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "function": "archive_floor_raises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_archive_admits_other_owner": {
+      "defect": "A later ordinal can open the sole Home owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    home == owner\n}",
+          "replace": "    home <= owner\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "archive_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_counter_ignores_database": {
+      "defect": "The right ordinal is enough to reuse a counter from a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "archive_owner(owner, home) && database == requested",
+          "replace": "archive_owner(owner, home)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "counter_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_reports_uninstalled_head": {
+      "defect": "A non-hot observation claims the installed head revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if !hot { return None; }\n    Some(revision)",
+          "replace": "Some(revision)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "installed_owner_head",
           "category": "postcondition not satisfied"
         }
       ]

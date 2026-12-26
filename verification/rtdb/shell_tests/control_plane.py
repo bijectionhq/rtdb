@@ -6356,6 +6356,18 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_single_log_owner_archive_mutants(self):
         for shell, law, original, mutant in (
+            ("owner-archive-passive", "only Home discloses the certified database and opens the retained head",
+             "head_access_step::archive_owner(owner, HOME_OWNER).then", "head_access_step::archive_owner(owner, owner).then"),
+            ("owner-archive-passive", "only Home discloses the certified database and opens the retained head",
+             "if !head_access_step::archive_owner(owner, HOME_OWNER) {", "if false {"),
+            ("owner-archive-passive", "a counter is admitted only for the checked Home database and ordinal",
+             "database.as_u128(), self.archive.log().database().as_u128()", "database.as_u128(), database.as_u128()"),
+            ("owner-archive-passive", "the live owner names the checked log and the installed revision of that very observation",
+             "installed_owner_head(matches!(head.value, Head::Hot { .. }), head.version.0)", "installed_owner_head(true, head.version.0)"),
+            ("owner-archive-passive", "the live owner names the checked log and the installed revision of that very observation",
+             "rtdb_log::checked_head(log, &head.value)?;", ""),
+            ("owner-archive-passive", "S3-R9 a single-log archive certifies through the base Home stream",
+             "version: version.0, frame: Box::new(frame), witness", "version: through.0, frame: Box::new(frame), witness"),
             ("owner-archive-passive", "S3-R9 a single-log archive certifies through the base Home stream",
              "self.archive.certify(self.home.state(), self.applied, after, through, selection, hint, partial).await?;",
              "self.archive.certify(self.home.state(), self.applied, after, through, selection, hint, false).await?;"),

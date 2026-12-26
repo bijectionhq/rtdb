@@ -5266,9 +5266,14 @@ rust/crates/cell/src/head_access/logical_census.rs	recorded_cut	shell	names the 
 rust/crates/cell/src/head_access/logical_census.rs	release	shell	is_final decides; the masks are confirmed last
 rust/crates/cell/src/head_access/logical_census.rs	unknown_census	shell	reads the register without totals
 rust/crates/cell/src/head_access/logical_census.rs	unread_totals	shell	names the refusal of totals that were not read
+rust/crates/cell/src/head_access/owner_archive.rs	certify	shell	carries the verified Home page, its own version, frame and witness directly into the certificate
 rust/crates/cell/src/head_access/owner_archive.rs	clear_family	shell	passes the basis of the home to clear_family of the handle, which decides
+rust/crates/cell/src/head_access/owner_archive.rs	current_counter_owner	shell	counter_owner checks the requested ordinal and full database against the captured Home log before admission
 rust/crates/cell/src/head_access/owner_archive.rs	cursor_time	shell	passes the call to surviving_data_time; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), state (cell/src/residency.rs)
-rust/crates/cell/src/head_access/owner_archive.rs	live_owner_head	shell	passes the owner to current_counter_owner; open callees: current_counter_owner (this file)
+rust/crates/cell/src/head_access/owner_archive.rs	live_owner	shell	reads a checked head for single_log_scope_owner and reports the revision selected by installed_owner_head
+rust/crates/cell/src/head_access/owner_archive.rs	live_owner_head	shell	passes the observed ordinal and database to current_counter_owner
+rust/crates/cell/src/head_access/owner_archive.rs	owner_database	shell	projects the certificate's database only when archive_owner accepts the ordinal
+rust/crates/cell/src/head_access/owner_archive.rs	owner_head	shell	admits the retained Home head for the ordinal authorized by archive_owner
 rust/crates/cell/src/head_access/remote_idle_beacon.rs	call_error	shell	translates gRPC permission, protocol and transport statuses to typed anomalies under n1-idle-floor
 rust/crates/cell/src/head_access/remote_idle_beacon.rs	channel	shell	resolves each connection through peer_of and dials the live Home with the same database and budget
 rust/crates/cell/src/head_access/remote_idle_beacon.rs	idle_owner_time	shell	carries the requested version and returns the decoded in-band error or the result of mark_of

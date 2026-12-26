@@ -9201,6 +9201,9 @@
         "rtdb_cell::head_access::ended::ended_step::time_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
         "rtdb_cell::head_access::filter_step::filter_head": "rust/crates/cell/src/head_access/filter_step.rs",
         "rtdb_cell::head_access::head_access_step::archive_floor_raises": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::archive_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::counter_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::installed_owner_head": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::enrollment_head_verdict": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::feed_standing_kind": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::floor_bound": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -10948,6 +10951,24 @@
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "find": "    in_force > current_floor\n}",
           "replace": "    in_force >= current_floor\n}"
+        },
+        "w12_ha_archive_admits_other_owner": {
+          "function": "rtdb_cell::head_access::head_access_step::archive_owner",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    home == owner\n}",
+          "replace": "    home <= owner\n}"
+        },
+        "w12_ha_counter_ignores_database": {
+          "function": "rtdb_cell::head_access::head_access_step::counter_owner",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "archive_owner(owner, home) && database == requested",
+          "replace": "archive_owner(owner, home)"
+        },
+        "w12_ha_reports_uninstalled_head": {
+          "function": "rtdb_cell::head_access::head_access_step::installed_owner_head",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if !hot { return None; }\n    Some(revision)",
+          "replace": "Some(revision)"
         },
         "w12_ha_idle_asks_terminal": {
           "function": "rtdb_cell::head_access::head_access_step::idle_request",

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_different_ordinal_opens_the_archive",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "    owner == home\n}",
+    "replace": "    owner >= home\n}",
+    "theorem": "link_owns_archive"
+  },
+  {
+    "name": "the_right_ordinal_can_name_a_different_database",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "owns_archive(owner, home) && requested == database",
+    "replace": "owns_archive(owner, home) || requested == database",
+    "theorem": "link_owns_counter"
+  },
+  {
+    "name": "a_cold_head_advertises_an_installed_revision",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "if hot { Some(revision) } else { None }",
+    "replace": "if hot { Some(revision) } else { Some(revision) }",
+    "theorem": "link_installed_revision"
+  }
+]
