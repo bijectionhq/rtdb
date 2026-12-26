@@ -4807,7 +4807,7 @@ class ControlPlaneShellTests(ShellCase):
              "cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, facts)",
              "Ok(())"),
             ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
-             "|| marker_cut.position != Some(signed.marker_version.0)", ""),
+             "(marker_cut.position, marker_cut.time_micros)", "(Some(signed.marker_version.0), marker_cut.time_micros)"),
             ("the aligned cold receipt uses only the existing stored wire fields and verifies without an extension",
              "assert_eq!(wire, expected);", ""),
         ):
@@ -5992,9 +5992,9 @@ class ControlPlaneShellTests(ShellCase):
             ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
              "exact_custody_seal(sealed, marker_lsn.0)", ("exact_custody_seal(sealed, marker_cut.position)",)),
             ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
-             "batch.previous_last != source_through", ("batch.previous_last.0 != marker_cut.position - 1",)),
+             "writer.genesis.base.0, batch.previous_last.0, batch.last.0", ("writer.genesis.base.0, source_through.0, batch.last.0",)),
             ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
-             "Version(restored.at) != signed.marker_version", ("Lsn(restored.at) != marker_lsn",)),
+             "(restored.cap, restored.at, restored.cap_time)", ("(restored.cap, marker_lsn.0, restored.cap_time)",)),
         ):
             self.check_rejected_replacements("r79-restore-certificate", law, original, mutants)
 

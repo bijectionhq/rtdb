@@ -50,6 +50,10 @@
     "proof::receipt_step::proof_fits": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::restore_scope": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::restores_cut": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::loss_source": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::marker_batch": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::marker_versions": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::laws::restore_coordinates": "verification/verus/w20_c03_steps/laws.rs",
     "proof::receipt_step::restore_proof": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
     "proof::laws::a_cold_restore_retires_the_suspended_epoch": "verification/verus/w20_c03_steps/laws.rs",
     "proof::id_step::cell_stands": "rust/crates/columnar/src/entity_id/id_step.rs",
@@ -92,6 +96,21 @@
       "defect": "A scan adds a hidden written basis even though the query requested it.",
       "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"(true, Some(field)) => ScanBasis::Reuse(field),","replace":"(true, Some(_)) => ScanBasis::Append,"}],
       "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"scan_basis","category":"postcondition not satisfied"}]
+    },
+    "restore_substitutes_cell": {
+      "defect": "A loss birth from another replacement cell can witness the surviving cut.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"same_database && same_cell && covered == version && covered != 0","replace":"same_database && covered == version && covered != 0"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"loss_source","category":"postcondition not satisfied"}]
+    },
+    "restore_skips_a_record": {
+      "defect": "The marker is accepted after a gap.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"marker == next && base == marker","replace":"marker >= next && base == marker"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"marker_batch","category":"postcondition not satisfied"}]
+    },
+    "restore_loses_marker_time": {
+      "defect": "The marker cut can contradict the signed cap time.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":" && same_time(signed.2, marker.1)","replace":""}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"marker_versions","category":"postcondition not satisfied"}]
     },
     "restore_keeps_the_parent": {
       "defect": "The original database is also named as its kept fork.",

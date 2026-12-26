@@ -5,6 +5,18 @@ use crate::{arguments_step, backfill_span, backfill_step, comparison, due_step, 
 
 verus! {
 
+/// A rewind cannot substitute the marker's physical log position for its version.
+fn restore_coordinates(
+    source: u64, lsn: u64, signed: (u64, u64, Option<i64>), restored: (u64, u64, Option<i64>),
+    surviving: (u64, Option<i64>), marker: (Option<u64>, Option<i64>),
+) {
+    let batch = receipt_step::marker_batch(source, lsn, lsn, source, lsn, 32, true, true);
+    let versions = receipt_step::marker_versions(signed, restored, surviving, marker);
+    assert(batch ==> source < lsn);
+    assert(batch && versions && lsn != signed.1 ==> marker.0 != Some(lsn) && restored.1 != lsn);
+    assert(versions ==> surviving.1 == marker.1 && surviving.1 == restored.2);
+}
+
 /// Only a completed comparison yields a verdict, including disagreement.
 fn replays_keep_failures_out_of_the_answer_cache(result: Result<bool, u64>) {
     let pending = comparison::Read::Requested(0u64);

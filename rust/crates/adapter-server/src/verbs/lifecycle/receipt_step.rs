@@ -140,6 +140,42 @@ pub(super) fn restores_cut(
     same_database && at == target && (time.is_none() || same_time(time, told))
 }
 
+/// A replacement's birth covers a positive version on a nonempty source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_database && same_cell && covered == version && version > 0 && source > 0,
+))]
+pub(super) fn loss_source(same_database: bool, same_cell: bool, covered: u64, version: u64, source: u64) -> bool {
+    same_database && same_cell && covered == version && covered != 0 && source != 0
+}
+
+/// Physical log positions. The first batch in the successor contains just the marker.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> marker == source + 1 && base == marker && previous == source && last == marker
+        && root_bytes == 32 && same_place && same_frame,
+))]
+pub(super) fn marker_batch(
+    source: u64, marker: u64, base: u64, previous: u64, last: u64,
+    root_bytes: usize, same_place: bool, same_frame: bool,
+) -> bool {
+    let Some(next) = source.checked_add(1) else { return false; };
+    marker == next && base == marker && previous == source && last == marker
+        && root_bytes == 32 && same_place && same_frame
+}
+
+/// Version coordinates. The marker and surviving cut both carry the signed cap time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> signed == restored && surviving == (signed.0, signed.2)
+        && marker == (Some(signed.1), signed.2),
+))]
+pub(super) fn marker_versions(
+    signed: (u64, u64, Option<i64>), restored: (u64, u64, Option<i64>),
+    surviving: (u64, Option<i64>), marker: (Option<u64>, Option<i64>),
+) -> bool {
+    let Some(at) = marker.0 else { return false; };
+    signed.0 == surviving.0 && signed.0 == restored.0 && signed.1 == at && signed.1 == restored.1
+        && same_time(signed.2, surviving.1) && same_time(signed.2, restored.2) && same_time(signed.2, marker.1)
+}
+
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RestoreProof<M, C, E> {
@@ -167,6 +203,21 @@ pub(super) fn restore_proof<M, C, E>(
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rewind_separates_the_physical_successor_from_the_logical_marker() {
+        assert!(marker_batch(52, 53, 53, 52, 53, 32, true, true));
+        assert!(!marker_batch(u64::MAX, 0, 0, u64::MAX, 0, 32, true, true));
+        assert!(!marker_batch(52, 53, 53, 51, 53, 32, true, true));
+        let signed = (7, 11, Some(0));
+        assert!(marker_versions(signed, signed, (7, Some(0)), (Some(11), Some(0))));
+        assert!(!marker_versions(signed, signed, (7, Some(0)), (Some(53), Some(0))));
+        assert!(!marker_versions(signed, signed, (7, Some(0)), (Some(11), None)));
+        assert!(!marker_versions(signed, signed, (7, Some(0)), (None, Some(0))));
+        assert!(loss_source(true, true, 7, 7, 52));
+        assert!(!loss_source(true, true, 0, 0, 52));
+        assert!(!loss_source(true, false, 7, 7, 52));
+    }
 
     #[test]
     fn restore_keeps_a_distinct_child_only_when_asked() {

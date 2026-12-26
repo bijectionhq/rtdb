@@ -2500,13 +2500,14 @@ rust/crates/adapter-server/src/verbs/directory.rs	taken_census	shell	head_stands
 rust/crates/adapter-server/src/verbs/directory.rs	totals_stand	shell	projects each of the four wire values and its moment into measurement
 rust/crates/adapter-server/src/verbs/lifecycle.rs	attached	shell	verifies the child birth and hands its comparisons to receipt_step::names_child
 rust/crates/adapter-server/src/verbs/lifecycle.rs	birth_refused	shell	maps a refused birth seal to its status
+rust/crates/adapter-server/src/verbs/lifecycle.rs	cold_restore_marker	shell	opens the chosen source proof and marker seal, then hands the authenticated batch and version fields to marker_batch and marker_versions
 rust/crates/adapter-server/src/verbs/lifecycle.rs	created	shell	verifies the birth evidence and hands its comparisons to receipt_step::names_birth
 rust/crates/adapter-server/src/verbs/lifecycle.rs	exact_custody_seal	shell	verifies an exact seal and asks it for its position
 rust/crates/adapter-server/src/verbs/lifecycle.rs	forked	shell	verifies the fork birth and compares each field with the decision asked
 rust/crates/adapter-server/src/verbs/lifecycle.rs	is_anchored	shell	compares the frame digest of an anchor and asks receipt_step::anchor_fits
 rust/crates/adapter-server/src/verbs/lifecycle.rs	matching_scope	shell	compares the served scope with the one asked
 rust/crates/adapter-server/src/verbs/lifecycle.rs	names_cut	shell	hands the fields of two cuts to receipt_step::cut_matches
-rust/crates/adapter-server/src/verbs/lifecycle.rs	restore_done	shell	decodes both scopes for one database, projects placement and kept identity to restore_scope and passes restore_proof's cold evidence through restores_cut to cold_restore_marker (open)
+rust/crates/adapter-server/src/verbs/lifecycle.rs	restore_done	shell	decodes both scopes for one database, projects placement and kept identity to restore_scope and passes restore_proof's cold evidence through restores_cut to cold_restore_marker
 rust/crates/adapter-server/src/verbs/lifecycle.rs	resumption_receipt	shell	asks receipt_step::succeeds and reaches_fence and proves the cut through sealed_version
 rust/crates/adapter-server/src/verbs/lifecycle.rs	sealed_version	shell	asks receipt_step::proof_fits and opens the frame under its exact seal
 rust/crates/adapter-server/src/verbs/lifecycle.rs	suspension_receipt	shell	asks receipt_step::key_answers and fence_stands and proves the fence through sealed_version

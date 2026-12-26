@@ -4354,6 +4354,9 @@
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::proof_fits": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::reaches_fence": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::restore_proof": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_server::verbs::lifecycle::receipt_step::loss_source": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_server::verbs::lifecycle::receipt_step::marker_batch": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_server::verbs::lifecycle::receipt_step::marker_versions": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::restore_scope": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::restores_cut": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::same_time": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
@@ -7317,6 +7320,24 @@
           "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
           "find": "same_child && branched && same_cell\n}",
           "replace": "same_child && same_cell\n}"
+        },
+        "restore_substitutes_cell": {
+          "function": "rtdb_adapter_server::verbs::lifecycle::receipt_step::loss_source",
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "same_database && same_cell && covered == version && covered != 0",
+          "replace": "same_database && covered == version && covered != 0"
+        },
+        "restore_skips_a_record": {
+          "function": "rtdb_adapter_server::verbs::lifecycle::receipt_step::marker_batch",
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "marker == next && base == marker",
+          "replace": "marker >= next && base == marker"
+        },
+        "restore_loses_marker_time": {
+          "function": "rtdb_adapter_server::verbs::lifecycle::receipt_step::marker_versions",
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "same_time(signed.2, marker.1)",
+          "replace": "same_time(signed.2, restored.2)"
         },
         "restore_skips_rewind_evidence": {
           "function": "rtdb_adapter_server::verbs::lifecycle::receipt_step::restore_proof",

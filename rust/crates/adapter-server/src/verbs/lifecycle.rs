@@ -261,7 +261,7 @@ fn cold_restore_marker(
     let version = Version(cut.told().map_err(|_| invalid())?.position);
     let source_through = Lsn(evidence.source_through);
     match (evidence.proof.as_ref(), evidence.exact_frame.as_ref()) {
-        (Some(Proof::Exact(exact)), Some(frame)) if version > Version(0) => {
+        (Some(Proof::Exact(exact)), Some(frame)) if receipt_step::proof_fits(version.0, exact.sealed.is_some(), true) => {
             let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
             let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
             let opened = seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| invalid())?;
@@ -269,14 +269,15 @@ fn cold_restore_marker(
                 return Err(invalid());
             }
         }
-        (Some(Proof::Exact(exact)), None) if version == Version(0) && exact.sealed.is_none() => {
+        (Some(Proof::Exact(exact)), None) if receipt_step::proof_fits(version.0, exact.sealed.is_some(), false) => {
             read_provenance(cut, Some(exact), true)?;
         }
         (Some(Proof::DeclaredLossBirth(proof)), None) => {
             let birth = rtdb_adapter_api::evidence::recovery_certificate::decode_birth(proof).map_err(|_| invalid())?;
-            if birth.binding.replacement_database.as_bytes() != database || birth.binding.covered_version != version.0
-                || version.0 == 0 || source_through.0 == 0 || birth.binding.fence.loss.replacement_cell != successor.cell
-            {
+            if !receipt_step::loss_source(
+                birth.binding.replacement_database.as_bytes() == database, birth.binding.fence.loss.replacement_cell == successor.cell,
+                birth.binding.covered_version, version.0, source_through.0,
+            ) {
                 return Err(invalid());
             }
         }
@@ -301,15 +302,16 @@ fn cold_restore_marker(
     let writer = exact_custody_seal(sealed, marker_lsn.0).map_err(|_| invalid())?;
     let batch = writer.seal.ok_or_else(invalid)?;
     let opened = seal_evidence::verify_frame(frame, sealed, marker_lsn).map_err(|_| invalid())?;
-    if writer.genesis.base != marker_lsn || batch.last != marker_lsn || batch.previous_last != source_through
-        || source_through.0.checked_add(1).map(Lsn) != Some(marker_lsn)
-        || successor.pool != writer.genesis.db.pool.name.as_str() || successor.cell != writer.genesis.db.cell.as_str()
-        || record.frame_digest.as_ref() != opened.opening().header.digest().as_slice() || evidence.source_root.len() != 32
-        || signed.cap_position != version || signed.cap_time_micros != cut.time_micros
-        || Version(restored.cap) != signed.cap_position || restored.cap_time != signed.cap_time_micros
-        || marker_cut.position != Some(signed.marker_version.0) || Version(restored.at) != signed.marker_version
-        || marker_cut.time_micros != signed.cap_time_micros
-    {
+    if !receipt_step::marker_batch(
+        source_through.0, marker_lsn.0, writer.genesis.base.0, batch.previous_last.0, batch.last.0,
+        evidence.source_root.len(),
+        successor.pool == writer.genesis.db.pool.name.as_str() && successor.cell == writer.genesis.db.cell.as_str(),
+        record.frame_digest.as_ref() == opened.opening().header.digest().as_slice(),
+    ) || !receipt_step::marker_versions(
+        (signed.cap_position.0, signed.marker_version.0, signed.cap_time_micros),
+        (restored.cap, restored.at, restored.cap_time),
+        (version.0, cut.time_micros), (marker_cut.position, marker_cut.time_micros),
+    ) {
         return Err(invalid());
     }
     Ok(())
