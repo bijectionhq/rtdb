@@ -104,6 +104,32 @@ pub(super) fn id_after(id: u32) -> Option<u32> {
     id.checked_add(1)
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum KeyColumn {
+    Existing(u32),
+    Fresh(u32),
+    Exhausted,
+}
+
+/// A direct key never spends an identifier, including after the last computed key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Existing <==> column is Some,
+    out matches KeyColumn::Existing(id) ==> column == Some(id) && *final(next) == *old(next),
+    out is Fresh <==> (column is None && *old(next) is Some),
+    out matches KeyColumn::Fresh(id) ==> *old(next) == Some(id)
+        && (*final(next) is None <==> id == u32::MAX)
+        && (*final(next) matches Some(after) ==> after == id + 1),
+    out is Exhausted <==> (column is None && *old(next) is None),
+    out is Exhausted ==> *final(next) is None,
+))]
+pub(super) fn key_column(column: Option<u32>, next: &mut Option<u32>) -> KeyColumn {
+    if let Some(id) = column { return KeyColumn::Existing(id); }
+    let Some(id) = *next else { return KeyColumn::Exhausted };
+    *next = id_after(id);
+    KeyColumn::Fresh(id)
+}
+
 /// With no columns, start at zero. Exhaustion must never recycle a projected identifier.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> (left == Some(u32::MAX) || right == Some(u32::MAX)),
@@ -139,6 +165,17 @@ pub(super) fn row_cells(keys: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_keys_do_not_consume_or_require_a_fresh_id() {
+        let mut next = Some(u32::MAX);
+        assert_eq!(key_column(Some(7), &mut next), KeyColumn::Existing(7));
+        assert_eq!(key_column(None, &mut next), KeyColumn::Fresh(u32::MAX));
+        assert_eq!(next, None);
+        assert_eq!(key_column(Some(9), &mut next), KeyColumn::Existing(9));
+        assert_eq!(key_column(None, &mut next), KeyColumn::Exhausted);
+        assert_eq!(next, None);
+    }
 
     #[test]
     fn the_highest_column_is_used_once() {

@@ -7,7 +7,7 @@
 use crate::{BatchShape, batch_join_step};
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, KeySide, Relation, RelationNode, Schema};
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, KeySide, Relation, Schema};
 use rtdb_value::error::Result;
 use crate::{expression_execution::ExpressionExecution, expressions::{BatchRow, project_batch}, invalid};
 use rtdb_budget::paid::PaidVec;
@@ -18,7 +18,7 @@ use crate::keys::{KeyColumns, KeyHash, Key, KeyWork};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_key_step;
-use join_key_step::{larger_id, layout_bytes, sum_of};
+use join_key_step::{KeyColumn, key_column, larger_id, layout_bytes, sum_of};
 
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
@@ -71,19 +71,22 @@ struct InputBuilder<'a> { original: &'a Schema, fields: Vec<Field>, expressions:
 impl<'a> InputBuilder<'a> {
     fn new(schema: &'a Schema) -> Self { Self { original: schema, fields: schema.fields().to_vec(), expressions: Vec::new(), key_positions: Vec::new() } }
     fn key(&mut self, expression: &mut Expr, next_id: &mut Option<u32>) -> Result<()> {
-        self.project(expression, next_id)?;
-        let Expr::Column { id, .. } = expression else { return Err(invalid(crate::errors::JOIN_KEY, "Join key is not a projected column")); };
-        self.key_positions.push(self.fields.iter().position(|field| field.id == *id).ok_or_else(|| invalid(crate::errors::JOIN_KEY, "Join key column is absent"))?);
+        let id = self.project(expression, next_id)?;
+        let position = self.fields.iter().position(|field| field.id == id)
+            .ok_or_else(|| invalid(crate::errors::JOIN_KEY, "Join key column is absent"))?;
+        self.key_positions.push(position);
         Ok(())
     }
-    fn project(&mut self, expression: &mut Expr, next_id: &mut Option<u32>) -> Result<()> {
-        if matches!(expression, Expr::Column { .. }) { return Ok(()); }
-        let id = next_id.ok_or_else(|| invalid(crate::errors::COLUMN_ID, "Join key column identifiers are exhausted"))?;
-        *next_id = join_key_step::id_after(id);
+    fn project(&mut self, expression: &mut Expr, next_id: &mut Option<u32>) -> Result<ColumnId> {
+        let id = match key_column(expression.direct_column_id().map(|id| id.0), next_id) {
+            KeyColumn::Existing(id) => return Ok(ColumnId(id)),
+            KeyColumn::Fresh(id) => id,
+            KeyColumn::Exhausted => return Err(invalid(crate::errors::COLUMN_ID, "Join key column identifiers are exhausted")),
+        };
         let field = Field { id: ColumnId(id), name: format!("?join-expr-{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: expression.data_type() };
         self.expressions.push(std::mem::replace(expression, field.expression()));
         self.fields.push(field);
-        Ok(())
+        Ok(ColumnId(id))
     }
     fn finish(self) -> Result<JoinInput> { Ok(JoinInput { original: self.original.clone(), schema: Schema::new(self.fields)?, expressions: self.expressions, key_positions: self.key_positions }) }
 }
@@ -283,18 +286,9 @@ fn project_keys(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputB
 }
 
 fn maximum_id(relation: &Relation) -> Option<u32> {
-    let here = relation.schema().fields().iter().map(|field| field.id.0).max();
-    let children = match relation.node() {
-        RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => None,
-        RelationNode::Project { input, .. } | RelationNode::Extend { input, .. } | RelationNode::Rename { input, .. } | RelationNode::Filter { input, .. }
-        | RelationNode::Aggregate { input, .. } | RelationNode::Window { input, .. } | RelationNode::Sort { input, .. }
-        | RelationNode::SortLimit { input, .. } | RelationNode::Limit { input, .. } | RelationNode::Distinct { input }
-        | RelationNode::Unnest { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => maximum_id(input),
-        RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } => larger_id(maximum_id(left), maximum_id(right)),
-        RelationNode::Apply { input, dependent, .. } | RelationNode::Mark { input, dependent, .. } => larger_id(maximum_id(input), maximum_id(dependent)),
-        RelationNode::Let { binding, body } => larger_id(maximum_id(&binding.relation), maximum_id(body)),
-    };
-    larger_id(here, children)
+    let mut highest = relation.schema().fields().iter().map(|field| Some(field.id.0)).fold(None, larger_id);
+    relation.for_each_child(|child| highest = larger_id(highest, maximum_id(child)));
+    highest
 }
 
 fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_LAYOUT_SIZE, "Join key layout exceeds addressable memory") }
@@ -318,6 +312,20 @@ mod tests {
         let layout = JoinLayout::new(&left, &right, Some(&condition), &memory).unwrap();
         assert_eq!(layout.left.key_count(), 0);
         assert_eq!(layout.comparisons, vec![condition]);
+    }
+
+    #[test]
+    fn an_id_hidden_in_a_let_definition_still_blocks_a_computed_key() {
+        let binding = Arc::new(rtdb_plan::MaterializedBinding { name: "q".into(), relation: Arc::new(input(u32::MAX)) });
+        let body = Arc::new(input(1));
+        let left = Relation::new(body.schema().clone(), rtdb_plan::RelationNode::Let { binding, body }).unwrap();
+        let right = input(0);
+        let computed = Expr::Coalesce(vec![left.schema().fields()[0].expression(), Expr::Literal(Value::I64(0))]);
+        let condition = Expr::binary(BinaryOp::Eq, computed, right.schema().fields()[0].expression());
+        let memory = MemoryBudget::new(1 << 24);
+        let Err(error) = JoinLayout::new(&left, &right, Some(&condition), &memory) else { panic!() };
+        assert_eq!(error.code, crate::errors::COLUMN_ID);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

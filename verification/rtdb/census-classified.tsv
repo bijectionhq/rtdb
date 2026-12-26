@@ -23217,6 +23217,9 @@ rust/crates/query-operators/src/join_filters.rs	size_error	shell	Binds join keys
 rust/crates/query-operators/src/join_filters.rs	sorted_iid_probe	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_key.rs	finish	shell	Builds Schema from the collected fields and transfers the key positions and expressions to JoinInput.
 rust/crates/query-operators/src/join_key.rs	hash_join_row	shell	Forwards the projection to Key::for_columns and hashes the returned key with the supplied KeyHash.
+rust/crates/query-operators/src/join_key.rs	key	shell	Looks up the projected ColumnId in the field vector, attaches JOIN_KEY on absence and records its position.
+rust/crates/query-operators/src/join_key.rs	maximum_id	shell	Folds schema fields and the children supplied by Relation::for_each_child with larger_id, without choosing edges or comparing identifiers.
+rust/crates/query-operators/src/join_key.rs	project	shell	Passes the direct column to key_column and materializes its fresh field or reports its exhaustion as COLUMN_ID.
 rust/crates/query-operators/src/join_key.rs	size_error	shell	Attaches JOIN_LAYOUT_SIZE to a rejected layout or mask reservation.
 rust/crates/query-operators/src/join_spill.rs	append	shell	counts a batch and queues its record, or writes its columns
 rust/crates/query-operators/src/join_spill.rs	arrays	shell	collects the array of each column; the step refuses a null without a place

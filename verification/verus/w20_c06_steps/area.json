@@ -69,6 +69,7 @@
     "proof::join_key_step::hash_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::larger_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::id_after": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::key_column": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::failure_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -221,6 +222,16 @@
         "function": "is_fence_answer",
         "category": "postcondition not satisfied"
       }]
+    },
+    "direct_key_spends_an_identifier": {
+      "defect": "A direct column consumes a fresh id that a later computed key needs.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "return KeyColumn::Existing(id);", "replace": "*next = None; return KeyColumn::Existing(id);"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "key_column", "category": "postcondition not satisfied"}]
+    },
+    "computed_key_reuses_an_identifier": {
+      "defect": "Two computed keys can claim the same projected column.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "*next = id_after(id);", "replace": "*next = Some(id);"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "key_column", "category": "postcondition not satisfied"}]
     },
     "join_layout_omits_overhead": {
       "defect": "Omit the fixed charge before binding the join condition.",
