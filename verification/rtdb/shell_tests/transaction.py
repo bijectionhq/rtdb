@@ -5673,6 +5673,12 @@ class TransactionShellTests(ShellCase):
 
     def test_embedded_held_answers_follow_the_answer_units(self):
         for law, original, replacement in (
+            ("journaled answers cannot be recorded by a volatile read",
+             "matches!(&target, AnswerTarget::Memory) && self.publication.is_journaled()", "false"),
+            ("the staged page and answer bytes belong to one journal evaluation",
+             "AnswerTarget::Journal(&mut batch)", "AnswerTarget::Memory"),
+            ("embedded held custody binds its address to its own unit dependencies",
+             "*record = self.encode_answer_batch(pending)?;", "*record = None;"),
             ("embedded held answers refuse a closure intersecting the admitted digests",
              "held.erasure.check(|unit| erased.contains(unit), |_, _| false)?;", ""),
             ("embedded held custody binds its address to its own unit dependencies",

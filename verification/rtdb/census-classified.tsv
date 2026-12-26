@@ -31975,7 +31975,9 @@ rust/crates/typed-memory/src/durable/local/family/journal.rs	write_record	shell	
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	append_record	shell	Commits the ordered key and little-endian length with FamilyRecordHeader before appending the encoded body.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	checkpoint	shell	Streams each ordered entry through append_record and returns the frame bytes.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	digest	shell	Returns the cached commitment of the authenticated root.
+rust/crates/typed-memory/src/durable/local/family/manifest.rs	get	shell	Forwards the key to the immutable tree when the image has a root.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	key	shell	Copies the kind byte, member identity and big-endian position into the fixed key.
+rust/crates/typed-memory/src/durable/local/family/manifest.rs	visit	shell	Passes the original interval and callback to the tree when the image has a root.
 rust/crates/typed-memory/src/durable/maintenance.rs	expiry_page	shell	Reads expired keys and projects the two clocks into expiry_plan, drawing the maintenance key only for its commit case.
 rust/crates/typed-memory/src/durable/writer.rs	begin_reply	shell	Requests the grouped path from permits_reply and installs the new turn allocation.
 rust/crates/typed-memory/src/durable/writer.rs	collect	shell	publishes the collection that the engine planned and hands back the raised floor; a refusal of the engine is the answer
@@ -31992,6 +31994,7 @@ rust/crates/typed-memory/src/durable/writer.rs	install_submission	shell	installs
 rust/crates/typed-memory/src/durable/writer.rs	installed	shell	Dispatches the installed effect to the submission or control check with the authenticated sequence.
 rust/crates/typed-memory/src/durable/writer.rs	order	shell	one ordered submission at the time that the engine derives from the stamp and the witness
 rust/crates/typed-memory/src/durable/writer.rs	project	shell	refuses host metadata that writer_step::states finds on a standalone database
+rust/crates/typed-memory/src/durable/writer.rs	read_with_options	shell	Uses permits_reply before staging a journal read. Flushes a refusal and passes the staged answers to settle before returning a page.
 rust/crates/typed-memory/src/durable/writer.rs	receipt_cut	shell	Projects the log, nonmissing time and current cut into receipt_origin before constructing the receipt cut.
 rust/crates/typed-memory/src/durable/writer.rs	recorded_cut	shell	Asks receipt_cut for the supplied head under the current database cut.
 rust/crates/typed-memory/src/durable/writer.rs	release	shell	Projects group allocation identity and all three sequence bounds into group_covers before moving out the reply.
@@ -32336,18 +32339,17 @@ rust/crates/typed-memory/src/memory/family.rs	write_body	shell	Appends the encod
 rust/crates/typed-memory/src/memory/family/image.rs	ancestor_set	shell	Traverses the stored parent links and refuses cycles or missing ancestors.
 rust/crates/typed-memory/src/memory/family/image.rs	authenticate	shell	Splits the body and tags, checks the header and authenticates every supplied key before directory decoding.
 rust/crates/typed-memory/src/memory/family/image.rs	check_roster	shell	Projects live and retired omissions into the roster completeness check.
-rust/crates/typed-memory/src/memory/family/image.rs	encode	shell	Upgrades the weak history handle and hands the retained entry to the full snapshot encoder.
 rust/crates/typed-memory/src/memory/family/image.rs	export_full_snapshot_bytes	shell	Checks roster equality, writes the directory and families, then seals the digest for each live member.
 rust/crates/typed-memory/src/memory/family/image.rs	from_full_snapshot_bytes	shell	Authenticates the image, reopens the exact directory and refuses trailing bytes.
 rust/crates/typed-memory/src/memory/family/image.rs	from_journal	shell	Reopens the directory for exactly the supplied key set, reads each member and requires image_consumed on both inputs.
-rust/crates/typed-memory/src/memory/family/image.rs	history_roots	shell	Projects the inclusive retained history into weak handles without acquiring new leases.
 rust/crates/typed-memory/src/memory/family/image.rs	invalid	shell	Uses the snapshot reader's invalid-image anomaly for a rejected family digest.
+rust/crates/typed-memory/src/memory/family/image.rs	journal_baseline	shell	Passes the pending position set to the validated member for its next publication.
 rust/crates/typed-memory/src/memory/family/image.rs	journal_controls	shell	Projects supplied members into journal_roster before encoding the directory and detached controls.
+rust/crates/typed-memory/src/memory/family/image.rs	journal_edits	shell	Reads the pending changes from the attached member or propagates its absence.
 rust/crates/typed-memory/src/memory/family/image.rs	link_births	shell	Checks live parent cuts and inheritance before linking each reopened child lease.
 rust/crates/typed-memory/src/memory/family/image.rs	read_families	shell	Rebuilds per-member histories and the shared ledger in roster order before validating and linking births.
 rust/crates/typed-memory/src/memory/family/image.rs	read_lineage	shell	Opens the wrapped row key with the first member and checks the root key when present.
 rust/crates/typed-memory/src/memory/family/image.rs	read_member_record	shell	Removes a detached record under its requested key or checks an inline identity with record_named.
-rust/crates/typed-memory/src/memory/family/image.rs	same	shell	Delegates immutable history identity to weak pointer equality.
 rust/crates/typed-memory/src/memory/family/image.rs	validate_family	shell	Checks ledger membership and parent shape before comparing the reconstructed directory.
 rust/crates/typed-memory/src/memory/family/image.rs	validate_members	shell	Compares reopened ancestry, membership, birth and retained heads with the recorded family.
 rust/crates/typed-memory/src/memory/family/image.rs	write_families	shell	Locks each ledger, validates the lineage and encodes its members under the shared row identity.
@@ -32597,6 +32599,7 @@ rust/crates/typed-memory/src/memory/reads.rs	read_at	shell	delegates to evaluate
 rust/crates/typed-memory/src/memory/reads.rs	read_bounded	shell	packages the output page bound in ReadOptions and forwards to read_with_options
 rust/crates/typed-memory/src/memory/reads.rs	read_with_options	shell	passes the read report to read_at and maps refusal evidence
 rust/crates/typed-memory/src/memory/reads.rs	require_member_routes	shell	Projects live and retained declarations of both subject tables into subject_access and forwards the required route checks.
+rust/crates/typed-memory/src/memory/reads.rs	stage_journal_read	shell	Provides one journal batch slot to read_at and pairs its contents with the resulting page.
 rust/crates/typed-memory/src/memory/reads.rs	stage_read_answer	shell	seals the handle and recipe from record_parts and stages the body and erasure only after both seals succeed
 rust/crates/typed-memory/src/memory/retention.rs	advance_cursor_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	apply_collection	shell	Applies the selected RaisedFloor under the ledger lock, drops erased keys even on a stationary floor and returns the selected cut with its original clamp.
