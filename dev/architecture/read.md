@@ -19,6 +19,13 @@ A client can check the digest pair and last sample, while only the serving datab
 [Page admission](../../rust/crates/typed/src/query/page_admission.rs) checks rank ceilings, aggregate order, arities and expiry windows.
 A caller supplies value representability and checks issuance and disclosure after projection.
 
+## Admission of strict scans
+
+[ReplyVerifier::strict_scan](../../rust/crates/adapter-api/src/evidence/certificate.rs) opens the signed pool selection and verifies the writer and cursor cut for one physical page.
+[ScanRequest::admit_page](../../rust/crates/history/src/certificate.rs) checks the frame, original request, incarnation and coverage before issuing an immutable continuation at the next cell.
+A consumer holds that value with the opaque transport cursor for the lifetime of the read.
+It checks the returned rows against its own projection and disclosure rules before publishing the next hold.
+
 ## Admission of ranked answers
 
 The [native answer rules](../../rust/crates/typed/src/query/answer_admission.rs) govern vector coverage, fused ranks and join continuation.

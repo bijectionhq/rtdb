@@ -376,6 +376,69 @@ pub fn scan_page_selection(selection: &Selection, window: CellRange, covered_fro
 }
 
 
+/// The scope of one physical scan. The pool authenticates the binding of the
+/// original query to this cut and selection. Its cursor changes on every page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScanRequest {
+    pub cut: rtdb_value::coord::Cut,
+    pub time_micros: Option<i64>,
+    pub query: [u8; 32],
+    pub selection: Selection,
+}
+
+/// A passive, in-memory hold on the next cell of an admitted scan. Only the
+/// verifier issues one. A transport cursor alone cannot reconstruct the hold.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScanContinuation {
+    request: ScanRequest,
+    incarnation: HomeLsn,
+    token: Vec<u8>,
+    start: u64,
+}
+
+/// A held boundary can never silently restart an unresumed scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (after && bound && previous is Some || !after && previous is None),
+    after ==> (out is Some ==> out == previous),
+    !after ==> (out is Some ==> out == Some(first)),
+))]
+fn scan_start(first: u64, previous: Option<u64>, after: bool, bound: bool) -> Option<u64> {
+    match (previous, after) {
+        (None, false) => Some(first),
+        (Some(start), true) if bound => Some(start),
+        _ => None,
+    }
+}
+
+impl ScanRequest {
+    /// Open a Home frame under its genesis and advance the exact preceding
+    /// window. The adapter authenticates that genesis and the request before
+    /// calling this method. A failure leaves the prior hold untouched.
+    pub fn admit_page(
+        self, state: &ClientState, frame: &SealedFrame, window: CellRange,
+        previous: Option<&ScanContinuation>, after: Option<&[u8]>, next: Option<&[u8]>,
+    ) -> Result<(Verified, Option<ScanContinuation>), Invalid> {
+        let [requested] = self.selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
+        let bound = previous.zip(after).is_some_and(|(held, token)| {
+            held.request == self && held.incarnation == state.incarnation_lsn && held.token.as_slice() == token
+        });
+        let start = scan_start(requested.start, previous.map(|held| held.start), after.is_some(), bound)
+            .ok_or(Invalid::ScanWindow)?;
+        let selected = scan_page_selection(&self.selection, window, start)?;
+        let verified = verify_single_log_owner_cut(
+            frame, self.cut.database_id(), self.cut.position(), &selected,
+            &ReadKind::ScanPage { covered_from: start }, &mut state.clone(), None,
+        )?;
+        let continuation = match (window.end, next) {
+            (end, None) if end == requested.end => return Ok((verified, None)),
+            (Some(end), Some(token)) if window.end != requested.end && !token.is_empty() && next != after =>
+                ScanContinuation { request: self, incarnation: state.incarnation_lsn, token: token.to_vec(), start: end },
+            _ => return Err(Invalid::ScanWindow),
+        };
+        Ok((verified, Some(continuation)))
+    }
+}
+
 /// What a verified Home cut establishes for a requested cell window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verified {
@@ -1587,6 +1650,42 @@ mod tests {
             assert_eq!(writer.open_frame(&batch, &encoded, leaf, 0, &[[0; 32]; 65]), Err(Invalid::Seal));
             assert_eq!(writer.open_frame(&batch, &[], leaf, 0, &[]), Err(Invalid::Malformed));
         }
+    }
+
+    #[test]
+    fn only_the_held_scan_can_advance_at_the_exact_next_cell() {
+        let verifier = TestVerifier::standard();
+        let signer = Signer::from_seed(&[31; 32]);
+        let genesis = test_genesis(31, Lsn(6), Lsn(1000), 3, &signer, verifier.members());
+        let frame = seal_frame(&genesis, &signer, Lsn(13), untimed_header(genesis.id()));
+        let request = super::ScanRequest {
+            cut: rtdb_value::coord::Cut::new(31u128.to_be_bytes(), 13),
+            time_micros: None, query: [1; 32], selection: default_selection(),
+        };
+        let state = ClientState::default();
+        let first = CellRange { start: 0, end: Some(12) };
+        let last = CellRange { start: 12, end: None };
+        let (_, held) = request.clone().admit_page(&state, &frame, first, None, None, Some(b"a")).unwrap();
+        let held = held.as_ref();
+        assert!(held.is_some());
+        assert_eq!(request.clone().admit_page(&state, &frame, first, None, None, None), Err(Invalid::ScanWindow));
+        assert_eq!(request.clone().admit_page(&state, &frame, last, None, Some(b"a"), None), Err(Invalid::ScanWindow));
+        let resume = |request: super::ScanRequest, state: &ClientState, window, token: &[u8]| {
+            request.admit_page(state, &frame, window, held, Some(token), None)
+        };
+        assert_eq!(resume(request.clone(), &state, last, b"b"), Err(Invalid::ScanWindow));
+        assert_eq!(resume(request.clone(), &state, CellRange { start: 13, end: None }, b"a"), Err(Invalid::ScanWindow));
+        assert_eq!(resume(request.clone(), &ClientState { incarnation_lsn: HomeLsn(1) }, last, b"a"), Err(Invalid::ScanWindow));
+        for other in [
+            super::ScanRequest { query: [2; 32], ..request.clone() },
+            super::ScanRequest { time_micros: Some(1), ..request.clone() },
+            super::ScanRequest { selection: Selection { tables: vec![2], windows: vec![CellRange::ALL] }, ..request.clone() },
+        ] {
+            assert_eq!(resume(other, &state, last, b"a"), Err(Invalid::ScanWindow));
+        }
+        let (verified, next) = resume(request, &state, last, b"a").unwrap();
+        assert_eq!(verified.window, last);
+        assert!(next.is_none());
     }
 
     #[test]

@@ -240,6 +240,71 @@ pub fn verify_wire(
     }
 }
 
+impl super::reply::ReplyVerifier<'_> {
+    /// Admit one strict physical page, including its cursor, under the exact
+    /// signed query, catalog selection, writer and prior in-memory hold.
+    /// The caller still judges row contents and disclosure.
+    pub fn strict_scan(
+        &self, page: &proto::ReadPage, queries: &[proto::Query], pool: &str,
+        slot: &rtdb_trust::capability::PoolSignerSlot, state: &ClientState,
+        previous: Option<&core::ScanContinuation>,
+    ) -> Result<(Verified, Option<core::ScanContinuation>)> {
+        let invalid = || Invalid::ScanWindow.anomaly();
+        let [query] = queries else { return Err(invalid()) };
+        if !matches!(query.shape, Some(proto::query::Shape::StrictScan(_))) {
+            return Err(invalid());
+        }
+        let cut = required(&page.cut)?;
+        let at = told_cut(cut)?;
+        if at.database != self.database { return Err(Invalid::Identity.anomaly()); }
+        let wire = required(&required(&page.evidence)?.certificate)?;
+        page.admitted_edep()?;
+        let binding = super::read_selection::verify(cut, wire, queries, self.cell, pool, slot)?;
+        check_scan_page(page, wire, binding.selection())?;
+        let window = page_window(wire)?.ok_or_else(invalid)?;
+        let Opening::SingleLog(opening) = required(&wire.opening)?;
+        let frame = decode_single_log_frame(opening)?;
+        self.admit_writer(&frame)?;
+        stands_at_signed_time(&frame.opening.header, cut)?;
+        let mut original = query.clone();
+        let supplied = original.section_after.take();
+        let next = scan_successor(page)?;
+        if supplied.iter().chain(next).any(|cursor| cursor.cut.as_ref() != Some(cut)) {
+            return Err(invalid());
+        }
+        let request = core::ScanRequest {
+            cut: rtdb_value::coord::Cut::new(at.database, at.position),
+            time_micros: at.time_micros,
+            query: super::read_selection::query_digest(&[original]),
+            selection: binding.selection().clone(),
+        };
+        request.admit_page(
+            &state.history, &frame, window, previous,
+            supplied.as_ref().map(|cursor| cursor.token.as_ref()), next.map(|cursor| cursor.token.as_ref()),
+        ).map_err(Invalid::anomaly)
+    }
+}
+
+/// A strict scan ends with ordinary rows or continues with one section of rows.
+/// Neither form may carry an independent keyset or ranked continuation.
+fn scan_successor(page: &proto::ReadPage) -> Result<Option<&proto::SectionCursor>> {
+    use proto::answer::{Answer, section_page::Fragment};
+    let invalid = || Invalid::ScanWindow.anomaly();
+    let [answer] = page.answers.as_slice() else { return Err(invalid()) };
+    let (rows, next) = match required(&answer.answer)? {
+        Answer::Rows(rows) if page.complete => (rows, None),
+        Answer::SectionPage(section) if !page.complete => {
+            let Fragment::Rows(rows) = required(&section.fragment)? else { return Err(invalid()) };
+            (rows, Some(required(&section.resume)?))
+        }
+        _ => return Err(invalid()),
+    };
+    if rows.resume.is_some() || rows.ranked_resume.is_some() || rows.ranked_meta.is_some() {
+        return Err(invalid());
+    }
+    Ok(next)
+}
+
 /// Verifies the evidence of a wire read for the caller's selection, including the single-log downgrade check.
 ///
 /// The genesis brings its own key, so this does not show that a writer the cell certified signed anything:

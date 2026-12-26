@@ -2772,6 +2772,9 @@ surface ReadSurface {
 -- A section continuation binds the next cell, the original query, the admitted cut and its read context.
 -- Routing a strict scan continuation selects the cursor's exact cut.
 -- Each strict scan call replies with one page and is complete exactly when that page reaches the requested end.
+-- The client admits a continuation only with its previous in-memory hold at the same database, version, time, query, catalog selection and incarnation.
+-- Every unfinished page returns a new nonempty token at that cut, bound to the exact next cell.
+-- Rejecting a page leaves the prior hold untouched, and a completed page issues none.
 
 -- Typed answers use one passive evaluator over a cut-pinned section source.
 -- The source supplies admitted row versions and repaired signed entries at that cut.
