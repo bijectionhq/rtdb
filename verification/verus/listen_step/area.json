@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::listen_step::after_poll": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::laws::progress_at_deadline": "verification/verus/listen_step/laws.rs",
     "proof::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
     "proof::listen_step::waiting": "rust/crates/net/src/listen/listen_step.rs",
     "proof::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
@@ -26,6 +28,23 @@
     "proof::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
+    "alarm_from_stale_wait": {
+      "defect": "A peer that makes progress at its deadline is still expired by the previous wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "(since, alarm(since, now, limit))",
+          "replace": "(since, alarm(before, now, limit))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "after_poll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "missing_negotiated_protocol": {
       "defect": "A listener with a nonempty protocol list serves a peer without a negotiated protocol.",
       "mutate": [

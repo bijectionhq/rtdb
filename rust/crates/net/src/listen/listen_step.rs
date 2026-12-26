@@ -140,6 +140,22 @@ pub(super) fn alarm(since: Option<u64>, now: u64, limit: u64) -> Alarm {
     }
 }
 
+/// Decide the next wait and timer together, so progress at the deadline cancels the old alarm.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == waits_since(before, pending, now),
+        (out.1 is Cancel) <==> !pending,
+        (out.1 is Expire) <==> pending && late(waits_since(before, true, now), now, limit),
+        out.1 matches Alarm::Arm(spent) ==> pending && match before {
+            Some(start) => if now < start { spent == 0 } else { spent + start == now && spent < limit },
+            None => spent == 0 && limit > 0,
+        },
+))]
+pub(super) fn after_poll(before: Option<u64>, pending: bool, now: u64, limit: u64) -> (Option<u64>, Alarm) {
+    let since = waiting(before, pending, now);
+    (since, alarm(since, now, limit))
+}
+
 /// An unrestricted listener needs no ALPN. Otherwise one configured protocol must match byte for byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> allowed@.len() == 0 || match negotiated {

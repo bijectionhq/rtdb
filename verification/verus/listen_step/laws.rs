@@ -1,8 +1,21 @@
 // The places of a listener and the patience it has with a peer (`rtdb_net::listen::Listening`).
-use crate::listen_step::{Arrival, admit, arrival, elapsed, late, occupied, overdue, waiting, waits_since};
+use crate::listen_step::{Alarm, Arrival, admit, after_poll, arrival, elapsed, late, occupied, overdue, waiting, waits_since};
 use vstd::prelude::*;
 
 verus! {
+
+/// A pending retry at the original deadline expires, but progress there grants the next write a fresh interval.
+pub fn progress_at_deadline(start: u64, now: u64, limit: u64)
+    requires start + limit == now, limit > 0,
+{
+    let (first, _) = after_poll(None, true, start, limit);
+    let (_, retry) = after_poll(first, true, now, limit);
+    let (cleared, progress) = after_poll(first, false, now, limit);
+    let (fresh, next) = after_poll(cleared, true, now, limit);
+    assert(retry is Expire);
+    assert(progress is Cancel);
+    assert(fresh == Some(now) && next == Alarm::Arm(0));
+}
 
 /// Until the deadline, a monotonic sample leaves exactly the unspent alarm budget.
 pub fn alarm_budget(since: u64, now: u64, limit: u64)

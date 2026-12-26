@@ -126,8 +126,9 @@ impl Wait {
     /// Notes at `now` whether the peer still owes it, and answers whether it has for too long. The alarm wakes the task, so
     /// that a peer that does nothing is asked about again.
     fn overdue(&mut self, waits: bool, now: u64, monotonic: &Arc<dyn Monotonic>, cx: &mut Context<'_>) -> bool {
-        self.since = listen_step::waiting(self.since, waits, now);
-        let spent = match listen_step::alarm(self.since, now, nanos(self.limit)) {
+        let (since, action) = listen_step::after_poll(self.since, waits, now, nanos(self.limit));
+        self.since = since;
+        let spent = match action {
             Alarm::Cancel => {
                 self.alarm = None;
                 return false;
@@ -336,6 +337,10 @@ impl Listening {
 #[test]
 fn permit_and_clock_projections_saturate_without_wrapping() {
     use listen_step::{capacity, elapsed, occupied};
+    assert_eq!(listen_step::after_poll(Some(11), false, 26, 15), (None, Alarm::Cancel));
+    assert_eq!(listen_step::after_poll(Some(11), true, 26, 15), (Some(11), Alarm::Expire));
+    assert_eq!(listen_step::after_poll(None, true, 26, 15), (Some(26), Alarm::Arm(0)));
+    assert_eq!(listen_step::after_poll(None, true, 26, 0), (Some(26), Alarm::Expire));
     assert_eq!(capacity(0), 1);
     assert_eq!(capacity(9), 9);
     assert_eq!(elapsed(11, 10), 0);
