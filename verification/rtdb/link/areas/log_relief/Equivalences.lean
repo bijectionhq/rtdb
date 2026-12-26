@@ -16,6 +16,11 @@ theorem link_reaches_roll (bytes : Nat) (threshold : Option Nat) :
     reaches_roll bytes threshold ↔ LogRelief.reachesRoll bytes threshold = true := by
   cases threshold <;> simp [reaches_roll, LogRelief.reachesRoll]
 
+theorem link_pressure_flushed (noted published : Option Nat) :
+    pressure_flushed noted published ↔ LogRelief.pressureFlushed noted published = true := by
+  cases noted <;> cases published <;> simp [pressure_flushed, LogRelief.pressureFlushed]
+
+#print axioms link_pressure_flushed
 #print axioms link_has_share
 #print axioms link_reaches_roll
 

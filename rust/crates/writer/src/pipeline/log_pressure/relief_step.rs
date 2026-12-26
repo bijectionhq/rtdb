@@ -190,6 +190,7 @@ pub fn reaches_roll(bytes: u64, threshold: Option<u64>) -> bool {
         Some(head) => published matches Some(at) && head <= at,
     }),
 ))]
+// lean-link: log_relief = RTDB.Writer.LogRelief.pressureFlushed
 pub fn pressure_flushed(noted: Option<u64>, published: Option<u64>) -> bool {
     match (noted, published) {
         (None, _) => true,

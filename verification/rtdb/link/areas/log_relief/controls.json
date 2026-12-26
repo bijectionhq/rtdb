@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_missing_root_covers_pressure",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "(Some(_), None) => false,",
+    "replace": "(Some(_), None) => true,",
+    "theorem": "link_pressure_flushed"
+  },
+  {
+    "name": "a_root_at_the_noted_head_falls_short",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "(Some(head), Some(at)) => at >= head,",
+    "replace": "(Some(head), Some(at)) => at > head,",
+    "theorem": "link_pressure_flushed"
+  },
+  {
     "name": "a_cut_is_not_awaited",
     "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "find": "if pressed(load) || due(load) || load.sealed { Some(Relief::Publish) }",

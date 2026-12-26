@@ -42,6 +42,15 @@ def reachesRoll (bytes : Nat) (threshold : Option Nat) : Bool :=
   | none => false
   | some limit => decide (limit ≤ bytes)
 
+/-- A noted head needs a covering published root, even when its position is zero. -/
+def pressureFlushed (noted published : Option Nat) : Bool :=
+  match noted with
+  | none => true
+  | some head =>
+    match published with
+    | none => false
+    | some through => decide (head ≤ through)
+
 /-- `LogLoad`. `below` is its `sealed`. -/
 structure Load where
   work : Bool
@@ -91,6 +100,23 @@ theorem projected_cut (l : Load) (pressure : l.pressed = true)
   have hp : ({ l with cut := false } : Load).pressed = true := pressure
   have he : (({ l with cut := false } : Load).due || ({ l with cut := false } : Load).worth) = true := eligible
   simp [relief, hp, he, live, pending]
+
+/-- A live segment eligible for relief under pressure cannot skip a new cut
+unless a published root reaches the noted head. -/
+theorem skipped_cut_has_root (l : Load) (head : Nat) (published : Option Nat)
+    (measured : l.flushed = pressureFlushed (some head) published)
+    (pressure : l.pressed = true) (eligible : (l.due || l.worth) = true) (live : l.live = true)
+    (skipped : relief { l with cut := false } ≠ some .cut) :
+    ∃ through, published = some through ∧ head ≤ through := by
+  have covered : l.flushed = true := by
+    cases h : l.flushed with
+    | false => exact False.elim (skipped (projected_cut l pressure eligible live h))
+    | true => rfl
+  rw [measured] at covered
+  cases published with
+  | none => simp [pressureFlushed] at covered
+  | some through =>
+    exact ⟨through, rfl, by simpa [pressureFlushed] using covered⟩
 
 /-- The step completes, and no hold keeps a covered segment. A roll's boundary cut freezes every live row. -/
 def after (l : Load) : Step → Load
