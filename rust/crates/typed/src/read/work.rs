@@ -8,6 +8,9 @@ use crate::optimizer::Choice;
 use crate::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
 use crate::query::Answer;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod work_step;
+
 /// The access path selected by the typed reader at the admitted cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccessPath {
@@ -158,14 +161,14 @@ impl ReadReport {
 
     pub fn observe_cover(&self, stamp: Option<u64>) -> Result<()> {
         let mut evidence = self.0.evidence();
-        evidence.cover = evidence.cover.max(stamp);
+        evidence.cover = work_step::raised(evidence.cover, stamp);
         Ok(())
     }
 
     pub fn observe_placed_edep(&self, dependency: Option<u64>) -> Result<()> {
         let mut evidence = self.0.evidence();
         evidence.placed |= dependency.is_some();
-        evidence.cover = evidence.cover.max(dependency);
+        evidence.cover = work_step::raised(evidence.cover, dependency);
         Ok(())
     }
 
@@ -236,12 +239,9 @@ impl QueryWork {
     pub(super) fn joined(components: impl Iterator<Item = Self>) -> Self {
         let mut join = JoinWork::default();
         let mut work = Self::fused(components.enumerate().map(|(i, part)| {
-            if i == 0 {
-                join.left_rows_examined = part.rows_examined;
-            } else {
-                rtdb_value::counter::count(&mut join.right_probes);
-                join.right_rows_examined = join.right_rows_examined.saturating_add(part.rows_examined);
-            }
+            (join.left_rows_examined, join.right_rows_examined) =
+                work_step::join_rows(i, join.left_rows_examined, join.right_rows_examined, part.rows_examined);
+            if i != 0 { rtdb_value::counter::count(&mut join.right_probes); }
             part
         }));
         work.join = Some(join);
@@ -266,19 +266,20 @@ impl QueryWork {
         ));
         let mut conflicting_reasons = false;
         for component in components {
-            if work.secondary_index.is_none() { work.secondary_index = component.index; }
-            work.index_entries = work.index_entries.saturating_add(component.index_entries);
-            work.rows_examined = work.rows_examined.saturating_add(component.rows_examined);
-            work.ranked_candidates = work.ranked_candidates.saturating_add(component.ranked_candidates);
-            work.sections_read = work.sections_read.saturating_add(component.sections_read);
-            work.serve_ns = work.serve_ns.saturating_add(component.serve_ns);
-            work.member_roots = work.member_roots.saturating_add(component.member_roots);
+            work.secondary_index = work_step::first_named(work.secondary_index.take(), component.index);
+            work.index_entries = work_step::added(work.index_entries, component.index_entries);
+            work.rows_examined = work_step::added(work.rows_examined, component.rows_examined);
+            work.ranked_candidates = work_step::added(work.ranked_candidates, component.ranked_candidates);
+            work.sections_read = work_step::added(work.sections_read, component.sections_read);
+            work.serve_ns = work_step::added(work.serve_ns, component.serve_ns);
+            work.member_roots = work_step::added(work.member_roots, component.member_roots);
             work.exact &= component.exact;
             if let Some(reason) = component.exact_fallback {
-                conflicting_reasons |= work.exact_fallback.replace(reason).is_some_and(|prior| prior != reason);
+                let same = work.exact_fallback.replace(reason).map(|prior| prior == reason);
+                conflicting_reasons = work_step::disagree_after(conflicting_reasons, same);
             }
         }
-        if conflicting_reasons || !work.exact {
+        if !work_step::reason_stands(work.exact, conflicting_reasons) {
             work.exact_fallback = None;
         }
         work
@@ -294,14 +295,12 @@ impl QueryWork {
     }
 
     pub(super) fn examined(&mut self, rows: u64, indexed: bool) {
-        self.rows_examined = self.rows_examined.saturating_add(rows);
-        if indexed {
-            self.index_entries = self.index_entries.saturating_add(rows);
-        }
+        self.rows_examined = work_step::added(self.rows_examined, rows);
+        self.index_entries = work_step::added(self.index_entries, work_step::entries_of(rows, indexed));
     }
 
     pub(super) fn section(&mut self, contributed: bool) {
-        self.sections_read = self.sections_read.saturating_add(u64::from(contributed));
+        self.sections_read = work_step::added(self.sections_read, u64::from(contributed));
     }
 
     pub(super) fn elapsed(&mut self, clock: WorkClock<'_>, started: Instant) {
@@ -309,29 +308,32 @@ impl QueryWork {
     }
 
     pub(super) fn add_duration(&mut self, duration: Duration) {
-        self.serve_ns = self.serve_ns.saturating_add(u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX));
+        self.serve_ns = work_step::added(self.serve_ns, work_step::counted_nanos(duration.as_nanos()));
     }
 
     pub(super) fn returned(&mut self, answer: &Answer<AdapterRow>) {
-        self.rows_returned = match answer {
-            Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. } => rows.len(),
-            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.len(),
-            Answer::Fused { page, .. } => page.rows.len(),
-            Answer::Joined { right, .. } => right.iter().map(|page| page.rows.len()).sum(),
-            Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } | Answer::Described(_)
-                | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => 0,
-        } as u64;
+        self.rows_returned = returned_rows(answer) as u64;
         match answer {
-            Answer::Nearest { served, .. } => {
-                self.exact = served.exact;
-                if !self.exact { self.exact_fallback = None; }
-            }
-            Answer::Fused { served, .. } => {
-                self.exact = served.iter().flatten().all(|report| report.exact);
-                if !self.exact { self.exact_fallback = None; }
-            }
+            Answer::Nearest { served, .. } => self.served_exactly(served.exact),
+            Answer::Fused { served, .. } => self.served_exactly(served.iter().flatten().all(|report| report.exact)),
             _ => {}
         }
+    }
+
+    fn served_exactly(&mut self, exact: bool) {
+        self.exact = exact;
+        if !work_step::reason_stands(exact, false) { self.exact_fallback = None; }
+    }
+}
+
+fn returned_rows(answer: &Answer<AdapterRow>) -> usize {
+    match answer {
+        Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. } => rows.len(),
+        Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.len(),
+        Answer::Fused { page, .. } => page.rows.len(),
+        Answer::Joined { right, .. } => right.iter().map(|page| page.rows.len()).sum(),
+        Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } | Answer::Described(_)
+            | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => 0,
     }
 }
 

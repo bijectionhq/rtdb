@@ -12,6 +12,8 @@ pub mod lease;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publication_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod writer_kind;
 
 use crate::{answer_step::{Content, compared, found, read_back}, keyrings::{KeyringCommit, ObjectErasure}, retirement::Retired, unit_store::UnitStore};
@@ -44,7 +46,7 @@ impl JobAttempt {
     }
 
     pub const fn for_position(position: u64) -> Self {
-        Self(Uuid::from_u128(position as u128))
+        Self(Uuid::from_u128(publication_step::attempt_id(position)))
     }
 
     pub const fn as_uuid(self) -> Uuid {
@@ -52,7 +54,7 @@ impl JobAttempt {
     }
 
     pub const fn position(self) -> u64 {
-        self.0.as_u128() as u64
+        publication_step::attempt_position(self.0.as_u128())
     }
 }
 
@@ -83,7 +85,7 @@ impl UploadTag {
             projected: Version(0),
             expires: 0,
             lease: None,
-            track: matches!(origin, TagOrigin::Job { .. }),
+            track: publication_step::keeps_claims(&origin.issuer()),
             claimed: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
         }
     }
@@ -166,7 +168,7 @@ impl UploadTag {
     }
 
     pub fn lease_expires(&self) -> u64 {
-        self.lease.as_ref().map_or(self.expires, UploadLease::expires)
+        publication_step::claim_end(self.lease.as_ref().map(UploadLease::expires), self.expires)
     }
 
     pub fn database(&self) -> Uuid {
@@ -182,17 +184,8 @@ impl UploadTag {
     }
 
     pub async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> {
-        let (database, claimant) = match self.origin {
-            TagOrigin::Writer { epoch } => (
-                self.database,
-                Claimant::WriterEpoch { epoch, projected: self.projected, expires: self.expires },
-            ),
-            TagOrigin::Job { issuer, attempt } => (
-                issuer,
-                Claimant::EraseJob { issuer, position: attempt.position(), expires: self.expires },
-            ),
-        };
-        let mut claim = ClaimName { database, claimant, ring: Some(ring), object: key.clone() };
+        let database = publication_step::claimed_under(self.origin.issuer(), self.database);
+        let mut claim = ClaimName { database, claimant: self.claimant(), ring: Some(ring), object: key.clone() };
         if let Some(lease) = &self.lease {
             let until = lease.begin(&self.store, claim.clone());
             claim = claim.ending(until);
@@ -202,6 +195,15 @@ impl UploadTag {
             self.claimed.lock().insert(claimed.claim_key().clone(), key.clone());
         }
         Ok(())
+    }
+
+    fn claimant(&self) -> Claimant {
+        match self.origin {
+            TagOrigin::Writer { epoch } => Claimant::WriterEpoch { epoch, projected: self.projected, expires: self.expires },
+            TagOrigin::Job { issuer, attempt } => {
+                Claimant::EraseJob { issuer, position: attempt.position(), expires: self.expires }
+            }
+        }
     }
 
     /// What every claim of this pass not yet released names: each upload it began, with the keyring it was sealed under.
@@ -277,6 +279,16 @@ impl LandedSwaps {
 pub enum TagOrigin {
     Writer { epoch: WriterEpoch },
     Job { issuer: Uuid, attempt: JobAttempt },
+}
+
+impl TagOrigin {
+    /// The database whose erase job uploads. A writer has none.
+    fn issuer(&self) -> Option<Uuid> {
+        match self {
+            Self::Writer { .. } => None,
+            Self::Job { issuer, .. } => Some(*issuer),
+        }
+    }
 }
 
 /// Publishes sealed bytes or an immutable birth object through the due-armed fork attempt.

@@ -8,6 +8,10 @@ use rtdb_value::timestamp::Timestamp;
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod logical_census_step;
+use logical_census_step::HeadFate;
+
 #[derive(Debug)]
 pub enum CensusContents {
     Exact(Aggregate),
@@ -99,13 +103,13 @@ impl Counted {
 
     /// The writer grants no time below `mark` to a batch above it, so the totals are final up to there if they hold it.
     fn marked(self, mark: rtdb_writer::writer::IdleMark) -> Self {
-        if self.cut.version < mark.at { return self; }
-        Self { as_of: self.as_of.max(mark.time), ..self }
+        let as_of = logical_census_step::final_after_mark(self.cut.version.0, mark.at.0, self.as_of.0, mark.time.0);
+        Self { as_of: Timestamp(as_of), ..self }
     }
 
     async fn release(self, ask: CensusAsk) -> Result<Cleared<Census>> {
         let Self { version, cut, register, as_of, aggregate, reader } = self;
-        if ask.final_at.is_some_and(|at| as_of < at) {
+        if !logical_census_step::is_final(ask.final_at.map(|at| at.0), as_of.0) {
             return Ok(Cleared::unerasable(Census::NotFinal { version, cut, as_of }, NoErasable::CensusRegister));
         }
         let census = Census::At(CensusAt { version, cut, register, as_of, contents: CensusContents::Exact(aggregate) });
@@ -154,22 +158,29 @@ impl HeadAccess {
         let here = Pool::new(pool);
         let pool = self.logs.of(&here).await?;
         for _ in 0..3 {
-            let observed = head_evidence::observe(&pool, db).await?;
-            if ask.expected.is_some_and(|expected| expected != observed.head.version.0) {
-                return self.changed_census_head(&here, &pool, db, observed, inventory).await;
-            }
-            self.ended_or_moved(&here, db, &observed.head).await?;
-            if matches!(observed.head.value, Head::Hot { .. }) {
-                match self.awake_census(&here, &pool, db, &observed, ask, inventory).await {
-                    Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => continue,
-                    census => return census,
-                }
-            }
-            if let Some(census) = self.recorded_census(&here, &pool, db, &observed, ask, inventory).await? {
+            if let Some(census) = self.census_of_head(&here, &pool, db, ask, inventory).await? {
                 return Ok(census);
             }
         }
         Err(head_changing())
+    }
+
+    /// The census of the head as it stands now, or `None` where the head moved during the read.
+    async fn census_of_head(
+        &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, ask: CensusAsk, inventory: Option<&FootprintInventory>,
+    ) -> Result<Option<Cleared<Census>>> {
+        let observed = head_evidence::observe(pool, db).await?;
+        if !logical_census_step::is_asked_head(ask.expected, observed.head.version.0) {
+            return self.changed_census_head(here, pool, db, observed, inventory).await.map(Some);
+        }
+        self.ended_or_moved(here, db, &observed.head).await?;
+        if !matches!(observed.head.value, Head::Hot { .. }) {
+            return self.recorded_census(here, pool, db, &observed, ask, inventory).await;
+        }
+        match self.awake_census(here, pool, db, &observed, ask, inventory).await {
+            Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => Ok(None),
+            census => census.map(Some),
+        }
     }
 
     /// The census of a head that no writer appends behind, or `None` where the head moved during the read. Nothing is in
@@ -184,12 +195,13 @@ impl HeadAccess {
         let counted = if quarantined || self.incident_pending(db).await? { None } else {
             let RecordedRead { cut, register, totals } = read?;
             let RecordedTotals { aggregate, moment_time, reader } = totals.ok_or_else(unread_totals)?;
-            let read_time = rtdb_log::KeeperTime::new(&log).witness().await?.upper().max(moment_time);
-            let as_of = Timestamp(self.registers.control_records().advance_census_fence(&self.cell, db, read_time.0).await?);
+            let keepers = rtdb_log::KeeperTime::new(&log).witness().await?.upper();
+            let read_time = logical_census_step::read_time(keepers.0, moment_time.0);
+            let as_of = Timestamp(self.registers.control_records().advance_census_fence(&self.cell, db, read_time).await?);
             Some(Counted { version: observed.head.version.0, cut, register, as_of, aggregate, reader })
         };
         let current = head_evidence::observe(pool, db).await?;
-        if current.head.version != observed.head.version { return Ok(None); }
+        if !logical_census_step::stood_still(observed.head.version.0, current.head.version.0) { return Ok(None); }
         self.ended_or_moved(here, db, &current.head).await?;
         Ok(Some(match counted {
             Some(counted) => counted.release(ask).await?,
@@ -206,7 +218,7 @@ impl HeadAccess {
         let log = pool.database(db.0);
         if self.census_quarantined(&log, db, observed).await? { return unknown_census(&log, observed, inventory).await; }
         let mut read = Counted::awake(&log, observed, inventory).await;
-        let short = ask.final_at.is_some_and(|at| read.as_ref().is_ok_and(|counted| counted.as_of < at));
+        let short = logical_census_step::needs_mark(ask.final_at.map(|at| at.0), read.as_ref().ok().map(|counted| counted.as_of.0));
         if short && let Some(mark) = self.idle_mark(here, db, inventory).await {
             read = Counted::awake(&log, observed, inventory).await.map(|counted| counted.marked(mark));
         }
@@ -251,7 +263,7 @@ impl HeadAccess {
             let held = Standing::read_live(&log, &observed.head).await?.held_at(db, version, recorded_cut(&observed).position);
             let read = census_at(&log, &observed, inventory, false).await;
             observed = head_evidence::observe(pool, db).await?;
-            if observed.head.version.0 == version {
+            if logical_census_step::stood_still(version, observed.head.version.0) {
                 let RecordedRead { cut, register, .. } = read?;
                 let changed = Census::HeadChanged(CensusHead { version, cut, held, register });
                 return Ok(Cleared::unerasable(changed, NoErasable::CensusRegister));
@@ -277,12 +289,14 @@ impl HeadAccess {
     pub(super) async fn ended_or_moved(&self, here: &Pool, db: Db, head: &logkeeper_contract::Versioned<Head>) -> Result<()> {
         let log = self.logs.of(here).await?.database(db.0);
         log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
-        if head.pool.name.as_str() != here.as_str() {
-            return Err(self.registers.control_records().departure(&self.cell, here, db, head).await?.refusal());
-        }
-        match &head.value {
-            Head::End { .. } => Err(Anomaly::ended()),
-            Head::Cold(_) | Head::Hot { .. } => Ok(()),
+        let ended = match &head.value {
+            Head::End { .. } => true,
+            Head::Cold(_) | Head::Hot { .. } => false,
+        };
+        match logical_census_step::head_fate(head.pool.name.as_str() != here.as_str(), ended) {
+            HeadFate::Moved => Err(self.registers.control_records().departure(&self.cell, here, db, head).await?.refusal()),
+            HeadFate::Ended => Err(Anomaly::ended()),
+            HeadFate::Here => Ok(()),
         }
     }
 }

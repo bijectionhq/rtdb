@@ -27,12 +27,15 @@ use rtdb_value::{
 
 use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cells_step;
 mod columnar;
 mod common;
 
 pub use columnar::{event_binary, event_expiry, event_visibility_label, event_written_basis};
 pub(crate) use columnar::{event_units, event_written_position};
 
+use cells_step::ColumnSource;
 use common::{decimal_value, invalid, type_mismatch};
 
 pub use rtdb_fold_persisted::typed_cell::stored;
@@ -45,26 +48,54 @@ pub(crate) fn expiry(cells: &StructFields<Stored>) -> Result<Option<i64>> {
 
 /// The value of a stored cell of type `ty`.
 pub fn value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
-    let mismatch = || type_mismatch(ty);
-    let float = |cell: &Stored| match cell {
+    match (ty, cell) {
+        (_, Stored::Null | Stored::Undefined) => Ok(Value::Null),
+        (ColumnType::Decimal { .. }, cell) => decimal_cell(ty, cell),
+        (ColumnType::Vector { .. } | ColumnType::Point | ColumnType::List(_) | ColumnType::Struct(_), cell) => nested_value(ty, cell),
+        (_, Stored::Binary(bytes)) => bytes_value(ty, bytes),
+        (_, cell) => scalar_value(ty, cell),
+    }
+}
+
+fn float(cell: &Stored) -> Option<f64> {
+    match cell {
         Stored::F64(value) => Some(*value),
         Stored::F32(value) => Some(f64::from(*value)),
         _ => None,
-    };
+    }
+}
+
+fn scalar_value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
+    let mismatch = || type_mismatch(ty);
     Ok(match (ty, cell) {
-        (_, Stored::Null | Stored::Undefined) => Value::Null,
         (ColumnType::Bool, Stored::Bool(value)) => Value::Bool(*value),
         (ColumnType::Int64, Stored::I64(value)) => Value::Int64(*value),
-        (ColumnType::Float64, cell) => Value::Float64(F64(float(cell).ok_or_else(mismatch)?)),
-        (ColumnType::Decimal { .. }, Stored::Decimal(decimal)) if decimal.bit_width == 128 => {
-            let unscaled = i128::from_be_bytes(decimal.unscaled.as_slice().try_into().map_err(|_| mismatch())?);
-            decimal_value(ty, decimal.scale, unscaled)?
-        }
         (ColumnType::Utf8, Stored::Utf8(value)) => Value::Utf8(value.clone()),
-        (ColumnType::Binary, Stored::Binary(value)) => Value::Binary(value.clone()),
-        (ColumnType::Id, Stored::Binary(value)) => Value::Id(value.clone()),
-        (ColumnType::Geometry, Stored::Binary(value)) => Value::Geometry(value.clone()),
+        (ColumnType::Float64, cell) => Value::Float64(F64(float(cell).ok_or_else(mismatch)?)),
         (ColumnType::Timestamp, cell) => Value::Timestamp(micros(cell).ok_or_else(mismatch)?),
+        _ => return Err(mismatch()),
+    })
+}
+
+fn bytes_value(ty: &ColumnType, bytes: &[u8]) -> Result<Value> {
+    match ty {
+        ColumnType::Binary => Ok(Value::Binary(bytes.to_vec())),
+        ColumnType::Id => Ok(Value::Id(bytes.to_vec())),
+        ColumnType::Geometry => Ok(Value::Geometry(bytes.to_vec())),
+        _ => Err(type_mismatch(ty)),
+    }
+}
+
+fn decimal_cell(ty: &ColumnType, cell: &Stored) -> Result<Value> {
+    let Stored::Decimal(decimal) = cell else { return Err(type_mismatch(ty)); };
+    if !cells_step::is_whole_decimal(decimal.bit_width, decimal.unscaled.len()) { return Err(type_mismatch(ty)); }
+    let unscaled = i128::from_be_bytes(decimal.unscaled.as_slice().try_into().map_err(|_| type_mismatch(ty))?);
+    decimal_value(ty, decimal.scale, unscaled)
+}
+
+fn nested_value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
+    let mismatch = || type_mismatch(ty);
+    Ok(match (ty, cell) {
         (ColumnType::Vector { .. }, Stored::List(values) | Stored::FixedSizeList(values)) => Value::Vector(values.iter()
             .map(|value| float(value.as_ref()).map(|float| F32(float as f32)).ok_or_else(mismatch)).collect::<Result<_>>()?),
         (ColumnType::Point, Stored::Struct(fields)) => {
@@ -81,7 +112,7 @@ pub fn value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
 
 /// The cells a typed row is stored with, `_id` excluded: the writer adds it from the entity id.
 pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
-    let mut cells = StructFields::with_capacity(row.columns.len() + 3);
+    let mut cells = StructFields::with_capacity(cells_step::cell_room(row.columns.len()));
     cells.insert(PLACE.to_owned(), Stored::Binary(row.place.clone()));
     cells.insert(UNITS.to_owned(), Stored::List(ListValue::try_from_cells(row.units.iter().map(|unit| Ok(Stored::Binary(unit.clone()))))?));
     if let Some(expires) = row.expires {
@@ -112,10 +143,10 @@ pub(crate) fn document(cells: &StructFields<Stored>, memory: &Arc<MemoryBudget>)
 
 /// The stored valid time of a row: its own in a table with valid time, every valid time otherwise.
 pub fn interval(def: &TableDef, valid: ValidTime) -> Result<Interval> {
-    if !def.valid_time() {
-        return Ok(Interval::ALL);
+    match cells_step::own_bounds(def.valid_time(), valid.from, valid.to) {
+        Some((from, to)) => Interval::new(Timestamp(from), Timestamp(to)),
+        None => Ok(Interval::ALL),
     }
-    Interval::new(Timestamp(valid.from), Timestamp(valid.to.unwrap_or(i64::MAX)))
 }
 
 /// The log position of the batch that wrote a stored version, from its written-basis cell.
@@ -184,8 +215,8 @@ pub fn untold_columns(defined: &Defined, mut aside: BTreeSet<String>) -> BTreeSe
 pub fn erased_row(
     defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>, untold: &BTreeSet<String>,
 ) -> Result<Row> {
-    if !untold.contains(PLACE) { return row(defined, key, valid, cells); }
     let place = rtdb_value::place::split_key(key).map(|(place, _)| place);
+    if !cells_step::takes_key_place(untold.contains(PLACE), place.is_some()) { return row(defined, key, valid, cells); }
     placed_row(defined, key, valid, place, cells, None, |_| Ok(()))
 }
 
@@ -207,40 +238,51 @@ fn read_row(
     defined: &Defined, key: &[u8], valid: Interval, place: Option<&[u8]>,
     units: impl FnOnce() -> Result<BTreeSet<Vec<u8>>>,
     expires: impl FnOnce() -> Result<Option<i64>>,
-    written: Option<u64>, selected: Option<&BTreeSet<String>>, mut admit_default: impl FnMut(u64) -> Result<()>,
+    written: Option<u64>, selected: Option<&BTreeSet<String>>, admit_default: impl FnMut(u64) -> Result<()>,
     value: impl Fn(&str, &ColumnType) -> Result<Value>,
 ) -> Result<Row> {
     let def = &defined.def;
     let (keyed, id) = rtdb_value::place::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
-    if place != Some(keyed) {
+    if !cells_step::names_place(place, keyed) {
         return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table)));
     }
     let units = units()?;
     let expires = expires()?;
-    let valid = if def.valid_time() {
-        ValidTime::stored(valid.lower().0, valid.upper().0)
-    } else {
-        ValidTime::ALWAYS
+    let valid = match cells_step::shown_bounds(def.valid_time(), valid.lower().0, valid.upper().0) {
+        Some((from, end)) => ValidTime::stored(from, end),
+        None => ValidTime::ALWAYS,
     };
+    let mut columns = read_columns(defined, written, selected, admit_default, value)?;
+    // SHARD-v2 R60: a table with an index over the version filled at commit reads it as `_written`, from the written basis.
+    if def.reads_written() && let Some(written) = written.and_then(|position| i64::try_from(position).ok()) {
+        columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
+    }
+    Ok(Row { id: id.to_vec(), place: keyed.to_vec(), units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
+}
+
+/// The declared columns that `selected` names, all where it is none. A default costs its demand before it is copied.
+fn read_columns(
+    defined: &Defined, written: Option<u64>, selected: Option<&BTreeSet<String>>,
+    mut admit_default: impl FnMut(u64) -> Result<()>, value: impl Fn(&str, &ColumnType) -> Result<Value>,
+) -> Result<BTreeMap<String, Value>> {
     let mut columns = BTreeMap::new();
-    for column in &def.columns {
-        if selected.is_some_and(|names| !names.contains(&column.name)) { continue; }
-        let cell = if defined.predates(&column.name, written) {
-            let Some(default) = column.backfill.as_ref().filter(|value| !value.is_null()) else { continue };
-            admit_default(rtdb_typed::workspace::checked_field_bytes(&column.name, default)?)?;
-            default.clone()
-        } else {
-            value(&column.name, &column.ty)?
+    for column in &defined.def.columns {
+        if !cells_step::is_wanted(selected.map(|names| names.contains(&column.name))) { continue; }
+        let default = column.backfill.as_ref();
+        let source = cells_step::column_source(defined.predates(&column.name, written), default.map(|value| value.is_null()));
+        let cell = match (source, default) {
+            (ColumnSource::Stored, _) => value(&column.name, &column.ty)?,
+            (ColumnSource::Default, Some(default)) => {
+                admit_default(rtdb_typed::workspace::checked_field_bytes(&column.name, default)?)?;
+                default.clone()
+            }
+            (ColumnSource::Default | ColumnSource::Absent, _) => continue,
         };
         if !cell.is_null() {
             columns.insert(column.name.clone(), cell);
         }
     }
-    // SHARD-v2 R60: a table with an index over the version filled at commit reads it as `_written`, from the written basis.
-    if def.reads_written() && let Some(written) = written.and_then(|position| i64::try_from(position).ok()) {
-        columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
-    }
-    Ok(Row { id: id.to_vec(), place: keyed.to_vec(), units, valid, expires: expires.filter(|_| def.expires), columns })
+    Ok(columns)
 }
 
 /// The stored typed row encoding's payload-free kept groups (SHARD-v2 R44): the version is read as a typed row under its
@@ -296,7 +338,7 @@ pub(crate) fn visible_versions_as<'e>(
             }
         }
         // The rows of a bound hold from their commits on. What an older one still covers has ended, and it is no row.
-        if !defined.def.valid_time() || timeline.settled(i64::MIN, i64::MAX) { break; }
+        if cells_step::ends_versions(defined.def.valid_time(), timeline.settled(i64::MIN, i64::MAX)) { break; }
     }
     Ok(rows)
 }

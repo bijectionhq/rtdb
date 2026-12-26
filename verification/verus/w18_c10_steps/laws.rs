@@ -1,0 +1,90 @@
+//! Composition laws for the decisions used by the six production callers.
+
+use crate::{allocation_step, codec_step, directory_step, node_step, planning_step, query_step};
+use vstd::prelude::*;
+
+verus! {
+
+/// Places that go over the wire come back as the same places in the same order.
+proof fn ordinals_come_back_as_they_went(sent: Seq<usize>, wire: Seq<u32>, read: Seq<usize>)
+    requires planning_step::same_ordinals(sent, wire), planning_step::same_ordinals(read, wire),
+    ensures sent == read,
+{
+    assert forall|i: int| 0 <= i < sent.len() implies sent[i] == read[i] by {
+        assert(wire[i] == sent[i]);
+        assert(wire[i] == read[i]);
+    }
+    assert(sent =~= read);
+}
+
+/// An answer whose cut has the id of zeros is refused, however long the id is.
+proof fn an_id_of_zeros_names_no_database(id: Seq<u8>)
+    requires forall|i: int| 0 <= i < id.len() ==> #[trigger] id[i] == 0,
+    ensures !planning_step::some_set(id),
+{
+}
+
+/// One head is never told both as moved and as the expected one.
+proof fn a_head_never_moves_and_stands(expected: Option<u64>, head: u64)
+    ensures !(directory_step::moved(expected, head) && directory_step::stands(expected, head)),
+{
+}
+
+/// Down the list of retired incarnations each one opened before the one above it.
+proof fn incarnations_open_in_order(newer: Option<u64>, marker: u64, cap: u64, version: Option<u64>, opened: Option<u64>)
+    requires directory_step::retired(newer, marker, cap, version), directory_step::opened_before(opened, marker),
+    ensures newer is Some, opened is Some ==> opened->0 < newer->0,
+{
+}
+
+/// Two phrases of one length that end the same window are the same phrase.
+proof fn words_of_one_length_end_a_window_once(tokens: Seq<Option<usize>>, one: Seq<usize>, other: Seq<usize>)
+    requires one.len() == other.len(), query_step::ends(tokens, one), query_step::ends(tokens, other),
+    ensures one == other,
+{
+    assert forall|i: int| 0 <= i < one.len() implies one[i] == other[i] by {
+        assert(tokens[tokens.len() - one.len() + i] == Some(one[i]));
+        assert(tokens[tokens.len() - other.len() + i] == Some(other[i]));
+    }
+    assert(one =~= other);
+}
+
+/// No operand is needed more often than the phrase has words.
+proof fn a_phrase_needs_no_more_places_than_it_has(phrase: Seq<usize>, index: usize)
+    ensures query_step::count_of(phrase, index) <= phrase.len(),
+    decreases phrase.len(),
+{
+    if phrase.len() > 0 {
+        a_phrase_needs_no_more_places_than_it_has(phrase.drop_last(), index);
+    }
+}
+
+/// Variants that declare no tag have distinct ones, since each has its own place.
+proof fn places_give_distinct_tags(tags: Seq<u8>)
+    requires forall|i: int| 0 <= i < tags.len() ==> #[trigger] tags[i] == codec_step::tag_at(None, i),
+    ensures codec_step::distinct(tags),
+{
+}
+
+/// A sum that memory can hold has no part that it can't.
+proof fn a_funded_sum_has_funded_parts(one: int, other: int)
+    requires 0 <= one, 0 <= other, allocation_step::funded(one + other) is Some,
+    ensures allocation_step::funded(one) is Some, allocation_step::funded(other) is Some,
+{
+}
+
+/// A column without values can still be copied.
+proof fn a_copy_is_never_refused_for_its_type(empty_type: bool, nullable: bool)
+    ensures !allocation_step::bottom(empty_type, nullable, true),
+{
+}
+
+/// A node that takes a write takes the read of the same statement as well, and a closed one takes neither.
+proof fn a_node_that_writes_also_reads(ended: bool, reader: bool)
+    ensures
+        node_step::enters(ended, reader, true) ==> node_step::enters(ended, reader, false),
+        !node_step::enters(true, reader, false),
+{
+}
+
+}

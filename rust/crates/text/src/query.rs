@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod expr;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod query_step;
 mod syntax;
 
 use std::collections::VecDeque;
@@ -24,9 +26,8 @@ impl Query {
 
     pub fn analyzed(analyzer: Analyzer, text: &str) -> Result<Self> {
         let syntax = Syntax::parse(analyzer, text)?;
-        let mut exact: Vec<_> = (0..syntax.terms.len())
-            .filter(|index| !syntax.patterns.iter().any(|(pattern, _)| pattern == index))
-            .collect();
+        let patterns: Vec<_> = syntax.patterns.iter().map(|(index, _)| *index).collect();
+        let mut exact = query_step::plain_operands(syntax.terms.len(), &patterns);
         exact.sort_unstable_by(|&left, &right| syntax.terms.get(left).cmp(&syntax.terms.get(right)));
         Ok(Self { analyzer, syntax, exact })
     }
@@ -61,7 +62,7 @@ impl Query {
     /// Whether a token matches a pattern and, if so, contributes to the score.
     pub fn pattern_match(&self, token: &str) -> Option<bool> {
         self.syntax.patterns.iter().filter(|(_, pattern)| pattern.matches(token))
-            .map(|(term, _)| self.scores_term(*term)).reduce(|left, right| left || right)
+            .fold(None, |found, (term, _)| query_step::joined(found, self.scores_term(*term)))
     }
 
     /// Whether rows with no posting for any operand are candidate matches.
@@ -73,7 +74,7 @@ impl Query {
 
     /// The SQL posting intersection can answer exact conjunctions and phrases.
     pub fn supports_postings_intersection(&self) -> bool {
-        !self.has_patterns() && self.syntax.expr.as_ref().is_none_or(expr::Expr::requires_all_terms)
+        query_step::intersects(self.has_patterns(), self.syntax.expr.as_ref().map(expr::Expr::requires_all_terms))
     }
 
     /// Conjuncts can share occurrences. Only repetitions within a single
@@ -81,10 +82,7 @@ impl Query {
     pub fn posting_requirements(&self) -> Option<impl ExactSizeIterator<Item = (&str, u32)>> {
         if !self.supports_postings_intersection() { return None; }
         Some(self.terms().iter().enumerate().map(move |(index, term)| {
-            let minimum = self.phrases().iter()
-                .map(|phrase| phrase.iter().filter(|&&slot| slot == index).count() as u32)
-                .max().unwrap_or(0).max(1);
-            (term.as_str(), minimum)
+            (term.as_str(), query_step::needed_places(query_step::most_occurrences(self.phrases(), index)))
         }))
     }
 
@@ -114,7 +112,7 @@ impl Query {
         let mut frequencies = vec![0u32; self.terms().len()];
         self.analyzer.visit_tokens(text, |token| {
             self.operands(token, self.exact_operand(token), |term| {
-                frequencies[term] = frequencies[term].saturating_add(1);
+                frequencies[term] = query_step::counted(frequencies[term]);
             });
         });
         frequencies
@@ -128,25 +126,29 @@ impl Query {
         self.matches_document(|visit| document.iter().for_each(|token| visit(token)))
     }
 
+    /// Reads one more token into the window of the last `longest` ones, and marks each phrase that they now end with.
+    fn find_phrases(&self, tail: &mut VecDeque<Option<usize>>, longest: usize, exact: Option<usize>, found: &mut [bool]) {
+        if query_step::is_full(tail.len(), longest) { tail.pop_front(); }
+        tail.push_back(exact);
+        let (front, back) = tail.as_slices();
+        for (phrase, matched) in self.phrases().iter().zip(found) {
+            *matched = *matched || query_step::ends_with(front, back, phrase);
+        }
+    }
+
     #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
     fn matches_document(&self, visit: impl FnOnce(&mut dyn FnMut(&str))) -> bool {
         let Some(expr) = &self.syntax.expr else { return false; };
         let mut frequencies = vec![0u32; self.terms().len()];
         let mut found = vec![false; self.phrases().len()];
-        let longest = self.phrases().iter().map(Vec::len).max().unwrap_or(0);
+        let longest = query_step::longest(self.phrases());
         let mut tail = VecDeque::with_capacity(longest);
 
         visit(&mut |token| {
             let exact = self.exact_operand(token);
             self.operands(token, exact, |term| frequencies[term] = 1);
-            if longest == 0 || found.iter().all(|&matched| matched) { return; }
-            if tail.len() == longest { tail.pop_front(); }
-            tail.push_back(exact);
-            for (phrase, matched) in self.phrases().iter().zip(&mut found) {
-                if !*matched && tail.len() >= phrase.len() {
-                    *matched = tail.iter().rev().zip(phrase.iter().rev())
-                        .all(|(&term, &expected)| term == Some(expected));
-                }
+            if longest != 0 && !query_step::all_found(&found) {
+                self.find_phrases(&mut tail, longest, exact, &mut found);
             }
         });
         expr.matches(&frequencies, &found)

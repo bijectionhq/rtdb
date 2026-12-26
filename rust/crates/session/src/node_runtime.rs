@@ -17,11 +17,14 @@ use crate::{ReadCpuAllowance, StatementAdmission, connection::SessionPlacement, 
 mod config;
 mod database;
 mod metrics;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_step;
 pub mod registry;
 
 pub use config::NodeOptions;
 pub use database::{Database, WriteResolverContext};
 use database::{DatabaseFactory, HostedServingAttachment};
+use node_step::{Entry, FragmentPlace, Opening};
 use rtdb_auth::Principal;
 use logkeeper_contract::effects::WallClock;
 
@@ -68,10 +71,10 @@ impl NodeRun {
     }
 
     /// Cancelled exactly when `token` is.
-    #[allow(clippy::indexing_slicing, reason = "A remainder is below the length, and `new` makes `QUERY_OWNER_SHARDS` owners.")]
+    #[allow(clippy::indexing_slicing, reason = "Verus proves that the place is below the length, and `new` makes `QUERY_OWNER_SHARDS` owners.")]
     fn query_owner(&self) -> &CancellationToken {
         thread_local! { static SHARD: usize = NEXT_QUERY_OWNER.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
-        &self.owners[SHARD.with(|shard| *shard) % self.owners.len()]
+        &self.owners[node_step::owner_place(SHARD.with(|shard| *shard), self.owners.len())]
     }
 
     fn end(&self) {
@@ -119,26 +122,19 @@ impl Node {
     pub async fn open_with_memory(
         mut options: NodeOptions, mut services: NodeServices, memory: Arc<MemoryBudget>, assembly: RuntimeAssembly,
     ) -> Result<(Self, NodeDriver)> {
-        if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Node options and supplied execution budget have different limits")); }
-        if options.command_capacity == 0 || options.execution_memory_bytes == 0 {
-            return Err(Anomaly::from_code(crate::errors::INVALID_OPTIONS, "Node capacities must be positive"));
-        }
+        require_capacity(&memory, &options)?;
         options.default_timezone = rtdb_lang::normalize_timezone(&options.default_timezone)?;
         let catalog = Arc::new(LocalCatalog::new());
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
-        let session_keyring = services.entropy.as_ref().map(|entropy| -> Result<_> {
-            let mut secret = [0; 32];
-            entropy.fill_bytes(&mut secret).map_err(rtdb_effects::entropy_failed)?;
-            Ok(Arc::new(crate::portable::SessionStateKeyring::new(crate::portable::SessionStateKey::new(1, secret))))
-        }).transpose()?;
+        let session_keyring = services.entropy.as_ref().map(session_keyring_from).transpose()?;
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
             execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic,
             side_indexes: if options.scan_acceleration { services.side_indexes } else { Arc::new(services.side_indexes.without_acceleration()) },
             interactive_conflicts: Arc::default(), options });
         let (placement, catalog_driver) = AttachmentPort::channel(
-            Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(factory.memory.limit_bytes() as u64), closed,
+            Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(node_step::open_memory(factory.memory.limit_bytes())), closed,
         );
         let shared_plans = Arc::new(crate::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
@@ -189,13 +185,7 @@ impl Node {
 
     /// Refuses write operations when this node operates in stateless analytical reader mode.
     pub fn require_writable(&self) -> Result<()> {
-        if self.is_stateless_analytical() {
-            return Err(Anomaly::from_code(
-                crate::errors::READ_ONLY_TX,
-                "Stateless analytical reader holds no writer tenure and refuses write statements",
-            ));
-        }
-        Ok(())
+        enter(false, self.is_stateless_analytical(), true)
     }
     pub(crate) fn with_session_keyring(mut self, keyring: Arc<crate::portable::SessionStateKeyring>) -> Self {
         self.session_keyring = Some(keyring);
@@ -237,12 +227,12 @@ impl Node {
     pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { rtdb_effects::query_instant(self.factory.clock.now()) }
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
-    pub(crate) fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
+    pub(crate) fn ensure_open(&self) -> Result<()> { enter(self.run.ended(), false, false) }
     pub fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
     /// The statement timeout from the node's configuration: a session opens with it, and it ends each Flight SQL and
     /// native statement. `None` is no limit.
     pub fn default_statement_timeout(&self) -> Option<std::time::Duration> {
-        self.factory.options.statement_timeout.filter(|timeout| !timeout.is_zero())
+        self.factory.options.statement_timeout.filter(|timeout| node_step::limits(timeout.as_secs(), timeout.subsec_nanos()))
     }
     pub(crate) fn entropy(&self) -> Option<Arc<dyn logkeeper_contract::effects::Entropy>> { self.factory.entropy.clone() }
 
@@ -380,11 +370,7 @@ impl Node {
         cancellation: &CancellationToken) -> Result<rtdb_format::FragmentBytes> {
         self.ensure_open()?;
         let database = self.catalog().database(fragment.database())?;
-        if fragment.origin.as_ref() != Some(database.fragment_origin()) {
-            return Err(Anomaly::from_code(crate::errors::FRAGMENT_ORIGIN, "The node's attachment under this name is another database"));
-        }
-        let basis = rtdb_value::coord::Cut::new(database.database_id(), u64::try_from(fragment.basis.tx_id.0)
-            .map_err(|_| Anomaly::from_code(crate::errors::FRAGMENT_BASIS_POSITION, "A fragment's basis has no log position"))?);
+        let basis = fragment_basis(&database, fragment)?;
         // A replay reads an exact cut. The catch-up duration bounds waiting for apply progress,
         // including a zero wait when the node can already admit the cut.
         let placed = database.serving().placed();
@@ -439,12 +425,50 @@ impl Node {
 fn same_serving_attachment(
     database: Arc<Database>, requested: &database::HostedServingAttachment,
 ) -> Result<Arc<Database>> {
-    if *database.attachment_generation() != requested.token
-        || !std::ptr::eq(database.serving(), requested.driver.as_ref())
-    {
-        return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "Another database is attached at this name"));
+    let same_placement = *database.attachment_generation() == requested.token;
+    let same_driver = std::ptr::eq(database.serving(), requested.driver.as_ref());
+    if node_step::is_requested(same_placement, same_driver) {
+        Ok(database)
+    } else {
+        Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "Another database is attached at this name"))
     }
-    Ok(database)
+}
+
+/// The options and the budget of a node agree, and both hold something.
+fn require_capacity(memory: &MemoryBudget, options: &NodeOptions) -> Result<()> {
+    match node_step::opening(memory.limit_bytes(), options.execution_memory_bytes, options.command_capacity) {
+        Opening::Opens => Ok(()),
+        Opening::OtherBudget => Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Node options and supplied execution budget have different limits")),
+        Opening::NoCapacity => Err(Anomaly::from_code(crate::errors::INVALID_OPTIONS, "Node capacities must be positive")),
+    }
+}
+
+/// A keyring with one new secret.
+fn session_keyring_from(entropy: &Arc<dyn logkeeper_contract::effects::Entropy>) -> Result<Arc<crate::portable::SessionStateKeyring>> {
+    let mut secret = [0; 32];
+    entropy.fill_bytes(&mut secret).map_err(rtdb_effects::entropy_failed)?;
+    Ok(Arc::new(crate::portable::SessionStateKeyring::new(crate::portable::SessionStateKey::new(1, secret))))
+}
+
+fn enter(ended: bool, reader: bool, writes: bool) -> Result<()> {
+    match node_step::entry(ended, reader, writes) {
+        Entry::Enters => Ok(()),
+        Entry::Closed => Err(closed()),
+        Entry::ReadOnly => Err(Anomaly::from_code(
+            crate::errors::READ_ONLY_TX,
+            "Stateless analytical reader holds no writer tenure and refuses write statements",
+        )),
+    }
+}
+
+/// The cut of `database` that a fragment of another node's statement reads.
+fn fragment_basis(database: &Database, fragment: &rtdb_query_scan::ScanFragment) -> Result<rtdb_value::coord::Cut> {
+    let same_origin = fragment.origin.as_ref() == Some(database.fragment_origin());
+    match node_step::fragment_place(same_origin, fragment.basis.tx_id.0) {
+        FragmentPlace::At(position) => Ok(rtdb_value::coord::Cut::new(database.database_id(), position)),
+        FragmentPlace::OtherOrigin => Err(Anomaly::from_code(crate::errors::FRAGMENT_ORIGIN, "The node's attachment under this name is another database")),
+        FragmentPlace::NoPosition => Err(Anomaly::from_code(crate::errors::FRAGMENT_BASIS_POSITION, "A fragment's basis has no log position")),
+    }
 }
 
 impl NodeDriver {

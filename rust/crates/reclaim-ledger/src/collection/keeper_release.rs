@@ -16,7 +16,7 @@ use logkeeper_contract::{
 };
 use rtdb_blob::{CreateOutcome, DeleteOutcome, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_effects::plan::drive;
-use rtdb_log::{DatabaseLog, database_scope::{EndedLog, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers}};
+use rtdb_log::{DatabaseLog, database_scope::{EndedLog, MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers}};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::collection_kind::CollectionKind;
 use rtdb_value::error::{Anomaly, Result};
@@ -25,6 +25,10 @@ use uuid::Uuid;
 
 use super::{CollectionKey, CollectionRecords, SegmentRetirement, bad_key, release::{RowNext, settle_row}, release_row_run};
 pub use super::release::{MemberBytes, MemberEvidence, drops_complete, journal_settles_log, release_complete, settle_member};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owed_step;
+use owed_step::{Heard, Held};
 
 const KEEPER_RELEASE_FORMAT: u8 = 2;
 
@@ -51,11 +55,9 @@ pub const fn physical_destruction_bound(owed: usize) -> Duration {
     if owed == 0 {
         return Duration::ZERO;
     }
-    let rounds = (KEEPER_RELEASES_PER_PASS / KEEPER_RELEASES_AT_ONCE) as u32;
-    let pass = KEEPER_RELEASE_RETRY.saturating_add(RELEASE_CALL_TIMEOUT.saturating_mul(RELEASE_CALLS_PER_MEMBER * rounds));
-    let passes = owed.div_ceil(KEEPER_RELEASES_PER_PASS);
-    let passes = if passes > u32::MAX as usize { u32::MAX } else { passes as u32 };
-    pass.saturating_mul(passes).saturating_add(KEEPER_CHECKPOINT_INTERVAL)
+    let calls = owed_step::calls_of(RELEASE_CALLS_PER_MEMBER, owed_step::rounds_of(KEEPER_RELEASES_PER_PASS, KEEPER_RELEASES_AT_ONCE));
+    let pass = KEEPER_RELEASE_RETRY.saturating_add(RELEASE_CALL_TIMEOUT.saturating_mul(calls));
+    pass.saturating_mul(owed_step::passes_for(owed, KEEPER_RELEASES_PER_PASS)).saturating_add(KEEPER_CHECKPOINT_INTERVAL)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -139,13 +141,9 @@ impl KeeperRelease {
 
     /// Decodes the row stored at `key`, which names the database, the segment and its pool.
     fn decode(key: &ObjectKey, database: Uuid, bytes: &[u8]) -> Result<Self> {
-        let CollectionKey::KeeperRelease { segment, pool, .. } = CollectionKey::parse(key, database)? else {
-            return Err(bad_key(key, "unexpected key under keeper release prefix"));
-        };
+        let (segment, pool) = release_of(key, database)?;
         let stored: StoredRelease = serde_json::from_slice(bytes).map_err(|_| malformed_release())?;
-        if stored.format != KEEPER_RELEASE_FORMAT || stored.members.is_empty() {
-            return Err(malformed_release());
-        }
+        if !owed_step::row_stands(stored.format, KEEPER_RELEASE_FORMAT, stored.members.len()) { return Err(malformed_release()); }
         let place = CellId::new(stored.cell).zip(DomainId::new(stored.domain)).zip(PoolName::new(pool));
         let Some(((cell, domain), name)) = place else { return Err(malformed_release()) };
         let (mut chosen, mut members) = (Vec::new(), Vec::new());
@@ -162,6 +160,24 @@ impl KeeperRelease {
     }
 }
 
+/// The segment and the pool that a key under the keeper release prefix of `database` names.
+fn release_of(key: &ObjectKey, database: Uuid) -> Result<(Uuid, String)> {
+    let CollectionKey::KeeperRelease { segment, pool, .. } = CollectionKey::parse(key, database)? else {
+        return Err(bad_key(key, "unexpected key under keeper release prefix"));
+    };
+    Ok((segment, pool))
+}
+
+/// What the members of a segment that is `kept` told a pass, one for each of them in genesis order.
+fn evidence_of(kept: &SegmentKeepers, released: &[MemberReleased]) -> Vec<MemberEvidence> {
+    let gone = |member: &Member| released.iter().find(|gone| gone.member() == member).map(MemberReleased::store_destroyed);
+    kept.members.iter().map(|member| match owed_step::heard_of(gone(member)) {
+        Heard::Destroyed => MemberEvidence::StoreDestroyed,
+        Heard::Answer => MemberEvidence::Answered,
+        Heard::Nothing => MemberEvidence::Silent,
+    }).collect()
+}
+
 impl CollectionRecords<'_> {
     /// Records, before the segment's key can be destroyed, that its keepers owe its bytes. A row already there keeps the
     /// members it settled.
@@ -172,14 +188,19 @@ impl CollectionRecords<'_> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            if let Some((bytes, _)) = self.store.get_tagged(&key).await? {
-                let held = KeeperRelease::decode(&key, database, &bytes)?.kept;
-                return if held.names_the_same(&owed.kept) { Ok(()) } else { Err(malformed_release()) };
+            match owed_step::held_of(self.names_the_same(database, &key, &owed.kept).await?) {
+                Held::Same => return Ok(()),
+                Held::Other => return Err(malformed_release()),
+                Held::Nothing => {}
             }
-            if matches!(self.store.create(&key, owed.encode()?).await?, CreateOutcome::Created(_)) {
-                return Ok(());
-            }
+            if matches!(self.store.create(&key, owed.encode()?).await?, CreateOutcome::Created(_)) { return Ok(()); }
         }
+    }
+
+    /// Whether the row at `key` names the segment and the members of `owed`, if there is one.
+    async fn names_the_same(&self, database: Uuid, key: &ObjectKey, owed: &SegmentKeepers) -> Result<Option<bool>> {
+        let Some((bytes, _)) = self.store.get_tagged(key).await? else { return Ok(None) };
+        Ok(Some(KeeperRelease::decode(key, database, &bytes)?.kept.names_the_same(owed)))
     }
 
     /// Gives this ledger the segment whose key is about to be destroyed: its keepers owe its bytes from here on, and the
@@ -212,13 +233,10 @@ impl CollectionRecords<'_> {
     /// Whether a row of `database` names a segment outside `journal`.
     pub(super) async fn owes_outside_journal(&self, database: Uuid, journal: &[(Uuid, SegmentRetirement)]) -> Result<bool> {
         let prefix = CollectionKind::KeeperRelease.of(database)?.into_key();
+        let named: Vec<u128> = journal.iter().map(|(segment, _)| segment.as_u128()).collect();
         for object in self.store.list(Some(&prefix)).await? {
-            let CollectionKey::KeeperRelease { segment, .. } = CollectionKey::parse(&object.key, database)? else {
-                return Err(bad_key(&object.key, "unexpected key under keeper release prefix"));
-            };
-            if !journal.iter().any(|(named, _)| *named == segment) {
-                return Ok(true);
-            }
+            let (segment, _) = release_of(&object.key, database)?;
+            if owed_step::is_outside(&named, segment.as_u128()) { return Ok(true); }
         }
         Ok(false)
     }
@@ -240,12 +258,7 @@ impl CollectionRecords<'_> {
     pub async fn pool_owes_keeper_releases(&self, database: Uuid, pool: &str) -> Result<bool> {
         let prefix = CollectionKind::KeeperRelease.of(database)?.into_key();
         for object in self.store.list(Some(&prefix)).await? {
-            let CollectionKey::KeeperRelease { pool: named, .. } = CollectionKey::parse(&object.key, database)? else {
-                return Err(bad_key(&object.key, "unexpected key under keeper release prefix"));
-            };
-            if named == pool {
-                return Ok(true);
-            }
+            if release_of(&object.key, database)?.1 == pool { return Ok(true); }
         }
         Ok(false)
     }
@@ -256,11 +269,7 @@ impl CollectionRecords<'_> {
         for object in self.store.list(Some(&CollectionKind::KeeperRelease.directory()?)).await? {
             let database = CollectionKind::read(&object.key).map(|(_, database, _)| database)
                 .ok_or_else(|| bad_key(&object.key, "invalid keeper release database"))?;
-            match CollectionKey::parse(&object.key, database)? {
-                CollectionKey::KeeperRelease { pool: named, .. } if named == pool => keys.push((database, object.key)),
-                CollectionKey::KeeperRelease { .. } => {}
-                _ => return Err(bad_key(&object.key, "unexpected key under keeper release prefix")),
-            }
+            if release_of(&object.key, database)?.1 == pool { keys.push((database, object.key)); }
         }
         keys.sort_by(|(_, a), (_, b)| a.as_str().cmp(b.as_str()));
         Ok(keys)
@@ -296,29 +305,28 @@ impl CollectionRecords<'_> {
             return Ok(false);
         };
         let released = log.release_members(&erased, &row.kept, &row.owing(), destroyed).await.map_err(rtdb_log::log_error)?;
-        let evidence: Vec<MemberEvidence> = row.kept.members.iter()
-            .map(|member| match released.iter().find(|gone| gone.member() == member) {
-                Some(gone) if gone.store_destroyed() => MemberEvidence::StoreDestroyed,
-                Some(_) => MemberEvidence::Answered,
-                None => MemberEvidence::Silent,
-            }).collect();
-        let key = &row.key().encode()?;
-        let evidence = evidence.as_slice();
+        let evidence = evidence_of(&row.kept, &released);
+        let key = row.key().encode()?;
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            let port = |act| async move {
-                Ok::<_, Infallible>(
-                    self.release_row_act(log.database(), key, row, evidence, act).await.unwrap_or_else(release_row_run::Told::Failed),
-                )
-            };
-            let Ok(end) = drive(release_row_run::begin(), port).await;
-            match end {
-                Ok(cleared) => return Ok(cleared),
-                Err(release_row_run::Unfinished::Moved) => {}
-                Err(release_row_run::Unfinished::Other | release_row_run::Unfinished::Mismatch) => return Err(malformed_release()),
-                Err(release_row_run::Unfinished::Failed(error)) => return Err(error),
-            }
+            if let Some(cleared) = self.settle_row_once(log.database(), &key, row, &evidence).await? { return Ok(cleared); }
+        }
+    }
+
+    /// Writes `evidence` into the row at `key`, or answers `None` where the row moved meanwhile.
+    async fn settle_row_once(
+        &self, database: Uuid, key: &ObjectKey, row: &KeeperRelease, evidence: &[MemberEvidence],
+    ) -> Result<Option<bool>> {
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.release_row_act(database, key, row, evidence, act).await.unwrap_or_else(release_row_run::Told::Failed))
+        };
+        let Ok(end) = drive(release_row_run::begin(), port).await;
+        match end {
+            Ok(cleared) => Ok(Some(cleared)),
+            Err(release_row_run::Unfinished::Moved) => Ok(None),
+            Err(release_row_run::Unfinished::Other | release_row_run::Unfinished::Mismatch) => Err(malformed_release()),
+            Err(release_row_run::Unfinished::Failed(error)) => Err(error),
         }
     }
 
@@ -330,23 +338,29 @@ impl CollectionRecords<'_> {
     ) -> Result<release_row_run::Told<(KeeperRelease, Tag), Anomaly>> {
         use release_row_run::{Act, Told};
         Ok(match act {
-            Act::Read => {
-                let Some((bytes, tag)) = self.store.get_tagged(key).await? else { return Ok(Told::Gone) };
-                let mut current = KeeperRelease::decode(key, database, &bytes)?;
-                if current.kept != asked.kept { return Ok(Told::Other); }
-                let (members, next) = settle_row(&current.members, evidence);
-                current.members = members;
-                match next {
-                    // The tombstone is permanent, so it still holds at the write.
-                    RowNext::Delete => Told::Paid((current, tag)),
-                    RowNext::Store => Told::Changed((current, tag)),
-                    RowNext::Keep => Told::Same,
-                }
-            }
+            Act::Read => self.read_release_row(database, key, asked, evidence).await?,
             Act::Delete((_, tag)) =>
                 Told::Written(matches!(self.store.delete_tagged(key, &tag).await?, DeleteOutcome::Deleted)),
             Act::Store((next, tag)) =>
                 Told::Written(matches!(self.store.replace(key, &tag, next.encode()?).await?, ReplaceOutcome::Replaced(_))),
+        })
+    }
+
+    /// Reads the row at `key` and writes `evidence` into what was read.
+    async fn read_release_row(
+        &self, database: Uuid, key: &ObjectKey, asked: &KeeperRelease, evidence: &[MemberEvidence],
+    ) -> Result<release_row_run::Told<(KeeperRelease, Tag), Anomaly>> {
+        use release_row_run::Told;
+        let Some((bytes, tag)) = self.store.get_tagged(key).await? else { return Ok(Told::Gone) };
+        let mut current = KeeperRelease::decode(key, database, &bytes)?;
+        if current.kept != asked.kept { return Ok(Told::Other); }
+        let (members, next) = settle_row(&current.members, evidence);
+        current.members = members;
+        Ok(match next {
+            // The tombstone is permanent, so it still holds at the write.
+            RowNext::Delete => Told::Paid((current, tag)),
+            RowNext::Store => Told::Changed((current, tag)),
+            RowNext::Keep => Told::Same,
         })
     }
 }

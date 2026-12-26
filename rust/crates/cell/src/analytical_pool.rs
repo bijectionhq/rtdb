@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rtdb_cell_membership::membership::PoolView;
-use rtdb_cell_records::records::MemberRole;
+use rtdb_cell_records::records::{MemberRecord, MemberRole};
 use rtdb_database::serving::ServingRole;
 use rtdb_domain::names::NodeId;
 use rtdb_store::register::Pool;
@@ -22,6 +22,11 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod analytical_pool_step;
+
+use analytical_pool_step::Refusal;
 
 /// One advertised stateless analytical Flight SQL reader endpoint inside a pool.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,17 +44,10 @@ impl AnalyticalReaderEndpoint {
     /// Builds a validated analytical reader endpoint, rejecting empty URIs or non-finite/out-of-range utilization.
     pub fn new(node: NodeId, uri: impl Into<String>, zone: impl Into<String>, utilization: f64) -> Result<Self> {
         let uri = uri.into();
-        if uri.trim().is_empty() {
-            return Err(Anomaly::from_code(
-                Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "Analytical reader endpoint URI must be non-empty",
-            ));
-        }
-        if !utilization.is_finite() || !(0.0..=1.0).contains(&utilization) {
-            return Err(Anomaly::from_code(
-                Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "Analytical reader utilization must lie in [0.0, 1.0]",
-            ));
+        // No range holds a NaN, and this one holds no infinity.
+        let loaded = (0.0..=1.0).contains(&utilization);
+        if let Some(refusal) = analytical_pool_step::endpoint_refusal(!uri.trim().is_empty(), loaded) {
+            return Err(refused(refusal));
         }
         Ok(Self {
             node,
@@ -67,6 +65,13 @@ impl AnalyticalReaderEndpoint {
     pub fn is_eligible(&self) -> bool {
         !self.draining
     }
+}
+
+fn refused(refusal: Refusal) -> Anomaly {
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), match refusal {
+        Refusal::Address => "Analytical reader endpoint URI must be non-empty",
+        Refusal::Load => "Analytical reader utilization must lie in [0.0, 1.0]",
+    })
 }
 
 /// Sealed analytical pool role held by a process.
@@ -120,9 +125,6 @@ impl AnalyticalPoolSnapshot {
     /// Deterministically ranks live, undrained analytical reader endpoints for `database_id`
     /// using headroom-weighted rendezvous hashing and returns up to `max_endpoints` endpoints.
     pub fn select_endpoints(&self, database_id: DatabaseId, max_endpoints: u32) -> Vec<AnalyticalReaderEndpoint> {
-        if max_endpoints == 0 {
-            return Vec::new();
-        }
         let mut eligible: Vec<(f64, [u8; 32], &AnalyticalReaderEndpoint)> = self
             .endpoints
             .iter()
@@ -142,9 +144,10 @@ impl AnalyticalPoolSnapshot {
                 .then_with(|| right.1.cmp(&left.1))
                 .then_with(|| left.2.node.cmp(&right.2.node))
         });
+        let taken = analytical_pool_step::taken(max_endpoints, eligible.len());
         eligible
             .into_iter()
-            .take(max_endpoints as usize)
+            .take(taken)
             .map(|(_, _, endpoint)| endpoint.clone())
             .collect()
     }
@@ -152,11 +155,11 @@ impl AnalyticalPoolSnapshot {
     /// Returns endpoint URIs assigned to `slice_count` parallel tickets for `database_id`,
     /// round-robin across the deterministic rendezvous ranking of live, undrained readers.
     pub fn assign_slice_uris(&self, database_id: DatabaseId, slice_count: u32) -> Vec<String> {
-        if slice_count == 0 {
-            return Vec::new();
-        }
         let selected = self.select_endpoints(database_id, slice_count);
-        selected.iter().cycle().take(slice_count as usize).map(|endpoint| endpoint.uri.clone()).collect()
+        (0..slice_count)
+            .filter_map(|slice| selected.get(analytical_pool_step::reader_of_slice(slice, selected.len())?))
+            .map(|endpoint| endpoint.uri.clone())
+            .collect()
     }
 }
 
@@ -239,35 +242,8 @@ impl AnalyticalReaderDirectory {
         let mut state = self.state.lock();
         state.endpoints.clear();
         if view.is_fresh(now_millis) {
-            for record in view.records() {
-                if let MemberRole::AnalyticalReader { addr, draining, .. } = &record.role
-                    && record.expires_at_millis > now_millis
-                {
-                    let uri = if addr.contains("://") {
-                        addr.clone()
-                    } else {
-                        format!("{uri_scheme}://{addr}")
-                    };
-                    let node_id = record
-                        .node
-                        .as_str()
-                        .parse::<uuid::Uuid>()
-                        .ok()
-                        .and_then(|id| NodeId::new(id).ok())
-                        .or_else(|| NodeId::new(record.instance).ok());
-                    if let Some(node_id) = node_id
-                        && let Ok(mut endpoint) = AnalyticalReaderEndpoint::new(
-                            node_id,
-                            uri,
-                            record.zone.clone(),
-                            record.utilization.clamp(0.0, 1.0),
-                        )
-                    {
-                        endpoint.draining = *draining;
-                        state.endpoints.insert(node_id, endpoint);
-                    }
-                }
-            }
+            let advertised = view.records().iter().filter_map(|record| advertised_endpoint(record, now_millis, uri_scheme));
+            state.endpoints.extend(advertised.map(|endpoint| (endpoint.node, endpoint)));
         }
         self.publish_locked(&mut state)
     }
@@ -278,7 +254,7 @@ impl AnalyticalReaderDirectory {
     }
 
     fn publish_locked(&self, state: &mut DirectoryState) -> Arc<AnalyticalPoolSnapshot> {
-        state.generation = state.generation.saturating_add(1);
+        state.generation = analytical_pool_step::next_generation(state.generation);
         let snapshot = Arc::new(AnalyticalPoolSnapshot {
             pool: self.pool.clone(),
             generation: state.generation,
@@ -287,6 +263,26 @@ impl AnalyticalReaderDirectory {
         let _ = self.published.send_replace(Arc::clone(&snapshot));
         snapshot
     }
+}
+
+/// The endpoint that a member advertises, where it is an analytical reader that is still listed.
+fn advertised_endpoint(record: &MemberRecord, now_millis: i64, uri_scheme: &str) -> Option<AnalyticalReaderEndpoint> {
+    let MemberRole::AnalyticalReader { addr, draining, .. } = &record.role else { return None };
+    if !analytical_pool_step::is_listed(record.expires_at_millis, now_millis) {
+        return None;
+    }
+    let (uri, load) = (endpoint_uri(addr, uri_scheme), record.utilization.clamp(0.0, 1.0));
+    let endpoint = AnalyticalReaderEndpoint::new(node_of(record)?, uri, record.zone.clone(), load).ok()?;
+    Some(AnalyticalReaderEndpoint { draining: *draining, ..endpoint })
+}
+
+fn endpoint_uri(addr: &str, uri_scheme: &str) -> String {
+    if addr.contains("://") { addr.to_owned() } else { format!("{uri_scheme}://{addr}") }
+}
+
+fn node_of(record: &MemberRecord) -> Option<NodeId> {
+    let stated = record.node.as_str().parse::<uuid::Uuid>().ok().and_then(|id| NodeId::new(id).ok());
+    analytical_pool_step::member_id(stated, NodeId::new(record.instance).ok())
 }
 
 fn rendezvous_hash(database_id: DatabaseId, node: NodeId) -> [u8; 32] {
@@ -301,7 +297,7 @@ fn hash_unit_f64(digest: &[u8; 32]) -> f64 {
     let [a, b, c, d, e, f, g, h, ..] = *digest;
     let raw = u64::from_be_bytes([a, b, c, d, e, f, g, h]);
     // Map to (0, 1] so zero-score ties never collapse weight differences.
-    ((raw >> 11) as f64 + 1.0) / ((1u64 << 53) as f64)
+    analytical_pool_step::rank_numerator(raw) as f64 / ((1u64 << 53) as f64)
 }
 
 #[cfg(test)]

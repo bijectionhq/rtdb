@@ -17,6 +17,9 @@ use super::{HeadMemory, LeafPage, PageRef, TableCat, TopPage,
     census_pages::CensusPage, page_age, corrupt, decode, decode_table, decode_top_at, root::InstalledImage, stored_key,
     tables::{TableBody, TableSlot}, walk::{self, Task}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_step;
+
 /// The store pages are read from, with the key of the lineage whose top pages it names.
 #[derive(Clone)]
 pub(super) struct PageStore {
@@ -53,7 +56,7 @@ impl PageStore {
         let mut leaves = OrdMap::new();
         for (prefix, reference) in page.leaves {
             let raw = self.fetch(reference).await?;
-            weight = weight.saturating_add(raw.len());
+            weight = read_step::add_weight(weight, raw.len());
             let leaf: LeafPage = decode(&raw)?;
             partitions.insert(prefix.clone(), Arc::new(leaf.into_leaf(table)?));
             leaves.insert(prefix, reference);
@@ -67,7 +70,7 @@ impl PageStore {
         if body.counts != slot.scalars.counts {
             return Err(corrupt("A table's leaves disagree with the counts on its top page"));
         }
-        weight = weight.saturating_add(body.objects.len().saturating_mul(size_of::<(rtdb_value::object::ObjectName, usize)>()));
+        weight = read_step::indexed_weight(weight, body.objects.len(), size_of::<(rtdb_value::object::ObjectName, usize)>());
         cache.insert_table(self.cache_key(slot.page), &body, weight);
         Ok(body)
     }
@@ -108,39 +111,55 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
 {
     let store = PageStore { objects: store, names, codec, memory: None };
     let walk = (vec![(Task::Top, PageRef::from(root))], Arc::default());
-    futures::stream::try_unfold(walk, move |(mut pending, mut stored): (Vec<(Task, PageRef)>, Arc<BTreeSet<PageRef>>)| {
+    futures::stream::try_unfold(walk, move |(mut pending, stored): Walk| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));
         async move {
             let Some((task, page)) = pending.pop() else { return Ok::<_, super::Anomaly>(None); };
-            match task {
-                Task::Top => {
-                    let edges = store.checked_top(page).await?.top.dependencies();
-                    pending = edges.schedule(sketches);
-                    stored = Arc::new(edges.sketches.into_iter().collect());
-                }
-                Task::Census(_) => {
-                    let body: CensusPage = decode(&store.fetch(page).await?)?;
-                    if !walk::descend(&mut pending, &body.children(page)?, task) {
-                        return Err(corrupt("A census branch exceeds the row key width"));
-                    }
-                }
-                Task::Table => match cache.table(&store.cache_key(page)) {
-                    Some(body) => {
-                        pending.extend(body.leaves.values().map(|leaf| (Task::Page, *leaf)));
-                    }
-                    None => {
-                        let table = decode_table(page, &store.fetch(page).await?)?;
-                        if !walk::descend(&mut pending, &table.leaves, task) {
-                            return Err(corrupt("A catalog table cannot schedule its leaves"));
-                        }
-                    }
-                },
-                Task::Page => {}
-            }
+            let stored = store.schedule_children(&cache, (task, page), sketches, &mut pending).await?.unwrap_or(stored);
             let recorded = if stored.contains(&page) { Recorded::Stored(page.digest) } else { Recorded::Opened(page.digest) };
             Ok(Some((Reached { key: store.key(page)?, recorded }, (pending, stored))))
         }
     })
+}
+
+/// The pages that a walk still has to visit, and those among all pages whose digest is of their stored bytes.
+type Walk = (Vec<(Task, PageRef)>, Arc<BTreeSet<PageRef>>);
+
+impl PageStore {
+    /// Adds what `page` names to `pending`. Only the top page, which comes first, answers the pages known by their stored bytes.
+    async fn schedule_children(
+        &self, cache: &PageCache, (task, page): (Task, PageRef), sketches: bool, pending: &mut Vec<(Task, PageRef)>,
+    ) -> Result<Option<Arc<BTreeSet<PageRef>>>> {
+        match task {
+            Task::Top => {
+                let edges = self.checked_top(page).await?.top.dependencies();
+                *pending = edges.schedule(sketches);
+                return Ok(Some(Arc::new(edges.sketches.into_iter().collect())));
+            }
+            Task::Census(_) => {
+                let body: CensusPage = decode(&self.fetch(page).await?)?;
+                if !walk::descend(pending, &body.children(page)?, task) {
+                    return Err(corrupt("A census branch exceeds the row key width"));
+                }
+            }
+            Task::Table => self.schedule_leaves(cache, page, pending).await?,
+            Task::Page => {}
+        }
+        Ok(None)
+    }
+
+    /// Adds the leaves of the table page `page`, which is read only where `cache` does not hold it.
+    async fn schedule_leaves(&self, cache: &PageCache, page: PageRef, pending: &mut Vec<(Task, PageRef)>) -> Result<()> {
+        if let Some(body) = cache.table(&self.cache_key(page)) {
+            pending.extend(body.leaves.values().map(|leaf| (Task::Page, *leaf)));
+            return Ok(());
+        }
+        let table = decode_table(page, &self.fetch(page).await?)?;
+        if !walk::descend(pending, &table.leaves, Task::Table) {
+            return Err(corrupt("A catalog table cannot schedule its leaves"));
+        }
+        Ok(())
+    }
 }
 
 /// An LRU of decoded catalog images and table leaves, bounded in the bytes of the pages they were decoded from.
@@ -316,9 +335,9 @@ impl PageCache {
     }
 
     fn insert(&self, inner: &mut CacheInner, reference: CacheKey, page: DecodedPage, bytes: usize) {
-        let bytes = bytes.max(1);
-        if bytes > self.share.limit_bytes() || inner.entries.contains_key(&reference) { return; }
-        while inner.bytes > self.share.limit_bytes() - bytes {
+        let (bytes, limit) = (read_step::page_charge(bytes), self.share.limit_bytes());
+        if !read_step::is_taken(bytes, limit, inner.entries.contains_key(&reference)) { return; }
+        while read_step::must_evict(inner.bytes, bytes, limit) {
             if !inner.evict_oldest() { break; }
         }
         let charge = loop {

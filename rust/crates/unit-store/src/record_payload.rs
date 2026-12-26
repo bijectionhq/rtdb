@@ -14,6 +14,10 @@ use zeroize::Zeroizing;
 
 use crate::unit::{self, SealingKeyring};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_payload_step;
+use record_payload_step::Framing;
+
 // Keep one puncturable page. A second authenticated chunk separates the salt from an LZ4 block.
 const MAX_COMPRESSED_INPUT: usize = 16 << 20;
 const EXTRA_CHUNK_BUDGET: usize = 32;
@@ -82,36 +86,39 @@ impl RecordPayload {
 
     fn compressed(&self) -> Option<Zeroizing<Vec<u8>>> {
         let body = self.plaintext();
-        if !(64..=MAX_COMPRESSED_INPUT).contains(&body.len()) { return None; }
-        let mut wire = Zeroizing::new(vec![0; 36 + lz4_flex::block::get_maximum_output_size(body.len())]);
+        if !record_payload_step::compressible(body.len(), MAX_COMPRESSED_INPUT) { return None; }
+        let room = record_payload_step::wire_length(lz4_flex::block::get_maximum_output_size(body.len()))?;
+        let mut wire = Zeroizing::new(vec![0; room]);
         let (salt, rest) = wire.split_at_mut(32);
         let (length, block) = rest.split_at_mut(4);
         salt.copy_from_slice(self.salt());
         length.copy_from_slice(&(body.len() as u32).to_le_bytes());
         // A payload that does not compress is stored as it is.
         let size = lz4_flex::block::compress_into(body, block).ok()?;
-        if size + 4 + EXTRA_CHUNK_BUDGET >= body.len() { return None; }
-        wire.truncate(36 + size);
+        if !record_payload_step::saves_space(size, EXTRA_CHUNK_BUDGET, body.len()) { return None; }
+        wire.truncate(record_payload_step::wire_length(size)?);
         Some(wire)
     }
 
     fn decode(chunks: usize, bytes: &[u8]) -> Result<Self> {
         let (salt, body) = bytes.split_first_chunk::<32>().ok_or_else(invalid_payload)?;
-        match chunks {
-            1 => Ok(Self::with_salt(salt, body)),
-            2 => {
-                let (size, block) = body.split_first_chunk::<4>().ok_or_else(invalid_payload)?;
-                let size = u32::from_le_bytes(*size) as usize;
-                if size > MAX_COMPRESSED_INPUT || size <= body.len() { return Err(invalid_payload()); }
-                let mut raw = Zeroizing::new(vec![0; 32 + size]);
-                let (raw_salt, raw_body) = raw.split_at_mut(32);
-                raw_salt.copy_from_slice(salt);
-                let written = lz4_flex::block::decompress_into(block, raw_body).map_err(|_| invalid_payload())?;
-                if written != size { return Err(invalid_payload()); }
-                Ok(Self(raw))
-            }
-            _ => Err(invalid_payload()),
+        match record_payload_step::framing(chunks).ok_or_else(invalid_payload)? {
+            Framing::Plain => Ok(Self::with_salt(salt, body)),
+            Framing::Compressed => Self::decompressed(salt, body),
         }
+    }
+
+    /// The payload of a compressed body, which states its plain length before its block.
+    fn decompressed(salt: &[u8; 32], body: &[u8]) -> Result<Self> {
+        let (stated, block) = body.split_first_chunk::<4>().ok_or_else(invalid_payload)?;
+        let size = record_payload_step::body_length(u32::from_le_bytes(*stated), body.len(), MAX_COMPRESSED_INPUT)
+            .ok_or_else(invalid_payload)?;
+        let mut raw = Zeroizing::new(vec![0; record_payload_step::salted_length(size).ok_or_else(invalid_payload)?]);
+        let (raw_salt, raw_body) = raw.split_at_mut(32);
+        raw_salt.copy_from_slice(salt);
+        let written = lz4_flex::block::decompress_into(block, raw_body).map_err(|_| invalid_payload())?;
+        if !record_payload_step::is_whole(written, size) { return Err(invalid_payload()); }
+        Ok(Self(raw))
     }
 
     fn seal(&self, keyring: &impl SealingKeyring, seal: UnitSeal, name: &ObjectKey) -> Result<Bytes> {
@@ -203,27 +210,40 @@ impl RecordKeys {
         for attempt in 0..2 {
             let publication = {
                 let mut active = self.publication.lock();
-                if active.assignments == RECORDS_PER_KEYRING {
-                    active.keys = std::sync::Arc::new(crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage));
-                    active.assignments = 0;
-                }
-                active.assignments += 1;
+                self.count_record(&mut active);
                 active.keys.clone()
             };
             let assigned = publication.assign(&name).await?;
             match payload.seal(&assigned, assigned.seal, &name) {
                 Ok(bytes) => return Ok(bytes),
-                Err(error) if attempt == 0 && error.code == crate::errors::RECORD_KEY_LEASE => {
-                    let mut active = self.publication.lock();
-                    if std::sync::Arc::ptr_eq(&active.keys, &publication) {
-                        active.keys = std::sync::Arc::new(crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage));
-                        active.assignments = 0;
-                    }
+                Err(error) if record_payload_step::seals_again(attempt, error.code == crate::errors::RECORD_KEY_LEASE) => {
+                    self.replace_expired(&publication);
                 }
                 Err(error) => return Err(error),
             }
         }
         Err(expired_lease())
+    }
+
+    fn fresh_publication(&self) -> std::sync::Arc<crate::keyrings::PublicationKeys> {
+        std::sync::Arc::new(crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage))
+    }
+
+    /// Counts one more record under the active keyring, or under a new one where that has sealed as many as it may.
+    fn count_record(&self, active: &mut RecordPublication) {
+        if record_payload_step::is_spent(active.assignments, RECORDS_PER_KEYRING) {
+            active.keys = self.fresh_publication();
+        }
+        active.assignments = record_payload_step::assigned_after(active.assignments, RECORDS_PER_KEYRING);
+    }
+
+    /// Takes a new keyring in the place of `expired`, unless another record has replaced it already.
+    fn replace_expired(&self, expired: &std::sync::Arc<crate::keyrings::PublicationKeys>) {
+        let mut active = self.publication.lock();
+        if std::sync::Arc::ptr_eq(&active.keys, expired) {
+            active.keys = self.fresh_publication();
+            active.assignments = 0;
+        }
     }
 
     pub async fn stage_fork_filter(&self, address: FrameAddress, filter: &ForkFilter) -> Result<([u8; 32], Bytes)> {
@@ -285,7 +305,7 @@ impl RecordKeys {
 
     fn unit_seal(&self, name: &ObjectKey, bytes: &[u8]) -> Result<UnitSeal> {
         let header = unit::UnitHeader::parse(name, bytes)?;
-        if header.seal.lineage != self.lineage || header.page_count() != 1 { return Err(invalid_payload()); }
+        if !record_payload_step::is_record(header.seal.lineage == self.lineage, header.page_count()) { return Err(invalid_payload()); }
         Ok(header.seal)
     }
 }

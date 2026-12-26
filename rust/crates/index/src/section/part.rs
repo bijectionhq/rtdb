@@ -13,6 +13,9 @@ use super::{
     key_run::{self, Fence, Place}, take_entry,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod part_step;
+
 /// The search for one end of a range stops where the two known restarts around it are at most this many bytes apart.
 const NARROW: u64 = 128 << 10;
 
@@ -49,15 +52,14 @@ impl<'a> SectionEnds<'a> {
         let entries = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
         let (body, restarts) = tail.split_last_chunk::<8>().ok_or_else(|| corrupt("An index section ends before its restart directory"))?;
         let restarts = u64::from_be_bytes(*restarts);
-        let end = restarts.checked_mul(RECORD).and_then(|table| table.checked_add(8)).and_then(|tail| length.checked_sub(tail))
-            .filter(|end| *end >= ENTRIES_START as u64 && restarts != 0)
+        let end = part_step::entries_end(length, restarts, RECORD, ENTRIES_START as u64)
             .ok_or_else(|| corrupt("An index section's restart directory exceeds the section"))?;
-        let record = body.len().checked_sub(Restarts::RECORD).and_then(|at| body.get(at..))
+        let record = part_step::record_start(body.len(), Restarts::RECORD).and_then(|at| body.get(at..))
             .ok_or_else(|| corrupt("An index section ends before its restart directory"))?;
         let last = Restarts { table: record, end: position(end)? };
         last.in_order(entries)?;
         let (index, offset) = last.record(0).ok_or_else(|| corrupt("An index restart is missing"))?;
-        if restarts == 1 && (index, offset) != (0, ENTRIES_START) {
+        if !part_step::opens_section(restarts, index, offset, ENTRIES_START) {
             return Err(corrupt("An index section's first restart is not its first entry"));
         }
         Ok(Self { entries, restarts, end, record, offset: offset as u64 })
@@ -109,7 +111,7 @@ impl SectionDirectory<'_> {
     pub fn offset(&self, slot: u64) -> Result<u64> { Ok(self.record(slot)?.1) }
 
     fn record(&self, slot: u64) -> Result<(u64, u64)> {
-        slot.checked_sub(self.from).and_then(|at| usize::try_from(at).ok()).and_then(|at| self.restarts.record(at))
+        part_step::place_in(slot, self.from).and_then(|at| self.restarts.record(at))
             .map(|(index, offset)| (index, offset as u64)).ok_or_else(|| corrupt("An index restart is missing"))
     }
 
@@ -141,11 +143,11 @@ pub enum RestartKey<'a> {
 pub fn restart_key(bytes: &[u8]) -> Result<RestartKey<'_>> {
     let mut rest = bytes;
     let [header] = take_entry::<1>(&mut rest)?;
-    if header >> 1 != 0 { return Err(corrupt("An index restart does not start its entry")); }
+    if !part_step::starts_whole(header) { return Err(corrupt("An index restart does not start its entry")); }
     let length = u32::from_be_bytes(take_entry::<4>(&mut rest)?);
     Ok(match usize::try_from(length).ok().and_then(|length| rest.get(..length)) {
         Some(key) => RestartKey::Whole(key),
-        None => RestartKey::EndsAt(5 + u64::from(length)),
+        None => RestartKey::EndsAt(part_step::key_end(length)),
     })
 }
 
@@ -193,11 +195,11 @@ impl SectionOutline {
         for range in ranges {
             let (from, to) = self.around(range);
             let below = self.fences.get(from).is_some_and(|fence| fence.key < range.0);
-            for at in below.then_some(from).into_iter().chain([to - 1]) {
+            let (lower, upper) = part_step::loose_ends(below, from, to);
+            for at in lower.into_iter().chain([upper]) {
                 let ((slot, offset), (next, end)) = (self.stop(at), self.stop(at + 1));
-                if end.saturating_sub(offset) <= NARROW { continue; }
-                let between = next.saturating_sub(slot);
-                probes.extend((1..4).map(|quarter| slot + between / 4 * quarter + between % 4 * quarter / 4).filter(|probe| slot < *probe && *probe < next));
+                if !part_step::is_wide(offset, end, NARROW) { continue; }
+                probes.extend((1..4).filter_map(|quarter| part_step::probe_between(slot, next, quarter)));
             }
         }
         probes
@@ -205,7 +207,7 @@ impl SectionOutline {
 
     /// Where the directory names the restarts from the start of `first` to the end of `last`.
     pub fn directory_of(&self, first: &SectionPart, last: &SectionPart) -> Range<u64> {
-        let past = last.restarts.end.saturating_add(1).min(self.restarts);
+        let past = part_step::directory_end(last.restarts.end, self.restarts);
         self.end + first.restarts.start * RECORD..self.end + past * RECORD
     }
 
@@ -221,11 +223,11 @@ impl SectionOutline {
         &self, directory: &SectionDirectory<'_>, part: &SectionPart, bytes: &[u8], range: &KeyRange, entries: &mut Vec<SignedEntry>,
         mut charge: impl FnMut(u64) -> Result<()>,
     ) -> Result<()> {
-        let (count, end) = if part.restarts.end == self.restarts { (self.entries, self.end) } else { directory.record(part.restarts.end)? };
-        if directory.record(part.restarts.start)?.1 != part.bytes.start || end != part.bytes.end {
+        let (count, end) = if part_step::is_last(part.restarts.end, self.restarts) { (self.entries, self.end) } else { directory.record(part.restarts.end)? };
+        if !part_step::stands_at(part.bytes.start, part.bytes.end, directory.record(part.restarts.start)?.1, end) {
             return Err(corrupt("An index restart does not start its entry"));
         }
-        let place = |slot: u64| slot.checked_sub(directory.from).and_then(|slot| usize::try_from(slot).ok()).and_then(|slot| slot.checked_mul(Restarts::RECORD));
+        let place = |slot: u64| part_step::place_in(slot, directory.from).and_then(|place| part_step::record_at(place, Restarts::RECORD));
         let table = place(part.restarts.start).zip(place(part.restarts.end)).and_then(|(from, to)| directory.restarts.table.get(from..to))
             .ok_or_else(|| corrupt("An index restart is missing"))?;
         Section::decode_run(bytes, &Restarts { table, end: position(end)? }, count, Some(range), entries, &mut charge)

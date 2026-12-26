@@ -1,0 +1,626 @@
+{
+  "summary": "Pure decisions for pin records, metric export, place occupancy, Cell orders, sealed ranges and unit removal.",
+  "caller_sources": [
+    "rust/crates/history/src/history_pin.rs",
+    "rust/crates/host/src/metric_export/mod.rs",
+    "rust/crates/index/src/occupancy.rs",
+    "rust/crates/adapter-server/src/admin/cell_operator.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs",
+    "rust/crates/maintenance/src/unit_purge.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::history_pin_follow_step::starts_no_earlier": "rust/crates/history/src/history_pin_follow_step.rs",
+    "proof::history_pin_follow_step::is_first_record": "rust/crates/history/src/history_pin_follow_step.rs",
+    "proof::export_step::exports": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::export_step::reserved_bytes": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::export_step::lengthened": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::export_step::stream_bytes": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::export_step::first_delay_ms": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::export_step::elapsed_ms": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::export_step::step_of": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::export_step::samples_now": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::export_step::owes_step": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::occupancy_step::is_family": "rust/crates/index/src/occupancy_step.rs",
+    "proof::occupancy_step::is_put": "rust/crates/index/src/occupancy_step.rs",
+    "proof::occupancy_step::ends_key": "rust/crates/index/src/occupancy_step.rs",
+    "proof::occupancy_step::is_retained": "rust/crates/index/src/occupancy_step.rs",
+    "proof::occupancy_step::is_full": "rust/crates/index/src/occupancy_step.rs",
+    "proof::occupancy_step::widened": "rust/crates/index/src/occupancy_step.rs",
+    "proof::order_step::names_expiry": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+    "proof::order_step::names_cell": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+    "proof::order_step::state_number": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+    "proof::range_step::target": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::is_below_floor": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::cut_time": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::told_time": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::reads_owner": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::is_certified_seat": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::unit_purge_step::earlier": "rust/crates/maintenance/src/unit_purge_step.rs",
+    "proof::unit_purge_step::owing": "rust/crates/maintenance/src/unit_purge_step.rs",
+    "proof::unit_purge_step::is_current": "rust/crates/maintenance/src/unit_purge_step.rs",
+    "proof::unit_purge_step::may_hold": "rust/crates/maintenance/src/unit_purge_step.rs",
+    "proof::unit_purge_step::is_ahead": "rust/crates/maintenance/src/unit_purge_step.rs",
+    "proof::unit_purge_step::keeps_table": "rust/crates/maintenance/src/unit_purge_step.rs",
+    "proof::unit_purge_step::bytes_of": "rust/crates/maintenance/src/unit_purge_step.rs",
+    "proof::laws::the_first_sample_falls_in_the_second_step": "verification/verus/w18_c01_steps/laws.rs",
+    "proof::laws::steps_never_go_back": "verification/verus/w18_c01_steps/laws.rs",
+    "proof::laws::a_published_step_is_not_owed_again": "verification/verus/w18_c01_steps/laws.rs",
+    "proof::laws::an_extent_ignores_the_order_of_versions": "verification/verus/w18_c01_steps/laws.rs",
+    "proof::laws::every_posting_that_is_written_is_read": "verification/verus/w18_c01_steps/laws.rs",
+    "proof::laws::a_told_state_is_never_mistaken": "verification/verus/w18_c01_steps/laws.rs",
+    "proof::laws::a_stated_time_is_told_again": "verification/verus/w18_c01_steps/laws.rs",
+    "proof::laws::what_a_file_owes_ignores_the_order_of_findings": "verification/verus/w18_c01_steps/laws.rs",
+    "proof::laws::no_finding_relaxes_a_deadline": "verification/verus/w18_c01_steps/laws.rs",
+    "proof::laws::an_index_ahead_of_a_snapshot_is_ahead_of_earlier_ones": "verification/verus/w18_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w18_c01_follow_starts_no_earlier": {
+      "defect": "Lets the cut of a pin go back.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "find": "    cursor && held <= new\n",
+          "replace": "    cursor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "function": "starts_no_earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_follow_is_first_record": {
+      "defect": "Takes every record but the first for a new enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "find": "    enrolled == position\n",
+          "replace": "    enrolled != position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_follow_step.rs",
+          "function": "is_first_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_export_exports": {
+      "defect": "Exports where there is no destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "find": "    destinations > 0\n",
+          "replace": "    destinations == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "function": "exports",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_export_reserved_bytes": {
+      "defect": "Reserves less than the destinations take.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "find": "Some(modules * 4_096 + 4_096)",
+          "replace": "Some(modules * 4_096)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "function": "reserved_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_export_lengthened": {
+      "defect": "Leaves the last name out of the length.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "find": "Some(held + more)",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "function": "lengthened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_export_stream_bytes": {
+      "defect": "Reserves only the fixed part of a stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "find": "Some(text * 8 + 65_536)",
+          "replace": "Some(65_536)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "function": "stream_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_export_first_delay_ms": {
+      "defect": "Lets the shortest delay end inside the first step.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "find": "if part < 2 { 60_002 }",
+          "replace": "if part < 2 { 60_000 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "function": "first_delay_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_export_elapsed_ms": {
+      "defect": "Starts the time again where it leaves its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "find": "{ elapsed as i64 } else { i64::MAX }",
+          "replace": "{ elapsed as i64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "function": "elapsed_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_export_step_of": {
+      "defect": "Puts every instant in the first step.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "find": "(ms as u64 / 60_000) as i64",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "function": "step_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_export_samples_now": {
+      "defect": "Samples a destination that is still busy.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "find": "    due && !busy\n",
+          "replace": "    due\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "function": "samples_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_export_owes_step": {
+      "defect": "Publishes a step again that a destination has published.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "find": "Some(step) => !busy && step > published",
+          "replace": "Some(step) => !busy && step >= published"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "function": "owes_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_occupancy_is_family": {
+      "defect": "Takes a declared projection for occupancy.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "find": "    generation == 0 && same_identity\n",
+          "replace": "    same_identity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "function": "is_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_occupancy_is_put": {
+      "defect": "Takes a retraction for a put.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "find": "    plus && payload >= 8 && (payload - 8) % 32 == 0\n",
+          "replace": "    payload >= 8 && (payload - 8) % 32 == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "function": "is_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_occupancy_ends_key": {
+      "defect": "Takes only a key with more behind its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "find": "    rest == 0\n",
+          "replace": "    rest != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "function": "ends_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_occupancy_is_retained": {
+      "defect": "Leaves out the first put of a generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "find": "    generation <= at\n",
+          "replace": "    generation < at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "function": "is_retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_occupancy_is_full": {
+      "defect": "Takes a frontier with room for a full one.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "find": "    held == capacity\n",
+          "replace": "    held != capacity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_occupancy_widened": {
+      "defect": "Keeps the first version that was read, not the lowest.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "find": "(if at < first { at } else { first },",
+          "replace": "(first,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_order_names_expiry": {
+      "defect": "Takes a fence without an expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+          "find": "    expires_at > 0\n",
+          "replace": "    expires_at >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+          "function": "names_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_order_names_cell": {
+      "defect": "Takes a read that names no Cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+          "find": "    name_len > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+          "function": "names_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_order_state_number": {
+      "defect": "Tells a closed account as open.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+          "find": "    if open { 1 } else { 2 }\n}",
+          "replace": "    if open { 1 } else { 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+          "function": "state_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_range_target": {
+      "defect": "Reads past the position that is asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "find": "        Some(through) => through,\n",
+          "replace": "        Some(_) => last,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "function": "target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_range_is_below_floor": {
+      "defect": "Refuses the cursor that stands at the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "find": "    after < floor\n",
+          "replace": "    after <= floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "function": "is_below_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_range_cut_time": {
+      "defect": "Gives the empty cut a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "find": "if position > 0 { Some(time) } else { None }\n}",
+          "replace": "Some(time)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "function": "cut_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_range_told_time": {
+      "defect": "Takes a cut without a time for one at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "find": "None => i64::MIN,",
+          "replace": "None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "function": "told_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_range_reads_owner": {
+      "defect": "Lets a read of one owner go on over other tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "find": "    no_writer && one_table\n",
+          "replace": "    no_writer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "function": "reads_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_range_is_certified_seat": {
+      "defect": "Reads the head of another owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "find": "    seat == owner && same_database\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "function": "is_certified_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_purge_earlier": {
+      "defect": "Keeps the later of two deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "Some(held) if held <= at => held,",
+          "replace": "Some(held) if held >= at => held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_purge_owing": {
+      "defect": "Lets a later finding relax the deadline of a file.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "erase_by: if held.erase_by <= found.erase_by { held.erase_by } else { found.erase_by }",
+          "replace": "erase_by: found.erase_by"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "function": "owing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_purge_is_current": {
+      "defect": "Keeps a file whose filter has changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "        Some(same) => same,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "function": "is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_purge_may_hold": {
+      "defect": "Lets evidence that cannot be read rule a unit out.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "        Some(holds) => holds,\n        None => true,\n",
+          "replace": "        Some(holds) => holds,\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_purge_is_ahead": {
+      "defect": "Takes an index of the same version for a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "Some(at) => at > snapshot",
+          "replace": "Some(at) => at >= snapshot"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "function": "is_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_purge_keeps_table": {
+      "defect": "Drops the index of a table that only a later catalog names.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "    named || ahead\n",
+          "replace": "    named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "function": "keeps_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c01_purge_bytes_of": {
+      "defect": "Counts a file for no bytes though it says its length.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "        Some(length) => length,\n",
+          "replace": "        Some(_) => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "function": "bytes_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

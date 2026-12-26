@@ -24,6 +24,9 @@ use crate::residency::admission_step::{Turn, turn};
 
 use super::queue_step::Queue;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod slots_step;
+
 /// The node's limits and paces.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdmissionOptions {
@@ -52,20 +55,16 @@ pub const MIN_OPEN: usize = 8;
 
 /// How many awake databases `memory_bytes` holds at `per_open` each, with a floor of [`MIN_OPEN`].
 pub fn max_open_for(memory_bytes: u64, per_open: u64) -> usize {
-    slots_for(memory_bytes, per_open.max(1)).max(MIN_OPEN)
+    slots_step::open_limit(slots_step::slots_of(memory_bytes, per_open), MIN_OPEN)
 }
 
 // Activating holds both current metadata and a candidate view.
 const ACTIVATION_FOOTPRINT: u64 = 2 * AWAKE_IDLE_FOOTPRINT;
 
-fn slots_for(memory_bytes: u64, footprint: u64) -> usize {
-    usize::try_from(memory_bytes / footprint).unwrap_or(usize::MAX).max(1)
-}
-
 impl AdmissionOptions {
     /// The default limits for a node whose execution memory is `memory_bytes`.
     pub fn for_memory(memory_bytes: u64) -> Self {
-        let max_activations = slots_for(memory_bytes, ACTIVATION_FOOTPRINT);
+        let max_activations = slots_step::slots_of(memory_bytes, ACTIVATION_FOOTPRINT);
         let queue_within = Duration::from_secs(30);
         Self {
             max_activations,
@@ -74,17 +73,16 @@ impl AdmissionOptions {
             max_followed: max_open_for(memory_bytes, AWAKE_IDLE_FOOTPRINT),
             max_writes_in_flight: None,
             memory_per_open: AWAKE_IDLE_FOOTPRINT,
-            geneses_per_second: slots_for(memory_bytes, AWAKE_IDLE_FOOTPRINT) as f64,
+            geneses_per_second: slots_step::slots_of(memory_bytes, AWAKE_IDLE_FOOTPRINT) as f64,
             prefix_reads_per_second: max_activations as f64,
-            max_queued: max_activations.saturating_mul(queue_within.as_secs() as usize),
+            max_queued: slots_step::queue_limit(max_activations, queue_within.as_secs() as usize),
             queue_within,
         }
     }
 
     fn failover_reserved(&self) -> usize {
-        let slots = self.max_activations.max(1);
-        if slots == 1 { return 0; }
-        ((slots as f32) * self.failover_share.clamp(0.0, 1.0)).ceil() as usize
+        slots_step::shared_slots(self.max_activations)
+            .map_or(0, |slots| ((slots as f32) * self.failover_share.clamp(0.0, 1.0)).ceil() as usize)
     }
 }
 
@@ -153,7 +151,74 @@ impl State {
     fn wake(&self, waiter_id: Option<u64>) {
         if let Some(notify) = waiter_id.and_then(|id| self.signals.get(&id)) { notify.notify_one(); }
     }
+
+    /// Takes a place in the queue. A full queue refuses.
+    fn join(&mut self, database: Uuid, short: Short, waiter: &mut Place) -> Decision {
+        *waiter = self.enqueue_waiter(database);
+        if waiter.is_some() { Decision::Queue(short) } else { Decision::Refuse(ResidencyOverload::WakesInFlight) }
+    }
+
+    /// What a request does while another one has the turn. None once the budgets decide.
+    fn queue_up(&mut self, database: Uuid, max_queued: usize, waiter: &mut Place) -> Option<Decision> {
+        // A timer tick on one waiter does not take the slot whose turn another one has.
+        let mine = place_id(waiter);
+        match turn(self.queue.is_anothers_turn(mine), mine.is_some(), self.queue.waiting.len(), max_queued) {
+            Turn::Decide => None,
+            Turn::Wait => Some(Decision::Queue(Short::Activations)),
+            Turn::Join => Some(self.join(database, Short::Activations, waiter)),
+            Turn::Refuse => Some(Decision::Refuse(ResidencyOverload::WakesInFlight)),
+        }
+    }
+
+    /// The budgets at `now`, for a request that waits already where `queued` says so.
+    fn budgets(&mut self, options: &AdmissionOptions, load: Load, prefix: u8, queued: bool, now: Instant) -> Budgets {
+        let rate = options.prefix_reads_per_second;
+        Budgets {
+            memory_available: load.memory_available, memory_per_open: options.memory_per_open,
+            open: load.open, max_open: options.max_open,
+            writes_in_flight: load.writes_in_flight, max_writes_in_flight: options.max_writes_in_flight,
+            activations: self.queue.held, max_activations: options.max_activations, failover_reserved: options.failover_reserved(),
+            genesis: self.geneses.pace(options.geneses_per_second, now),
+            prefix: self.prefixes.entry(prefix).or_insert_with(|| Bucket::new(rate, now)).pace(rate, now),
+            queued: slots_step::queued_beside(self.queue.waiting.len(), queued), max_queued: options.max_queued,
+        }
+    }
+
+    /// Takes a slot and a token of each pace, and gives the place in the queue up.
+    fn begin(&mut self, prefix: u8, waiter: &mut Place) {
+        self.geneses.take();
+        if let Some(bucket) = self.prefixes.get_mut(&prefix) { bucket.take(); }
+        let mine = waiter.take().map(|(id, _)| id);
+        if let Some(id) = mine { self.signals.remove(&id); }
+        let next = self.queue.admit(mine);
+        self.wake(next);
+    }
+
+    /// Goes on waiting, or begins to. A waiter that only a pace holds back gives its turn to the next one.
+    fn hold_back(&mut self, database: Uuid, short: Short, waiter: &mut Place) -> Decision {
+        let mine = place_id(waiter);
+        if slots_step::passes_turn(mine.is_some(), matches!(short, Short::Pace(_))) {
+            let next = mine.and_then(|id| self.queue.pass(id));
+            self.wake(next);
+        }
+        if mine.is_some() { Decision::Queue(short) } else { self.join(database, short, waiter) }
+    }
+
+    /// Carries out what [`decide`] said of a request.
+    fn settle(&mut self, decision: Decision, database: Uuid, prefix: u8, waiter: &mut Place) -> Decision {
+        match decision {
+            Decision::Admit => self.begin(prefix, waiter),
+            Decision::Refuse(_) => if let Some((id, _)) = waiter.take() { self.remove_waiter(id); },
+            Decision::Queue(short) => return self.hold_back(database, short, waiter),
+        }
+        decision
+    }
 }
+
+/// The place of a request in the queue, and what wakes it there.
+type Place = Option<(u64, Arc<Notify>)>;
+
+fn place_id(place: &Place) -> Option<u64> { place.as_ref().map(|(id, _)| *id) }
 
 /// One decision for a database's activation. A queued request is observed at each decision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,7 +254,7 @@ impl Drop for Admitted<'_> {
 
 struct WaiterGuard<'a> {
     admission: &'a Admission,
-    entry: Option<(u64, Arc<Notify>)>,
+    entry: Place,
 }
 
 impl Drop for WaiterGuard<'_> {
@@ -258,92 +323,36 @@ impl Admission {
         let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let state = self.state.lock();
         let tokens = state.geneses.tokens_at(options.geneses_per_second, now);
-        let genesis_used = if tokens < 1.0 {
-            1.0
-        } else {
-            1.0 - tokens / options.geneses_per_second.max(1.0)
-        };
-        let wake_slots = options.max_activations.max(1).saturating_sub(options.failover_reserved());
+        let wake_slots = slots_step::wake_slots(options.max_activations, options.failover_reserved());
         let wake_used = fraction_used(state.queue.held, wake_slots);
         let open_used = fraction_used(load.open, options.max_open);
         let writes_used = options.max_writes_in_flight.map_or(0.0, |limit| fraction_used(load.writes_in_flight, limit));
-        let memory_used = if load.memory_available <= options.memory_per_open {
-            1.0
-        } else {
-            1.0 - load.memory_available.min(memory_limit) as f64 / memory_limit.max(1) as f64
-        };
-        memory_used.max(open_used).max(wake_used).max(writes_used).max(genesis_used)
+        let memory_used = slots_step::memory_left(load.memory_available, options.memory_per_open, memory_limit)
+            .map_or(1.0, |(left, whole)| 1.0 - left as f64 / whole as f64);
+        memory_used.max(open_used).max(wake_used).max(writes_used).max(genesis_used(tokens, options.geneses_per_second))
     }
 
     /// One decision under the lock, and its effect on the state.
-    fn step(
-        &self, activation: Activation, database: Uuid, prefix: u8, load: Load,
-        waiter: &mut Option<(u64, Arc<Notify>)>,
-    ) -> Decision {
+    fn step(&self, activation: Activation, database: Uuid, prefix: u8, load: Load, waiter: &mut Place) -> Decision {
         let options = &self.options;
         let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let mut state = self.state.lock();
-        let state = &mut *state;
-        // A timer tick on one waiter does not take the slot whose turn another one has.
-        let mine = waiter.as_ref().map(|(id, _)| *id);
-        match turn(state.queue.is_anothers_turn(mine), mine.is_some(), state.queue.waiting.len(), options.max_queued) {
-            Turn::Decide => {}
-            Turn::Wait => return Decision::Queue(Short::Activations),
-            Turn::Join => {
-                *waiter = state.enqueue_waiter(database);
-                return if waiter.is_some() { Decision::Queue(Short::Activations) } else { Decision::Refuse(ResidencyOverload::WakesInFlight) };
-            }
-            Turn::Refuse => return Decision::Refuse(ResidencyOverload::WakesInFlight),
-        }
-        let genesis = state.geneses.pace(options.geneses_per_second, now);
-        let prefix_bucket = state.prefixes.entry(prefix).or_insert_with(|| Bucket::new(options.prefix_reads_per_second, now));
-        let prefix_pace = prefix_bucket.pace(options.prefix_reads_per_second, now);
-        let is_queued = waiter.is_some();
-        let budgets = Budgets {
-            memory_available: load.memory_available,
-            memory_per_open: options.memory_per_open,
-            open: load.open,
-            max_open: options.max_open,
-            writes_in_flight: load.writes_in_flight,
-            max_writes_in_flight: options.max_writes_in_flight,
-            activations: state.queue.held,
-            max_activations: options.max_activations,
-            failover_reserved: options.failover_reserved(),
-            genesis, prefix: prefix_pace,
-            queued: state.queue.waiting.len().saturating_sub(usize::from(is_queued)),
-            max_queued: options.max_queued,
-        };
+        if let Some(decision) = state.queue_up(database, options.max_queued, waiter) { return decision; }
+        let budgets = state.budgets(options, load, prefix, waiter.is_some(), now);
         let decision = decide(activation, &budgets);
         state.observed.push_evicting(Observed { database, activation, decision });
-        match decision {
-            Decision::Admit => {
-                state.geneses.take();
-                if let Some(bucket) = state.prefixes.get_mut(&prefix) { bucket.take(); }
-                let mine = waiter.take().map(|(id, _)| id);
-                if let Some(id) = mine { state.signals.remove(&id); }
-                let next = state.queue.admit(mine);
-                state.wake(next);
-            }
-            Decision::Refuse(_) => {
-                if let Some((id, _)) = waiter.take() { state.remove_waiter(id); }
-            }
-            Decision::Queue(short) => {
-                if let (Some(id), Short::Pace(_)) = (mine, short) {
-                    let next = state.queue.pass(id);
-                    state.wake(next);
-                }
-                if waiter.is_none() {
-                    *waiter = state.enqueue_waiter(database);
-                    if waiter.is_none() { return Decision::Refuse(ResidencyOverload::WakesInFlight); }
-                }
-            }
-        }
-        decision
+        state.settle(decision, database, prefix, waiter)
     }
 }
 
 fn fraction_used(used: usize, limit: usize) -> f64 {
-    if limit == 0 { 1.0 } else { used.min(limit) as f64 / limit as f64 }
+    let (part, whole) = slots_step::part_used(used, limit);
+    part as f64 / whole as f64
+}
+
+/// The part of the genesis pace that is spent. With less than one token there is none to take.
+fn genesis_used(tokens: f64, rate: f64) -> f64 {
+    if tokens < 1.0 { 1.0 } else { 1.0 - tokens / rate.max(1.0) }
 }
 
 /// The hashed storage prefix a database's objects sit under, for pacing.

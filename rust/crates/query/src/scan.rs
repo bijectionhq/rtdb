@@ -20,6 +20,12 @@ use rtdb_value::{
 use crate::{QueryContext, execution::Execution, invalid};
 
 pub(crate) mod open;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod filter_step;
+
+use filter_step::{
+    Pushable, Term, after, filter_bytes, goes_unfiltered, is_open_bound, is_testable, is_total_instant, may_push, narrows, unseen, with_file,
+};
 
 #[cfg(test)]
 use rtdb_query_scan::ScanPart;
@@ -36,45 +42,68 @@ impl ScanFilter {
         if rtdb_effects::buggify!("query.scan.disable_filter_pushdown", 120_000) {
             return Ok(None);
         }
-        let mut range = legacy_range && matches!(predicate, Expr::Binary { .. } | Expr::Between { .. });
-        let mut total = true;
-        predicate.visit(&mut |expr| {
-            let range_operator = matches!(expr, Expr::Between { symmetric: false, .. }
-                | Expr::Binary { op: BinaryOp::And | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, .. });
-            range &= range_operator || match expr {
-                Expr::Column { .. } | Expr::Literal(_) => true,
-                Expr::Parameter { data_type, .. } => *data_type != rtdb_value::logical::LogicalType::Nothing,
-                _ => false,
-            };
-            total &= range_operator || match expr {
-                Expr::Column { data_type, .. } | Expr::Parameter { data_type, .. } => Self::total_scalar(data_type),
-                Expr::Literal(Value::Null | Value::Bool(_) | Value::Utf8(_) | Value::I8(_) | Value::I16(_)
-                    | Value::I32(_) | Value::I64(_) | Value::F16(_) | Value::F32(_) | Value::F64(_)) => true,
-                Expr::Literal(Value::Timestamp { unit: TimeUnit::Microsecond, timezone, .. }) => timezone.as_deref() == Some("UTC"),
-                Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Or, .. }
-                | Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull, .. } => true,
-                _ => false,
-            };
-        });
+        let held = Self::pushable(predicate, legacy_range);
         let text = TextPredicate::bind(predicate);
-        if !range && !total && text.is_none() { return Ok(None); }
+        if !may_push(held, text.is_some()) { return Ok(None); }
+        let Some(schema) = Self::tested_columns(input, predicate, held)? else { return Ok(None); };
+        Self::reserved(schema, predicate, text, held, memory)
+    }
+
+    /// The reasons to push the predicate down that all its terms leave.
+    fn pushable(predicate: &Expr, takes_ranges: bool) -> Pushable {
+        let mut held = unseen(takes_ranges, matches!(predicate, Expr::Binary { .. } | Expr::Between { .. }));
+        predicate.visit(&mut |expr| held = after(held, Self::term(expr)));
+        held
+    }
+
+    fn term(expr: &Expr) -> Term {
+        match expr {
+            Expr::Between { symmetric: false, .. }
+                | Expr::Binary { op: BinaryOp::And | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, .. } => Term::Ranges,
+            Expr::Column { data_type, .. } => Term::Operand { typed: true, total: Self::total_scalar(data_type) },
+            Expr::Literal(value) => Term::Operand { typed: true, total: Self::total_literal(value) },
+            Expr::Parameter { data_type, .. } =>
+                Term::Operand { typed: *data_type != rtdb_value::logical::LogicalType::Nothing, total: Self::total_scalar(data_type) },
+            Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Or, .. }
+                | Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull, .. } => Term::Decides,
+            _ => Term::Other,
+        }
+    }
+
+    /// The columns that the predicate reads, or none where it reads all of them, none, or one that it cannot be tested on.
+    fn tested_columns(input: &Schema, predicate: &Expr, held: Pushable) -> Result<Option<Schema>> {
         let referenced = predicate.referenced_columns();
-        if referenced.is_empty() || referenced.len() >= input.len() { return Ok(None); }
+        if !narrows(referenced.len(), input.len()) { return Ok(None); }
         let schema = Schema::new(input.fields().iter()
             .filter(|field| referenced.contains(&field.id)).cloned().collect())?;
-        if schema.len() != referenced.len() { return Ok(None); }
-        if !range && schema.fields().iter().any(|field| !Self::total_scalar(&field.data_type)) { return Ok(None); }
+        let total = schema.fields().iter().all(|field| Self::total_scalar(&field.data_type));
+        Ok(is_testable(schema.len(), referenced.len(), held.ranged, total).then_some(schema))
+    }
+
+    /// The filter with its memory. Without memory a filter outside of a range is left out.
+    fn reserved(
+        schema: Schema, predicate: &Expr, text: Option<TextPredicate>, held: Pushable, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Self>> {
         let compiled = rtdb_eval::Program::bind_builtin(predicate, &schema)?;
         let expression = rtdb_plan::expression_allocation_bound(predicate)?;
-        let bytes = rtdb_plan::schema_allocation_bound(&schema)?.checked_add(compiled.retained_bytes()?)
-            .and_then(|bytes| bytes.checked_add(expression))
-            .and_then(|bytes| bytes.checked_add(size_of::<Self>()))
+        let bytes = filter_bytes(rtdb_plan::schema_allocation_bound(&schema)?, compiled.retained_bytes()?, expression, size_of::<Self>())
             .ok_or_else(|| invalid(crate::errors::SCAN_FILTER_SIZE, "Scan predicate exceeds addressable memory"))?;
         let reservation = match memory.reserve(bytes) {
-            Err(error) if !range && error.is_memory_exhausted() => return Ok(None),
+            Err(error) if goes_unfiltered(held.ranged, error.is_memory_exhausted()) => return Ok(None),
             result => result?,
         };
         Ok(Some(Self { schema, compiled, text, _reservation: reservation }))
+    }
+
+    /// Whether no comparison with the literal can fail.
+    fn total_literal(value: &Value) -> bool {
+        match value {
+            Value::Null | Value::Bool(_) | Value::Utf8(_) | Value::I8(_) | Value::I16(_)
+                | Value::I32(_) | Value::I64(_) | Value::F16(_) | Value::F32(_) | Value::F64(_) => true,
+            Value::Timestamp { unit, timezone, .. } =>
+                is_total_instant(*unit == TimeUnit::Microsecond, timezone.as_deref() == Some("UTC")),
+            _ => false,
+        }
     }
 
     fn total_scalar(data_type: &rtdb_value::logical::LogicalType) -> bool {
@@ -82,7 +111,8 @@ impl ScanFilter {
         match data_type {
             LogicalType::Null => true,
             LogicalType::Maybe(inner) => Self::total_scalar(inner),
-            LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone }) => timezone.as_deref() == Some("UTC"),
+            LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) =>
+                is_total_instant(*unit == TimeUnit::Microsecond, timezone.as_deref() == Some("UTC")),
             LogicalType::Scalar(scalar) => matches!(scalar, ScalarType::Bool | ScalarType::Utf8
                 | ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
                 | ScalarType::F16 | ScalarType::F32 | ScalarType::F64),
@@ -95,7 +125,7 @@ impl ScanFilter {
 fn persisted_bytes(snapshot: &Snapshot) -> u64 {
     let catalog = snapshot.trie_catalog();
     catalog.tables().flat_map(|table| catalog.iter_tries(table))
-        .map(|trie| u64::try_from(trie.data_file_size).unwrap_or(0)).fold(0, u64::saturating_add)
+        .fold(0, |total, trie| with_file(total, trie.data_file_size))
 }
 
 /// `fragmenter` is held until the first pull dispatches the fragments.
@@ -287,7 +317,7 @@ impl ScanBasis for Execution {
             let value = execution
                 .evaluate(scope, expression, &Schema::default(), &[])
                 .await?;
-            if matches!(value, Value::Null | Value::Undefined) {
+            if is_open_bound(matches!(value, Value::Null), matches!(value, Value::Undefined)) {
                 fallback.as_micros()
             } else {
                 rtdb_lang::timestamp_micros(&value, &execution.context.timezone)

@@ -1,0 +1,513 @@
+{
+  "summary": "Pure decisions for answer statements, suspensions, wakes, decoded page budgets, catalog page weights and replayed changes.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/answer.rs",
+    "rust/crates/cell/src/lifecycle/acts/suspension.rs",
+    "rust/crates/read-tiers/src/cache.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
+    "rust/crates/cell/src/lifecycle/acts/wake.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+    "proof::answer_step::is_claim": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+    "proof::answer_step::part_word": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+    "proof::answer_step::counters_byte": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+    "proof::suspension_step::is_outlived": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+    "proof::suspension_step::is_seated_at": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+    "proof::suspension_step::is_forgotten": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+    "proof::suspension_step::receipt_tells": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+    "proof::budget_step::decoded_share": "rust/crates/read-tiers/src/cache/budget_step.rs",
+    "proof::budget_step::tries_again": "rust/crates/read-tiers/src/cache/budget_step.rs",
+    "proof::change_step::seed_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+    "proof::change_step::is_ledger": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+    "proof::change_step::ends_row": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+    "proof::change_step::delete_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+    "proof::change_step::may_owe_rows": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+    "proof::change_step::deadline_grounded": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+    "proof::change_step::tenure_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+    "proof::turn_step::drops_withdrawn": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+    "proof::turn_step::is_parked_at": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+    "proof::turn_step::still_holds": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+    "proof::turn_step::note_of": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+    "proof::turn_step::waits_spent": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+    "proof::read_step::add_weight": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+    "proof::read_step::indexed_weight": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+    "proof::read_step::page_charge": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+    "proof::read_step::is_taken": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+    "proof::read_step::must_evict": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+    "proof::laws::a_mark_tells_whether_counters_are_shown": "verification/verus/w18_c08_steps/laws.rs",
+    "proof::laws::a_later_watermark_forgets_no_less": "verification/verus/w18_c08_steps/laws.rs",
+    "proof::laws::weights_ignore_the_order_of_leaves": "verification/verus/w18_c08_steps/laws.rs",
+    "proof::laws::an_eviction_never_costs_room": "verification/verus/w18_c08_steps/laws.rs",
+    "proof::laws::a_full_share_leaves_room_for_reads": "verification/verus/w18_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w18_c08_answer_claim_items": {
+      "defect": "Writes a claim under an array of another length.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "find": "    4\n",
+          "replace": "    5\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "function": "claim_items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_answer_is_claim": {
+      "defect": "Reads a longer array as a claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "find": "items == claim_items()",
+          "replace": "items >= claim_items()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "function": "is_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_answer_part_word": {
+      "defect": "Puts another length in front of a part.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "find": "    length as u64\n",
+          "replace": "    (length / 2) as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "function": "part_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_answer_counters_byte": {
+      "defect": "Says of a page without counters that it shows them.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "find": "    if shown { 1 } else { 0 }\n}",
+          "replace": "    if shown { 0 } else { 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "function": "counters_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_suspension_is_outlived": {
+      "defect": "Calls a Suspend outlived that names no older epoch than the suspension.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+          "find": "    epoch <= retired_through && epoch < held_epoch\n}",
+          "replace": "    epoch <= retired_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+          "function": "is_outlived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_suspension_is_seated_at": {
+      "defect": "Takes the writer of a later head for that of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+          "find": "Some(at) => at == version,",
+          "replace": "Some(at) => at >= version,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+          "function": "is_seated_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_suspension_is_forgotten": {
+      "defect": "Misses the receipts of the watermark itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+          "find": "Some(through) => issued <= through,",
+          "replace": "Some(through) => issued < through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+          "function": "is_forgotten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_suspension_receipt_tells": {
+      "defect": "Confirms an order whose receipt holds another outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+          "find": "if same { ReceiptTells::Confirmed } else { ReceiptTells::Unsettled }",
+          "replace": "if same { ReceiptTells::Confirmed } else { ReceiptTells::Confirmed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+          "function": "receipt_tells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_budget_decoded_share": {
+      "defect": "Gives the whole budget to decoded pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
+          "find": "    limit / 2\n",
+          "replace": "    limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
+          "function": "decoded_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_budget_tries_again": {
+      "defect": "Refuses a read although a byte was freed.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
+          "find": "    freed > 0\n",
+          "replace": "    freed > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
+          "function": "tries_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_change_seed_fits": {
+      "defect": "Accepts a seed that says it is whole before its page read to the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "same_seed && whole == ended && same_reach",
+          "replace": "same_seed && same_reach"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "seed_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_change_is_ledger": {
+      "defect": "Takes the seeds of a bound for its ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "    bound && !seeds\n",
+          "replace": "    bound\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "is_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_change_ends_row": {
+      "defect": "Accepts a delete that rests on an erasure unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "bare && same_table && same_key",
+          "replace": "same_table && same_key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "ends_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_change_delete_fits": {
+      "defect": "Accepts a delete at another physical row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "    same_row && !readdressed && same_span && same_units\n}",
+          "replace": "    same_row && same_span && same_units\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "delete_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_change_may_owe_rows": {
+      "defect": "Lets a record owe rows that nothing else of it changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "    closes_unit && only_changed\n",
+          "replace": "    closes_unit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "may_owe_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_change_deadline_grounded": {
+      "defect": "Refuses the cancelled deadline of a removed row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "    dropped || removed\n",
+          "replace": "    dropped\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "deadline_grounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_change_tenure_fits": {
+      "defect": "Accepts the counter edit of another owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "    same_database && same_owner\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "tenure_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_turn_drops_withdrawn": {
+      "defect": "Keeps a withdrawn writer although a handoff began the wake.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "find": "    !ordinary || handed\n",
+          "replace": "    !ordinary\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "function": "drops_withdrawn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_turn_is_parked_at": {
+      "defect": "Refreshes over an older parked head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "find": "Some(at) => at == expected,",
+          "replace": "Some(at) => at <= expected,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "function": "is_parked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_turn_still_holds": {
+      "defect": "Says that a seat is held where none is.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "find": "Some(same) => same, None => false }",
+          "replace": "Some(same) => same, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "function": "still_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_turn_note_of": {
+      "defect": "Ends a series of refusals for a redirect.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "find": "} else if writing {",
+          "replace": "} else if !writing {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "function": "note_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_turn_waits_spent": {
+      "defect": "Counts every wait as spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "find": "{ limit - left }",
+          "replace": "{ limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "function": "waits_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_pages_add_weight": {
+      "defect": "Reads bytes that no page weighs.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "find": "{ weight + more } else",
+          "replace": "{ weight } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "function": "add_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_pages_indexed_weight": {
+      "defect": "Leaves out an index that is too large to count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "find": "None => usize::MAX,",
+          "replace": "None => weight,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "function": "indexed_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_pages_page_charge": {
+      "defect": "Charges nothing for an empty page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "find": "if bytes == 0 { 1 }",
+          "replace": "if bytes == 0 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "function": "page_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_pages_is_taken": {
+      "defect": "Takes a page twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "find": "    bytes <= limit && !held\n",
+          "replace": "    bytes <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "function": "is_taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c08_pages_must_evict": {
+      "defect": "Evicts a page although the new one fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "find": "bytes > limit || used > limit - bytes",
+          "replace": "bytes > limit || used >= limit - bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
+          "function": "must_evict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

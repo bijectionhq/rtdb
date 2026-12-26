@@ -1,5 +1,7 @@
 //! The node-local attached database set and its placement identities.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod catalog_step;
 mod driver;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod open_limit;
@@ -80,7 +82,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     /// Returned database owners and the reservation remain live through every clone of the snapshot.
     pub fn open_database_snapshot(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<Arc<A>>> {
         let value = self.value.read();
-        let bound = value.len().checked_mul(std::mem::size_of::<Arc<A>>() * 2).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| Anomaly::from_code(crate::errors::CATALOG_ALLOCATION, "Database snapshot exceeds addressable memory"))?;
+        let bound = catalog_step::snapshot_room(value.len(), std::mem::size_of::<Arc<A>>()).ok_or_else(|| Anomaly::from_code(crate::errors::CATALOG_ALLOCATION, "Database snapshot exceeds addressable memory"))?;
         let reservation = memory.reserve(bound)?;
         Ok(rtdb_observe::CatalogRows::new(value.values().cloned().collect(), reservation))
     }
@@ -105,7 +107,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     }
     /// Whether a reopen of `name` is under way of an attachment that continues `token`'s placement.
     pub fn reopens(&self, name: &str, token: &AttachmentGeneration) -> bool {
-        self.reopening.lock().get(name).is_some_and(|reopening| reopening.placement.continues(token))
+        catalog_step::finds(self.reopening.lock().get(name).map(|reopening| reopening.placement.continues(token)))
     }
     /// Waits, until `deadline`, for a reopen of an attachment that continues `placement` to end.
     /// Answers whether such a reopen was under way and ended in time.
@@ -122,9 +124,8 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     }
     pub fn with_current_attachment<T>(&self, attachment: &Arc<impl LocalAttachment + ?Sized>, operation: impl FnOnce() -> Result<T>) -> Result<T> {
         let current = self.value.read();
-        if !current.get(attachment.name()).is_some_and(|database| std::ptr::addr_eq(Arc::as_ptr(database), Arc::as_ptr(attachment))) {
-            return Err(not_held(attachment.name()));
-        }
+        let same = current.get(attachment.name()).map(|database| std::ptr::addr_eq(Arc::as_ptr(database), Arc::as_ptr(attachment)));
+        if !catalog_step::finds(same) { return Err(not_held(attachment.name())); }
         operation()
     }
     pub fn insert_open(&self, database: Arc<A>) -> Result<()> {
@@ -135,22 +136,18 @@ impl<A: LocalAttachment> LocalCatalog<A> {
         let name = database.name().to_owned();
         let placement = Arc::clone(database.attachment_generation());
         Arc::make_mut(&mut value).insert(name.clone(), database);
-        // Any reopen claim for an earlier tenure or another database is superseded the moment a non-continuing
-        // attachment opens at `name`: wake waiting stale sessions so they reject immediately instead of waiting.
-        let superseded = {
-            let mut reopening = self.reopening.lock();
-            if reopening.get(&name).is_some_and(|active| !placement.continues(&active.placement)) {
-                reopening.remove(&name);
-                true
-            } else {
-                false
-            }
-        };
+        let superseded = self.supersede_reopen(&name, &placement);
         drop(value);
-        if superseded {
-            self.reopened.notify_waiters();
-        }
+        if superseded { self.reopened.notify_waiters(); }
         Ok(())
+    }
+    /// Ends a reopen of `name` that `placement` does not continue: one of an earlier tenure or of another database. The caller
+    /// then wakes the sessions that wait for it, so that they reject immediately.
+    fn supersede_reopen(&self, name: &str, placement: &AttachmentGeneration) -> bool {
+        let mut reopening = self.reopening.lock();
+        let superseded = catalog_step::supersedes(reopening.get(name).map(|active| placement.continues(&active.placement)));
+        if superseded { reopening.remove(name); }
+        superseded
     }
     /// Removes `name`'s attachment and cancels it.
     pub fn detach(&self, name: &str) -> Result<()> {

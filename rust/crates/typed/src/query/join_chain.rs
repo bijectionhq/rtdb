@@ -13,12 +13,18 @@ mod stage;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod run_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod window_step;
 
 use run_order::Step;
+use window_step::{
+    RunCheck, after_last_fallible, all_earlier, barriers_fit, check_run, count_fits, emits_rows, held_after, holds_relation, lacks_required,
+    place_of, ready_after, widens, with_relation,
+};
 
 use super::{
     NULL,
-    equijoin::{JoinKey, JoinedRow, KeyEquality, MAX_JOIN_KEYS, Mode, SIDE_LIMIT, entry, row_key},
+    equijoin::{JoinKey, JoinedRow, KeyEquality, MAX_JOIN_KEYS, Mode, SIDE_LIMIT, entry, left_alone, row_key, shows_right},
     tuple_expr::{Kind, ScalarError, ScalarExpr},
     tuple_predicate::TuplePredicate,
 };
@@ -56,12 +62,10 @@ pub struct DagRelationship {
 }
 
 pub(crate) const fn widening(mode: Mode, unique: bool) -> u8 {
-    match (mode, unique) {
-        (Mode::Semi | Mode::Anti, _) | (Mode::Inner, true) => 0,
-        (Mode::Left, true) => 1,
-        (Mode::Inner | Mode::Left, false) => 2,
-    }
+    widens(shows_right(mode), left_alone(mode, false), unique)
 }
+
+fn invalid(detail: &'static str) -> Anomaly { Anomaly::from_code(INVALID_PREDICATE, detail) }
 
 /// The order to run the relationships in: of those whose left relation is already composed, the one that widens its
 /// input least, ties in declared order. Relationships that only drop tuples run first and a fan-out runs as late as its
@@ -88,42 +92,44 @@ pub fn order_dag(relationships: &[DagRelationship]) -> Result<Vec<usize>> {
 /// barriers (`barriers[at]` lists 0-based earlier steps `< at` that must execute before `at`,
 /// e.g. for noncommuting joins or fallible scalar-expression effect barriers).
 pub fn order_dag_with_barriers(relationships: &[DagRelationship], barriers: &[Vec<usize>]) -> Result<Vec<usize>> {
-    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
-    if !(1..=MAX_RELATIONSHIPS).contains(&relationships.len()) {
+    if !count_fits(relationships.len(), MAX_RELATIONSHIPS) {
         return Err(invalid("A join names 1 to 7 relationships"));
     }
-    if !barriers.is_empty() && barriers.len() != relationships.len() {
+    if !barriers_fit(barriers.len(), relationships.len()) {
         return Err(invalid("Join ordering barriers must match relationship count"));
     }
+    let shown: Vec<bool> = relationships.iter().map(|relationship| shows_right(relationship.mode)).collect();
     for (at, relationship) in relationships.iter().enumerate() {
-        for &from in &relationship.parents {
-            let emitted = match from.checked_sub(1) {
-                None => true,
-                Some(parent) => relationships.iter().take(at).nth(parent)
-                    .is_some_and(|parent| matches!(parent.mode, Mode::Inner | Mode::Left)),
-            };
-            if !emitted {
-                return Err(invalid("A relationship joins from an earlier relation that emits its rows"));
-            }
-        }
-        if let Some(required) = barriers.get(at) {
-            for &earlier in required {
-                if earlier >= at {
-                    return Err(invalid("A join ordering barrier must reference an earlier relationship"));
-                }
-            }
-        }
+        require_earlier(&shown, at, relationship, barriers.get(at).map_or(&[][..], Vec::as_slice))?;
     }
-    let steps: Vec<Step> = relationships.iter().enumerate()
+    run_all(&steps_of(relationships, barriers))
+}
+
+/// Refuses a relationship that reads a later relation or one without rows, or that waits for a later relationship.
+fn require_earlier(shown: &[bool], at: usize, relationship: &DagRelationship, required: &[usize]) -> Result<()> {
+    if !relationship.parents.iter().all(|&from| emits_rows(shown, at, from)) {
+        return Err(invalid("A relationship joins from an earlier relation that emits its rows"));
+    }
+    if !all_earlier(required, at) {
+        return Err(invalid("A join ordering barrier must reference an earlier relationship"));
+    }
+    Ok(())
+}
+
+fn steps_of(relationships: &[DagRelationship], barriers: &[Vec<usize>]) -> Vec<Step> {
+    relationships.iter().enumerate()
         .map(|(at, relationship)| Step {
             widens: widening(relationship.mode, relationship.unique),
             needs: relationship.parents.iter().filter_map(|from| from.checked_sub(1))
                 .chain(barriers.get(at).into_iter().flatten().copied()).collect(),
         })
-        .collect();
-    let mut order: Vec<usize> = Vec::with_capacity(relationships.len());
-    while order.len() < relationships.len() {
-        order.push(run_order::next(&steps, &order)
+        .collect()
+}
+
+fn run_all(steps: &[Step]) -> Result<Vec<usize>> {
+    let mut order: Vec<usize> = Vec::with_capacity(steps.len());
+    while order.len() < steps.len() {
+        order.push(run_order::next(steps, &order)
             .ok_or_else(|| invalid("A relationship joins from an earlier relation that emits its rows"))?);
     }
     Ok(order)
@@ -194,45 +200,44 @@ pub fn stages_for_modes(
 pub fn stages_for_steps(
     predicate: TuplePredicate<TupleColumn>, steps: &[StageStep], run: &[usize], kinds: &impl Fn(&TupleColumn) -> Kind,
 ) -> Result<Vec<TuplePredicate<TupleColumn>>> {
-    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
     predicate.check()?;
-    if run.len() != steps.len() {
-        return Err(invalid("A join execution order must match relationship count"));
-    }
-    let mut step_pos = vec![None; steps.len()];
-    for (pos, &step) in run.iter().enumerate() {
-        let Some(slot) = step_pos.get_mut(step) else {
-            return Err(invalid("A join execution order names an unknown relationship"));
-        };
-        if slot.replace(pos).is_some() {
-            return Err(invalid("A join execution order repeats a relationship"));
-        }
-    }
-    let final_stage = run.len();
-    let min_stage = run
-        .iter()
-        .enumerate()
-        .filter_map(|(pos, &step)| steps.get(step).is_some_and(|step| step.fallible_eval).then_some(pos + 1))
-        .max()
-        .unwrap_or(0);
-
-    let mut stages: Vec<Vec<_>> = (0..=final_stage).map(|_| Vec::new()).collect();
-    let place = stage::Stages { least: min_stage, last: final_stage };
+    require_run(run, steps.len())?;
+    let shown: Vec<bool> = steps.iter().map(|step| shows_right(step.mode)).collect();
+    let fallible: Vec<bool> = run.iter().filter_map(|&step| steps.get(step)).map(|step| step.fallible_eval).collect();
+    let place = stage::Stages { least: after_last_fallible(&fallible), last: run.len() };
+    let mut stages: Vec<Vec<_>> = (0..=run.len()).map(|_| Vec::new()).collect();
     for conjunct in predicate.conjuncts() {
-        let mut ready = 0usize;
-        for TupleColumn { relation, .. } in conjunct.columns() {
-            let Some(at) = relation.checked_sub(1) else { continue };
-            if !steps.get(at).is_some_and(|step| matches!(step.mode, Mode::Inner | Mode::Left)) {
-                return Err(invalid("A tuple predicate names a relation that emits its rows"));
-            }
-            let pos = step_pos.get(at).copied().flatten()
-                .ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?;
-            ready = ready.max(pos + 1);
-        }
+        let ready = ready_stage(conjunct.columns(), &shown, run)?;
         let stage = place.next(ready, conjunct.can_fail(kinds));
         stages.get_mut(stage).ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?.push(conjunct);
     }
     Ok(stages.into_iter().map(TuplePredicate::All).collect())
+}
+
+/// Refuses an order that does not run each of so many relationships once.
+fn require_run(run: &[usize], relationships: usize) -> Result<()> {
+    if run.len() != relationships {
+        return Err(invalid("A join execution order must match relationship count"));
+    }
+    match check_run(run, relationships) {
+        RunCheck::Sound => Ok(()),
+        RunCheck::Unknown => Err(invalid("A join execution order names an unknown relationship")),
+        RunCheck::Repeated => Err(invalid("A join execution order repeats a relationship")),
+    }
+}
+
+/// The first stage of `run` at which every one of `columns` can be read.
+fn ready_stage(columns: Vec<&TupleColumn>, shown: &[bool], run: &[usize]) -> Result<usize> {
+    let mut ready = 0;
+    for &TupleColumn { relation, .. } in columns {
+        if !emits_rows(shown, shown.len(), relation) {
+            return Err(invalid("A tuple predicate names a relation that emits its rows"));
+        }
+        let Some(step) = relation.checked_sub(1) else { continue };
+        let place = place_of(run, step).ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?;
+        ready = ready_after(ready, place);
+    }
+    Ok(ready)
 }
 
 /// A relation's disclosed row under its tuple names.
@@ -243,6 +248,34 @@ pub fn qualified(relation: usize, row: JoinedRow) -> JoinedRow {
 /// The bytes `row` holds once [`qualified`] names it, known before a name is built.
 fn qualified_bytes(relation: usize, row: &JoinedRow) -> usize {
     fields_bytes(row).saturating_add(row.len().saturating_mul(column(relation, "").len()))
+}
+
+/// What one tuple of a composed window holds: its slot, the fields it copies and the row that `relation` gave it.
+fn tuple_bytes(relation: usize, left: &JoinedRow, right: Option<&JoinedRow>) -> Result<u64> {
+    let slot = u64::try_from(size_of::<JoinedRow>()).map_err(|_| exhausted())?;
+    let gained = u64::try_from(right.map_or(0, |row| qualified_bytes(relation, row))).map_err(|_| exhausted())?;
+    checked_add_bytes(checked_add_bytes(slot, checked_fields_bytes(left)?)?, gained)
+}
+
+/// A key expression over the names that a composed tuple has.
+fn named_key(expr: &ScalarExpr<TupleColumn>) -> Result<ScalarExpr<String>> {
+    expr.check().map_err(ScalarError::into_anomaly)?;
+    Ok(expr.clone().map(&|named: TupleColumn| column(named.relation, &named.field)))
+}
+
+/// The key that the expressions give a tuple.
+fn key_of(row: &JoinedRow, exprs: &[ScalarExpr<String>], equality: KeyEquality) -> Result<Option<JoinKey>> {
+    let parts = exprs.iter().map(|expr| expr.eval(&|name: &String| row.get(name).unwrap_or(&NULL))).collect();
+    row_key(parts, equality).map_err(ScalarError::into_anomaly)
+}
+
+/// Charges what `key` holds and adds it to `bytes`, which stay what is charged also where this refuses.
+fn charge_key(key: Option<&JoinKey>, bytes: &mut u64, budget: &mut impl Admission) -> Result<()> {
+    let held = u64::try_from(key.map_or(size_of::<Option<JoinKey>>(), JoinKey::held_bytes)).map_err(|_| exhausted())?;
+    let next = checked_add_bytes(*bytes, held)?;
+    budget.charge(held)?;
+    *bytes = next;
+    Ok(())
 }
 
 /// One bounded window of composed tuples. Its bytes stay charged until [`Self::release`]. A field the tuple does not
@@ -298,7 +331,7 @@ impl Tuples {
                 dropped = dropped.saturating_add(fields_bytes(&row) as u64);
             }
         }
-        let held = self.held.saturating_sub(dropped);
+        let held = held_after(self.held, dropped);
         budget.release(dropped);
         Ok(Self { rows: kept_rows, present: kept_present, held })
     }
@@ -327,74 +360,49 @@ impl Tuples {
         &mut self, exprs: &[ScalarExpr<TupleColumn>], equality: KeyEquality, require_present: Option<usize>,
         budget: &mut impl Admission,
     ) -> Result<Vec<Option<JoinKey>>> {
-        if !(1..=MAX_JOIN_KEYS).contains(&exprs.len()) {
-            return Err(Anomaly::from_code(INVALID_PREDICATE, "A join key names 1 to 8 fields"));
+        if !count_fits(exprs.len(), MAX_JOIN_KEYS) {
+            return Err(invalid("A join key names 1 to 8 fields"));
         }
-        let mut mapped = Vec::with_capacity(exprs.len());
-        for expr in exprs {
-            expr.check().map_err(ScalarError::into_anomaly)?;
-            mapped.push(expr.clone().map(&|named: TupleColumn| column(named.relation, &named.field)));
-        }
-        let none_slot_bytes = u64::try_from(size_of::<Option<JoinKey>>())
-            .map_err(|_| exhausted())?;
-        let mut keys = Vec::with_capacity(self.rows.len());
+        let named = exprs.iter().map(named_key).collect::<Result<Vec<_>>>()?;
         let mut bytes = 0u64;
-        for (row, &mask) in self.rows.iter().zip(&self.present) {
-            if let Some(parent) = require_present
-                && (parent >= 8 || (mask & (1u8 << parent)) == 0)
-            {
-                let next_bytes = match checked_add_bytes(bytes, none_slot_bytes) {
-                    Ok(next) => next,
-                    Err(error) => {
-                        budget.release(bytes);
-                        return Err(error);
-                    }
-                };
-                if let Err(error) = budget.charge(none_slot_bytes) {
-                    budget.release(bytes);
-                    return Err(error);
-                }
-                bytes = next_bytes;
-                keys.push(None);
-                continue;
+        let keys = self.charged_keys(&named, equality, require_present, &mut bytes, budget);
+        match keys.and_then(|keys| Ok((keys, checked_add_bytes(self.held, bytes)?))) {
+            Ok((keys, held)) => {
+                self.held = held;
+                Ok(keys)
             }
-            let parts = mapped.iter().map(|expr| expr.eval(&|name: &String| row.get(name).unwrap_or(&NULL))).collect();
-            let key = match row_key(parts, equality).map_err(ScalarError::into_anomaly) {
-                Ok(key) => key,
-                Err(error) => {
-                    budget.release(bytes);
-                    return Err(error);
-                }
-            };
-            let slot_bytes = match u64::try_from(key.as_ref().map_or(size_of::<Option<JoinKey>>(), JoinKey::held_bytes)) {
-                Ok(slot) => slot,
-                Err(_) => {
-                    budget.release(bytes);
-                    return Err(exhausted());
-                }
-            };
-            let next_bytes = match checked_add_bytes(bytes, slot_bytes) {
-                Ok(next) => next,
-                Err(error) => {
-                    budget.release(bytes);
-                    return Err(error);
-                }
-            };
-            if let Err(error) = budget.charge(slot_bytes) {
-                budget.release(bytes);
-                return Err(error);
-            }
-            bytes = next_bytes;
-            keys.push(key);
-        }
-        self.held = match checked_add_bytes(self.held, bytes) {
-            Ok(total) => total,
             Err(error) => {
                 budget.release(bytes);
-                return Err(error);
+                Err(error)
             }
-        };
+        }
+    }
+
+    /// The keys of [`Self::keys_by`]. `bytes` is what they charged, also where one of them refuses.
+    fn charged_keys(
+        &self, exprs: &[ScalarExpr<String>], equality: KeyEquality, require_present: Option<usize>, bytes: &mut u64,
+        budget: &mut impl Admission,
+    ) -> Result<Vec<Option<JoinKey>>> {
+        let mut keys = Vec::with_capacity(self.rows.len());
+        for (row, &mask) in self.rows.iter().zip(&self.present) {
+            let key = if lacks_required(require_present, mask) { None } else { key_of(row, exprs, equality)? };
+            charge_key(key.as_ref(), bytes, budget)?;
+            keys.push(key);
+        }
         Ok(keys)
+    }
+
+    /// Refuses pairs that are more than a window holds, or that name a tuple this one does not.
+    fn require_pairs(&self, pairs: usize, mut lefts: impl Iterator<Item = usize>) -> Result<()> {
+        if pairs > SIDE_LIMIT || lefts.any(|left| left >= self.rows.len()) {
+            return Err(invalid("Invalid composed join window"));
+        }
+        Ok(())
+    }
+
+    /// What the tuples of `pairs` hold together.
+    fn composed_bytes<'r>(&self, relation: usize, mut pairs: impl Iterator<Item = (usize, Option<&'r JoinedRow>)>) -> Result<u64> {
+        pairs.try_fold(0u64, |bytes, (left, right)| checked_add_bytes(bytes, tuple_bytes(relation, entry(&self.rows, left)?, right)?))
     }
 
     /// The tuples of `pairs`, in their order: each names an input tuple and its partner's row in `relation`, if any.
@@ -402,28 +410,13 @@ impl Tuples {
     pub fn extend(
         &self, relation: usize, pairs: Vec<(usize, Option<JoinedRow>)>, budget: &mut impl Admission,
     ) -> Result<Self> {
-        if pairs.len() > SIDE_LIMIT || pairs.iter().any(|(left, _)| *left >= self.rows.len()) {
-            return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
-        }
-        let slot_size = u64::try_from(size_of::<JoinedRow>())
-            .map_err(|_| exhausted())?;
-        let bytes = pairs.iter().try_fold(0u64, |bytes, (left, right)| {
-            let left_bytes = checked_fields_bytes(entry(&self.rows, *left)?)?;
-            let right_bytes = match right.as_ref() {
-                Some(row) => u64::try_from(qualified_bytes(relation, row))
-                    .map_err(|_| exhausted())?,
-                None => 0,
-            };
-            checked_add_bytes(checked_add_bytes(checked_add_bytes(bytes, slot_size)?, left_bytes)?, right_bytes)
-        })?;
+        self.require_pairs(pairs.len(), pairs.iter().map(|(left, _)| *left))?;
+        let bytes = self.composed_bytes(relation, pairs.iter().map(|(left, right)| (*left, right.as_ref())))?;
         budget.charge(bytes)?;
         let mut rows = Vec::with_capacity(pairs.len());
         let mut present = Vec::with_capacity(pairs.len());
         for (left, right) in pairs {
-            let mut mask = *entry(&self.present, left)?;
-            if right.is_some() && relation < 8 {
-                mask |= 1u8 << relation;
-            }
+            let mask = with_relation(*entry(&self.present, left)?, relation, right.is_some());
             let mut tuple = entry(&self.rows, left)?.clone();
             tuple.extend(right.into_iter().flat_map(|row| qualified(relation, row)));
             rows.push(tuple);
@@ -438,28 +431,13 @@ impl Tuples {
     pub fn extend_refs(
         &self, relation: usize, pairs: &[(usize, Option<&JoinedRow>)], budget: &mut impl Admission,
     ) -> Result<Self> {
-        if pairs.len() > SIDE_LIMIT || pairs.iter().any(|(left, _)| *left >= self.rows.len()) {
-            return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
-        }
-        let slot_size = u64::try_from(size_of::<JoinedRow>())
-            .map_err(|_| exhausted())?;
-        let bytes = pairs.iter().try_fold(0u64, |bytes, (left, right)| {
-            let left_bytes = checked_fields_bytes(entry(&self.rows, *left)?)?;
-            let right_bytes = match right {
-                Some(row) => u64::try_from(qualified_bytes(relation, row))
-                    .map_err(|_| exhausted())?,
-                None => 0,
-            };
-            checked_add_bytes(checked_add_bytes(checked_add_bytes(bytes, slot_size)?, left_bytes)?, right_bytes)
-        })?;
+        self.require_pairs(pairs.len(), pairs.iter().map(|(left, _)| *left))?;
+        let bytes = self.composed_bytes(relation, pairs.iter().copied())?;
         budget.charge(bytes)?;
         let mut rows = Vec::with_capacity(pairs.len());
         let mut present = Vec::with_capacity(pairs.len());
         for &(left, right) in pairs {
-            let mut mask = *entry(&self.present, left)?;
-            if right.is_some() && relation < 8 {
-                mask |= 1u8 << relation;
-            }
+            let mask = with_relation(*entry(&self.present, left)?, relation, right.is_some());
             let mut tuple = entry(&self.rows, left)?.clone();
             if let Some(row) = right {
                 for (field, value) in row {
@@ -478,7 +456,7 @@ impl Tuples {
 
     /// Whether relation `relation` matched (is present) in tuple `slot`.
     pub fn is_present(&self, slot: usize, relation: usize) -> bool {
-        relation < 8 && self.present.get(slot).is_some_and(|&mask| (mask & (1u8 << relation)) != 0)
+        self.present.get(slot).is_some_and(|&mask| holds_relation(mask, relation))
     }
 
     /// Consume the window, release its charged bytes, and return its qualified rows for handoff.

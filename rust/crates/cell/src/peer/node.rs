@@ -18,6 +18,9 @@ use crate::peer::{self, Answer, Handler, Request};
 
 pub use super::relay_admission::RelayAdmission;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_step;
+
 pub trait AdapterIngress: Send + Sync {
     fn peer(
         &self,
@@ -98,8 +101,7 @@ impl NodeHandler {
         let probe = self.keeper_probe.as_ref().ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "This node keeps no log of its own")
         })?;
-        let age = probe.ask().await?.as_nanos().div_ceil(1_000_000);
-        Ok(u64::try_from(age).unwrap_or(u64::MAX))
+        Ok(node_step::age_millis(probe.ask().await?.as_nanos()))
     }
 
     /// Arms in this pool what a live node of another one asks for, whose certificate names the asking pool. This pool's records
@@ -159,7 +161,7 @@ impl Handler for NodeHandler {
     fn serves_adapter(&self) -> bool { self.grpc.is_some() }
 
     async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
-        if self.node.admits_pool_node(peer).await? && let Some(ingress) = self.grpc.clone() {
+        if let Some(ingress) = node_step::offered(self.node.admits_pool_node(peer).await?, self.grpc.clone()) {
             return Ok(AdapterSession { ingress, relay: None });
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::ADAPTER_RELAY, "This member cannot relay gRPC"))
@@ -386,7 +388,7 @@ impl Handler for FollowerHandler {
     fn serves_adapter(&self) -> bool { self.grpc.is_some() }
 
     async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
-        if self.pool_nodes.admits_pool_node(peer).await? && let Some(ingress) = self.grpc.clone() {
+        if let Some(ingress) = node_step::offered(self.pool_nodes.admits_pool_node(peer).await?, self.grpc.clone()) {
             let permit = self.relays.admit().ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another")
             })?;

@@ -4,10 +4,14 @@ use std::convert::Infallible;
 
 use super::*;
 use super::roll_run::{self, Act, End, Told, Unfinished};
-use super::seat_run::{self, Order};
+use super::seat_run::{self, Order, Unfinished as Unseated};
 use super::super::ledger_loss::LedgerReads;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_writer::{WriterHandle, recovery::Withdrawn};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seating_step;
+use seating_step::{Gate, Link, Outside};
 
 /// What a look before the seal read: the database that holds the replayed prefix, the way down from the head, and that head.
 pub(super) struct Looked {
@@ -115,22 +119,11 @@ impl Seats {
             let told = self.seat_act(asked, act, kept).await;
             Ok::<_, Infallible>((told.unwrap_or_else(seat_run::Told::Failed), kept))
         }).await;
-        use seat_run::{End, Unfinished};
-        Err(match end {
-            Ok(End::Sealed(Answer { version, lsn, epoch })) => return Ok(SealOutcome::Sealed { version, lsn, writer_epoch: epoch }),
-            Ok(End::Equivocated(report)) => return Ok(SealOutcome::Equivocated(report)),
-            Err(Unfinished::Failed(error)) => error,
-            Err(Unfinished::Busy) => log_error(Refusal::Busy),
-            Err(Unfinished::Restood) => head_moved(db, "the standing this seat was decided on changed"),
-            Err(Unfinished::Moved(found)) => head_moved(db, format!("expected version {expected_version}, found {found}")),
-            Err(Unfinished::Ended) => ended(db),
-            Err(Unfinished::OtherResume) => head_moved(db, "the recorded Resume epoch differs from its selection"),
-            Err(Unfinished::Outside(_)) if resuming => head_moved(db, "the sealed Resume epoch differs from its selection"),
-            Err(Unfinished::Outside(epoch)) => Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {epoch}, below the retired floor's successor {writer_epoch}")),
-            Err(Unfinished::NotHeld) => not_held(db),
-            Err(Unfinished::Unsettled) =>
-                Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s seat answered another one")),
-        })
+        match end {
+            Ok(seat_run::End::Sealed(Answer { version, lsn, epoch })) => Ok(SealOutcome::Sealed { version, lsn, writer_epoch: epoch }),
+            Ok(seat_run::End::Equivocated(report)) => Ok(SealOutcome::Equivocated(report)),
+            Err(why) => Err(unseated(db, order, why)),
+        }
     }
 
     /// Carries out one act of the seat that was `asked` for. The [`seat_run`] says which one is next.
@@ -318,24 +311,9 @@ impl Seats {
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, looked: Looked, grant: SeatGrant,
     ) -> Result<(Arc<Seat>, Opened)> {
         let Looked { database, way, head: previous } = looked;
-        let Some(segment) = won.value.segment() else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "A writer opens only on a Hot head"));
-        };
-        if segment.id != writer.segment().id {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "The seal's writer does not write the segment its head names"));
-        }
+        opens_on(&won.value, writer.as_ref())?;
         rtdb_log::checked_head(&log, &previous)?;
-        // The woken segment continues the parked end and chain.
-        if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &previous
-            && !match &segment.genesis.predecessor {
-                Predecessor::Empty => through.0 == 0,
-                Predecessor::Checkpoint(checkpoint) => checkpoint.through == *through && checkpoint.chain == *chain,
-                Predecessor::Root { through: from, chain: continued, .. } => from == through && continued == chain,
-                Predecessor::Segment { .. } => false,
-            }
-        {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The woken segment does not continue the parked head's end and chain"));
-        }
+        if let Head::Cold(image) = &previous { continues_parked(&won.value, image)?; }
         let won = match previous {
             cold @ Head::Cold(..) => Won {
                 log, writer, version: won.version,
@@ -373,7 +351,7 @@ impl Seats {
     pub(super) async fn open_won(&self, db: Db, database: WriterHandle, won: Won, grant: SeatGrant) -> Result<(Arc<Seat>, Opened)> {
         let opened = Opened {
             feed_key: won.segment().genesis.feed_key.as_bytes().to_vec(),
-            rolled: !won.tail.is_empty(),
+            rolled: seating_step::has_tail(won.tail.len()),
         };
         database.read_fresh(self.fresh.of(db)).await?;
         database.open_writer_with_grant(won, grant).await?;
@@ -393,7 +371,7 @@ impl Seats {
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let rolled = self.roll_held(db, reopening).await;
         self.report_rolled(db, &rolled);
-        if rolled.is_err() && self.held(db).is_none() { self.arm_next_writer(db).await; }
+        if seating_step::lost_writer(rolled.is_err(), self.held(db).is_some()) { self.arm_next_writer(db).await; }
         rolled
     }
 
@@ -402,7 +380,8 @@ impl Seats {
     /// where none is owed. So a head that cannot be read now arms it too. The roll was refused already, so a due that cannot be
     /// armed is only logged.
     async fn arm_next_writer(&self, db: Db) {
-        if matches!(self.owed_here(db).await, Ok(false)) { return; }
+        let owed = self.owed_here(db).await;
+        if !seating_step::arms_next(owed.as_ref().ok().copied()) { return; }
         let due = [rtdb_cell_due::database_dues::DatabaseDue::now(&self.pool, db, DueKind::Awake, self.node.as_str())];
         if let Err(error) = self.registers.arm_database_dues(&self.cell, db, Some(&self.pool), &due).await {
             tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name,
@@ -434,15 +413,7 @@ impl Seats {
             let told = self.roll_act(db, tenancy, seated, act, &mut gap).await;
             Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), gap))
         }).await;
-        match end {
-            Ok(End::Kept) => Ok(Rolled::Kept),
-            Ok(End::InPlace) => Ok(Rolled::InPlace),
-            Ok(End::Released) => Ok(Rolled::Released),
-            Ok(End::Reseated) => Ok(Rolled::Reseated(gap.held.unwrap_or_else(|| Box::new(())))),
-            Err(Unfinished::Failed(error)) => Err(error),
-            Err(Unfinished::Unsettled) =>
-                Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s roll answered another one"))),
-        }
+        rolled_to(db, end, gap)
     }
 
     /// Carries out one act of a roll of the writer that was `held`. The [`roll_run`] says which one is next.
@@ -544,7 +515,69 @@ impl Seats {
 /// Whether this node owes the database a writer: its `Hot` head names this node, and it is to be served. A parked, moved or
 /// ended one, one of another node's writer, and one that is suspended or quarantined get none.
 fn owes_writer(place: &Place, standing: &Standing) -> bool {
-    matches!((place, standing), (Place::Here, Standing::Live { service: Service::Serving { .. }, quarantine: None, .. }))
+    let (serving, quarantined) = match standing {
+        Standing::Live { service, quarantine, .. } => (matches!(service, Service::Serving { .. }), quarantine.is_some()),
+        Standing::Ended(_) => (false, false),
+    };
+    seating_step::owes_seat(matches!(place, Place::Here), serving, quarantined)
+}
+
+/// Why a seat of `db` that was asked for by `order` holds no writer.
+fn unseated(db: Db, order: Order, why: Unseated<Anomaly>) -> Anomaly {
+    match why {
+        Unseated::Failed(error) => error, Unseated::Busy => log_error(Refusal::Busy),
+        Unseated::Ended => ended(db), Unseated::NotHeld => not_held(db),
+        Unseated::Restood => head_moved(db, "the standing this seat was decided on changed"),
+        Unseated::Moved(found) => head_moved(db, format!("expected version {}, found {found}", order.expected)),
+        Unseated::OtherResume => head_moved(db, "the recorded Resume epoch differs from its selection"),
+        Unseated::Outside(epoch) => sealed_outside(db, order, epoch),
+        Unseated::Unsettled => Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s seat answered another one")),
+    }
+}
+
+/// The refusal of a seat whose seal landed at `epoch`, which `order` does not admit.
+fn sealed_outside(db: Db, order: Order, epoch: u64) -> Anomaly {
+    match seating_step::outside_of(order.resuming) {
+        Outside::OtherSelection => head_moved(db, "the sealed Resume epoch differs from its selection"),
+        Outside::Retired => Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!(
+            "{db}: the seat landed at writer epoch {epoch}, below the retired floor's successor {}", order.floor)),
+    }
+}
+
+/// Refuses a `writer` that does not write the segment that the head `won` names.
+fn opens_on(won: &Head, writer: &dyn LogWriter) -> Result<()> {
+    let refused = |said: &'static str| Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, said));
+    match seating_step::gate_of(won.segment().map(|segment| segment.id == writer.segment().id)) {
+        Gate::Opens => Ok(()),
+        Gate::NoSegment => refused("A writer opens only on a Hot head"),
+        Gate::OtherSegment => refused("The seal's writer does not write the segment its head names"),
+    }
+}
+
+/// Refuses a woken head `won` whose segment does not continue the end and the chain of the `parked` one.
+fn continues_parked(won: &Head, parked: &logkeeper_contract::ColdImage) -> Result<()> {
+    let (end, chain) = (parked.cut.through, parked.cut.chain);
+    let link = won.segment().map_or(Link::Segment, |segment| match &segment.genesis.predecessor {
+        Predecessor::Empty => Link::Start,
+        Predecessor::Checkpoint(checkpoint) => Link::At { through: checkpoint.through.0, same_chain: checkpoint.chain == chain },
+        Predecessor::Root { through, chain: continued, .. } => Link::At { through: through.0, same_chain: *continued == chain },
+        Predecessor::Segment { .. } => Link::Segment,
+    });
+    if seating_step::continues_end(link, end.0) { return Ok(()); }
+    Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The woken segment does not continue the parked head's end and chain"))
+}
+
+/// What a roll of `db` came to. A fresh writer goes to the caller with what `gap` holds for its sessions.
+fn rolled_to(db: Db, end: std::result::Result<End, Unfinished<Anomaly>>, gap: Gap) -> Result<Rolled> {
+    match end {
+        Ok(End::Kept) => Ok(Rolled::Kept),
+        Ok(End::InPlace) => Ok(Rolled::InPlace),
+        Ok(End::Released) => Ok(Rolled::Released),
+        Ok(End::Reseated) => Ok(Rolled::Reseated(gap.held.unwrap_or_else(|| Box::new(())))),
+        Err(Unfinished::Failed(error)) => Err(error),
+        Err(Unfinished::Unsettled) =>
+            Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s roll answered another one"))),
+    }
 }
 
 /// Carries out one act of a takeover seal.

@@ -21,6 +21,10 @@ use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod revocation_step;
+use revocation_step::News;
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -519,13 +523,18 @@ impl PrincipalRevocations {
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost was = taken; }
             let row = &entry.0;
-            match self.get(&row.principal) {
-                None => {
+            let known = match self.get(&row.principal) {
+                Some(known) => Some(known.same(row)),
+                None => None,
+            };
+            match revocation_step::news(known) {
+                News::New => {
                     new_rows.push(row);
                     #[cfg(verus_keep_ghost)]
                     proof! { taken = taken.push(i); }
                 }
-                Some(known) => if !known.same(row) {
+                News::Known => {}
+                News::Conflicting => {
                     #[cfg(verus_keep_ghost)]
                     proof! { assert(observed.held().holds(row.digest()) && self.held().holds(row.digest())); }
                     return Err(unavailable("Conflicting identities for a terminal revocation"));

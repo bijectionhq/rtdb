@@ -45,6 +45,8 @@ use rtdb_effects::plan::{drive, lent};
 use rtdb_value::{codec::{image, read_image}, error::Anomaly};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ephemeral_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold_run;
@@ -52,6 +54,7 @@ mod hold_run;
 mod reserve_run;
 mod stored;
 
+use ephemeral_step::Space;
 use fence_step::Changed;
 pub use fence_step::{WitnessChange, WitnessFence};
 
@@ -99,12 +102,16 @@ impl crate::unit_store::UnitStore {
                 Changed::Write(next) => next,
                 Changed::Exhausted => return Err(Error::ConflictingObject(key.to_string())),
             };
-            let applied = match &observed {
-                None => matches!(self.admission_mount().create(&key, next.encode()).await?, CreateOutcome::Created(_)),
-                Some((_, tag)) => matches!(self.admission_mount().replace(&key, tag, next.encode()).await?, ReplaceOutcome::Replaced(_)),
-            };
-            if applied { return Ok(()); }
+            if self.swap_witness_fence(&key, observed.as_ref().map(|(_, tag)| tag), next).await? { return Ok(()); }
         }
+    }
+
+    /// Writes `next` where the register still holds what was read under `tag`, or still holds nothing. `false` where it changed.
+    async fn swap_witness_fence(&self, key: &ObjectKey, tag: Option<&rtdb_blob::Tag>, next: WitnessFence) -> Result<bool> {
+        Ok(match tag {
+            None => matches!(self.admission_mount().create(key, next.encode()).await?, CreateOutcome::Created(_)),
+            Some(tag) => matches!(self.admission_mount().replace(key, tag, next.encode()).await?, ReplaceOutcome::Replaced(_)),
+        })
     }
 }
 
@@ -207,6 +214,15 @@ fn ended_read(refusal: reserve_run::Refusal<Anomaly>) -> Anomaly {
     match refusal {
         reserve_run::Refusal::Ended | reserve_run::Refusal::Stray => AnswerReadToken::invalid(),
         reserve_run::Refusal::Failed(error) => error,
+    }
+}
+
+fn space_of(space: FamilySpace) -> Space {
+    match space {
+        FamilySpace::Unit => Space::Unit,
+        FamilySpace::Immutable => Space::Immutable,
+        FamilySpace::Register => Space::Register,
+        FamilySpace::Lease => Space::Lease,
     }
 }
 
@@ -368,7 +384,7 @@ impl EphemeralCustody {
 
     /// One unordered page of the leases under `directory`.
     pub async fn list_page(&self, directory: &ObjectKey, after: Option<&ListContinuation>, limit: usize) -> Result<ListPage> {
-        if KeyFamily::directory_space(directory) != Some(FamilySpace::Lease) {
+        if !ephemeral_step::lists_leases(KeyFamily::directory_space(directory).map(space_of)) {
             return Err(Error::InvalidKey(directory.to_string()));
         }
         self.inner.list_page(directory, after, limit, &self.read_ctx.current()).await
@@ -379,7 +395,7 @@ impl EphemeralCustody {
     pub async fn read_register(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
         #[cfg(test)]
         tests::REGISTER_READS.set(tests::REGISTER_READS.get() + 1);
-        if KeyFamily::of(key)?.space() != FamilySpace::Register {
+        if !ephemeral_step::reads_register(space_of(KeyFamily::of(key)?.space())) {
             return Err(Error::InvalidKey(key.to_string()));
         }
         Ok(self.inner.get_tagged(key, &self.read_ctx.current()).await?.map(|(bytes, _)| bytes))

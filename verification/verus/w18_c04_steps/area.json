@@ -1,0 +1,965 @@
+{
+  "summary": "Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained/text_top_k.rs",
+    "rust/crates/domain/src/principal_revocation.rs",
+    "rust/crates/maintenance/src/page_values.rs",
+    "rust/crates/value/src/error/facts.rs",
+    "rust/crates/cell/src/agent.rs",
+    "rust/crates/geometry/src/overlay.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::text_step::occurs": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::adds_score": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::seeds": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::index_check": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::counts_twice": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::epoch_touch": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::one_more": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::one_less": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::longer": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::shorter": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::counts_stand": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::drifts": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::terms_bytes": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::entry_charge": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::beside": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::revocation_step::news": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
+    "proof::page_step::is_whole_block": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::page_step::patched_as": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::page_step::kept_evidence": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::page_step::valid_time": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::page_step::outside_after": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::page_step::is_recorded_length": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::page_step::lacks_leaf": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::page_step::spare_places": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::page_step::charge_with": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::page_step::columns_charge": "rust/crates/maintenance/src/page_values/page_step.rs",
+    "proof::facts_step::fence_position": "rust/crates/value/src/error/facts/facts_step.rs",
+    "proof::facts_step::fence_time": "rust/crates/value/src/error/facts/facts_step.rs",
+    "proof::facts_step::fence_of": "rust/crates/value/src/error/facts/facts_step.rs",
+    "proof::facts_step::both": "rust/crates/value/src/error/facts/facts_step.rs",
+    "proof::facts_step::all_of_three": "rust/crates/value/src/error/facts/facts_step.rs",
+    "proof::facts_step::all_of_four": "rust/crates/value/src/error/facts/facts_step.rs",
+    "proof::facts_step::digit_value": "rust/crates/value/src/error/facts/facts_step.rs",
+    "proof::facts_step::pair_value": "rust/crates/value/src/error/facts/facts_step.rs",
+    "proof::facts_step::key_bytes": "rust/crates/value/src/error/facts/facts_step.rs",
+    "proof::agent_step::is_too_short": "rust/crates/cell/src/agent/agent_step.rs",
+    "proof::agent_step::needs_summary": "rust/crates/cell/src/agent/agent_step.rs",
+    "proof::agent_step::stops_visits": "rust/crates/cell/src/agent/agent_step.rs",
+    "proof::agent_step::whole_minutes": "rust/crates/cell/src/agent/agent_step.rs",
+    "proof::overlay_step::holds": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::may_stay": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::may_touch": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::piece_use": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::comes_before": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::has_no_bound": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::is_lost": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::may_be_covered": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::is_ring": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::keeps_vertex": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::goes_back": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::vertex_after": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::overlay_step::bound_together": "rust/crates/geometry/src/overlay/overlay_step.rs",
+    "proof::laws::a_document_that_comes_back_changes_no_length": "verification/verus/w18_c04_steps/laws.rs",
+    "proof::laws::a_document_that_leaves_keeps_the_counts": "verification/verus/w18_c04_steps/laws.rs",
+    "proof::laws::an_intersection_ignores_the_order": "verification/verus/w18_c04_steps/laws.rs",
+    "proof::laws::the_two_overlays_part_the_first_operand": "verification/verus/w18_c04_steps/laws.rs",
+    "proof::laws::a_ring_parts_two_in_either_order": "verification/verus/w18_c04_steps/laws.rs",
+    "proof::laws::a_text_spells_one_key": "verification/verus/w18_c04_steps/laws.rs",
+    "proof::laws::charges_ignore_their_order": "verification/verus/w18_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w18_c04_text_occurs": {
+      "defect": "Counts a term that the document does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "bool { frequency > 0 }",
+          "replace": "bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "occurs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_adds_score": {
+      "defect": "Scores by a term that the document does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "scoring && frequency > 0",
+          "replace": "scoring"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "adds_score",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_seeds": {
+      "defect": "Seeds a list on an index with a router.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "counts_stand && !routed",
+          "replace": "counts_stand"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "seeds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_index_check": {
+      "defect": "Keeps a list whose index has moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "{ IndexCheck::Moved }",
+          "replace": "{ IndexCheck::Stands }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "index_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_counts_twice": {
+      "defect": "Counts a held row that is called new once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "Prior::Absent => resident,",
+          "replace": "Prior::Absent => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "counts_twice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_epoch_touch": {
+      "defect": "Keeps the counts of an epoch where a text has changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "else { EpochTouch::Drifts }",
+          "replace": "else { EpochTouch::Stays }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "epoch_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_one_more": {
+      "defect": "Leaves the count as it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "Some(count + 1)",
+          "replace": "Some(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_one_less": {
+      "defect": "Leaves the count as it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "Some(count - 1)",
+          "replace": "Some(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "one_less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_longer": {
+      "defect": "Leaves out the tokens of a new document.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "Some(total + length as i128)",
+          "replace": "Some(total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "longer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_shorter": {
+      "defect": "Keeps the tokens of a document that left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "Some(total - length as i128)",
+          "replace": "Some(total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "shorter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_counts_stand": {
+      "defect": "Admits a term in more documents than there are.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "    if documents < 0 || length < 0 || frequencies.len() != terms {\n        return false;",
+          "replace": "    if documents < 0 || length < 0 || frequencies.len() != terms {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "counts_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_drifts": {
+      "defect": "Keeps a list that lacks rows when the counts change.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "changed && !whole",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "drifts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_terms_bytes": {
+      "defect": "Leaves out the bytes of the list itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "Some((bytes + 24) as u64) } else { None },\n        None => None,\n    }\n}\n\n/// What an entry is charged",
+          "replace": "Some(bytes as u64) } else { None },\n        None => None,\n    }\n}\n\n/// What an entry is charged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "terms_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_entry_charge": {
+      "defect": "Charges nothing for an entry whose terms could not be counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "        None => u64::MAX,\n",
+          "replace": "        None => row,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "entry_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_text_beside": {
+      "defect": "Charges the whole entry again beside its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "find": "if row <= entry { entry - row } else { 0 }\n}",
+          "replace": "if row <= entry { entry } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_revocation_news": {
+      "defect": "Takes a second row of a principal for the known one.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
+          "find": "else { News::Conflicting }",
+          "replace": "else { News::Known }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
+          "function": "news",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_is_whole_block": {
+      "defect": "Takes a short read for the whole block.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "start <= end && bytes as u64 == end - start",
+          "replace": "start <= end && bytes as u64 <= end - start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "is_whole_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_patched_as": {
+      "defect": "Takes a page whose ids have changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "        Patched::OtherIds\n",
+          "replace": "        Patched::Fits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "patched_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_kept_evidence": {
+      "defect": "Keeps the evidence of a slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "if slotted { None } else { held }",
+          "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "kept_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_valid_time": {
+      "defect": "Gives a slot the time of the version it hides.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "if slotted { slot } else { own }",
+          "replace": "own"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "valid_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_outside_after": {
+      "defect": "Passes over a row outside the bounds without counting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "else { outside + 1 }",
+          "replace": "else { outside }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "outside_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_is_recorded_length": {
+      "defect": "Takes a shorter file for the recorded one.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "{ recorded == length }",
+          "replace": "{ length <= recorded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "is_recorded_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_lacks_leaf": {
+      "defect": "Lets rebuilt statistics go without a leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "{ placed != rebuilt }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "lacks_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_spare_places": {
+      "defect": "Counts no spare places.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "{ capacity - length }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "spare_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_charge_with": {
+      "defect": "Leaves the second charge out.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "{ charged + more }",
+          "replace": "{ charged }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "charge_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_page_columns_charge": {
+      "defect": "Charges for the columns once, without their growth.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "find": "    charge_with(once, once)\n",
+          "replace": "    once\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/page_values/page_step.rs",
+          "function": "columns_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_facts_fence_position": {
+      "defect": "Tells no position of a fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "find": "Some((position, _)) => Some(position)",
+          "replace": "Some((_, _)) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "function": "fence_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_facts_fence_time": {
+      "defect": "Tells a fence without its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "find": "Some((_, time)) => Some(time)",
+          "replace": "Some((_, _)) => Some(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "function": "fence_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_facts_fence_of": {
+      "defect": "Reads a fence without its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "find": "Some((position, time))",
+          "replace": "Some((position, None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "function": "fence_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_facts_both": {
+      "defect": "Reads nothing where both parts are told.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "find": "        (Some(first), Some(second)) => Some((first, second)),\n",
+          "replace": "        (Some(_), Some(_)) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "function": "both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_facts_all_of_three": {
+      "defect": "Reads nothing where all three parts are told.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "find": "        (Some(first), Some(second), Some(third)) => Some((first, second, third)),\n",
+          "replace": "        (Some(_), Some(_), Some(_)) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "function": "all_of_three",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_facts_all_of_four": {
+      "defect": "Reads nothing where all four parts are told.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "find": "        (Some(first), Some(second), Some(third), Some(fourth)) => Some((first, second, third, fourth)),\n",
+          "replace": "        (Some(_), Some(_), Some(_), Some(_)) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "function": "all_of_four",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_facts_digit_value": {
+      "defect": "Reads a letter as a value below its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "find": "Some(byte - 87)",
+          "replace": "Some(byte - 97)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "function": "digit_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_facts_pair_value": {
+      "defect": "Leaves the high digit out.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "find": "Some(high * 16 + low)",
+          "replace": "Some(low)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "function": "pair_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_facts_key_bytes": {
+      "defect": "Drops the last digit of an odd text.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "find": "    if text.len() % 2 != 0 {\n        return None;",
+          "replace": "    if text.len() % 2 != 0 {\n        return Some(Vec::new());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/facts/facts_step.rs",
+          "function": "key_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_agent_is_too_short": {
+      "defect": "Lets a node report without a pause.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/agent_step.rs",
+          "find": "{ nanos < 100_000_000 }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/agent_step.rs",
+          "function": "is_too_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_agent_needs_summary": {
+      "defect": "Looks slowly for a pool that it does not know.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/agent_step.rs",
+          "find": "None => true",
+          "replace": "None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/agent_step.rs",
+          "function": "needs_summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_agent_stops_visits": {
+      "defect": "Goes on with its visits while it has to exit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/agent_step.rs",
+          "find": "{ cancelled || exiting }",
+          "replace": "{ cancelled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/agent_step.rs",
+          "function": "stops_visits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_agent_whole_minutes": {
+      "defect": "Tells seconds as minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/agent_step.rs",
+          "find": "{ seconds / 60 }",
+          "replace": "{ seconds }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/agent_step.rs",
+          "function": "whole_minutes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_holds": {
+      "defect": "Keeps in a difference what the second operand holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "        Overlay::Difference => first && !second,\n    }\n}\n\n/// Whether a point member",
+          "replace": "        Overlay::Difference => first,\n    }\n}\n\n/// Whether a point member"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_may_stay": {
+      "defect": "Keeps a point of what a difference takes away.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "Overlay::Difference => of_first,",
+          "replace": "Overlay::Difference => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "may_stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_may_touch": {
+      "defect": "Takes the cuts of a difference for its points.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "Overlay::Difference => false,",
+          "replace": "Overlay::Difference => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "may_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_piece_use": {
+      "defect": "Turns the interior of a piece to its other side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "    } else if right {\n        PieceUse::Against",
+          "replace": "    } else if right {\n        PieceUse::Along"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "piece_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_comes_before": {
+      "defect": "Takes an edge for one before itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "other < id)",
+          "replace": "other <= id)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "comes_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_has_no_bound": {
+      "defect": "Refuses a sphere whose area has polygons.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "    geographic && covered && polygons == 0\n}",
+          "replace": "    geographic && covered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "has_no_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_is_lost": {
+      "defect": "Refuses a result that still has points.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "lines == 0 && points == 0",
+          "replace": "lines == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "is_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_may_be_covered": {
+      "defect": "Asks no line whether it covers a point.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "(polygons != 0 || lines != 0)",
+          "replace": "polygons != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "may_be_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_is_ring": {
+      "defect": "Takes a line there and back for a ring.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "{ positions >= 4 }",
+          "replace": "{ positions >= 3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "is_ring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_keeps_vertex": {
+      "defect": "Drops the last vertex of a ring.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "{ last || !one_edge }",
+          "replace": "{ !one_edge }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "keeps_vertex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_goes_back": {
+      "defect": "Goes around a ring of one edge without an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "{ one_edge && !around }",
+          "replace": "{ one_edge }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "goes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_vertex_after": {
+      "defect": "Stays at the last vertex.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "{ at + 1 } else { 0 }",
+          "replace": "{ at + 1 } else { at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "vertex_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_overlay_bound_together": {
+      "defect": "Joins two rings of which one does not hold the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "find": "    if !one[j] || !other[i] {\n        return false;",
+          "replace": "    if !one[j] || !other[i] {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
+          "function": "bound_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

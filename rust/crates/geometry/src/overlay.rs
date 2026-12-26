@@ -43,12 +43,11 @@ use crate::{
     Rel,
 };
 
-/// The two overlays `realize` gates (union is a collection and needs none).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Overlay {
-    Intersection,
-    Difference,
-}
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod overlay_step;
+pub(crate) use overlay_step::Overlay;
+use overlay_step::PieceUse;
 
 /// A directed piece of a result's boundary or of one of its lines: for an
 /// area, its interior lies on the left. Each end carries its rounding in
@@ -129,22 +128,37 @@ fn probe(shape: &Shape, m: &Point, normal: &Exact, work: &mut GeometryWork) -> R
     }
     let mut probe = Probe { left: false, right: false, on: relation == Rel::Boundary };
     for id in shape.candidates(&shape.point_box(m), work)? {
-        let edge = &shape.edges[id];
-        let (c, d) = edge.points();
-        match edge.role {
+        match shape.edges[id].role {
             Role::Collapsed => {},
-            Role::Point => probe.on |= arcs::coincide(m, &c, work)?,
-            Role::Line => probe.on |= arcs::contains(m, &c, &d, work)?,
-            Role::Area(_) => {
-                if relation == Rel::Boundary && arcs::contains(m, &c, &d, work)? {
-                    let interior = shape.interior_left(id) == Some(topology::aligned(normal, &c, &d, work)?);
-                    probe.left |= interior;
-                    probe.right |= !interior;
-                }
-            },
+            Role::Point | Role::Line => probe.on |= on_edge(&shape.edges[id], m, work)?,
+            Role::Area(_) if relation == Rel::Boundary => probe.see_side(shape, id, m, normal, work)?,
+            Role::Area(_) => {},
         }
     }
     Ok(probe)
+}
+
+impl Probe {
+    /// Adds the side on which edge `id` of an area has its interior, where the edge holds the sample.
+    fn see_side(&mut self, shape: &Shape, id: usize, m: &Point, normal: &Exact, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
+        let (c, d) = shape.edges[id].points();
+        if arcs::contains(m, &c, &d, work)? {
+            let interior = shape.interior_left(id) == Some(topology::aligned(normal, &c, &d, work)?);
+            self.left |= interior;
+            self.right |= !interior;
+        }
+        Ok(())
+    }
+}
+
+/// Whether a point member or a line of an operand holds `p`. An edge of an area is asked as a part of its area.
+fn on_edge(edge: &Edge, p: &Point, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+    let (c, d) = edge.points();
+    match edge.role {
+        Role::Collapsed | Role::Area(_) => Ok(false),
+        Role::Point => arcs::coincide(p, &c, work),
+        Role::Line => arcs::contains(p, &c, &d, work),
+    }
 }
 
 /// Whether an operand's point set holds `p`.
@@ -153,14 +167,7 @@ fn member(shape: &Shape, p: &Point, work: &mut GeometryWork) -> Result<bool, Geo
         return Ok(true);
     }
     for id in shape.candidates(&shape.point_box(p), work)? {
-        let edge = &shape.edges[id];
-        let (c, d) = edge.points();
-        let on = match edge.role {
-            Role::Collapsed | Role::Area(_) => false,
-            Role::Point => arcs::coincide(p, &c, work)?,
-            Role::Line => arcs::contains(p, &c, &d, work)?,
-        };
-        if on {
+        if on_edge(&shape.edges[id], p, work)? {
             return Ok(true);
         }
     }
@@ -172,7 +179,7 @@ fn member(shape: &Shape, p: &Point, work: &mut GeometryWork) -> Result<bool, Geo
 fn duplicate(shapes: &[Shape; 2], x: usize, id: usize, m: &Point, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
     for (y, shape) in shapes.iter().enumerate().take(x + 1) {
         for other in shape.candidates(&shape.point_box(m), work)? {
-            if y == x && other >= id {
+            if !overlay_step::comes_before(y, other, x, id) {
                 continue;
             }
             let edge = &shape.edges[other];
@@ -203,139 +210,190 @@ fn end(frame: &CoordinateFrame, cut: &(Point, Option<Pos>), work: &mut GeometryW
 /// nothing, as of A less a rounded copy of A, it is refused at every limit.
 pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operation: Overlay, work: &mut GeometryWork) -> Result<(Value, f64, Created), GeometryRefusal> {
     work.scoped(|work| {
-        let mut created = Created::default();
         let frame = &space.frame;
         let all = Parts { areas: true, lines: true, points: true };
         let shapes = [Shape::new(frame, &[a], all, work)?, Shape::new(frame, &[b], all, work)?];
-        let mut areas: Vec<Piece> = Vec::new();
-        let mut deviation = 0.0_f64;
-        // Whether an operand's edge lies within the result's area.
-        let mut covered = false;
-        let mut lines: Vec<Piece> = Vec::new();
-        // Points the result may hold beyond its pieces: point members, and
-        // for an intersection every cut (where two boundaries touch).
-        let mut loose: Vec<(Point, Option<Pos>)> = Vec::new();
+        let mut found = Found::default();
         for (x, shape) in shapes.iter().enumerate() {
             for id in 0..shape.edges.len() {
-                let edge = &shape.edges[id];
-                match edge.role {
-                    Role::Collapsed => continue,
-                    Role::Point => {
-                        if operation == Overlay::Intersection || x == 0 {
-                            loose.push((Point::vertex(edge.start), Some(edge.raw.0)));
-                        }
-                        continue;
-                    },
-                    Role::Area(_) | Role::Line => {},
-                }
-                let (ea, eb) = edge.points();
-                let bounds = shape.arc_box(&ea, &eb);
-                let mut others: Vec<&Edge> = Vec::new();
-                for (y, other) in shapes.iter().enumerate() {
-                    for o in other.candidates(&bounds, work)? {
-                        if (y, o) != (x, id) && other.edges[o].role != Role::Collapsed {
-                            others.push(&other.edges[o]);
-                        }
-                    }
-                }
-                let cuts = topology::cuts(edge, others.iter().copied(), work)?;
-                if operation == Overlay::Intersection {
-                    work.allocate(cuts.len().saturating_mul(64))?;
-                    loose.extend(cuts.iter().cloned());
-                }
-                let normal = arcs::left_normal(true, &ea, &eb, work)?;
-                for pair in cuts.windows(2) {
-                    let m = arcs::between(&pair[0].0, &pair[1].0, work)?;
-                    if duplicate(&shapes, x, id, &m, work)? {
-                        continue;
-                    }
-                    let pa = probe(&shapes[0], &m, &normal, work)?;
-                    let pb = probe(&shapes[1], &m, &normal, work)?;
-                    let (left, right, held) = match operation {
-                        Overlay::Intersection => (pa.left && pb.left, pa.right && pb.right, pa.on && pb.on),
-                        Overlay::Difference => (pa.left && !pb.left, pa.right && !pb.right, pa.on && !pb.on),
-                    };
-                    covered |= left && right;
-                    if left == right && (left || !held) {
-                        continue;
-                    }
-                    let (start, start_error_m) = end(frame, &pair[0], work)?;
-                    let (finish, end_error_m) = end(frame, &pair[1], work)?;
-                    if start_error_m > 0.0 || end_error_m > 0.0 {
-                        work.allocate(std::mem::size_of::<(Pos, Pos)>())?;
-                        created.pieces.push((start, finish));
-                    }
-                    if key(frame, start) == key(frame, finish) {
-                        // Distinct exact cuts that round to one vertex.
-                        created.collapsed = true;
-                        deviation = deviation.max(start_error_m + end_error_m);
-                        continue;
-                    }
-                    work.allocate(std::mem::size_of::<Piece>())?;
-                    let piece = Piece { start, end: finish, start_error_m, end_error_m, origin: (x, id) };
-                    if left == right {
-                        lines.push(piece);
-                    } else if left {
-                        areas.push(piece);
-                    } else {
-                        areas.push(piece.reversed());
-                    }
-                }
+                found.take_edge(frame, &shapes, (x, id), operation, work)?;
             }
         }
+        found.assembled(space, &shapes, operation, work)
+    })
+}
+
+/// A cut of an edge, with its own coordinates where an operand has them.
+type Cut = (Point, Option<Pos>);
+
+/// What the edges of both operands gave so far.
+#[derive(Default)]
+struct Found {
+    areas: Vec<Piece>,
+    lines: Vec<Piece>,
+    /// Points the result may hold beyond its pieces: point members, and
+    /// for an intersection every cut (where two boundaries touch).
+    loose: Vec<Cut>,
+    /// Whether an operand's edge lies within the result's area.
+    covered: bool,
+    deviation: f64,
+    created: Created,
+}
+
+impl Found {
+    /// Takes edge `origin.1` of operand `origin.0`, cut where any edge meets it.
+    fn take_edge(&mut self, frame: &CoordinateFrame, shapes: &[Shape; 2], origin: (usize, usize), operation: Overlay, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
+        let edge = &shapes[origin.0].edges[origin.1];
+        match edge.role {
+            Role::Collapsed => return Ok(()),
+            Role::Point => {
+                if overlay_step::may_stay(operation, origin.0 == 0) {
+                    self.loose.push((Point::vertex(edge.start), Some(edge.raw.0)));
+                }
+                return Ok(());
+            },
+            Role::Area(_) | Role::Line => {},
+        }
+        let others = neighbours(shapes, origin, work)?;
+        let cuts = topology::cuts(edge, others.iter().copied(), work)?;
+        if overlay_step::may_touch(operation) {
+            work.allocate(cuts.len().saturating_mul(64))?;
+            self.loose.extend(cuts.iter().cloned());
+        }
+        let (ea, eb) = edge.points();
+        let normal = arcs::left_normal(true, &ea, &eb, work)?;
+        for pair in cuts.windows(2) {
+            self.take_piece(frame, shapes, origin, (&pair[0], &pair[1]), &normal, operation, work)?;
+        }
+        Ok(())
+    }
+
+    /// Takes the piece of an edge between two of its cuts, by a sample strictly inside it.
+    #[allow(clippy::too_many_arguments)]
+    fn take_piece(&mut self, frame: &CoordinateFrame, shapes: &[Shape; 2], origin: (usize, usize), ends: (&Cut, &Cut), normal: &Exact, operation: Overlay, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
+        let m = arcs::between(&ends.0.0, &ends.1.0, work)?;
+        if duplicate(shapes, origin.0, origin.1, &m, work)? {
+            return Ok(());
+        }
+        let pa = probe(&shapes[0], &m, normal, work)?;
+        let pb = probe(&shapes[1], &m, normal, work)?;
+        let left = overlay_step::holds(operation, pa.left, pb.left);
+        let right = overlay_step::holds(operation, pa.right, pb.right);
+        self.covered |= left && right;
+        match overlay_step::piece_use(left, right, overlay_step::holds(operation, pa.on, pb.on)) {
+            PieceUse::Dropped => {},
+            PieceUse::Line => self.lines.extend(self.created.piece(frame, ends, origin, &mut self.deviation, work)?),
+            PieceUse::Along => self.areas.extend(self.created.piece(frame, ends, origin, &mut self.deviation, work)?),
+            PieceUse::Against => self.areas.extend(self.created.piece(frame, ends, origin, &mut self.deviation, work)?.map(Piece::reversed)),
+        }
+        Ok(())
+    }
+
+    /// The value of all that was taken, its deviation and what it created.
+    fn assembled(self, space: &GeometrySpace, shapes: &[Shape; 2], operation: Overlay, work: &mut GeometryWork) -> Result<(Value, f64, Created), GeometryRefusal> {
+        let Self { areas, lines, loose, covered, mut deviation, mut created } = self;
+        let frame = &space.frame;
         let rings = rings(frame, areas, &mut deviation, &mut created.collapsed, work)?;
         let polygons = polygons(space, rings, &mut created.collapsed, work)?;
-        if frame.is_geographic() && covered && polygons.is_empty() {
+        if overlay_step::has_no_bound(frame.is_geographic(), covered, polygons.len()) {
             // An area without a ring: it goes on over every side.
             return Err(refused("the overlay has an area that no polygon writes: the whole earth, or a part narrower than its coordinates' rounding"));
         }
         let lines = chains(frame, lines, &mut deviation, work)?;
-        // Loose points held by the result and reached by none of its parts.
-        let mut reached: std::collections::BTreeSet<[u64; 3]> = std::collections::BTreeSet::new();
-        for ring in polygons.iter().flatten().chain(lines.iter()) {
-            work.charge(ring.len())?;
-            reached.extend(ring.iter().map(|p| key(frame, *p)));
-        }
-        let mut points: Vec<(Pos, f64)> = Vec::new();
-        let mut seen = std::collections::BTreeSet::new();
-        for cut in loose {
-            let (position, error) = end(frame, &cut, work)?;
-            let k = key(frame, position);
-            if reached.contains(&k) || !seen.insert(k) {
-                continue;
-            }
-            let held = match operation {
-                Overlay::Intersection => member(&shapes[0], &cut.0, work)? && member(&shapes[1], &cut.0, work)?,
-                Overlay::Difference => member(&shapes[0], &cut.0, work)? && !member(&shapes[1], &cut.0, work)?,
-            };
-            if held {
-                if error > 0.0 {
-                    created.pieces.push((position, position));
-                }
-                points.push((position, error));
-            }
-        }
-        if !points.is_empty() && (!polygons.is_empty() || !lines.is_empty()) {
-            let parts = construct(space, assemble(&polygons, &lines, &[]), work)?;
-            let mut kept = Vec::new();
-            for (position, error) in points {
-                let single = Geometry::new(crate::Kind::Point, crate::Coords::Point(position), space.clone());
-                if !crate::predicates::covered_by(&single, &parts, work)? {
-                    kept.push((position, error));
-                }
-            }
-            points = kept;
-        }
+        let points = unreached(frame, shapes, operation, loose, (polygons.as_slice(), lines.as_slice()), &mut created, work)?;
+        let points = uncovered(space, points, &polygons, &lines, work)?;
         for (_, error) in &points {
             deviation = deviation.max(*error);
         }
         let positions: Vec<Pos> = points.into_iter().map(|(p, _)| p).collect();
-        if created.collapsed && polygons.is_empty() && lines.is_empty() && positions.is_empty() {
+        if overlay_step::is_lost(created.collapsed, polygons.len(), lines.len(), positions.len()) {
             // The exact result is not empty, so an empty value is within no bound of it.
             return Err(refused("the whole overlay is narrower than its coordinates' rounding, so no value writes it"));
         }
         Ok((assemble(&polygons, &lines, &positions), deviation, created))
-    })
+    }
+}
+
+impl Created {
+    /// The piece between two cuts in the result's coordinates, and nothing where both round to one vertex.
+    fn piece(&mut self, frame: &CoordinateFrame, ends: (&Cut, &Cut), origin: (usize, usize), deviation: &mut f64, work: &mut GeometryWork) -> Result<Option<Piece>, GeometryRefusal> {
+        let (start, start_error_m) = end(frame, ends.0, work)?;
+        let (finish, end_error_m) = end(frame, ends.1, work)?;
+        if start_error_m > 0.0 || end_error_m > 0.0 {
+            work.allocate(std::mem::size_of::<(Pos, Pos)>())?;
+            self.pieces.push((start, finish));
+        }
+        if key(frame, start) == key(frame, finish) {
+            // Distinct exact cuts that round to one vertex.
+            self.collapsed = true;
+            *deviation = deviation.max(start_error_m + end_error_m);
+            return Ok(None);
+        }
+        work.allocate(std::mem::size_of::<Piece>())?;
+        Ok(Some(Piece { start, end: finish, start_error_m, end_error_m, origin }))
+    }
+}
+
+/// The edges of both operands that may meet edge `origin.1` of operand `origin.0`, without itself.
+fn neighbours<'a>(shapes: &'a [Shape; 2], origin: (usize, usize), work: &mut GeometryWork) -> Result<Vec<&'a Edge>, GeometryRefusal> {
+    let shape = &shapes[origin.0];
+    let (ea, eb) = shape.edges[origin.1].points();
+    let bounds = shape.arc_box(&ea, &eb);
+    let mut others: Vec<&Edge> = Vec::new();
+    for (y, other) in shapes.iter().enumerate() {
+        for o in other.candidates(&bounds, work)? {
+            if (y, o) != origin && other.edges[o].role != Role::Collapsed {
+                others.push(&other.edges[o]);
+            }
+        }
+    }
+    Ok(others)
+}
+
+/// Loose points held by the result and reached by none of its parts, each with its rounding.
+fn unreached(frame: &CoordinateFrame, shapes: &[Shape; 2], operation: Overlay, loose: Vec<Cut>, parts: (&[Vec<Vec<Pos>>], &[Vec<Pos>]), created: &mut Created, work: &mut GeometryWork) -> Result<Vec<(Pos, f64)>, GeometryRefusal> {
+    let mut reached: std::collections::BTreeSet<[u64; 3]> = std::collections::BTreeSet::new();
+    for ring in parts.0.iter().flatten().chain(parts.1.iter()) {
+        work.charge(ring.len())?;
+        reached.extend(ring.iter().map(|p| key(frame, *p)));
+    }
+    let mut points: Vec<(Pos, f64)> = Vec::new();
+    for cut in loose {
+        let (position, error) = end(frame, &cut, work)?;
+        // A point that is told once is reached from then on.
+        if !reached.insert(key(frame, position)) || !is_held(shapes, operation, &cut.0, work)? {
+            continue;
+        }
+        if error > 0.0 {
+            created.pieces.push((position, position));
+        }
+        points.push((position, error));
+    }
+    Ok(points)
+}
+
+/// Whether the point set of the result holds `p`. The second operand is only asked about what the first one holds.
+fn is_held(shapes: &[Shape; 2], operation: Overlay, p: &Point, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+    if !member(&shapes[0], p, work)? {
+        return Ok(false);
+    }
+    Ok(overlay_step::holds(operation, true, member(&shapes[1], p, work)?))
+}
+
+/// The points that lie on no polygon and no line of the result.
+fn uncovered(space: &GeometrySpace, points: Vec<(Pos, f64)>, polygons: &[Vec<Vec<Pos>>], lines: &[Vec<Pos>], work: &mut GeometryWork) -> Result<Vec<(Pos, f64)>, GeometryRefusal> {
+    if !overlay_step::may_be_covered(points.len(), polygons.len(), lines.len()) {
+        return Ok(points);
+    }
+    let parts = construct(space, assemble(polygons, lines, &[]), work)?;
+    let mut kept = Vec::new();
+    for (position, error) in points {
+        let single = Geometry::new(crate::Kind::Point, crate::Coords::Point(position), space.clone());
+        if !crate::predicates::covered_by(&single, &parts, work)? {
+            kept.push((position, error));
+        }
+    }
+    Ok(kept)
 }
 
 /// Admit a constructed value in `space` at the large tier.
@@ -347,26 +405,27 @@ pub(crate) fn construct(space: &GeometrySpace, value: Value, work: &mut Geometry
 /// One value of the parts of a result: polygons, lines and points, as a
 /// single kind when only one is present, else a collection.
 pub(crate) fn assemble(polygons: &[Vec<Vec<Pos>>], lines: &[Vec<Pos>], points: &[Pos]) -> Value {
-    let mut members = Vec::new();
-    match polygons {
-        [] => {},
-        [one] => members.push(json!({ "type": "Polygon", "coordinates": one })),
-        many => members.push(json!({ "type": "MultiPolygon", "coordinates": many })),
-    }
-    match lines {
-        [] => {},
-        [one] => members.push(json!({ "type": "LineString", "coordinates": one })),
-        many => members.push(json!({ "type": "MultiLineString", "coordinates": many })),
-    }
-    match points {
-        [] => {},
-        [one] => members.push(json!({ "type": "Point", "coordinates": one })),
-        many => members.push(json!({ "type": "MultiPoint", "coordinates": many })),
-    }
+    let mut members: Vec<Value> = [
+        of_one_kind("Polygon", "MultiPolygon", polygons),
+        of_one_kind("LineString", "MultiLineString", lines),
+        of_one_kind("Point", "MultiPoint", points),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     if members.len() == 1 && let Some(member) = members.pop() {
         member
     } else {
         json!({ "type": "GeometryCollection", "geometries": members })
+    }
+}
+
+/// The parts of one kind as a value: none, a single one, or a collection of that kind.
+fn of_one_kind<T: serde::Serialize>(single: &str, several: &str, parts: &[T]) -> Option<Value> {
+    match parts {
+        [] => None,
+        [one] => Some(json!({ "type": single, "coordinates": one })),
+        many => Some(json!({ "type": several, "coordinates": many })),
     }
 }
 
@@ -405,50 +464,9 @@ fn heading(frame: &CoordinateFrame, from: Pos, to: Pos) -> f64 {
 /// or ring that rounds to nothing, for which `collapsed` is set.
 pub(crate) fn rings(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut f64, collapsed: &mut bool, work: &mut GeometryWork) -> Result<Vec<Vec<Pos>>, GeometryRefusal> {
     let count = pieces.len();
-    let pieces: Vec<Piece> = pieces.into_iter()
-        .filter(|p| {
-            let kept = key(frame, p.start) != key(frame, p.end);
-            if !kept {
-                *deviation = deviation.max(p.start_error_m + p.end_error_m);
-            }
-            kept
-        })
-        .collect();
+    let pieces = lasting(frame, pieces, deviation);
     *collapsed |= pieces.len() < count;
-    work.charge(pieces.len().saturating_mul(4))?;
-    work.allocate(pieces.len().saturating_mul(64))?;
-    let mut outgoing: BTreeMap<[u64; 3], Vec<usize>> = BTreeMap::new();
-    for (i, piece) in pieces.iter().enumerate() {
-        outgoing.entry(key(frame, piece.start)).or_default().push(i);
-    }
-    let tau = 2.0 * core::f64::consts::PI;
-    let mut next = vec![usize::MAX; pieces.len()];
-    let mut taken = vec![false; pieces.len()];
-    for (i, piece) in pieces.iter().enumerate() {
-        let Some(ways) = outgoing.get(&key(frame, piece.end)) else {
-            return Err(refused("the overlay's boundary does not close"));
-        };
-        work.charge(ways.len())?;
-        let back = heading(frame, piece.end, piece.start);
-        let mut best: Option<(f64, usize)> = None;
-        for &j in ways {
-            let mut turn = (back - heading(frame, pieces[j].start, pieces[j].end)).rem_euclid(tau);
-            if turn == 0.0 {
-                turn = tau;
-            }
-            if best.is_none_or(|(t, _)| turn < t) {
-                best = Some((turn, j));
-            }
-        }
-        let Some((_, j)) = best else {
-            return Err(refused("the overlay's boundary does not close"));
-        };
-        if taken[j] {
-            return Err(refused("the overlay's boundary does not assemble into rings"));
-        }
-        taken[j] = true;
-        next[i] = j;
-    }
+    let next = successors(frame, &pieces, work)?;
     let mut prev = vec![0; pieces.len()];
     for (i, &j) in next.iter().enumerate() {
         prev[j] = i;
@@ -459,37 +477,8 @@ pub(crate) fn rings(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut
         if seen[first] {
             continue;
         }
-        // Start where the operand edge changes, so no kept vertex is lost.
-        let mut start = first;
-        for _ in 0..pieces.len() {
-            let previous = prev[start];
-            if previous == first || pieces[previous].origin != pieces[start].origin {
-                break;
-            }
-            start = previous;
-        }
-        let mut ring = vec![pieces[start].start];
-        *deviation = deviation.max(pieces[start].start_error_m);
-        let mut farthest = 0.0_f64;
-        let mut i = start;
-        loop {
-            seen[i] = true;
-            farthest = farthest.max(pieces[i].start_error_m).max(pieces[i].end_error_m);
-            let j = next[i];
-            if j == start || pieces[j].origin != pieces[i].origin {
-                ring.push(pieces[i].end);
-                *deviation = deviation.max(pieces[i].end_error_m);
-            }
-            i = j;
-            if i == start {
-                break;
-            }
-        }
-        let first_position = ring[0];
-        if let Some(last) = ring.last_mut() {
-            *last = first_position;
-        }
-        if ring.len() >= 4 {
+        let (ring, farthest) = trace(&pieces, &next, edge_start(&pieces, &prev, first), &mut seen, deviation);
+        if overlay_step::is_ring(ring.len()) {
             out.push(ring);
         } else {
             // Its two sides round to one, each by at most this.
@@ -498,6 +487,102 @@ pub(crate) fn rings(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut
         }
     }
     Ok(out)
+}
+
+/// The pieces whose ends stay two vertices. The width of any other counts as `deviation`.
+fn lasting(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut f64) -> Vec<Piece> {
+    pieces.into_iter()
+        .filter(|p| {
+            let kept = key(frame, p.start) != key(frame, p.end);
+            if !kept {
+                *deviation = deviation.max(p.start_error_m + p.end_error_m);
+            }
+            kept
+        })
+        .collect()
+}
+
+/// The piece that follows each piece on its ring.
+fn successors(frame: &CoordinateFrame, pieces: &[Piece], work: &mut GeometryWork) -> Result<Vec<usize>, GeometryRefusal> {
+    work.charge(pieces.len().saturating_mul(4))?;
+    work.allocate(pieces.len().saturating_mul(64))?;
+    let mut outgoing: BTreeMap<[u64; 3], Vec<usize>> = BTreeMap::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        outgoing.entry(key(frame, piece.start)).or_default().push(i);
+    }
+    let mut next = Vec::with_capacity(pieces.len());
+    let mut taken = vec![false; pieces.len()];
+    for piece in pieces {
+        let Some(ways) = outgoing.get(&key(frame, piece.end)) else {
+            return Err(refused("the overlay's boundary does not close"));
+        };
+        work.charge(ways.len())?;
+        let Some(j) = sharpest_left(frame, pieces, piece, ways) else {
+            return Err(refused("the overlay's boundary does not close"));
+        };
+        if taken[j] {
+            return Err(refused("the overlay's boundary does not assemble into rings"));
+        }
+        taken[j] = true;
+        next.push(j);
+    }
+    Ok(next)
+}
+
+/// The one of `ways` on from the end of `piece` that turns left the most, and the first of several such.
+fn sharpest_left(frame: &CoordinateFrame, pieces: &[Piece], piece: &Piece, ways: &[usize]) -> Option<usize> {
+    let tau = 2.0 * core::f64::consts::PI;
+    let back = heading(frame, piece.end, piece.start);
+    let mut best: Option<(f64, usize)> = None;
+    for &j in ways {
+        let mut turn = (back - heading(frame, pieces[j].start, pieces[j].end)).rem_euclid(tau);
+        if turn == 0.0 {
+            turn = tau;
+        }
+        if best.is_none_or(|(t, _)| turn < t) {
+            best = Some((turn, j));
+        }
+    }
+    best.map(|(_, j)| j)
+}
+
+/// The piece of the ring through `first` where the operand edge changes, so that no kept vertex is lost.
+fn edge_start(pieces: &[Piece], prev: &[usize], first: usize) -> usize {
+    let mut start = first;
+    for _ in 0..pieces.len() {
+        let previous = prev[start];
+        if !overlay_step::goes_back(previous == first, pieces[previous].origin == pieces[start].origin) {
+            break;
+        }
+        start = previous;
+    }
+    start
+}
+
+/// The closed ring from `start`, and the largest rounding on it. Each of its pieces is `seen` from then on.
+fn trace(pieces: &[Piece], next: &[usize], start: usize, seen: &mut [bool], deviation: &mut f64) -> (Vec<Pos>, f64) {
+    let mut ring = vec![pieces[start].start];
+    *deviation = deviation.max(pieces[start].start_error_m);
+    let mut farthest = 0.0_f64;
+    let mut i = start;
+    loop {
+        seen[i] = true;
+        farthest = farthest.max(pieces[i].start_error_m).max(pieces[i].end_error_m);
+        let j = next[i];
+        if overlay_step::keeps_vertex(j == start, pieces[j].origin == pieces[i].origin) {
+            ring.push(pieces[i].end);
+            *deviation = deviation.max(pieces[i].end_error_m);
+        }
+        i = j;
+        if i == start {
+            break;
+        }
+    }
+    let first_position = ring[0];
+    if let Some(last) = ring.last_mut() {
+        *last = first_position;
+    }
+    (ring, farthest)
 }
 
 /// Join line pieces, in order, into chains; a vertex between two pieces of
@@ -519,11 +604,7 @@ fn chains(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut f64, work
             _ => out.push((vec![piece.start, piece.end], vec![piece.start_error_m, piece.end_error_m], piece.origin)),
         }
     }
-    for (_, errors, _) in &out {
-        for e in errors {
-            *deviation = deviation.max(*e);
-        }
-    }
+    *deviation = out.iter().flat_map(|(_, errors, _)| errors).fold(*deviation, |most, e| most.max(*e));
     Ok(out.into_iter().map(|(chain, ..)| chain).collect())
 }
 
@@ -558,7 +639,7 @@ fn inside(inner: &arcs::Ring, outer: &arcs::Ring, work: &mut GeometryWork) -> Re
     let vertices = inner.vertices();
     let n = vertices.len();
     for i in 0..n {
-        let m = arcs::between(&Point::vertex(vertices[i]), &Point::vertex(vertices[(i + 1) % n]), work)?;
+        let m = arcs::between(&Point::vertex(vertices[i]), &Point::vertex(vertices[overlay_step::vertex_after(i, n)]), work)?;
         match outer.locate_point(&m, work)? {
             Rel::Inside => return Ok(true),
             Rel::Outside => return Ok(false),
@@ -578,8 +659,7 @@ fn inside(inner: &arcs::Ring, outer: &arcs::Ring, work: &mut GeometryWork) -> Re
 /// shell's area is its left, a hole removes its right), so the first ring is
 /// one that is counterclockwise in lon/lat without winding when there is one.
 pub(crate) fn polygons(space: &GeometrySpace, rings: Vec<Vec<Pos>>, collapsed: &mut bool, work: &mut GeometryWork) -> Result<Vec<Vec<Vec<Pos>>>, GeometryRefusal> {
-    let frame = &space.frame;
-    let geographic = frame.is_geographic();
+    let geographic = space.frame.is_geographic();
     let mut exact = Vec::with_capacity(rings.len());
     let mut kept = Vec::with_capacity(rings.len());
     for ring in rings {
@@ -593,10 +673,23 @@ pub(crate) fn polygons(space: &GeometrySpace, rings: Vec<Vec<Pos>>, collapsed: &
             None => *collapsed = true,
         }
     }
-    let rings = kept;
-    let n = rings.len();
+    let mut out = Vec::new();
+    for members in components(&sides(&exact, work)?) {
+        let shell = members[first_ring(&space.frame, &kept, &exact, &members)?];
+        out.push(
+            std::iter::once(shell)
+                .chain(members.iter().copied().filter(|&r| r != shell))
+                .map(|r| kept[r].clone())
+                .collect(),
+        );
+    }
+    Ok(out)
+}
+
+/// `[i][j]`: ring j lies on ring i's interior side.
+fn sides(exact: &[arcs::Ring], work: &mut GeometryWork) -> Result<Vec<Vec<bool>>, GeometryRefusal> {
+    let n = exact.len();
     work.charge(n.saturating_mul(n))?;
-    // holds[i][j]: ring j lies on ring i's interior side.
     let mut holds = vec![vec![false; n]; n];
     for i in 0..n {
         for j in 0..n {
@@ -605,46 +698,39 @@ pub(crate) fn polygons(space: &GeometrySpace, rings: Vec<Vec<Pos>>, collapsed: &
             }
         }
     }
-    let together = |i: usize, j: usize| holds[i][j] && holds[j][i] && (0..n).all(|k| k == i || k == j || holds[k][i] == holds[k][j]);
-    let mut group = vec![usize::MAX; n];
+    Ok(holds)
+}
+
+/// The rings that bound one component each, in their order.
+fn components(holds: &[Vec<bool>]) -> Vec<Vec<usize>> {
+    let n = holds.len();
+    let mut placed = vec![false; n];
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for i in 0..n {
-        if group[i] != usize::MAX {
+        if placed[i] {
             continue;
         }
-        group[i] = groups.len();
         let mut members = vec![i];
         for j in i + 1..n {
-            if group[j] == usize::MAX && together(i, j) {
-                group[j] = groups.len();
+            if !placed[j] && overlay_step::bound_together(holds, i, j) {
+                placed[j] = true;
                 members.push(j);
             }
         }
         groups.push(members);
     }
-    let mut out = Vec::with_capacity(groups.len());
-    for members in groups {
-        let first = if geographic {
-            members
-                .iter()
-                .position(|&r| {
-                    let (twice, winding) = orientation(frame, &rings[r]);
-                    twice > 0.0 && winding.abs() < 0.5
-                })
-                .unwrap_or(0)
-        } else {
-            let Some(first) = members.iter().position(|&r| exact[r].counterclockwise()) else {
-                return Err(refused("a planar polygon of the overlay has no outer ring"));
-            };
-            first
-        };
-        let shell = members[first];
-        out.push(
-            std::iter::once(shell)
-                .chain(members.iter().copied().filter(|&r| r != shell))
-                .map(|r| rings[r].clone())
-                .collect(),
-        );
+    groups
+}
+
+/// Which of `members` a polygon is written with first.
+fn first_ring(frame: &CoordinateFrame, rings: &[Vec<Pos>], exact: &[arcs::Ring], members: &[usize]) -> Result<usize, GeometryRefusal> {
+    if !frame.is_geographic() {
+        return members.iter().position(|&r| exact[r].counterclockwise())
+            .ok_or_else(|| refused("a planar polygon of the overlay has no outer ring"));
     }
-    Ok(out)
+    let unwound = members.iter().position(|&r| {
+        let (twice, winding) = orientation(frame, &rings[r]);
+        twice > 0.0 && winding.abs() < 0.5
+    });
+    Ok(unwound.unwrap_or(0))
 }

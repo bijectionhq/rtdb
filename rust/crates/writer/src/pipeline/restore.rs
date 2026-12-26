@@ -98,6 +98,8 @@ mod plan_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod restore_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rewind_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod show_run;
@@ -109,6 +111,7 @@ use floor_step::{FloorSource, LossBirth, LossRoot};
 use judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
 use order_step::RestoreOrder;
 use path_step::{Entry, Fit, Hidden, KeyWord, LeftOrder, Over, Resume};
+use restore_step::Hand;
 
 pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, committed_record};
 
@@ -597,7 +600,7 @@ impl super::WriterCore {
     /// Log records may be let go only while the head holds the newest folded restore: its evidence can be rebuilt from
     /// nothing but its record.
     pub(super) fn require_settled_restore(&self, observed: &HeadObservation) -> Result<()> {
-        if self.db_log.seat().is_none_or(|seat| seat.log.scoped_heads.is_none()) { return Ok(()); }
+        if restore_step::owes_none(self.db_log.seat().map(|seat| seat.log.scoped_heads.is_some())) { return Ok(()); }
         match self.last_restore_debt(observed)? {
             RestoreDebt::Settled => Ok(()),
             RestoreDebt::Newest | RestoreDebt::Diverged => Err(invalid_restore()),
@@ -613,7 +616,7 @@ impl super::WriterCore {
             _ => 0,
         };
         let floor = plan_step::unreadable_answer_floor(restored, raised);
-        if floor == 0 { return Ok(()); }
+        if !restore_step::ends_answers(floor) { return Ok(()); }
         self.raise_answer_floor(floor).await
     }
 
@@ -758,6 +761,27 @@ impl Forks<'_> {
         restored
     }
 
+    /// The sections of the record of an awake `restore`: what it undoes, the census over it and the staged rows that it lets go.
+    async fn awake_sections(
+        &self, writer_epoch: AppendAuthority, at_lsn: Lsn, restore: &Restore, time: Timestamp, stored_census: &super::StoredCensus,
+    ) -> Result<rtdb_history::Entry> {
+        let (position, at_version) = (restore.position, Version(restore.at));
+        let restored_section = rtdb_history::lineage::Restored {
+            cap: restore.cap.0, position: Version(position), at: Lsn(restore.through), root: restore.root, kept: None, scope_change: None,
+            marker_commit_micros: time.0,
+            previous_marker: restore.previous_marker.map(Version),
+        };
+        let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest);
+        let mut sections = vec![
+            rtdb_value::schema::Framed::encode(&restored_section)?,
+            rtdb_value::schema::Framed::encode(&census_section)?,
+        ];
+        if let Some(edit) = self.database.prepare_restore_staging_release(writer_epoch, at_lsn, at_version.0, position, time).await? {
+            sections.push(rtdb_value::schema::Framed::encode(&edit)?);
+        }
+        rtdb_history::Entry::new(sections)
+    }
+
     async fn restore_under_party(&mut self, time: Timestamp) -> Result<Restored> {
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         // SHARD-v2 R60 §4: a database of more than one shard restores across every owner, through its shard runtime. One woken at
@@ -797,20 +821,7 @@ impl Forks<'_> {
             let census = self.database.erasure().masked(&point.head)?
                 .census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let stored_census = self.database.persist_census_snapshot(writer_epoch, at_lsn, &census).await?;
-            let restored_section = rtdb_history::lineage::Restored {
-                cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: None, scope_change: None,
-                marker_commit_micros: time.0,
-                previous_marker,
-            };
-            let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest);
-            let mut sections = vec![
-                rtdb_value::schema::Framed::encode(&restored_section)?,
-                rtdb_value::schema::Framed::encode(&census_section)?,
-            ];
-            if let Some(edit) = self.database.prepare_restore_staging_release(writer_epoch, at_lsn, at_version.0, position, time).await? {
-                sections.push(rtdb_value::schema::Framed::encode(&edit)?);
-            }
-            let sections = rtdb_history::Entry::new(sections)?;
+            let sections = self.awake_sections(writer_epoch, at_lsn, &restore, time, &stored_census).await?;
             self.arm_restored_index_stages(Version(restore.position), restore.cap).await?;
             let rewind = match self.restored_deadlines(Version(restore.position), restore.cap, at_version, time).await? {
                 Some(rewind) => {
@@ -820,25 +831,37 @@ impl Forks<'_> {
                 None => None,
             };
             let restore_opening = self.database.writes().append_restore(writer_epoch, sections, rewind).await?;
-            if let Err(error) = self.database.claim_committed_census(at_version, &stored_census).await {
-                tracing::warn!(database = %self.database.options.database, code = %error.code.name,
-                    "Could not claim a restore census at its version");
-            }
-            // The record is durable. A writer that cannot finish it decides nothing more until recovery does.
-            if let Err(error) = self.database.finish_restore(writer_epoch, at_lsn, restore_opening).await {
-                self.database.writes().recover_unsettled();
-                return Err(error.with_prior_use_unknown());
-            }
-            if let Err(error) = self.report_restored_deadlines().await {
-                tracing::warn!(database = %self.database.options.database, code = %error.code.name,
-                    "The pool still holds timers of undone row deadlines; each finds its slot gone when it fires");
-            }
-            // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
-            if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
-                tracing::warn!(code = %error.code.name, "The publish after a restore did not finish; the next flush publishes the caps");
-            }
+            self.claim_restore_census(at_version, &stored_census).await;
+            self.settle_awake_restore(writer_epoch, at_lsn, restore_opening).await?;
             Ok(Restored { cap: point.cap, at: through.0, root })
         }).await
+    }
+
+    async fn settle_awake_restore(
+        &mut self, writer_epoch: AppendAuthority, at_lsn: Lsn, restore_opening: Option<RestoredRecordOpening>,
+    ) -> Result<()> {
+        // The record is durable. A writer that cannot finish it decides nothing more until recovery does.
+        if let Err(error) = self.database.finish_restore(writer_epoch, at_lsn, restore_opening).await {
+            self.database.writes().recover_unsettled();
+            return Err(error.with_prior_use_unknown());
+        }
+        if let Err(error) = self.report_restored_deadlines().await {
+            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+                "The pool still holds timers of undone row deadlines; each finds its slot gone when it fires");
+        }
+        // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
+        if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
+            tracing::warn!(code = %error.code.name, "The publish after a restore did not finish; the next flush publishes the caps");
+        }
+        Ok(())
+    }
+
+    /// Claims the census of a restore. Where that fails the restore goes on, since the claim only keeps the census from reclaim.
+    async fn claim_restore_census(&self, version: Version, stored_census: &super::StoredCensus) {
+        if let Err(error) = self.database.claim_committed_census(version, stored_census).await {
+            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+                "Could not claim a restore census at its version");
+        }
     }
 
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
@@ -848,7 +871,7 @@ impl Forks<'_> {
             Some(registers) => registers.observe_restore_basis(&log.db).await,
             None => log.observe_head().await,
         }.map_err(log_anomaly)?;
-        if observed.head.version != expected { return Err(head_moved()); }
+        if restore_step::has_moved(observed.head.version.0, expected.0) { return Err(head_moved()); }
         let parked = self.open_restore_base(log, &observed.head).await?.ok_or_else(unrooted_restore)?;
         let to = self.database.fork_history().resolve_restore_time(log, &observed, time).await?;
         let scope = RestoreScopeChange {
@@ -858,7 +881,7 @@ impl Forks<'_> {
         };
         let (head, recorded) = self.restore_cold_cut(log, to, expected, scope, None, None).await?;
         Ok((head, Restored {
-            cap: recorded.map_or(time, |recorded| recorded.restore.cap),
+            cap: Timestamp(restore_step::shown_cap(recorded.map(|recorded| recorded.restore.cap.0), time.0)),
             at: parked.root_publish.through.0, root: parked.root_publish.root,
         }))
     }
@@ -1192,7 +1215,17 @@ impl Forks<'_> {
             Fit::OtherBase => return Err(invalid_restore()),
         }
         let (sections, stored_census) = self.restore_sections(epoch, at, restore, &parked, recorded.custody_edep).await?;
-        let mut entry = RecordSections::plain(sections)?.into_beacon(WriterEpoch(placed.scope.successor_epoch));
+        self.fold_from_receipt(at, WriterEpoch(placed.scope.successor_epoch), sections, &recorded).await?;
+        self.claim_restore_census(version, &stored_census).await;
+        let decided = DecidedRewind { placed, admission, parked, recorded, sealed_restore, segment, end };
+        self.expose_decided_rewind((ordinary_log, log), base, working.version, decided).await
+    }
+
+    /// Folds the record of `recorded` again from its `sections`. This head then holds the very restore that the receipt names.
+    async fn fold_from_receipt(
+        &mut self, at: Lsn, epoch: WriterEpoch, sections: rtdb_history::Entry, recorded: &RecordedRestore,
+    ) -> Result<()> {
+        let mut entry = RecordSections::plain(sections)?.into_beacon(epoch);
         entry.coordinates = self.database.require_prefix()?.stream;
         // Nothing holds the record's bytes here, so the log is charged none and keeps no digest of them for a later read.
         let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
@@ -1201,12 +1234,7 @@ impl Forks<'_> {
         if self.database.require_prefix()?.transactions.head().meta.restores().last() != Some(&recorded.restore) {
             return Err(invalid_restore());
         }
-        if let Err(error) = self.database.claim_committed_census(version, &stored_census).await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
-                "Could not claim a parked restore census at its version");
-        }
-        let decided = DecidedRewind { placed, admission, parked, recorded, sealed_restore, segment, end };
-        self.expose_decided_rewind((ordinary_log, log), base, working.version, decided).await
+        Ok(())
     }
 
     /// Records, parks and exposes a restore whose record is committed. `ordinary_log` is the public view of the private `log`.
@@ -1363,11 +1391,10 @@ impl Forks<'_> {
                 let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
                 let previous_marker = head.meta.last_restore_marker();
                 let fence = match self.database.options.census_fence_reader.as_ref() {
-                    Some(reader) => reader
-                        .read(&Cell::new(log.db.cell.as_str()), Db(log.database())).await?
-                        .map_or(Timestamp::MIN, Timestamp),
-                    None => Timestamp::MIN,
+                    Some(reader) => Some(reader.read(&Cell::new(log.db.cell.as_str()), Db(log.database())).await?),
+                    None => None,
                 };
+                let fence = Timestamp(restore_step::fence_time(fence));
                 let previous = head.meta.grant_predecessor(Some(head.cut().system_time), erased);
                 let observed = rtdb_log::KeeperTime::new(log).witness().await?.upper()
                     .max(fence).max(head.meta.census_floor());
@@ -1383,10 +1410,7 @@ impl Forks<'_> {
                 let segment = attempt.reserve(at).await?;
                 let frame_log = self.restore_frame_log(log, &segment, entry.epoch);
                 let frame = self.seal_restore_entry(&frame_log, at, &mut entry).await?;
-                if let Err(error) = self.database.claim_committed_census(version, &stored_census).await {
-                    tracing::warn!(database = %self.database.options.database, code = %error.code.name,
-                        "Could not claim a parked restore census at its version");
-                }
+                self.claim_restore_census(version, &stored_census).await;
                 let restore_opening = frame.restore_opening.ok_or_else(invalid_restore)?;
                 (frame.record.masking, Some(frame.record), frame.accepted, restore_opening)
             }
@@ -1416,11 +1440,7 @@ impl Forks<'_> {
         let prepared = Prepared::Rewind(PreparedRewind {
             placed, admission, parked, accepted, restore_opening, digest, custody_edep, erased,
         });
-        Ok(match (recovered, pending_frame) {
-            (Some((closed, _)), _) => RestoreStep::Recorded { closed, prepared },
-            (None, Some(frame)) => RestoreStep::Append { at, record: frame, gate: hold_gate, prepared },
-            (None, None) => return Err(invalid_restore()),
-        })
+        handed(recovered, pending_frame, at, hold_gate, prepared)
     }
 
     /// The sections of the record of `restore` over `parked`. A finisher makes them again from the receipt, so its fold makes the
@@ -1547,18 +1567,14 @@ impl Forks<'_> {
             (frame.record.masking, Some(frame.record), frame.accepted)
         };
         let DecodedEntry { entry, charge, digest, .. } = self.database.db_log.decode_charged(at, &accepted)?;
-        let marker_matches = !masking && entry.record == Record::Beacon && EdepHeadRestore::read(&entry.sections)? == Some((marker, cover));
+        let marker_matches = restore_step::can_mark(masking, entry.record == Record::Beacon) && EdepHeadRestore::read(&entry.sections)? == Some((marker, cover));
         if !plan_step::stamp_record_valid(masking, entry.record == Record::Beacon, marker_matches) {
             return Err(invalid_restore());
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
         self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
         let prepared = Prepared::Stamp(PreparedStamp { placed, admission, parked, cold, cut, time, accepted, digest });
-        Ok(match (recovered, pending_frame) {
-            (Some((closed, _)), _) => RestoreStep::Recorded { closed, prepared },
-            (None, Some(frame)) => RestoreStep::Append { at, record: frame, gate, prepared },
-            (None, None) => return Err(invalid_restore()),
-        })
+        handed(recovered, pending_frame, at, gate, prepared)
     }
 
     /// The chain that a stamp goes on from: that of the published root, else that of the imported birth, else a new one.
@@ -2149,7 +2165,9 @@ impl StoredReceipt {
 
     /// Whether this build knows the format of `bytes`.
     fn knows(bytes: &[u8]) -> bool {
-        [RESTORE_RECEIPT_FORMAT, STAMPED_HEAD_FORMAT, GIVEN_UP_FORMAT].into_iter().any(|format| bytes.starts_with(format))
+        restore_step::knows_format(
+            bytes.starts_with(RESTORE_RECEIPT_FORMAT), bytes.starts_with(STAMPED_HEAD_FORMAT), bytes.starts_with(GIVEN_UP_FORMAT),
+        )
     }
 
     fn decode(
@@ -2323,11 +2341,10 @@ impl RecordedRestore {
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&recorded.sealed_restore, facts, replication).map_err(restore_proof_error)?;
         let at = sealed_restore.marker_position();
-        if !plan_step::receipt_identity_matches(scope.database == database.into_bytes(), scope.retry_digest == retry)
-            || rtdb_log::log_address::database(&seal.genesis.db) != database
-            || !recorded.seals_marker(&sealed_restore, seal, at)?
-            || !recorded.names_cut(&sealed_restore, scope.cut_time_micros)
-        {
+        let identity = plan_step::receipt_identity_matches(scope.database == database.into_bytes(), scope.retry_digest == retry);
+        let same_log = rtdb_log::log_address::database(&seal.genesis.db) == database;
+        let sealed = recorded.seals_marker(&sealed_restore, seal, at)?;
+        if !restore_step::is_consistent(identity, same_log, sealed, recorded.names_cut(&sealed_restore, scope.cut_time_micros)) {
             return Err(invalid_restore());
         }
         let proof = scope.proof.as_ref().ok_or_else(invalid_restore)?;
@@ -2370,6 +2387,18 @@ fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, b
         && record_step::keeps_fork(
             scope.kept_database.map(u128::from_be_bytes), bound.kept_database.map(u128::from_be_bytes),
         )
+}
+
+/// The step of a restore that is prepared at `at`: an earlier writer's record is taken, else the pending one is sent.
+fn handed<T>(
+    recovered: Option<(attempt::ClosedSegment, logkeeper_contract::AcceptedPage)>, pending: Option<rtdb_log::segment_log::SealedRecord>,
+    at: Lsn, gate: Option<Arc<rtdb_lineage::lineage::hold_fence::HoldGate>>, prepared: T,
+) -> Result<RestoreStep<T>> {
+    match (restore_step::hand(recovered.is_some(), pending.is_some()), recovered, pending) {
+        (Hand::Take, Some((closed, _)), _) => Ok(RestoreStep::Recorded { closed, prepared }),
+        (Hand::Send, _, Some(record)) => Ok(RestoreStep::Append { at, record, gate, prepared }),
+        (Hand::Take | Hand::Send | Hand::Nothing, _, _) => Err(invalid_restore()),
+    }
 }
 
 /// What a committed restore says of itself before its record is read.
@@ -2842,7 +2871,11 @@ impl GiveUpPort<'_, '_> {
                 rtdb_log::HiddenRestore::Lost(lost) => self.lost = Some(lost),
             },
             (Ask::Judge, GivenUpBy::Refusal(_)) => {
-                if log.scoped_heads.is_none() || log.standing_retry().await?.is_some() { return Ok(Told::Settles); }
+                let standing = match &log.scoped_heads {
+                    Some(_) => Some(log.standing_retry().await?.is_some()),
+                    None => None,
+                };
+                if restore_step::leaves_nothing(standing) { return Ok(Told::Settles); }
                 let base = log.head().await.map_err(log_anomaly)?;
                 if !matches!(base.value, Head::Cold(_)) { return Ok(Told::Settles); }
                 self.base = Some(base);

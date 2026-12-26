@@ -20,6 +20,14 @@ use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::seal_history::SealHistory;
 use rtdb_head_look::{end_of, read_cause, told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end}};
 
+#[path = "head_evidence_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod head_evidence_step;
+
+use head_evidence_step::{
+    BirthLook, Cause, Fed, How, Member, Standing, after_head, after_seals, fed, is_recorded_drop, member, name_standing, tells_end,
+};
+
 /// Evidence attached to an observed parked head.
 pub enum ParkedEvidence {
     Exact(WriterSeal),
@@ -140,30 +148,47 @@ fn told(db: Db, end: EndRead, loss: Option<&LossRecord>, kept: bool, state: Opti
 /// What is told of `db`, whose head was read and has no End, or was not read, by the name that it was asked for.
 pub(crate) fn told_by_name(db: Db, state: Option<&NameRecord>) -> NameGone { told(db, EndRead::Silent, None, false, state) }
 
+fn how_of(end: EndRead) -> How {
+    match end {
+        EndRead::Silent => How::Silent,
+        EndRead::Dropped => How::Dropped,
+        EndRead::Ended => How::Carried,
+        EndRead::Lost => How::Lost,
+        EndRead::Unexplained => How::Unexplained,
+    }
+}
+
+fn cause_of(cause: &EndCause) -> Cause {
+    match cause {
+        EndCause::Terminal { memo, .. } => Cause::Terminal { readable: TerminalMemo::decode(memo).is_some() },
+        EndCause::Split { .. } => Cause::Split,
+        EndCause::Lost { successor } => Cause::Lost { named: successor.is_some() },
+    }
+}
+
 /// How the pool feed tells the end of `head`. `None` for a head without an End. A terminal seal whose memo cannot be read is
 /// refused: nothing then says that another database carries the data on, and it is no drop either.
 pub fn feed_end(head: &Head) -> Result<Option<FeedEndKind>> {
     let Head::End { cause, .. } = head else { return Ok(None) };
-    Ok(Some(match (read_cause(cause), cause) {
-        (EndRead::Dropped, _) => FeedEndKind::Dropped,
-        (_, EndCause::Terminal { memo, .. }) if TerminalMemo::decode(memo).is_some() => FeedEndKind::Continued,
-        (_, EndCause::Terminal { .. }) =>
-            return Err(Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown terminal memo layout")),
-        (_, EndCause::Split { .. }) => FeedEndKind::Split,
-        (_, EndCause::Lost { .. }) => FeedEndKind::Lost,
+    Ok(Some(match fed(how_of(read_cause(cause)), cause_of(cause)) {
+        Fed::Dropped => FeedEndKind::Dropped,
+        Fed::Continued => FeedEndKind::Continued,
+        Fed::Split => FeedEndKind::Split,
+        Fed::Lost => FeedEndKind::Lost,
+        Fed::Unreadable => return Err(Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown terminal memo layout")),
     }))
 }
 
 /// How a census member with this `head` had ended. `None` for a head without an End, and for a loss that names no successor.
 pub(crate) fn member_end(head: &Head) -> Option<MemberEnd> {
     let Head::End { cause, .. } = head else { return None };
-    match (end_of(head), cause) {
-        (EndRead::Dropped, _) => Some(MemberEnd::Dropped),
-        (EndRead::Ended, EndCause::Split { .. }) => Some(MemberEnd::Split),
-        (EndRead::Ended, _) => Some(MemberEnd::TerminalSeal),
-        (EndRead::Lost, EndCause::Lost { successor: Some((_, successor)) }) =>
+    match (member(how_of(end_of(head)), cause_of(cause))?, cause) {
+        (Member::Dropped, _) => Some(MemberEnd::Dropped),
+        (Member::Split, _) => Some(MemberEnd::Split),
+        (Member::TerminalSeal, _) => Some(MemberEnd::TerminalSeal),
+        (Member::Lost, EndCause::Lost { successor: Some((_, successor)) }) =>
             Some(MemberEnd::Lost { successor: DatabaseId(successor.0.to_be_bytes()) }),
-        (EndRead::Silent | EndRead::Lost | EndRead::Unexplained, _) => None,
+        (Member::Lost, _) => None,
     }
 }
 
@@ -188,7 +213,7 @@ pub(crate) async fn database_end(records: &ControlRecords, cell: &Cell, db: Db, 
 /// What a reader of the ended `head` of `db` is told. A head without an End tells nothing.
 pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<NameGone> {
     let end = end_of(head);
-    if end == EndRead::Silent { return Ok(NameGone::Unknown); }
+    if !tells_end(how_of(end)) { return Ok(NameGone::Unknown); }
     let loss = head_loss(records, cell, db, head).await?;
     Ok(told(db, end, loss.as_ref(), false, None))
 }
@@ -204,7 +229,7 @@ pub(crate) async fn headless(records: &ControlRecords, cell: &Cell, db: Db) -> R
 
 /// Whether disposal recorded that `db` was dropped. It does so before the birth record goes.
 async fn drop_kept(records: &ControlRecords, cell: &Cell, db: Db) -> Result<bool> {
-    Ok(records.ended(cell, db).await?.is_some_and(|ended| ended.end == DatabaseEnd::Dropped))
+    Ok(is_recorded_drop(records.ended(cell, db).await?.map(|ended| ended.end == DatabaseEnd::Dropped)))
 }
 
 pub async fn binding(
@@ -242,36 +267,52 @@ pub(crate) async fn admitted_birth(
     Ok(Ok(birth))
 }
 
+/// What is told of `db`, which has no route, by the name of its birth.
+async fn unrouted(records: &ControlRecords, cell: &Cell, db: Db, name: Option<&str>) -> Result<BindingRefusal> {
+    let route = match name {
+        Some(name) => records.read_named_route(cell, name).await?.map(|route| (route, name)),
+        None => None,
+    };
+    let current_name = match route {
+        Some((route, name)) => records.name(&route.value.pool, name).await?.map(|name| name.value),
+        None => None,
+    };
+    let loss = records.loss_record(cell, db).await?;
+    Ok(BindingRefusal::Gone(told(
+        db, EndRead::Silent, loss.as_ref(), drop_kept(records, cell, db).await?, current_name.as_ref(),
+    )))
+}
+
+/// Why `name` in the pool of the route does not serve `db`, or `None` where it does.
+async fn name_refusal(records: &ControlRecords, cell: &Cell, db: Db, pool: &Pool, name: &str) -> Result<Option<BindingRefusal>> {
+    let state = records.name(pool, name).await?.map(|observed| observed.value);
+    let own = state.as_ref().and_then(NameRecord::serving).map(|served| served == db);
+    match name_standing(matches!(state, Some(NameRecord::Moved { .. })), own) {
+        Standing::Serves => Ok(None),
+        Standing::Moving =>
+            Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, format!("{db}'s route does not name its pool yet; retry"))),
+        Standing::Gone => {
+            let loss = records.loss_record(cell, db).await?;
+            let dropped = records.dropped(pool, db).await?.is_some() || drop_kept(records, cell, db).await?;
+            Ok(Some(BindingRefusal::Gone(told(db, EndRead::Silent, loss.as_ref(), dropped, state.as_ref()))))
+        }
+    }
+}
+
 /// `covers` is asked before the name of the database is read. A caller it refuses does not hear that the database exists,
 /// also not by being told to ask again while the database moves.
 pub(crate) async fn routed_binding(
     records: &ControlRecords, cell: &Cell, db: Db, named: NamedRecord, covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
     let Some(route) = records.read_route(cell, db).await? else {
-        let current_name = match named.name.as_deref() {
-            Some(name) => match records.read_named_route(cell, name).await? {
-                Some(route) => records.name(&route.value.pool, name).await?.map(|name| name.value),
-                None => None,
-            },
-            None => None,
-        };
-        let loss = records.loss_record(cell, db).await?;
-        return Ok(Err(BindingRefusal::Gone(told(
-            db, EndRead::Silent, loss.as_ref(), drop_kept(records, cell, db).await?, current_name.as_ref(),
-        ))));
+        return Ok(Err(unrouted(records, cell, db, named.name.as_deref()).await?));
     };
     let (pool, route_generation) = (route.value.pool, route.value.generation);
     if !covers(&pool, &rtdb_log::feed_key::at_birth(&named.feed_key, db.0))? { return Ok(Err(BindingRefusal::Unauthorized)); }
-    if let Some(name) = named.name.as_deref() {
-        let state = records.name(&pool, name).await?.map(|observed| observed.value);
-        if matches!(state, Some(NameRecord::Moved { .. })) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, format!("{db}'s route does not name its pool yet; retry")));
-        }
-        if state.as_ref().and_then(NameRecord::serving) != Some(db) {
-            let loss = records.loss_record(cell, db).await?;
-            let dropped = records.dropped(&pool, db).await?.is_some() || drop_kept(records, cell, db).await?;
-            return Ok(Err(BindingRefusal::Gone(told(db, EndRead::Silent, loss.as_ref(), dropped, state.as_ref()))));
-        }
+    if let Some(name) = named.name.as_deref()
+        && let Some(refusal) = name_refusal(records, cell, db, &pool, name).await?
+    {
+        return Ok(Err(refusal));
     }
     Ok(Ok(Binding { db, name: named.name, pool, route_generation, feed_key: named.feed_key }))
 }
@@ -310,18 +351,21 @@ pub struct ConfirmedHead {
 async fn birth_evidence(
     log: &DatabaseLog, observed: &HeadObservation, history: Option<&SealHistory>,
 ) -> Result<Option<SealedBirth>> {
-    if let Some(birth) = observed.birth(&log.db).map_err(log_error)? {
-        return Ok(Some(birth));
+    let mut birth = observed.birth(&log.db).map_err(log_error)?;
+    let mut look = after_head(birth.is_some(), log.scoped_heads.is_some(), history.is_some());
+    loop {
+        look = match look {
+            BirthLook::Found | BirthLook::Nowhere => return Ok(birth),
+            BirthLook::Seals => {
+                birth = match history {
+                    Some(history) => history.kept_any_birth(log).await?,
+                    None => None,
+                };
+                after_seals(birth.is_some())
+            }
+            BirthLook::Log => return log.birth_evidence(&observed.head.value).await,
+        };
     }
-    if log.scoped_heads.is_some() {
-        return Ok(None);
-    }
-    if let Some(history) = history
-        && let Some(birth) = history.kept_any_birth(log).await?
-    {
-        return Ok(Some(birth));
-    }
-    log.birth_evidence(&observed.head.value).await
 }
 
 pub async fn read(

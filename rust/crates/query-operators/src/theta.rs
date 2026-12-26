@@ -9,6 +9,14 @@ use arrow_schema::DataType;
 use {rtdb_value::{column_type::{self, ColumnKind}, scalar_table::column_unit}, rtdb_columnar::{Cells, Column, ColumnBatch, Raw}, crate::ScalarKey};
 use rtdb_value::{error::Result, flat_truth, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::TotalF64, scalar_order, truth::{self, Order, Relation}, value::Value};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod theta_step;
+
+use theta_step::Shared;
+
+// `day_of` counts by this many milliseconds.
+const _: () = assert!(rtdb_value::calendar::MILLIS_PER_DAY == 86_400_000);
+
 enum ThetaOperand {
     Build(usize),
     Probe(usize),
@@ -34,6 +42,12 @@ impl ThetaKind {
             ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 | ScalarType::F32 | ScalarType::F64 => Self::Number,
             ScalarType::Utf8 => Self::Text,
             ScalarType::Bool => Self::Bool,
+            _ => return Self::temporal(ty),
+        })
+    }
+
+    fn temporal(ty: &ScalarType) -> Option<Self> {
+        Some(match ty {
             ScalarType::DateDay => Self::DateDay,
             ScalarType::DateMilli => Self::DateMilli,
             ScalarType::Timestamp { unit, timezone } => Self::Timestamp(*unit, timezone.is_some()),
@@ -49,7 +63,9 @@ impl ThetaKind {
         match (self, kind) {
             (Self::DateDay, ColumnKind::Date32) | (Self::DateMilli, ColumnKind::Date64)
             | (Self::YearMonth, ColumnKind::Interval(column_type::IntervalUnit::YearMonth)) => true,
-            (Self::Timestamp(unit, zoned), ColumnKind::Timestamp { unit: own, zoned: placed }) => column_unit(unit) == own && zoned == placed,
+            (Self::Timestamp(unit, zoned), ColumnKind::Timestamp { unit: own, zoned: placed }) => {
+                theta_step::counts_alike(column_unit(unit) == own, zoned, placed)
+            }
             (Self::Time(unit), ColumnKind::Time32(own) | ColumnKind::Time64(own))
             | (Self::Duration(unit), ColumnKind::Duration(own)) => column_unit(unit) == own,
             _ => false,
@@ -64,44 +80,56 @@ impl ThetaKind {
             Raw::Count64(count) => count,
             _ => return None,
         };
-        Some(if self == Self::DateMilli { count.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) } else { count })
+        Some(if self == Self::DateMilli { theta_step::day_of(count) } else { count })
     }
 
     fn arrow(self, column: &Column, row: usize) -> Option<Option<ThetaValue<'_>>> {
         if matches!(self, Self::Number | Self::Text | Self::Bool) {
-            return Some(match (self, column.arrow_cell(row).and_then(ScalarKey::read)?) {
-                (_, ScalarKey::Null) => None,
-                (Self::Number, ScalarKey::Signed(value)) => Some(ThetaValue::integer(value)),
-                (Self::Number, ScalarKey::Float(value)) => Some(ThetaValue::Number(ThetaNumber::Float(value))),
-                (Self::Text, ScalarKey::Text(value)) => Some(ThetaValue::Text { value: Cow::Borrowed(value), _charge: None }),
-                (Self::Bool, ScalarKey::Bool(value)) => Some(ThetaValue::Bool(value)),
-                _ => return None,
-            });
+            return self.plain(column.arrow_cell(row).and_then(ScalarKey::read)?);
         }
         let Some((array, field, logical, row)) = column.arrow_cell(row)? else { return Some(None); };
-        if array.is_null(row) || (field.data_type() == &DataType::Null && field.is_nullable()) { return Some(None); }
-        if field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
-            || logical.is_some_and(|logical| {
-                let logical = rtdb_columnar::nonnull(logical);
-                !matches!(logical, LogicalType::Scalar(scalar) if Self::scalar(scalar) == Some(self))
-            })
-        {
-            return None;
+        if theta_step::reads_null(array.is_null(row), field.data_type() == &DataType::Null, field.is_nullable()) {
+            return Some(None);
         }
+        let extension = field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY);
+        if !theta_step::reads_counts(extension, logical.map(|logical| self.is_declared_by(logical))) { return None; }
         self.temporal_ticks(array, row).map(|ticks| Some(ThetaValue::integer(ticks)))
+    }
+
+    /// The value of a cell of numbers, text or booleans, where it is of this kind.
+    fn plain(self, cell: ScalarKey<'_>) -> Option<Option<ThetaValue<'_>>> {
+        Some(match (self, cell) {
+            (_, ScalarKey::Null) => None,
+            (Self::Number, ScalarKey::Signed(value)) => Some(ThetaValue::integer(value)),
+            (Self::Number, ScalarKey::Float(value)) => Some(ThetaValue::Number(ThetaNumber::Float(value))),
+            (Self::Text, ScalarKey::Text(value)) => Some(ThetaValue::Text { value: Cow::Borrowed(value), _charge: None }),
+            (Self::Bool, ScalarKey::Bool(value)) => Some(ThetaValue::Bool(value)),
+            _ => return None,
+        })
+    }
+
+    fn is_declared_by(self, logical: &LogicalType) -> bool {
+        matches!(rtdb_columnar::nonnull(logical), LogicalType::Scalar(scalar) if Self::scalar(scalar) == Some(self))
     }
 
     fn fixed_value(self, value: &Value) -> Option<ThetaValue<'static>> {
         Some(match (self, value) {
             (Self::Number, value) => ThetaValue::Number(ThetaNumber::from_value(value)?),
             (Self::Bool, Value::Bool(value)) => ThetaValue::Bool(*value),
-            (Self::DateDay | Self::DateMilli, value) => ThetaValue::integer(value.date_days()?),
+            _ => ThetaValue::integer(self.count_of(value)?),
+        })
+    }
+
+    /// The count that a value of time holds, where it is of this kind.
+    fn count_of(self, value: &Value) -> Option<i64> {
+        Some(match (self, value) {
+            (Self::DateDay | Self::DateMilli, value) => value.date_days()?,
             (Self::Timestamp(expected, zoned), Value::Timestamp { value, unit, timezone, .. })
-                if expected == *unit && zoned == timezone.is_some() => ThetaValue::integer(*value),
+                if theta_step::counts_alike(expected == *unit, zoned, timezone.is_some()) => *value,
             (Self::Time(expected), Value::Time { value, unit, .. })
             | (Self::Duration(expected), Value::Duration { value, unit })
-                if expected == *unit => ThetaValue::integer(*value),
-            (Self::YearMonth, Value::IntervalYearMonth(value)) => ThetaValue::integer(i64::from(*value)),
+                if expected == *unit => *value,
+            (Self::YearMonth, Value::IntervalYearMonth(value)) => i64::from(*value),
             _ => return None,
         })
     }
@@ -216,14 +244,14 @@ impl ThetaTests {
             }
         }
         fn comparison(left: &LogicalType, right: &LogicalType) -> Option<ThetaKind> {
-            match (scalar(left)?, scalar(right)?) {
-                (None, None) => Some(ThetaKind::Number),
-                (Some(ty), None) | (None, Some(ty)) => ThetaKind::scalar(ty),
-                (Some(left), Some(right)) if left == right => ThetaKind::scalar(left),
-                (Some(left), Some(right))
-                    if ThetaKind::scalar(left) == Some(ThetaKind::Number)
-                        && ThetaKind::scalar(right) == Some(ThetaKind::Number) => Some(ThetaKind::Number),
-                _ => None,
+            let (left, right) = (scalar(left)?, scalar(right)?);
+            let [left_kind, right_kind] = [left, right].map(|ty| ty.and_then(ThetaKind::scalar));
+            let numbers = [left_kind, right_kind] == [Some(ThetaKind::Number); 2];
+            match theta_step::shared_kind(left.is_some(), right.is_some(), left == right, numbers) {
+                Shared::Number => Some(ThetaKind::Number),
+                Shared::Left => left_kind,
+                Shared::Right => right_kind,
+                Shared::Nothing => None,
             }
         }
         fn tests(build: &Schema, probe: &Schema, expr: &Expr, output: &mut ThetaTests, memory: &Arc<MemoryBudget>) -> Option<()> {
@@ -236,14 +264,14 @@ impl ThetaTests {
             let (left, left_type) = operand(build, probe, left, memory)?;
             let (right, right_type) = operand(build, probe, right, memory)?;
             let kind = comparison(&left_type, &right_type)?;
-            let bytes = output.tests.len().checked_add(1)?.checked_mul(4 * size_of::<ThetaTest>())?;
+            let bytes = theta_step::test_bytes(output.tests.len(), 4 * size_of::<ThetaTest>())?;
             if let Some(reservation) = &mut output._reservation {
                 Arc::get_mut(reservation)?.cover(bytes).ok()?;
             } else {
                 output._reservation = Some(memory.reserve(bytes).ok()?);
             }
             output.tests.push(ThetaTest { left, right, relation, kind });
-            output.use_residual_keys |= kind != ThetaKind::Number;
+            output.use_residual_keys = theta_step::needs_residual_keys(output.use_residual_keys, kind == ThetaKind::Number);
             Some(())
         }
         let mut output = ThetaTests::default();
@@ -278,7 +306,7 @@ impl ThetaTests {
         let mut known = true;
         for test in &self.tests {
             let left = Self::theta_value(&test.left, test.kind, build, probe, shape, memory)?;
-            if self.use_residual_keys && left.is_none() {
+            if theta_step::settled_by_left(self.use_residual_keys, left.is_some()) {
                 known = false;
                 continue;
             }
@@ -289,7 +317,7 @@ impl ThetaTests {
                 continue;
             };
             let order = left.compare(&right)?;
-            if truth::compared(test.relation, Some(order)) != Some(true) { return Ok(false); }
+            if !theta_step::holds(truth::compared(test.relation, Some(order))) { return Ok(false); }
         }
         Ok(known)
     }

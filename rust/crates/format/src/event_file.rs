@@ -17,6 +17,9 @@ use crate::{
     table_keys::DataFormat,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod event_file_step;
+
 /// A read-only event data file backed by either Arrow IPC or Apache Parquet.
 pub enum EventFile {
     Arrow(ArrowFile),
@@ -171,11 +174,10 @@ pub fn sniff_reader_format<R: Read + Seek + ?Sized>(reader: &mut R) -> Result<Da
     reader.seek(SeekFrom::Start(0)).map_err(unread)?;
     let mut prefix = [0u8; 6];
     let mut filled = 0usize;
-    while let Some(rest) = prefix.get_mut(filled..).filter(|rest| !rest.is_empty()) {
-        match reader.read(rest).map_err(unread)? {
-            0 => break,
-            n => filled += n,
-        }
+    while event_file_step::lacks_bytes(filled, prefix.len()) {
+        let read = reader.read(prefix.get_mut(filled..).unwrap_or_default()).map_err(unread)?;
+        let Some(held) = event_file_step::filled_after(filled, read, prefix.len()) else { break };
+        filled = held;
     }
     reader.seek(SeekFrom::Start(0)).map_err(unread)?;
     detect_format(prefix.get(..filled).unwrap_or(&prefix)).ok_or_else(unknown_format)

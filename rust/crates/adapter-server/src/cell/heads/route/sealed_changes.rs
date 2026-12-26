@@ -18,6 +18,9 @@ use crate::protocol::decode::data::SealedChangeRange;
 use crate::protocol::pages::{OpenedEnd, TypedChangeSource, TypedChangesRead, cursor_expired, live_hold, project_typed_changes};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, database::to_wire, interests::InterestIndex};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod range_step;
+
 use super::{page_step::beyond_terminal, told_step::{ArchiveTold, Unopened, archive_told}, *};
 
 impl BoundHeads {
@@ -92,7 +95,7 @@ impl BoundHeads {
         if let Some(requested) = request.through {
             sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
         }
-        let target = request.through.unwrap_or(terminal);
+        let target = range_step::target(request.through, terminal);
         let source = SealedChanges { sealed: &sealed };
         let registry = if indexed.is_empty() {
             None
@@ -149,7 +152,7 @@ impl BoundHeads {
                 }
                 if let Some((window, _memory)) = &registry {
                     let through = TimedCut { basis: Cut::new(at.database, at.position),
-                        system_time: at.time_micros.map(Timestamp).unwrap_or(Timestamp::MIN) };
+                        system_time: Timestamp(range_step::told_time(at.time_micros)) };
                     let (frontier, changed) = window.frontier(through).ok_or(Reason::IncompleteHistory(Empty {}))?;
                     let prefix = proto::IndexedSealedChangesPage { page: Some(page), registry_frontier: Some(wire_pin(frontier)) };
                     if let Some(changed) = changed {
@@ -186,7 +189,7 @@ impl BoundHeads {
         scope: &ReaderScope, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
         report: &rtdb_typed::read::ReadReport,
     ) -> Reply<(Cleared<SealedChangeResponse>, AnswerRelease)> {
-        if !stands_without_epoch(self.writer_epoch) || !interests.tables().eq(std::iter::once(&owner.table)) {
+        if !range_step::reads_owner(stands_without_epoch(self.writer_epoch), interests.tables().eq(std::iter::once(&owner.table))) {
             return Err(Reason::InvalidRequest(Default::default()));
         }
         let id = uuid::Uuid::from_bytes(request.database.0);
@@ -194,7 +197,7 @@ impl BoundHeads {
         let home = archive.home();
         let pin = self.archive_pin(request, pool, home, None).await?;
         let floor = archive.floor();
-        if request.after < floor.position {
+        if range_step::is_below_floor(request.after, floor.position) {
             return Err(below_archive_floor(home, request.database, request.after, floor));
         }
         home.check_not_undone(request.after).map_err(|error| refusal(&error))?;
@@ -202,7 +205,7 @@ impl BoundHeads {
         let oid = home.state().snapshot().table_entry(&table).ok_or(Reason::Unindexed(Empty {}))?.oid;
         let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
         let after = Version(request.after);
-        let target = Version(request.through.unwrap_or(u64::MAX));
+        let target = Version(range_step::target(request.through, u64::MAX));
         if owner.hint.is_none_or(|hint| hint == rtdb_value::coord::HOME_OWNER)
             && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
         {
@@ -230,6 +233,20 @@ impl BoundHeads {
 
 }
 
+/// The head that a page of `owner` is read from: the live one, if the caller holds the owner's own seat, or that of the archive.
+async fn page_head(
+    archive: &OwnerArchive, certificate: &ArchiveOwnerCertificate, owner: u32,
+    live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>,
+) -> Reply<CapturedHead> {
+    let Some((seat, head)) = live else {
+        return archive.owner_head(certificate, owner).await.map_err(archive_refusal);
+    };
+    if !range_step::is_certified_seat(seat.ordinal, owner, Some(seat.database) == certificate.owner_database(owner)) {
+        return Err(Reason::IncompleteHistory(Empty {}));
+    }
+    Ok(head.clone())
+}
+
 pub(super) async fn render_owner_page<A: Sync>(
     archive: &OwnerArchive, certificate: ArchiveOwnerCut, database: DatabaseId,
     owner: &crate::protocol::decode::data::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
@@ -238,14 +255,7 @@ pub(super) async fn render_owner_page<A: Sync>(
     let ArchiveOwnerCut { certificate, owner: verified } = certificate;
     let owner_id = verified.owner;
             let version = certificate.version();
-            let head = if let Some((seat, head)) = live {
-                if seat.ordinal != owner_id || Some(seat.database) != certificate.owner_database(owner_id) {
-                    return Err(Reason::IncompleteHistory(Empty {}));
-                }
-                head.clone()
-            } else {
-                archive.owner_head(&certificate, owner_id).await.map_err(archive_refusal)?
-            };
+            let head = page_head(archive, &certificate, owner_id, live).await?;
             let dependency = head.owner_read_evidence().edep_at(Version(version)).map_err(archive_refusal)?;
             let catalog = if live.is_some() { &head } else { archive.home() };
             let cells = (owner.cells != CellRange::ALL).then_some(owner.cells);
@@ -287,7 +297,7 @@ pub(super) fn below_archive_floor(
 
 fn wire_cut(cut: TimedCut) -> proto::Cut {
     proto::Cut { database_id: Bytes::copy_from_slice(&cut.basis.database_id()), position: Some(cut.basis.position()),
-        time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0) }
+        time_micros: range_step::cut_time(cut.basis.position(), cut.system_time.0) }
 }
 
 fn wire_pin(pin: RegistryPin) -> proto::SealedChangesRegistryPin {

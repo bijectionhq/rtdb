@@ -6,6 +6,10 @@
 use super::{Anomaly, Code, ConflictKind, HEAD_MOVED, Kind, SUSPENDED, reading};
 use crate::{ordered_hex::{hex_bytes, parse_hex_bytes}, text_lookup};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod facts_step;
+
 const DATABASE: &str = "database";
 const WRITER_EPOCH: &str = "writer-epoch";
 const POOL: &str = "pool";
@@ -81,12 +85,12 @@ impl Anomaly {
             "The database is suspended until a resume",
         )
         .with_held_scope(scope)
-        .with_known(FENCE_POSITION, fence.map(|(position, _)| position.into()))
-        .with_known(FENCE_TIME, fence.map(|(_, time)| time.into()))
+        .with_known(FENCE_POSITION, facts_step::fence_position(fence).map(|position| position.into()))
+        .with_known(FENCE_TIME, facts_step::fence_time(fence).map(|time| time.into()))
     }
 
     pub fn suspension_fence(&self) -> Option<(u64, Option<i64>)> {
-        Some((self.number(FENCE_POSITION)?, self.time(FENCE_TIME)))
+        facts_step::fence_of(self.number(FENCE_POSITION), self.time(FENCE_TIME))
     }
 
     /// The head of the database is `head`, where the order expected another one. Nothing was applied.
@@ -105,16 +109,16 @@ impl Anomaly {
 
     /// The head that [`Self::head_moved`] told. A head that moved in a race of two seals is raised without one.
     pub fn moved_head(&self) -> Option<MovedHead> {
-        let held = || {
-            let key = self.text(SUSPENSION_KEY)?;
-            let retry_key = key.as_bytes().chunks(2)
-                .map(|digits| parse_hex_bytes::<1>(std::str::from_utf8(digits).ok()?).map(|[byte]| byte)).collect::<Option<_>>()?;
-            Some(HeldSuspension { scope: self.held_scope()?, retry_key })
-        };
-        Some(MovedHead {
-            database: parse_hex_bytes(self.text(DATABASE)?)?, position: self.number(HEAD_POSITION)?,
-            time_micros: self.time(HEAD_TIME), version: self.number(HEAD_VERSION)?, held: held(),
-        })
+        facts_step::all_of_three(self.id(DATABASE), self.number(HEAD_POSITION), self.number(HEAD_VERSION))
+            .map(|(database, position, version)| MovedHead {
+                database, position, time_micros: self.time(HEAD_TIME), version, held: self.held_suspension(),
+            })
+    }
+
+    /// The suspension under which a head moved.
+    fn held_suspension(&self) -> Option<HeldSuspension> {
+        let retry_key = self.text(SUSPENSION_KEY).and_then(|key| facts_step::key_bytes(key.as_bytes()));
+        facts_step::both(self.held_scope(), retry_key).map(|(scope, retry_key)| HeldSuspension { scope, retry_key })
     }
 
     /// Adds the scope that is in force, or the suspended one, so that the caller can go on with it.
@@ -128,10 +132,10 @@ impl Anomaly {
     }
 
     pub fn held_scope(&self) -> Option<HeldScope> {
-        Some(HeldScope {
-            database: parse_hex_bytes(self.text(DATABASE)?)?, writer_epoch: self.number(WRITER_EPOCH)?,
-            pool: self.text(POOL)?.to_owned(), cell: self.text(CELL)?.to_owned(),
-        })
+        facts_step::all_of_four(self.id(DATABASE), self.number(WRITER_EPOCH), self.text(POOL), self.text(CELL))
+            .map(|(database, writer_epoch, pool, cell)| HeldScope {
+                database, writer_epoch, pool: pool.to_owned(), cell: cell.to_owned(),
+            })
     }
 
     pub(super) fn with_undone(self, undone: UndoneBy) -> Self {
@@ -143,10 +147,8 @@ impl Anomaly {
     }
 
     pub fn undone(&self) -> Option<UndoneBy> {
-        Some(UndoneBy {
-            database: parse_hex_bytes(self.text(DATABASE)?)?, marker: self.number(RESTORED_MARKER)?,
-            cap: self.number(CAP_POSITION)?, cap_time_micros: self.time(CAP_TIME),
-        })
+        facts_step::all_of_three(self.id(DATABASE), self.number(RESTORED_MARKER), self.number(CAP_POSITION))
+            .map(|(database, marker, cap)| UndoneBy { database, marker, cap, cap_time_micros: self.time(CAP_TIME) })
     }
 
     pub fn with_taken_name(self, name: &str) -> Self { self.with_context(NAME, name.into()) }
@@ -179,10 +181,8 @@ impl Anomaly {
     }
 
     pub fn current_lineage(&self) -> Option<CurrentLineage> {
-        Some(CurrentLineage {
-            lineage: parse_hex_bytes(self.text(LINEAGE)?)?, generation: self.number(LINEAGE_GENERATION)?,
-            store_epoch: self.number(LINEAGE_STORE_EPOCH)?,
-        })
+        facts_step::all_of_three(self.id(LINEAGE), self.number(LINEAGE_GENERATION), self.number(LINEAGE_STORE_EPOCH))
+            .map(|(lineage, generation, store_epoch)| CurrentLineage { lineage, generation, store_epoch })
     }
 
     /// Adds the lowest position whose answers can still be held, where a held answer is refused because it is older. Only a
@@ -192,6 +192,9 @@ impl Anomaly {
     pub fn answer_floor(&self) -> Option<u64> { self.number(ANSWER_FLOOR) }
 
     fn text(&self, key: &str) -> Option<&str> { text_lookup::under(&self.context, key)?.as_str() }
+
+    /// An id of `N` bytes, which travels as its digits.
+    fn id<const N: usize>(&self, key: &str) -> Option<[u8; N]> { parse_hex_bytes(self.text(key)?) }
 
     fn number(&self, key: &str) -> Option<u64> { text_lookup::under(&self.context, key)?.as_u64() }
 

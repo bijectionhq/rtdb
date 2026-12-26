@@ -34,6 +34,10 @@ use crate::lifecycle::seats::{KeptLook, Reopening, Rolled, Seats, seat_grant, se
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod turn_step;
+use turn_step::Note;
+
 /// How many times a wake reads the head again after another seal moved it. A wait out of the keepers' `NotSilent`
 /// on this node's own segment is not an attempt; [`decide::SILENCE_WAITS`] bounds those.
 const WAKE_ATTEMPTS: usize = 4;
@@ -62,8 +66,6 @@ pub enum WakeBasis {
 }
 
 impl WakeBasis {
-    fn drops_withdrawn(&self) -> bool { !matches!(self, Self::Ordinary) }
-
     fn permit(&self) -> Permit {
         match self {
             Self::Ordinary | Self::Reevaluate => Permit::Own,
@@ -90,7 +92,7 @@ impl LifecycleActs {
         let _turn = tenancy.lock_turn().await;
         let (version, _, standing) = self.heads.read_standing(db).await?;
         if version != expected_version
-            || !matches!(self.heads.locate(db).await?, Some((version, Place::Parked { .. })) if version == expected_version)
+            || !turn_step::is_parked_at(parked_version(self.heads.locate(db).await?), expected_version)
         {
             return Err(Anomaly::from_code(HEAD_MOVED, "The Cold head selected for recovery refresh changed"));
         }
@@ -144,7 +146,7 @@ impl LifecycleActs {
     ) -> Result<Rolled> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        if !tenancy.held().is_some_and(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected)) {
+        if !turn_step::still_holds(tenancy.held().map(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected))) {
             return Ok(Rolled::Kept);
         }
         self.roll_locked(db, &tenancy, reopening).await
@@ -187,7 +189,7 @@ impl LifecycleActs {
     ) -> Result<bool> {
         let tenancy = self.residency.tenancy(db);
         let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
-        if !tenancy.held().is_some_and(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected)) {
+        if !turn_step::still_holds(tenancy.held().map(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected))) {
             return Ok(false);
         }
         self.release_locked(db, &tenancy).await;
@@ -224,10 +226,10 @@ impl LifecycleActs {
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
     ) -> Result<Outcome> {
         let woken = self.wake_from_head(db, tenancy, basis, kind, handed).await;
-        match &woken {
-            Ok(Outcome::Writing { .. }) => self.heads.woken(db, None),
-            Ok(_) => {}
-            Err(refused) => self.heads.woken(db, Some(refused)),
+        match turn_step::note_of(woken.is_err(), matches!(woken, Ok(Outcome::Writing { .. }))) {
+            Note::Opened => self.heads.woken(db, None),
+            Note::Refused => self.heads.woken(db, woken.as_ref().err()),
+            Note::Nothing => {}
         }
         woken
     }
@@ -246,14 +248,7 @@ impl LifecycleActs {
             Ok(End::Writing) => Ok(Outcome::Writing { db }),
             Ok(End::Gone) => Ok(Outcome::Gone),
             Ok(End::Answer(outcome)) => Ok(outcome),
-            Err(Unfinished::UnderWay) => Err(under_way(db)),
-            Err(Unfinished::Contended) =>
-                Err(Anomaly::from_code(rtdb_cell_records::errors::WAKE_CONTENDED, format!("{db}'s head kept moving; retry"))),
-            Err(Unfinished::Quarantined) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED,
-                format!("{db}'s writer equivocated while seating; database quarantined"))),
-            Err(Unfinished::Unreported(error) | Unfinished::Failed(error)) => Err(error),
-            Err(Unfinished::Unsettled) => Err(Anomaly::from_code(rtdb_cell_records::standing::errors::STANDING_STATE,
-                format!("A step of {db}'s wake answered another one"))),
+            Err(unfinished) => Err(wake_unfinished(db, unfinished)),
         }
     }
 
@@ -263,7 +258,7 @@ impl LifecycleActs {
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
         act: Act<(u64, Place), Standing, Seated, EquivocationReport, Duration>, kept: &mut KeptLook,
     ) -> Result<Told<(u64, Place), Standing, Seated, EquivocationReport, Duration, Outcome, Anomaly>> {
-        let drops_withdrawn = basis.drops_withdrawn() || handed.is_some();
+        let drops_withdrawn = turn_step::drops_withdrawn(matches!(basis, WakeBasis::Ordinary), handed.is_some());
         let permit = handed.map_or_else(|| basis.permit(), |handed| {
             Permit::Handed { version: handed.version, writer: handed.last_writer }
         });
@@ -318,7 +313,7 @@ impl LifecycleActs {
                     Ok(SealOutcome::Sealed { lsn, writer_epoch, .. }) => Told::Seated(Seated { kind: seated, writer_epoch, lsn }),
                     Ok(SealOutcome::Equivocated(report)) => Told::Equivocated(report),
                     Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Told::Moved(error),
-                    Err(error) => match decide::wake_refused(&error, &place, decide::SILENCE_WAITS.saturating_sub(waits)) {
+                    Err(error) => match decide::wake_refused(&error, &place, turn_step::waits_spent(decide::SILENCE_WAITS, waits)) {
                         WakeRefused::Again => Told::Again,
                         WakeRefused::Wait(wait) => Told::Wait(wait, error),
                         WakeRefused::Answer(outcome) => Told::Answer(outcome),
@@ -375,6 +370,27 @@ struct Seated {
     kind: SeatKind,
     writer_epoch: u64,
     lsn: u64,
+}
+
+/// The version of a head that is parked.
+fn parked_version(located: Option<(u64, Place)>) -> Option<u64> {
+    match located {
+        Some((version, Place::Parked { .. })) => Some(version),
+        _ => None,
+    }
+}
+
+fn wake_unfinished(db: Db, unfinished: Unfinished<Anomaly>) -> Anomaly {
+    match unfinished {
+        Unfinished::UnderWay => under_way(db),
+        Unfinished::Contended =>
+            Anomaly::from_code(rtdb_cell_records::errors::WAKE_CONTENDED, format!("{db}'s head kept moving; retry")),
+        Unfinished::Quarantined => Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED,
+            format!("{db}'s writer equivocated while seating; database quarantined")),
+        Unfinished::Unreported(error) | Unfinished::Failed(error) => error,
+        Unfinished::Unsettled => Anomaly::from_code(rtdb_cell_records::standing::errors::STANDING_STATE,
+            format!("A step of {db}'s wake answered another one")),
+    }
 }
 
 /// Whether a wake keeps the writer this node holds: one that `drops_withdrawn` drops a writer storage withdrew on

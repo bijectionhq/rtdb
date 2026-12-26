@@ -33,6 +33,11 @@ use uuid::Uuid;
 
 use crate::lifecycle::seats::BIRTH_BOUND;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod born_step;
+
+use born_step::{Look, Looked, ProvedCut, Settled, after_look, bound_micros, first_look, is_own_writer, may_admit, read_back, timer_at};
+
 use super::{
     ImportIntent,
     installer::{ReleaseOrder, ReplacementBirth, ReplacementHistory},
@@ -127,6 +132,51 @@ impl ImportedHistory {
         BornReplacement::key(&self.births, self.cell.as_str(), replacement)
     }
 
+    /// Whether the place of `look` shows an earlier use of the replacement's id.
+    async fn shows_use(&self, look: Look, replacement: Uuid) -> Result<bool> {
+        let (cell, db) = (&self.cell, Db(replacement));
+        Ok(match look {
+            Look::Named => self.records.named(cell, db).await?.is_some(),
+            Look::Ended => self.records.ended(cell, db).await?.is_some(),
+            Look::Unborn => self.records.unborn_birth(cell, db).await?.is_some(),
+            Look::Spent => self.partner.is_spent(replacement).await?,
+        })
+    }
+
+    /// Records the birth of an admitted replacement. One that stands is taken only where it is the same.
+    async fn record_named(&self, db: Db, named: &NamedRecord, enrollment: &PoolReference) -> Result<()> {
+        match self.records.create_imported(&self.cell, db, named, enrollment).await? {
+            CasOutcome::Conflict => self.require_named(db, named).await,
+            _ => Ok(()),
+        }
+    }
+
+    async fn require_named(&self, db: Db, named: &NamedRecord) -> Result<()> {
+        require_same(self.records.named(&self.cell, db).await?.map(|held| held.value == *named))
+    }
+
+    /// Refuses a proof of any other source, cut or birth than the ones at which the replacement was born.
+    fn require_birth(source: &rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth, born: &BornReplacement) -> Result<()> {
+        let binding = &proof.binding;
+        let cut = ProvedCut {
+            version: source.basis.version().0, covered: binding.covered_version, micros: source.system_time.0,
+            born_version: born.version, born_micros: born.time.0,
+        };
+        let admitted = may_admit(
+            binding.source_database == born.source, source.basis.database_id() == born.source.into_bytes(),
+            binding.replacement_birth_digest == born.committed_birth_digest, cut,
+        );
+        admitted.then_some(()).ok_or_else(another_birth)
+    }
+
+    /// Refuses a reservation of another pool, or one that no longer stands.
+    async fn require_enrolled(&self, db: Db, enrollment: &PoolReference) -> Result<()> {
+        if enrollment.pool() != &self.founders.pool || !self.records.import_enrolled(&self.cell, db, enrollment).await? {
+            return Err(another_birth());
+        }
+        Ok(())
+    }
+
     /// Re-establish the inherited family founder's stale-work authority under this Cell's founder trust at the bound
     /// the checked image certified, never at a caller's. Idempotent.
     async fn inherit_founder(&self, founder: Uuid, certified: PartnerFounder) -> Result<()> {
@@ -156,19 +206,20 @@ impl ImportedHistory {
 #[async_trait]
 impl ReplacementHistory for ImportedHistory {
     async fn is_free(&self, replacement: Uuid) -> Result<bool> {
-        let (cell, db) = (&self.cell, Db(replacement));
-        // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
-        Ok(self.records.named(cell, db).await?.is_none()
-            && self.records.ended(cell, db).await?.is_none()
-            && self.records.unborn_birth(cell, db).await?.is_none()
-            // Read last: a fence writes its record first, and a disposal that forgot the record leaves the fence.
-            && !self.partner.is_spent(replacement).await?)
+        let mut look = first_look();
+        loop {
+            match after_look(look, self.shows_use(look, replacement).await?) {
+                Looked::Taken => return Ok(false),
+                Looked::Free => return Ok(true),
+                Looked::Next(next) => look = next,
+            }
+        }
     }
 
     async fn reserve(&self, intent: &ImportIntent, images_end: Timestamp) -> Result<()> {
         // The timer first, so that no reservation of an import that stops keeps the pool for ever. It fires once no attempt bears
         // the replacement any more, and every attempt of one loss arms the same one.
-        let at = images_end.0.saturating_add(i64::try_from(BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX));
+        let at = timer_at(images_end.0, bound_micros(BIRTH_BOUND.as_micros()));
         self.partner.arm_import(intent.replacement, intent.fence.loss.operation, at).await?;
         self.records.reserve_import(&self.cell, &self.founders.pool, Db(intent.replacement)).await.map(drop)
     }
@@ -233,37 +284,34 @@ impl ReplacementHistory for ImportedHistory {
         let replacement = proof.binding.replacement_database;
         let born = self.births.read(&self.birth_key(replacement)?).await?
             .ok_or_else(|| fault("Only a born replacement can be admitted"))?.value;
-        let binding = &proof.binding;
-        if binding.source_database != born.source || source.basis.database_id() != born.source.into_bytes()
-            || source.basis.version().0 != born.version || binding.covered_version != born.version || source.system_time != born.time
-            || binding.replacement_birth_digest != born.committed_birth_digest
-        {
-            return Err(another_birth());
-        }
+        Self::require_birth(&source, proof, &born)?;
         let db = Db(replacement);
-        if born.enrollment.pool() != &self.founders.pool || !self.records.import_enrolled(&self.cell, db, &born.enrollment).await? {
-            return Err(another_birth());
-        }
+        self.require_enrolled(db, &born.enrollment).await?;
         // The replacement succeeds its source and inherits the source's family founder, as an in-Cell loss successor does.
         let named = born.named(replacement);
-        if let CasOutcome::Conflict = self.records.create_imported(&self.cell, db, &named, &born.enrollment).await?
-            && self.records.named(&self.cell, db).await?.ok_or_else(unsettled)?.value != named
-        {
-            return Err(another_birth());
-        }
+        self.record_named(db, &named, &born.enrollment).await?;
         let opened = self.partner.open_writer(replacement, source, born.committed_birth_digest, born.terms()).await?;
-        if opened.cell != self.cell || &opened.pool != born.enrollment.pool() || opened.r#ref.database_id != db
-            || self.records.named(&self.cell, db).await?.ok_or_else(unsettled)?.value != named
-        {
+        if !is_own_writer(opened.cell == self.cell, &opened.pool == born.enrollment.pool(), opened.r#ref.database_id == db) {
             return Err(another_birth());
         }
+        self.require_named(db, &named).await?;
         self.records.publish_import(&self.cell, db, &born.enrollment).await
     }
 }
 
 /// An exact retry returns the recorded digest; any other source, cut or birth facts are fenced.
 fn settled(born: &BornReplacement, expected: &BornReplacement) -> Result<[u8; 32]> {
-    if born == expected { Ok(born.committed_birth_digest) } else { Err(another_birth()) }
+    require_same(Some(born == expected))?;
+    Ok(born.committed_birth_digest)
+}
+
+/// Refuses a record that another import wrote, and one that cannot be read back.
+fn require_same(same: Option<bool>) -> Result<()> {
+    match read_back(same) {
+        Settled::Same => Ok(()),
+        Settled::Fenced => Err(another_birth()),
+        Settled::Unsettled => Err(unsettled()),
+    }
 }
 
 fn another_birth() -> Anomaly {

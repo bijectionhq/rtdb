@@ -21,6 +21,9 @@ mod history_pin_slot_step;
 #[path = "history_pin_rule_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_pin_rule_step;
+#[path = "history_pin_follow_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_pin_follow_step;
 use history_pin_rule_step::Window;
 use rtdb_value::budget::count_admits_one;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, lapse::{WitnessedLower, WitnessedUpper}, timestamp::Timestamp};
@@ -1153,7 +1156,7 @@ fn cursor_asks(
         None => true,
     };
     if !same_account { return None; }
-    if enrolled == position { return Some(CursorAsk::Enrolls); }
+    if history_pin_follow_step::is_first_record(enrolled, position) { return Some(CursorAsk::Enrolls); }
     match held { Some(held) if acknowledges(held, pin) => Some(CursorAsk::Moves), _ => None }
 }
 
@@ -1397,7 +1400,7 @@ fn supersedes(held: HistoryPinState, pin: HistoryPinState) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes_on(held, pin)))]
 fn reads_on(held: HistoryPinState, pin: HistoryPinState) -> bool {
     let on = match (held.after, pin.after) { (Some(from), Some(to)) => from <= to, _ => false };
-    on && held.time.0 <= pin.time.0
+    history_pin_follow_step::starts_no_earlier(on, held.time.0, pin.time.0)
 }
 
 /// Whether `pin` moves the cursor of the enrollment `held` to a later commit. It stays that enrollment, with its class, its start

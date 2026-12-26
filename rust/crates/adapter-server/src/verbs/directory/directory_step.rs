@@ -1,0 +1,257 @@
+//! What the answers of the directory verbs must state: the cut and the anchor of a sealed page, the order of incarnations,
+//! and when a head, a census or a footprint answers what was asked.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What the evidence of a sealed read anchors its cut in.
+#[derive(Clone, Copy)]
+pub(super) enum Anchor {
+    Genesis,
+    /// The frame at the cut, by a digest of this many bytes.
+    Record(usize),
+    Birth,
+    Missing,
+}
+
+/// The check that an anchor still needs.
+#[derive(Clone, Copy)]
+pub(super) enum Anchoring {
+    /// None: the empty database proves itself.
+    Genesis,
+    /// The Exact seal of the frame at the cut.
+    Exact,
+    /// The birth record of the database.
+    Birth,
+    Refused,
+}
+
+/// Where a page of sealed changes stands, beside what the request asked for.
+#[derive(Clone, Copy)]
+pub(super) struct PagePlace {
+    pub(super) asked: u64,
+    pub(super) after: u64,
+    pub(super) through: u64,
+    pub(super) until: Option<u64>,
+    /// The most groups of a page. 0 sets no limit.
+    pub(super) limit: u32,
+    pub(super) groups: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A head stands at another version than the caller expected.
+pub open spec fn moved(expected: Option<u64>, current: u64) -> bool {
+    current > 0 && expected is Some && expected->0 != current
+}
+
+/// A head stands at the version that the caller expected, if they expected one.
+pub open spec fn stands(expected: Option<u64>, head: u64) -> bool {
+    head > 0 && (expected is Some ==> expected->0 == head)
+}
+
+/// A state as of this time comes before the time that the caller waits for.
+pub open spec fn early(final_at: Option<i64>, as_of: i64) -> bool {
+    final_at is Some && as_of < final_at->0
+}
+
+/// The incarnation that the restore at `marker` retired: the restore opened the newer one, and lies above its cap.
+pub open spec fn retired(newer: Option<u64>, marker: u64, cap: u64, version: Option<u64>) -> bool {
+    newer == Some(marker) && cap < (if version is Some { version->0 } else { marker })
+}
+
+/// An incarnation that a birth or a restore before `marker` opened.
+pub open spec fn opened_before(opened: Option<u64>, marker: u64) -> bool {
+    opened is Some ==> opened->0 < marker
+}
+
+}
+
+/// Whether a sealed read answers whole, and at exactly the named cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_database && position == Some(at) && complete),
+))]
+pub(super) fn exact_cut(same_database: bool, position: Option<u64>, at: u64, complete: bool) -> bool {
+    match position {
+        Some(position) => same_database && position == at && complete,
+        None => false,
+    }
+}
+
+/// What proves the cut at `at`: a genesis alone at position zero, and a frame or a birth above it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Genesis <==> (anchor is Genesis && at == 0 && !sealed),
+        out is Exact <==> (anchor == Anchor::Record(32usize) && at > 0),
+        out is Birth <==> (anchor is Birth && at > 0),
+))]
+pub(super) fn anchoring(anchor: Anchor, at: u64, sealed: bool) -> Anchoring {
+    match anchor {
+        Anchor::Genesis => if at == 0 && !sealed { Anchoring::Genesis } else { Anchoring::Refused },
+        Anchor::Record(digest) => if at > 0 && digest == 32 { Anchoring::Exact } else { Anchoring::Refused },
+        Anchor::Birth => if at > 0 { Anchoring::Birth } else { Anchoring::Refused },
+        Anchor::Missing => Anchoring::Refused,
+    }
+}
+
+/// Whether a page begins where it was asked to, ends no earlier and not past the target, and keeps to the limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> {
+        &&& place.after == place.asked
+        &&& place.after <= place.through
+        &&& (place.until is Some ==> place.through <= place.until->0)
+        &&& (place.limit != 0 ==> place.groups <= place.limit)
+    },
+))]
+pub(super) fn place_fits(place: PagePlace) -> bool {
+    if place.after != place.asked || place.through < place.after {
+        return false;
+    }
+    if let Some(until) = place.until {
+        if place.through > until {
+            return false;
+        }
+    }
+    place.limit == 0 || place.groups <= place.limit as usize
+}
+
+/// Whether `position` is at most `window` past `after`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> position <= after + window))]
+pub(super) fn within_window(position: u64, after: u64, window: u64) -> bool {
+    position <= after || position - after <= window
+}
+
+/// Whether a registry pin states its time and another whole digest than the pin before it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (timed && digest == 32 && !same),
+))]
+pub(super) fn is_new_pin(timed: bool, digest: usize, same: bool) -> bool {
+    timed && digest == 32 && !same
+}
+
+/// Whether the restore at `marker` retired this incarnation. A marker without its own version stands at itself.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> retired(newer, marker, cap, version)))]
+pub(super) fn retires(newer: Option<u64>, marker: u64, cap: u64, version: Option<u64>) -> bool {
+    let above = match version {
+        Some(version) => version,
+        None => marker,
+    };
+    match newer {
+        Some(opened) => opened == marker && cap < above,
+        None => false,
+    }
+}
+
+/// Whether an incarnation opened before the restore that retired it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> opened_before(opened, marker)))]
+pub(super) fn opens_before(opened: Option<u64>, marker: u64) -> bool {
+    match opened {
+        Some(opened) => opened < marker,
+        None => true,
+    }
+}
+
+/// Whether a head is another than the expected one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> moved(expected, current)))]
+pub(super) fn head_moved(expected: Option<u64>, current: u64) -> bool {
+    match expected {
+        Some(version) => current > 0 && version != current,
+        None => false,
+    }
+}
+
+/// Whether a head is the expected one, or any one where the caller expected none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stands(expected, head)))]
+pub(super) fn head_stands(expected: Option<u64>, head: u64) -> bool {
+    match expected {
+        Some(version) => head != 0 && version == head,
+        None => head != 0,
+    }
+}
+
+/// Whether a census would be of a time before the one that the caller waits for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> early(final_at, as_of)))]
+pub(super) fn is_early(final_at: Option<i64>, as_of: i64) -> bool {
+    match final_at {
+        Some(at) => as_of < at,
+        None => false,
+    }
+}
+
+/// Whether a cut of the log states its position, and a time only behind the first record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (position is Some && (timed ==> position->0 > 0)),
+))]
+pub(super) fn log_cut_told(position: Option<u64>, timed: bool) -> bool {
+    match position {
+        Some(position) => position != 0 || !timed,
+        None => false,
+    }
+}
+
+/// Whether the groups and the counters of a census are together no more than it may have.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> groups + counters <= most))]
+pub(super) fn entries_fit(groups: usize, counters: usize, most: usize) -> bool {
+    groups <= most && counters <= most - groups
+}
+
+/// Whether the time of an answer is no earlier than that of its cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (cut is Some ==> order is Some && cut->0 <= order->0),
+))]
+pub(super) fn covers_time(order: Option<i64>, cut: Option<i64>) -> bool {
+    match (order, cut) {
+        (_, None) => true,
+        (Some(order), Some(cut)) => cut <= order,
+        (None, Some(_)) => false,
+    }
+}
+
+/// Whether none of these parts is there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> forall|i: int| 0 <= i < parts@.len() ==> !(#[trigger] parts@[i]),
+))]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(super) fn none_there(parts: &[bool]) -> bool {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= parts@.len(),
+            forall|i: int| 0 <= i < at ==> !(#[trigger] parts@[i]),
+        decreases parts@.len() - at,
+    ))]
+    while at < parts.len() {
+        if parts[at] {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether the generation of an incarnation has a creation in its upper half and the last restore in its lower one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (generation / 0x1_0000_0000_0000_0000 != 0 && generation % 0x1_0000_0000_0000_0000 == restored),
+))]
+pub(super) fn generation_fits(generation: u128, restored: u64) -> bool {
+    let created = generation / 0x1_0000_0000_0000_0000;
+    let opened = generation % 0x1_0000_0000_0000_0000;
+    created != 0 && opened == restored as u128
+}
+
+/// Whether a restore has a marker, and one time for its marker and its cap. The empty database has no time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (marker > 0 && marker_time == cap_time && (cap == 0 ==> cap_time is None)),
+))]
+pub(super) fn restore_told(marker: u64, marker_time: Option<i64>, cap: u64, cap_time: Option<i64>) -> bool {
+    let one_time = match (marker_time, cap_time) {
+        (Some(marker_time), Some(cap_time)) => marker_time == cap_time && cap != 0,
+        (None, None) => true,
+        _ => false,
+    };
+    marker != 0 && one_time
+}

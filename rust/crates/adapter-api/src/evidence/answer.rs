@@ -21,6 +21,9 @@ use sha2::{Digest as _, Sha256};
 use super::cut::judge::{AnswerClaim, answers};
 use crate::{cell::v1 as cell, data::v1 as proto};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod answer_step;
+
 /// The kinds of answer a pool signer states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -55,14 +58,14 @@ impl Signable for AnswerClaim {
     const MAX_PAYLOAD_BYTES: usize = 256;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4).u64(self.activation).bytes(&self.scope).bytes(&self.subject).bytes(&self.content))
+        super::cbor(|b| b.array(answer_step::claim_items()).u64(self.activation).bytes(&self.scope).bytes(&self.subject).bytes(&self.content))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 4 { return None; }
+        if !answer_step::is_claim(decoder.array()?) { return None; }
         let activation = decoder.u64()?;
-        let mut digest = || -> Option<[u8; 32]> { decoder.bytes()?.try_into().ok() };
+        let mut digest = || -> Option<[u8; 32]> { rtdb_value::record_field::fixed(decoder.bytes()?) };
         let (scope, subject, content) = (digest()?, digest()?, digest()?);
         decoder.finished().then_some(Self { activation, scope, subject, content })
     }
@@ -72,7 +75,7 @@ impl Signable for AnswerClaim {
 pub(super) fn digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> [u8; 32] {
     let mut hash = Sha256::new();
     for part in parts {
-        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(answer_step::part_word(part.len()).to_be_bytes());
         hash.update(part);
     }
     hash.finalize().into()
@@ -151,7 +154,7 @@ fn pool_watch(page: &cell::PoolWatchPage, registered: &[proto::FeedKeyInterval],
     let answer = cell::PoolWatchPage { seal: Bytes::new(), ..page.clone() };
     Stated {
         kind: Kind::PoolWatch,
-        subject: digest([selection(registered).as_slice(), &[u8::from(owner_counters)]]),
+        subject: digest([selection(registered).as_slice(), &[answer_step::counters_byte(owner_counters)]]),
         content: digest([answer.encode_to_vec().as_slice()]),
     }
 }

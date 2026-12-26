@@ -16,6 +16,9 @@ use crate::memory::sole_charge;
 use crate::row_runs::RowRuns;
 use crate::{BatchWork, invalid, size_error};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod apply_step;
+
 struct ApplySpan {
     outer: usize,
     page: Option<usize>,
@@ -65,9 +68,9 @@ impl ApplySelection {
         let bytes = self.vectors.capacity().checked_mul(size_of::<ApplyVector>()).ok_or_else(size_error)?;
         self.vectors.iter().try_fold(bytes, |bytes, vector| match vector {
             ApplyVector::Arrow(_) => Ok(bytes),
-            ApplyVector::Selected { owners, .. } => bytes
-                .checked_add(owners.capacity().checked_mul(size_of::<Arc<MemoryReservation>>()).ok_or_else(size_error)?)
-                .ok_or_else(size_error),
+            ApplyVector::Selected { owners, .. } => {
+                apply_step::kept_after(bytes, owners.capacity(), size_of::<Arc<MemoryReservation>>()).ok_or_else(size_error)
+            }
         })
     }
 
@@ -97,10 +100,7 @@ impl ApplySelection {
     }
 
     pub(super) fn get(&self, row: usize) -> Option<(usize, usize)> {
-        if row >= self.len() {
-            return None;
-        }
-        let (span, place) = self.spans.spans.place(self.rows.start + row);
+        let (span, place) = self.spans.spans.place(apply_step::row_at(self.rows.start, self.rows.end, row)?);
         Some(self.position(self.spans.spans.item(span), place))
     }
 
@@ -122,7 +122,8 @@ impl ApplySelection {
         if !self.spans.spans.reaches(span, end) {
             return None;
         }
-        let rows = place..place + (end - start);
+        let (from, to) = apply_step::page_rows(place, start, end)?;
+        let rows = from..to;
         match self.vectors.get(self.spans.spans.item(span).page?)? {
             ApplyVector::Arrow(source) => Some((*source, rows)),
             ApplyVector::Selected { first_source, rows: input, .. } => {
@@ -159,14 +160,12 @@ impl ApplyPages {
     }
 
     pub fn end_after(&self, rows: usize) -> Result<usize> {
-        self.len()
-            .checked_add(rows)
-            .filter(|rows| *rows <= i32::MAX as usize)
+        apply_step::end_after(self.len(), rows)
             .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Apply output has too many rows"))
     }
 
     pub fn push(&mut self, outer: usize, page: Option<ColumnBatch>) -> Result<()> {
-        let rows = page.as_ref().map_or(1, |page| page.len);
+        let rows = apply_step::span_rows(page.as_ref().map(|page| page.len));
         self.end_after(rows)?;
         let spans = unprojected(&mut self.spans)?;
         admit(&mut spans.reservation, 4 * RowRuns::<ApplySpan>::RUN_BYTES)?;
@@ -251,12 +250,7 @@ impl ApplyPages {
     }
 
     fn column(&self, position: usize, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
-        let bytes = self
-            .pages
-            .len()
-            .checked_mul(size_of::<ApplyVector>())
-            .and_then(|bytes| bytes.checked_add(512))
-            .ok_or_else(size_error)?;
+        let bytes = apply_step::column_charge(self.pages.len(), size_of::<ApplyVector>()).ok_or_else(size_error)?;
         let mut reservation = memory.reserve(bytes)?;
         let mut vectors = Vec::with_capacity(self.pages.len());
         let mut sources = vec![None];
@@ -269,32 +263,7 @@ impl ApplyPages {
                     sources.push(expansion_source(array, field, logical, owner));
                     ApplyVector::Arrow(index)
                 }
-                Column::Selected(selected) => {
-                    let first_source = sources.len();
-                    for source in selected.sources.iter() {
-                        admit_vector(
-                            &mut reservation,
-                            source.as_ref().and_then(|(_, _, logical, _)| logical.as_ref()),
-                        )?;
-                        sources.push(source.as_ref().map(|(array, field, logical, custody)| {
-                            (
-                                Arc::clone(array),
-                                Arc::clone(field),
-                                logical.clone(),
-                                Some(Arc::clone(custody.as_ref().unwrap_or(owner))),
-                            )
-                        }));
-                    }
-                    let count = selected.cells.expansion_owners().count().checked_add(1).ok_or_else(size_error)?;
-                    admit(
-                        &mut reservation,
-                        count.checked_mul(size_of::<Arc<MemoryReservation>>()).ok_or_else(size_error)?,
-                    )?;
-                    let mut owners = Vec::with_capacity(count);
-                    owners.push(Arc::clone(owner));
-                    owners.extend(selected.cells.expansion_owners().cloned());
-                    ApplyVector::Selected { first_source, rows: selected.cells.clone(), owners }
-                }
+                Column::Selected(selected) => selected_vector(selected, owner, &mut sources, &mut reservation)?,
             };
             vectors.push(vector);
         }
@@ -307,13 +276,42 @@ impl ApplyPages {
     }
 }
 
+/// Adds the sources of a selected page to `sources`, and keeps `owner` and the owners of its cells with the vector.
+fn selected_vector(
+    selected: &SelectedColumn, owner: &Arc<MemoryReservation>, sources: &mut Vec<Option<StoredVector>>,
+    reservation: &mut Arc<MemoryReservation>,
+) -> Result<ApplyVector> {
+    let first_source = sources.len();
+    for source in selected.sources.iter() {
+        admit_vector(reservation, source.as_ref().and_then(|(_, _, logical, _)| logical.as_ref()))?;
+        sources.push(source.as_ref().map(|(array, field, logical, custody)| {
+            (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(custody.as_ref().unwrap_or(owner))))
+        }));
+    }
+    let others = selected.cells.expansion_owners().count();
+    let (count, bytes) = apply_step::owner_list(others, size_of::<Arc<MemoryReservation>>()).ok_or_else(size_error)?;
+    admit(reservation, bytes)?;
+    let mut owners = Vec::with_capacity(count);
+    owners.push(Arc::clone(owner));
+    owners.extend(selected.cells.expansion_owners().cloned());
+    Ok(ApplyVector::Selected { first_source, rows: selected.cells.clone(), owners })
+}
+
 fn admit_vector(reservation: &mut Arc<MemoryReservation>, logical: Option<&LogicalType>) -> Result<()> {
-    let bytes = logical
-        .map_or(Ok(0), LogicalType::retained_bytes)?
-        .checked_add(4 * size_of::<Option<StoredVector>>())
-        .ok_or_else(size_error)?;
+    let bytes = apply_step::vector_charge(
+        logical.map_or(Ok(0), LogicalType::retained_bytes)?,
+        size_of::<Option<StoredVector>>(),
+    )
+    .ok_or_else(size_error)?;
     admit(reservation, bytes)
 }
+
+/// Whether every read of the column has one layout, so that its array can stand as the child of a list.
+fn is_stable(column: &Column) -> bool {
+    matches!(column, Column::Arrow { field, logical: Some(ty), .. } if stable_read_layout(ty, field))
+}
+
+type ListChild = (Arc<ArrowField>, ArrayRef);
 
 impl ApplyPages {
     pub fn append_lists(
@@ -326,14 +324,14 @@ impl ApplyPages {
         mut reservation: Arc<MemoryReservation>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<()> {
-        let type_bytes = data_type.retained_bytes()?.checked_mul(4).ok_or_else(size_error)?;
+        let type_bytes = apply_step::fourfold(data_type.retained_bytes()?).ok_or_else(size_error)?;
         admit(&mut reservation, type_bytes)?;
         let physical = crate::to_field(name, data_type)?;
         let DataType::List(item) = physical.data_type() else {
             return Err(invalid(crate::errors::COLUMN_LIST, "Expected a list result field"));
         };
         let (item, child) = self.list_child(item, &mut reservation, memory)?;
-        admit(&mut reservation, item.size().checked_mul(4).ok_or_else(size_error)?)?;
+        admit(&mut reservation, apply_step::fourfold(item.size()).ok_or_else(size_error)?)?;
         let credit = Credit::new(memory);
         let mut offset_builder = FundedBufferBuilder::<i32>::with_capacity(&credit, offsets.len())?;
         offset_builder.append_slice(&offsets)?;
@@ -347,7 +345,7 @@ impl ApplyPages {
         let field = Arc::new(ArrowField::new(
             physical.name(),
             array.data_type().clone(),
-            physical.is_nullable() || array.null_count() != 0,
+            apply_step::is_nullable(physical.is_nullable(), array.null_count()),
         ));
         let logical = crate::from_field(&field)?;
         batch.append_funded_column(
@@ -357,45 +355,57 @@ impl ApplyPages {
         )
     }
 
-    fn list_child(&self, item: &Arc<ArrowField>, reservation: &mut Arc<MemoryReservation>, memory: &Arc<MemoryBudget>) -> Result<(Arc<ArrowField>, ArrayRef)> {
+    fn list_child(&self, item: &Arc<ArrowField>, reservation: &mut Arc<MemoryReservation>, memory: &Arc<MemoryBudget>) -> Result<ListChild> {
         if self.pages.is_empty() {
             return Ok((Arc::clone(item), arrow_array::new_empty_array(item.data_type())));
         }
-        let stable = |column: &Column| {
-            matches!(column,
-            Column::Arrow { field, logical: Some(ty), .. } if stable_read_layout(ty, field))
-        };
-        if self.span_count() == 1
-            && let [page] = self.pages.as_slice()
-            && let Some(column) = page.columns.first()
-            && let Column::Arrow { array, field, .. } = column
-            && stable(column)
-        {
-            let descriptors = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
-            admit(reservation, descriptors.checked_mul(4).ok_or_else(size_error)?)?;
-            let array = Arc::clone(
-                FundedColumn::admit_transport(Arc::clone(array), Arc::clone(page.column_reservation(0)), None)?.array(),
-            );
-            return Ok((Arc::new(field.as_ref().clone().with_name(item.name())), array));
+        if let Some(child) = self.lent_child(item, reservation)? {
+            return Ok(child);
         }
 
         let (column, _inventory) = self.column(0, memory)?;
         let Column::Selected(selected) = column else {
             return Err(invalid(crate::errors::COLUMN_LIST, "Apply documents are Arrow structs"));
         };
-        if self.pages.iter().all(|page| page.columns.first().is_some_and(|column| stable(column))) {
-            match selected.uniform_fragment_vector(0..self.len(), memory) {
-                Ok(Some(((array, field, _), charge))) => {
-                    let field = Arc::new(field.as_ref().clone().with_name(item.name()));
-                    return Ok((field, Arc::clone(FundedColumn::admit_transport(array, charge, None)?.array())));
-                }
-                Ok(None) => {}
-                Err(error) if error.is_memory_exhausted() => {}
-                Err(error) => return Err(error),
-            }
+        if let Some(child) = self.uniform_child(&selected, item, memory)? {
+            return Ok(child);
         }
         let (array, field, charge) = selected.list_values(item.name(), memory)?;
         Ok((field, Arc::clone(FundedColumn::admit_transport(array, charge, None)?.array())))
+    }
+
+    /// The array of the only page, where it can be lent as it stands.
+    fn lent_child(&self, item: &Arc<ArrowField>, reservation: &mut Arc<MemoryReservation>) -> Result<Option<ListChild>> {
+        if !apply_step::is_one_page(self.span_count(), self.pages.len()) {
+            return Ok(None);
+        }
+        let Some((page, column)) = self.pages.first().and_then(|page| Some((page, page.columns.first()?))) else {
+            return Ok(None);
+        };
+        let Column::Arrow { array, field, .. } = column else { return Ok(None) };
+        if !is_stable(column) {
+            return Ok(None);
+        }
+        let descriptors = apply_step::descriptor_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
+        admit(reservation, apply_step::fourfold(descriptors).ok_or_else(size_error)?)?;
+        let lent = FundedColumn::admit_transport(Arc::clone(array), Arc::clone(page.column_reservation(0)), None)?;
+        Ok(Some((Arc::new(field.as_ref().clone().with_name(item.name())), Arc::clone(lent.array()))))
+    }
+
+    /// The rows of all pages in one array of one layout. `None` where the pages have several, or no memory is left for it.
+    fn uniform_child(&self, selected: &SelectedColumn, item: &Arc<ArrowField>, memory: &Arc<MemoryBudget>) -> Result<Option<ListChild>> {
+        if !self.pages.iter().all(|page| page.columns.first().is_some_and(is_stable)) {
+            return Ok(None);
+        }
+        match selected.uniform_fragment_vector(0..self.len(), memory) {
+            Ok(Some(((array, field, _), charge))) => {
+                let field = Arc::new(field.as_ref().clone().with_name(item.name()));
+                Ok(Some((field, Arc::clone(FundedColumn::admit_transport(array, charge, None)?.array()))))
+            }
+            Ok(None) => Ok(None),
+            Err(error) if error.is_memory_exhausted() => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }
 

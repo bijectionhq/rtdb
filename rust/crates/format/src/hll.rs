@@ -2,16 +2,20 @@ use std::collections::BTreeMap;
 use std::{ops::Range, sync::Arc};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
-use arrow_schema::{DataType, Field};
+use arrow_schema::{DataType, Field, Fields};
 use rtdb_columnar::{ColumnPresence, StoredCell};
 use crate::{catalog::entry::combine_hll_registers, ipc::funded::sole_grant};
 use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hll_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod register_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod registers;
+
+use hll_step::Estimator;
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
 
@@ -23,10 +27,9 @@ pub struct Hll { bytes: Vec<u8> }
 
 impl Hll {
     pub fn new(register_count: usize) -> Result<Self> {
-        if register_step::index_bits(register_count).is_none() {
-            return Err(invalid("HLL register count must be a power of two between 2 and 1048576"));
-        }
-        Ok(Self { bytes: vec![0; register_count * 4] })
+        let length = hll_step::sketch_length(register_count, register_step::index_bits(register_count))
+            .ok_or_else(|| invalid("HLL register count must be a power of two between 2 and 1048576"))?;
+        Ok(Self { bytes: vec![0; length] })
     }
 
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
@@ -38,7 +41,7 @@ impl Hll {
     pub fn into_bytes(self) -> Vec<u8> { self.bytes }
 
     pub fn insert_hash(&mut self, hash: i32) {
-        let count = self.bytes.len() / 4;
+        let count = hll_step::register_count(self.bytes.len());
         let bits = count.trailing_zeros();
         let (index, rank) = register_step::place(hash as u32, bits);
         // The index is below `2^bits`, which is the number of registers.
@@ -49,23 +52,25 @@ impl Hll {
 
     /// About how many distinct values the sketch saw: a finite number, zero for none.
     pub fn estimate(&self) -> f64 {
-        let count = (self.bytes.len() / 4) as f64;
+        let count = hll_step::register_count(self.bytes.len()) as f64;
         let mut accumulator = 0.0;
         let mut zeros = 0usize;
         for bytes in self.bytes.as_chunks::<4>().0 {
             let register = i32::from_be_bytes(*bytes);
             accumulator += 2.0f64.powi(-register);
-            zeros += usize::from(register == 0);
+            zeros = hll_step::unseen_after(zeros, register);
         }
         let alpha = 0.7213 / (1.0 + 1.079 / count);
         let estimate = alpha * count.powi(2) / accumulator;
-        if estimate <= 2.5 * count {
-            return if zeros == 0 { estimate } else { count * (count / zeros as f64).ln() };
+        match hll_step::estimator(estimate <= 2.5 * count, zeros, estimate <= HASHES / 30.0) {
+            Estimator::Unseen => count * (count / zeros as f64).ln(),
+            Estimator::Mean => estimate,
+            Estimator::Crowded => {
+                // Among so many values some share a hash. One hash counts as unseen, so that a full sketch stays finite.
+                let seen = (estimate / HASHES).min(1.0 - 1.0 / HASHES);
+                -HASHES * (1.0 - seen).ln()
+            }
         }
-        if estimate <= HASHES / 30.0 { return estimate; }
-        // Among so many values some share a hash. One hash counts as unseen, so that a full sketch stays finite.
-        let seen = (estimate / HASHES).min(1.0 - 1.0 / HASHES);
-        -HASHES * (1.0 - seen).ln()
     }
 
     pub fn combined(&self, other: &Self) -> Result<Self> { Self::from_bytes(combine_hll_registers(&self.bytes, &other.bytes)?) }
@@ -102,7 +107,7 @@ pub fn from_event_batches<'a>(
 }
 
 fn admit_sketch(reservation: &mut MemoryReservation, name: &str) -> Result<()> {
-    reservation.extend(name.len().saturating_add(DEFAULT_REGISTER_COUNT * 4 + 256))
+    reservation.extend(hll_step::sketch_charge(name.len(), DEFAULT_REGISTER_COUNT * 4 + 256))
 }
 
 /// A funded fold over event rows that can resume when its caller proves the physical prefix.
@@ -159,17 +164,38 @@ fn fold_event_batch(
     sketches: &mut BTreeMap<String, (usize, Hll)>,
     admit_column: &mut impl FnMut(&str) -> Result<()>,
 ) -> Result<()> {
-    if rows.start > rows.end || rows.end > batch.num_rows() { return Err(invalid("HLL event range exceeds batch length")); }
-    let schema = batch.schema();
-    let op_index = schema.index_of("op").map_err(invalid)?;
-    let op = batch.column(op_index).as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operations must be a union"))?;
-    let DataType::Union(fields, _) = op.data_type() else { return Err(invalid("Event operation union has no fields")); };
-    let Some((put_id, put_field)) = fields.iter().find(|(_, field)| field.name() == "put") else { return Ok(()); };
+    if !hll_step::range_fits(rows.start, rows.end, batch.num_rows()) { return Err(invalid("HLL event range exceeds batch length")); }
+    let op = event_operations(batch)?;
+    let Some((put_id, put_field)) = put_leg(op)? else { return Ok(()); };
     let put = op.child(put_id).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Put operations must contain a struct"))?;
     let DataType::Struct(fields) = put_field.data_type() else { return Err(invalid("Put schema must be a struct")); };
 
-    // Every duplicate child still runs its read and hash checks in physical order.
-    // Only the last child contributes registers.
+    admit_fields(fields, sketches, admit_column)?;
+    fold_puts(&Puts { op, put_id, put, rows }, fields, seed, sketches)
+}
+
+fn event_operations(batch: &RecordBatch) -> Result<&UnionArray> {
+    let op_index = batch.schema().index_of("op").map_err(invalid)?;
+    batch.column(op_index).as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operations must be a union"))
+}
+
+fn put_leg(op: &UnionArray) -> Result<Option<(i8, &Arc<Field>)>> {
+    let DataType::Union(fields, _) = op.data_type() else { return Err(invalid("Event operation union has no fields")); };
+    Ok(fields.iter().find(|(_, field)| field.name() == "put"))
+}
+
+/// The rows of a batch of events, and the documents that its puts hold.
+struct Puts<'a> {
+    op: &'a UnionArray,
+    put_id: i8,
+    put: &'a StructArray,
+    rows: Range<usize>,
+}
+
+/// Gives each name a sketch, and notes the last child of that name.
+fn admit_fields(
+    fields: &Fields, sketches: &mut BTreeMap<String, (usize, Hll)>, admit_column: &mut impl FnMut(&str) -> Result<()>,
+) -> Result<()> {
     for (index, field) in fields.iter().enumerate() {
         if let Some((last, _)) = sketches.get_mut(field.name()) {
             *last = index;
@@ -178,14 +204,22 @@ fn fold_event_batch(
             sketches.insert(field.name().clone(), (index, Hll::default()));
         }
     }
+    Ok(())
+}
+
+/// Every duplicate child still runs its read and hash checks in physical order.
+/// Only the last child contributes registers.
+fn fold_puts(
+    puts: &Puts<'_>, fields: &Fields, seed: StatsSeed, sketches: &mut BTreeMap<String, (usize, Hll)>,
+) -> Result<()> {
+    let Puts { op, put_id, put, rows } = puts;
     for (index, field) in fields.iter().enumerate() {
         let reader = ColumnPresence::new(field)?;
         if reader.is_bottom() { continue; }
         let (last, hll) = sketches.get_mut(field.name()).ok_or_else(|| invalid("A put field has no sketch"))?;
-        for row in rows.clone().filter(|&row| op.type_id(row) == put_id) {
-            if let Some(hash) = cell_hash(&reader, field, put.column(index).as_ref(), op.value_offset(row), seed)? {
-                if *last == index { hll.insert_hash(hash); }
-            }
+        for row in rows.clone().filter(|&row| hll_step::is_put(op.type_id(row), *put_id)) {
+            let hash = cell_hash(&reader, field, put.column(index).as_ref(), op.value_offset(row), seed)?;
+            if let Some(hash) = hll_step::added_hash(hash, index, *last) { hll.insert_hash(hash); }
         }
     }
     Ok(())

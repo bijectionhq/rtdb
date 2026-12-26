@@ -11,6 +11,8 @@ use crate::transact::erasure_ids as erasures;
 use record_step::Placing;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod change_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_step;
 
 fn owner_of(table: &TableName) -> rtdb_typed::client_write::gate::Owner {
@@ -282,7 +284,7 @@ pub(in crate::transact) fn check_record(
                     return Err(invalid_record());
                 }
                 if let Some(edit) = edit {
-                    if edit.tenure.owner != owner || edit.tenure.database != receipt.basis.database {
+                    if !change_step::tenure_fits(edit.tenure.owner == owner, edit.tenure.database == receipt.basis.database) {
                         return Err(invalid_record());
                     }
                     meta.check_owner_counter_edit(edit, receipt.system_time)?;
@@ -327,7 +329,9 @@ pub(in crate::transact) fn check_record(
             }
             if !cancelled.iter().all(|ended| {
                 let key = &ended.address.key;
-                dropped.contains(&key.table) || removed.contains(&(key.table.clone(), key.bytes.to_vec()))
+                change_step::deadline_grounded(
+                    dropped.contains(&key.table), removed.contains(&(key.table.clone(), key.bytes.to_vec())),
+                )
             }) {
                 return Err(invalid_record());
             }
@@ -501,7 +505,7 @@ pub(in crate::transact) fn check_record(
             crate::transact::decide::router::check_erased_models(rows, receipt.basis.version(), |id| models.of(id))?;
             // An erase that leaves rows to later records names only those that the batch changes in another way too.
             if tx.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }))
-                && (closed.is_empty() || !rtdb_typed::erase::parts::names_only_changed(writes))
+                && !change_step::may_owe_rows(!closed.is_empty(), rtdb_typed::erase::parts::names_only_changed(writes))
             {
                 return Err(invalid_record());
             }
@@ -702,13 +706,18 @@ fn check_condition_adds(
 ) -> Result<()> {
     if condition.len() != results.len() || writes.len() < condition.len() { return Err(invalid_record()); }
     for ((add, result), write) in condition.iter().zip(results).zip(writes) {
-        let adapter::Write::Put { table, row } = write else { return Err(invalid_record()) };
-        let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()) };
-        if result.effective_delta != add.delta || table != &add.table || row.place != add.place || row.id != add.id
-            || !row.live_at(time.0) || !bounded_add::may_reach(add.delta, *next, add.min, add.max)
-        {
-            return Err(invalid_record());
-        }
+        check_condition_add(add, result, write, time)?;
+    }
+    Ok(())
+}
+
+fn check_condition_add(add: &adapter::BoundedAdd, result: &adapter::AddResult, write: &adapter::Write, time: Timestamp) -> Result<()> {
+    let adapter::Write::Put { table, row } = write else { return Err(invalid_record()) };
+    let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()) };
+    if result.effective_delta != add.delta || table != &add.table || row.place != add.place || row.id != add.id
+        || !row.live_at(time.0) || !bounded_add::may_reach(add.delta, *next, add.min, add.max)
+    {
+        return Err(invalid_record());
     }
     Ok(())
 }
@@ -741,8 +750,8 @@ fn follows_page(write: &adapter::Write) -> bool {
 
 /// Whether `write` ends the row of `entry` over all of valid time and rests on no erasure unit.
 fn deletes_entry(write: &adapter::Write, entry: &adapter::ExpiryEntry) -> bool {
-    matches!(write, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }
-        if table == &entry.table && key == &entry.key && units.is_empty())
+    let adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units } = write else { return false };
+    change_step::ends_row(units.is_empty(), table == &entry.table, key == &entry.key)
 }
 
 /// The postings of the row of `entry` that `write` ends, if it ends any.
@@ -757,15 +766,15 @@ fn ended_expiries<'w>(write: &'w adapter::Write, entry: &adapter::ExpiryEntry) -
 /// How far a bound's seeding has read is not a part of its ledger.
 fn moves_ledger(write: &adapter::Write) -> bool {
     use rtdb_typed::bound::{bound_seeds_table, is_bound_table};
-    matches!(write, adapter::Write::Put { table, .. } | adapter::Write::Delete { table, .. }
-        if is_bound_table(table) && *table != bound_seeds_table().table)
+    let (adapter::Write::Put { table, .. } | adapter::Write::Delete { table, .. }) = write else { return false };
+    change_step::is_ledger(is_bound_table(table), *table == bound_seeds_table().table)
 }
 
 /// A reclamation deletes only rows its page nominated, in the page's order. The page kept the others.
 fn check_bound_reclaim(rows: &[adapter::LedgerRow], writes: &[adapter::Write]) -> Result<()> {
     let deletes = |row: usize, write: usize| match (rows.get(row), writes.get(write)) {
         (Some(row), Some(adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units })) =>
-            units.is_empty() && row.table == *table && row.key == *key,
+            change_step::ends_row(units.is_empty(), row.table == *table, row.key == *key),
         _ => false,
     };
     if page_step::names_in_order(rows.len(), writes.len(), deletes) { Ok(()) } else { Err(invalid_record()) }
@@ -783,8 +792,9 @@ fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool 
 
 /// Whether a stored seed is the one of `page`, moved to where the page read.
 fn seed_advances(seed: &rtdb_typed::bound::SeedRow, page: &adapter::BoundSeedPage) -> bool {
-    seed.table == page.table && seed.index == page.index && seed.generation == page.generation
-        && seed.whole == page.through.is_none() && seed.reached == page.through.clone().or_else(|| page.after.clone())
+    let same_seed = seed.table == page.table && seed.index == page.index && seed.generation == page.generation;
+    let reached = page.through.as_ref().or(page.after.as_ref());
+    change_step::seed_fits(same_seed, seed.whole, page.through.is_none(), seed.reached.as_ref() == reached)
 }
 
 fn check_bound_crossing(
@@ -1038,7 +1048,7 @@ fn check_delete(
         Some(Effect::DeletePlaced { table, id, iid, valid, units }) => (table, id, Some(*iid), valid, units),
         _ => return Err(invalid_record()),
     };
-    if target != table || key != id || address != expected || *valid != span || carried != units {
+    if !change_step::delete_fits(target == table && key == id, address != expected, *valid == span, carried == units) {
         return Err(invalid_record());
     }
     Ok(())

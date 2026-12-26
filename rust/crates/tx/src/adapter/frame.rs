@@ -3,10 +3,16 @@ use rtdb_value::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_typed::judge::{BatchOutcome, PreparedBatch};
-use rtdb_typed::submit::{Evidence, Head, Refusal, RetainedReceipt, WindowSide, Write};
+use rtdb_typed::submit::{
+    AddResult, Evidence, Head, Refusal, RetainedReceipt, RowDeadlineCancelled, RowDeadlineEdited, WindowSide, Write,
+};
 use crate::family::{proto, typed};
 use crate::family::proto::submit_frame::writes::EmptyOrder;
 use crate::model::{FrameOrder, OrderFields};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod frame_step;
+use frame_step::Ordered;
 
 impl OrderFields {
     /// Removing the exact nine order fields also gives the reusable
@@ -109,21 +115,21 @@ impl SubmitFrame {
     fn expected_empty_order(&self, ops: &[rtdb_typed::submit::Mutation], procedure: bool) -> Result<EmptyOrder> {
         let BatchOutcome::Writes { branch, writes, .. } = &self.outcome else { return Ok(EmptyOrder::Unspecified) };
         let denial = procedure && *branch == rtdb_typed::submit::Branch::Alternative;
-        if denial && (!ops.is_empty() || !writes.is_empty()) { return Err(invalid_frame()); }
-        if !self.needs_empty_order() { return Ok(EmptyOrder::Unspecified); }
-        if denial {
-            Ok(EmptyOrder::ProcedureDenial)
-        } else if orders_reactions(ops) {
-            Ok(EmptyOrder::Reaction)
-        } else {
-            Err(invalid_frame())
+        match frame_step::order_of(denial, ops.len(), writes.len(), self.needs_empty_order(), orders_reactions(ops)) {
+            Ordered::ByEffect => Ok(EmptyOrder::Unspecified),
+            Ordered::ProcedureDenial => Ok(EmptyOrder::ProcedureDenial),
+            Ordered::Reaction => Ok(EmptyOrder::Reaction),
+            Ordered::Unfounded => Err(invalid_frame()),
         }
     }
 
     fn needs_empty_order(&self) -> bool {
-        self.publication_manifest.is_none() && self.metadata_digest.is_none() && self.fences.is_none()
-            && matches!(&self.outcome, BatchOutcome::Writes { writes, adds, row_deadlines, erasures, fit_denials, .. }
-                if writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && erasures.is_empty() && fit_denials.is_empty())
+        let effectless = match &self.outcome {
+            BatchOutcome::Writes { writes, adds, row_deadlines, erasures, fit_denials, .. } =>
+                frame_step::is_effectless(writes.len(), adds.len(), row_deadlines.len(), erasures.len(), fit_denials.len()),
+            BatchOutcome::Refused(_) => false,
+        };
+        frame_step::needs_order(effectless, self.publication_manifest.is_some(), self.metadata_digest.is_some(), self.fences.is_some())
     }
 
     pub(crate) fn set_time_assignment(&mut self, assigned: crate::model::AssignedTime) -> Result<()> {
@@ -149,9 +155,7 @@ impl SubmitFrame {
         submission: &crate::model::AdapterSubmission, branch: rtdb_typed::submit::Branch,
         tag: Option<[u8; 32]>,
     ) -> Result<Self> {
-        if position <= predecessor.cut.through
-            || submission.publication_settlement.is_none()
-        {
+        if !frame_step::may_publish(position.0, predecessor.cut.through.0, submission.publication_settlement.is_some()) {
             return Err(invalid_frame());
         }
         Ok(Self {
@@ -174,11 +178,10 @@ impl SubmitFrame {
         })
     }
 
-    /// Encode the payload for one ordered Submit record: its `rtdb.tx.SubmitFrame` message.
-    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
+    /// The outcome as its message states it. A refusal that no frame records is refused.
+    fn wire_outcome(&self) -> Result<proto::submit_frame::Outcome> {
         use proto::submit_frame::{Outcome, Writes};
-        let refused = |refusal: proto::TimeRefusal| Outcome::Refused(refusal as i32);
-        let outcome = match &self.outcome {
+        Ok(match &self.outcome {
             BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => Outcome::Writes(Writes {
                 branch: Some(typed::branch(*branch)),
                 fit_denials: fit_denials.iter().map(typed::bound_group).collect(),
@@ -190,14 +193,12 @@ impl SubmitFrame {
                 cancelled: cancelled.iter().map(typed::row_deadline_cancelled).collect(),
                 empty_order: self.empty_order as i32,
             }),
-            BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)) => refused(proto::TimeRefusal::OutsideEarly),
-            BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => refused(proto::TimeRefusal::OutsideLate),
-            BatchOutcome::Refused(Refusal::ClockExhausted) => refused(proto::TimeRefusal::ClockExhausted),
-            BatchOutcome::Refused(cause) if cause.bound_denial().is_some() =>
-                Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?),
-            BatchOutcome::Refused(Refusal::Fence(cause)) => Outcome::FenceRefused(crate::family::fences::refusal(*cause)),
-            BatchOutcome::Refused(_) => return Err(invalid_frame()),
-        };
+            BatchOutcome::Refused(cause) => wire_refusal(cause)?,
+        })
+    }
+
+    /// Encode the payload for one ordered Submit record: its `rtdb.tx.SubmitFrame` message.
+    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
         let mut frame = proto::SubmitFrame {
             database_id: Some(self.log.bytes().to_vec()),
             principal: Some(self.principal.to_vec()),
@@ -209,7 +210,7 @@ impl SubmitFrame {
                 states: states.iter().map(crate::family::fences::state).collect(),
             }),
             reclaimed_bounds: self.reclaimed_bounds.iter().map(typed::write).collect(),
-            outcome: Some(outcome),
+            outcome: Some(self.wire_outcome()?),
             ..Default::default()
         };
         let fields = self.order.fields();
@@ -228,77 +229,11 @@ impl SubmitFrame {
         let publication_manifest = frame.publication_manifest.map(|manifest| digest(Some(manifest))).transpose()?;
         let metadata_digest = frame.metadata_digest.map(|binding| digest(Some(binding))).transpose()?;
         let log = LogId::from_bytes(digest(frame.database_id)?);
-        let mut empty_order = EmptyOrder::Unspecified;
-        let outcome = match present(frame.outcome)? {
-            Outcome::Writes(applied) => {
-                empty_order = EmptyOrder::try_from(applied.empty_order).map_err(|_| invalid_frame())?;
-                let branch = typed::branch_of(applied.branch).map_err(|_| invalid_frame())?;
-                let writes = applied.writes.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
-                let adds = applied.adds.into_iter().map(typed::add_result_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
-                let condition_adds = applied.condition_adds.into_iter().map(typed::add_result_of)
-                    .collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
-                let row_deadlines = applied.row_deadlines.into_iter().map(typed::row_deadline_of).collect::<Result<Vec<_>>>()
-                    .map_err(|_| invalid_frame())?;
-                let erasures = applied.erasures.into_iter().map(|id| <[u8; 16]>::try_from(id).map_err(|_| invalid_frame()))
-                    .collect::<Result<Vec<_>>>()?;
-                let cancelled = applied.cancelled.into_iter().map(typed::row_deadline_cancelled_of).collect::<Result<Vec<_>>>()
-                    .map_err(|_| invalid_frame())?;
-                let fit_denials = applied.fit_denials.into_iter().map(typed::bound_group_of).collect::<Result<Vec<_>>>()
-                    .map_err(|_| invalid_frame())?;
-                let addresses = cancelled.iter().map(|ended| (&ended.address.key, &ended.address.role))
-                    .collect::<std::collections::BTreeSet<_>>();
-                if writes.is_empty() && adds.iter().any(|add| add.effective_delta != 0)
-                    || !fit_denials.is_empty() && branch != rtdb_typed::submit::Branch::Alternative
-                    || !adds.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)
-                    || !erasures.is_sorted_by(|left, right| left < right)
-                    || !condition_adds.is_empty() && (branch != rtdb_typed::submit::Branch::Primary || writes.is_empty())
-                    || condition_adds.iter().enumerate().any(|(index, add)| add.mutation_ordinal as usize != index)
-                    || !row_deadlines.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)
-                    || row_deadlines.iter().any(|edit| edit.armed.is_some_and(|armed| armed.event_id.is_nil()))
-                    || !cancelled.is_empty() && writes.is_empty()
-                    || !cancelled.is_sorted_by(|left, right| left.mutation_ordinal <= right.mutation_ordinal)
-                    || addresses.len() != cancelled.len()
-                    || cancelled.iter().any(|ended| ended.armed.event_id.is_nil()
-                        || !rtdb_history::row_deadline::valid_time(ended.armed.at_micros))
-                {
-                    return Err(invalid_frame());
-                }
-                BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, held_losses: Default::default(), rows_owed: 0, copies_ahead: 0, fit_denials }
-            }
-            Outcome::Refused(refusal) => {
-                let refusal = match proto::TimeRefusal::try_from(refusal) {
-                    Ok(proto::TimeRefusal::OutsideEarly) => Refusal::OutsideWindow(WindowSide::Early),
-                    Ok(proto::TimeRefusal::OutsideLate) => Refusal::OutsideWindow(WindowSide::Late),
-                    Ok(proto::TimeRefusal::ClockExhausted) => Refusal::ClockExhausted,
-                    Ok(proto::TimeRefusal::Unspecified) | Err(_) => return Err(invalid_frame()),
-                };
-                BatchOutcome::Refused(refusal)
-            }
-            Outcome::CapacityRefused(refusal) => {
-                let cause = crate::family::refusal::adapter_refusal_of(refusal).map_err(|_| invalid_frame())?;
-                if cause.bound_denial().is_none() {
-                    return Err(invalid_frame());
-                }
-                BatchOutcome::Refused(cause)
-            }
-            Outcome::FenceRefused(refusal) => BatchOutcome::Refused(Refusal::Fence(crate::family::fences::refusal_of(refusal)?)),
-        };
-        if metadata_digest.is_some() && !matches!(outcome, BatchOutcome::Writes { .. }) {
-            return Err(invalid_frame());
-        }
-        let fences = frame.fences.map(|fences| fences.states.into_iter().map(crate::family::fences::state_of)
-            .collect::<Result<Vec<_>>>()).transpose()?;
-        if fences.as_ref().is_some_and(|states| !matches!(outcome, BatchOutcome::Writes { .. })
-            || !states.is_sorted_by(|left, right| left.fence < right.fence))
-        {
-            return Err(invalid_frame());
-        }
+        let (outcome, empty_order) = outcome_of(present(frame.outcome)?)?;
+        if !frame_step::companions_stand(metadata_digest.is_some(), None, is_applied(&outcome)) { return Err(invalid_frame()); }
+        let fences = frame.fences.map(|fences| fences_of(fences, is_applied(&outcome))).transpose()?;
         let reclaimed_bounds = frame.reclaimed_bounds.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>()?;
-        if !reclaimed_bounds.is_empty()
-            && !matches!(&outcome, BatchOutcome::Refused(cause) if cause.bound_denial().is_some())
-        {
-            return Err(invalid_frame());
-        }
+        if !frame_step::bounds_stand(reclaimed_bounds.len(), denies_bound(&outcome)) { return Err(invalid_frame()); }
         let opened = Self {
             log,
             order,
@@ -312,15 +247,128 @@ impl SubmitFrame {
             reclaimed_bounds,
             empty_order,
         };
-        if opened.needs_empty_order() != (empty_order != EmptyOrder::Unspecified)
-            || empty_order == EmptyOrder::ProcedureDenial && !matches!(&opened.outcome,
-                BatchOutcome::Writes { branch: rtdb_typed::submit::Branch::Alternative, .. })
-        {
-            return Err(invalid_frame());
-        }
-        Ok(opened)
+        if opened.states_order() { Ok(opened) } else { Err(invalid_frame()) }
     }
 
+    /// Whether the frame says why it is ordered exactly where it has no effect that says it.
+    fn states_order(&self) -> bool {
+        let alternative = matches!(&self.outcome, BatchOutcome::Writes { branch: rtdb_typed::submit::Branch::Alternative, .. });
+        frame_step::order_stands(self.needs_empty_order(), self.empty_order != EmptyOrder::Unspecified,
+            self.empty_order == EmptyOrder::ProcedureDenial, alternative)
+    }
+}
+
+fn is_applied(outcome: &BatchOutcome) -> bool { matches!(outcome, BatchOutcome::Writes { .. }) }
+
+/// A refusal as its message states it. Only one of the time, of a bound or of a fence has a place in the order.
+fn wire_refusal(cause: &Refusal) -> Result<proto::submit_frame::Outcome> {
+    use proto::submit_frame::Outcome;
+    Ok(match cause {
+        Refusal::OutsideWindow(WindowSide::Early) => Outcome::Refused(proto::TimeRefusal::OutsideEarly as i32),
+        Refusal::OutsideWindow(WindowSide::Late) => Outcome::Refused(proto::TimeRefusal::OutsideLate as i32),
+        Refusal::ClockExhausted => Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32),
+        cause if cause.bound_denial().is_some() => Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?),
+        Refusal::Fence(cause) => Outcome::FenceRefused(crate::family::fences::refusal(*cause)),
+        _ => return Err(invalid_frame()),
+    })
+}
+
+fn denies_bound(outcome: &BatchOutcome) -> bool {
+    matches!(outcome, BatchOutcome::Refused(cause) if cause.bound_denial().is_some())
+}
+
+/// The outcome that a message states, and why its frame is ordered where it has no effect.
+fn outcome_of(wire: proto::submit_frame::Outcome) -> Result<(BatchOutcome, EmptyOrder)> {
+    use proto::submit_frame::Outcome;
+    let refused = match wire {
+        Outcome::Writes(applied) => {
+            let empty_order = EmptyOrder::try_from(applied.empty_order).map_err(|_| invalid_frame())?;
+            return Ok((applied_of(applied)?, empty_order));
+        }
+        Outcome::Refused(refusal) => time_refusal_of(refusal)?,
+        Outcome::CapacityRefused(refusal) => capacity_refusal_of(refusal)?,
+        Outcome::FenceRefused(refusal) => Refusal::Fence(crate::family::fences::refusal_of(refusal)?),
+    };
+    Ok((BatchOutcome::Refused(refused), EmptyOrder::Unspecified))
+}
+
+fn time_refusal_of(wire: i32) -> Result<Refusal> {
+    match proto::TimeRefusal::try_from(wire).map_err(|_| invalid_frame())? {
+        proto::TimeRefusal::OutsideEarly => Ok(Refusal::OutsideWindow(WindowSide::Early)),
+        proto::TimeRefusal::OutsideLate => Ok(Refusal::OutsideWindow(WindowSide::Late)),
+        proto::TimeRefusal::ClockExhausted => Ok(Refusal::ClockExhausted),
+        proto::TimeRefusal::Unspecified => Err(invalid_frame()),
+    }
+}
+
+fn capacity_refusal_of(wire: proto::AdapterRefusal) -> Result<Refusal> {
+    let cause = crate::family::refusal::adapter_refusal_of(wire).map_err(|_| invalid_frame())?;
+    if cause.bound_denial().is_some() { Ok(cause) } else { Err(invalid_frame()) }
+}
+
+/// The fences that an outcome was admitted under, each named once.
+fn fences_of(wire: proto::FenceOutcome, applied: bool) -> Result<Vec<rtdb_typed::fence::FenceState>> {
+    let states = wire.states.into_iter().map(crate::family::fences::state_of).collect::<Result<Vec<_>>>()?;
+    let sorted = states.is_sorted_by(|left, right| left.fence < right.fence);
+    if frame_step::companions_stand(false, Some(sorted), applied) { Ok(states) } else { Err(invalid_frame()) }
+}
+
+/// Each element of a list by `read`. What cannot be read makes the frame invalid.
+fn each<W, T>(wire: Vec<W>, read: impl Fn(W) -> Result<T>) -> Result<Vec<T>> {
+    wire.into_iter().map(read).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())
+}
+
+/// The applied batch that a message states, whose lists may stand together.
+fn applied_of(applied: proto::submit_frame::Writes) -> Result<BatchOutcome> {
+    let branch = typed::branch_of(applied.branch).map_err(|_| invalid_frame())?;
+    let writes = each(applied.writes, typed::write_of)?;
+    let adds = each(applied.adds, typed::add_result_of)?;
+    let condition_adds = each(applied.condition_adds, typed::add_result_of)?;
+    let row_deadlines = each(applied.row_deadlines, typed::row_deadline_of)?;
+    let erasures = each(applied.erasures, |id| <[u8; 16]>::try_from(id).map_err(|_| invalid_frame()))?;
+    let cancelled = each(applied.cancelled, typed::row_deadline_cancelled_of)?;
+    let fit_denials = each(applied.fit_denials, typed::bound_group_of)?;
+    if strays(branch, &writes, &adds, &condition_adds, &erasures, &fit_denials) || deadlines_stray(&row_deadlines)
+        || cancelled_stray(&writes, &cancelled)
+    {
+        return Err(invalid_frame());
+    }
+    Ok(BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, held_losses: Default::default(), rows_owed: 0, copies_ahead: 0, fit_denials })
+}
+
+/// Whether an add changed a value without a write, a primary branch reports what did not fit, or results are out of order.
+fn strays(
+    branch: rtdb_typed::submit::Branch, writes: &[Write], adds: &[AddResult], condition_adds: &[AddResult], erasures: &[[u8; 16]],
+    fit_denials: &[rtdb_typed::submit::BoundGroup],
+) -> bool {
+    let misplaced = writes.is_empty() && adds.iter().any(|add| add.effective_delta != 0)
+                    || !fit_denials.is_empty() && branch != rtdb_typed::submit::Branch::Alternative
+                    || !adds.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)
+                    || !erasures.is_sorted_by(|left, right| left < right);
+    misplaced || condition_adds_stray(branch, writes, condition_adds)
+}
+
+fn condition_adds_stray(branch: rtdb_typed::submit::Branch, writes: &[Write], adds: &[AddResult]) -> bool {
+    let ordinals: Vec<u32> = adds.iter().map(|add| add.mutation_ordinal).collect();
+    let primary = branch == rtdb_typed::submit::Branch::Primary;
+    !frame_step::condition_adds_stand(adds.len(), primary, writes.len()) || !frame_step::counts_up(&ordinals)
+}
+
+fn deadlines_stray(edits: &[RowDeadlineEdited]) -> bool {
+    let ordinals: Vec<u32> = edits.iter().map(|edit| edit.mutation_ordinal).collect();
+    !frame_step::rises(&ordinals) || edits.iter().any(|edit| edit.armed.is_some_and(|armed| armed.event_id.is_nil()))
+}
+
+fn cancelled_stray(writes: &[Write], cancelled: &[RowDeadlineCancelled]) -> bool {
+    let ordinals: Vec<u32> = cancelled.iter().map(|ended| ended.mutation_ordinal).collect();
+    let addresses = cancelled.iter().map(|ended| (&ended.address.key, &ended.address.role)).collect::<std::collections::BTreeSet<_>>();
+    let armed = |ended: &RowDeadlineCancelled|
+        frame_step::was_armed(ended.armed.event_id.is_nil(), rtdb_history::row_deadline::valid_time(ended.armed.at_micros));
+    !frame_step::cancelled_stand(cancelled.len(), writes.len(), addresses.len()) || !frame_step::never_falls(&ordinals)
+        || !cancelled.iter().all(armed)
+}
+
+impl SubmitFrame {
     pub(crate) fn matches_order(&self, order: &crate::model::RecordOrder) -> bool {
         self.log == LogId::of(order.head().basis.database) && order.accepts(self.order)
     }

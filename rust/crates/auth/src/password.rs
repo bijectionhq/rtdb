@@ -16,6 +16,9 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod password_step;
+
 #[derive(Clone, Serialize, Deserialize)]
 pub enum PasswordHash { Argon2id(String), BCrypt(String) }
 
@@ -36,7 +39,7 @@ impl PasswordHash {
                 let _reservation = memory.reserve(self.verification_bytes()?)?;
                 Ok(Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
             }
-            Self::BCrypt(encoded) => Ok(bcrypt::verify(password.as_bytes(), encoded).unwrap_or(false)),
+            Self::BCrypt(encoded) => Ok(password_step::accepts(bcrypt::verify(password.as_bytes(), encoded).ok())),
         }
     }
 
@@ -45,17 +48,16 @@ impl PasswordHash {
         let Self::Argon2id(encoded) = self else { return Ok(0); };
         let Some(parsed) = argon2id_hash(encoded) else { return Ok(0); };
         let Ok(params) = Params::try_from(&parsed) else { return Ok(0); };
-        (params.m_cost() as usize).checked_mul(1024)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Password memory cost exceeds addressable memory"))
+        hash_memory(&params)
     }
 
     /// Derives an Argon2id v19 PHC hash with a 16-byte salt.
     /// Only deterministic simulations use the smaller work factor and a seeded salt.
     pub fn argon2id(password: &str, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let simulation = is_deterministic_thread();
-        let (memory_kib, iterations) = if simulation { (64, 1) } else { (65536, 3) };
+        let (memory_kib, iterations) = password_step::work_factor(simulation);
         let params = Params::new(memory_kib, iterations, 1, Some(32)).map_err(hash_error)?;
-        let _reservation = memory.reserve(params.m_cost() as usize * 1024)?;
+        let _reservation = memory.reserve(hash_memory(&params)?)?;
         let salt = if simulation {
             SaltString::encode_b64(&simulation_salt()).map_err(hash_error)?
         } else {
@@ -74,6 +76,11 @@ impl PasswordHash {
         };
         hash.map(Self::BCrypt).map_err(hash_error)
     }
+}
+
+fn hash_memory(params: &Params) -> Result<usize> {
+    password_step::memory_bytes(params.m_cost())
+        .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Password memory cost exceeds addressable memory"))
 }
 
 fn simulation_salt() -> [u8; 16] {
@@ -106,26 +113,29 @@ struct VerifiedCache {
 impl VerifiedCache {
     fn new(capacity: usize, ttl: Duration) -> Self {
         Self {
-            entries: VecDeque::with_capacity(capacity.min(DEFAULT_CACHE_CAPACITY)),
+            entries: VecDeque::with_capacity(password_step::first_room(capacity, DEFAULT_CACHE_CAPACITY)),
             capacity,
             ttl,
         }
     }
 
-    fn contains(&mut self, digest: &[u8; 32], clock: &dyn Monotonic) -> bool {
-        if self.capacity == 0 || self.ttl.is_zero() {
-            return false;
-        }
+    /// The place of the entry with this digest. Every entry is compared, so the time taken does not tell which one matched.
+    fn place_of(&self, digest: &[u8; 32]) -> Option<usize> {
         let mut matched: Option<usize> = None;
         for (index, entry) in self.entries.iter().enumerate() {
-            if bool::from(entry.digest.as_slice().ct_eq(digest.as_slice())) {
-                matched = Some(index);
-            }
+            matched = password_step::last_match(matched, index, bool::from(entry.digest.as_slice().ct_eq(digest.as_slice())));
         }
-        let Some(index) = matched else {
+        matched
+    }
+
+    fn contains(&mut self, digest: &[u8; 32], clock: &dyn Monotonic) -> bool {
+        if password_step::forgets_all(self.capacity, self.ttl.is_zero()) {
+            return false;
+        }
+        let Some(index) = self.place_of(digest) else {
             return false;
         };
-        if self.entries.get(index).is_none_or(|entry| entry.verified.elapsed(clock) >= self.ttl) {
+        if password_step::is_spent(self.entries.get(index).map(|entry| entry.verified.elapsed(clock) >= self.ttl)) {
             self.entries.remove(index);
             return false;
         }
@@ -136,24 +146,16 @@ impl VerifiedCache {
     }
 
     fn insert(&mut self, digest: [u8; 32], clock: &dyn Monotonic) {
-        if self.capacity == 0 || self.ttl.is_zero() {
+        if password_step::forgets_all(self.capacity, self.ttl.is_zero()) {
             return;
         }
         let ttl = self.ttl;
         self.entries.retain(|entry| entry.verified.elapsed(clock) < ttl);
         let verified = HeldSince::now(clock);
-        let mut existing: Option<usize> = None;
-        for (index, entry) in self.entries.iter().enumerate() {
-            if bool::from(entry.digest.as_slice().ct_eq(digest.as_slice())) {
-                existing = Some(index);
-            }
-        }
-        if let Some(index) = existing {
+        if let Some(index) = self.place_of(&digest) {
             self.entries.remove(index);
         } else {
-            while self.entries.len() >= self.capacity {
-                self.entries.pop_front();
-            }
+            self.entries.drain(..password_step::evictions(self.entries.len(), self.capacity));
         }
         self.entries.push_back(CachedVerification {
             digest: Zeroizing::new(digest),
@@ -188,9 +190,9 @@ impl PasswordAdmission {
         ttl: Duration,
         monotonic: Arc<dyn Monotonic>,
     ) -> Result<Self> {
-        let turns = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
-        let costliest = hashes.into_iter().try_fold(0, |costliest: usize, hash| Ok::<_, Anomaly>(costliest.max(hash.verification_bytes()?)))?;
-        let limit = costliest.checked_mul(turns)
+        let turns = password_step::turns_of(std::thread::available_parallelism().ok().map(std::num::NonZeroUsize::get));
+        let costliest = hashes.into_iter().try_fold(0, |costliest: usize, hash| Ok::<_, Anomaly>(password_step::costlier(costliest, hash.verification_bytes()?)))?;
+        let limit = password_step::room_for(costliest, turns)
             .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Concurrent password verification memory exceeds addressable memory"))?;
         let mut cache_key = Zeroizing::new([0u8; 32]);
         if is_deterministic_thread() {
@@ -213,10 +215,7 @@ impl PasswordAdmission {
         let mut hasher = Sha256::new();
         hasher.update(CACHE_DOMAIN);
         hasher.update(&*self.cache_key);
-        let kind: u8 = match hash {
-            PasswordHash::Argon2id(_) => 1,
-            PasswordHash::BCrypt(_) => 2,
-        };
+        let kind = password_step::kind_byte(matches!(hash, PasswordHash::Argon2id(_)));
         hasher.update([kind]);
         let encoded = hash.encoded().as_bytes();
         hasher.update((encoded.len() as u64).to_le_bytes());

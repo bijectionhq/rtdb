@@ -1,6 +1,8 @@
 //! Wires the serving node to the cell lifecycle, whose head seals decide writer authority.
 
 pub mod admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod agent_step;
 mod asked_passes;
 pub mod key_watch;
 pub mod mover;
@@ -55,6 +57,12 @@ const CONTROL_DIAL: Duration = Duration::from_secs(2);
 /// Cadence at which a live pool node reports X-7 keeper-witnessed lower bounds to Control even when zero databases are held.
 const IDLE_RECLAMATION_INTERVAL: Duration = Duration::from_secs(60);
 const IDLE_RECLAIM_LIMIT: u32 = 64;
+/// The least time between two reports of a node, whatever lifetime its member record is given.
+const LEAST_PERIOD: Duration = Duration::from_millis(100);
+
+fn paced(period: Duration) -> Duration {
+    if agent_step::is_too_short(period.as_nanos()) { LEAST_PERIOD } else { period }
+}
 
 /// Reports of a node that Control has not deleted the expired key births for [`KEY_BIRTHS_LATE`], one a minute while it lasts.
 pub const KEY_BIRTHS_LATE_TOTAL: &str = "rtdb_key_births_late_total";
@@ -128,7 +136,7 @@ impl NodePresence {
         schemas: rtdb_history::admission::AdvertisedSchemas,
     ) -> Result<Self> {
         let rank_id = options.cache.clone().unwrap_or_else(|| node.as_str().to_owned());
-        let ttl = options.member_ttl.max(Duration::from_millis(100));
+        let ttl = paced(options.member_ttl);
         let config = MembershipConfig::new(ttl, DISPLACED_PARK_DEADLINE)?;
         let role = MemberRole::Node {
             writer_key: writer,
@@ -172,7 +180,7 @@ impl NodePresence {
         MemberKey { ring: ring_position(&self.rank_id), node: self.node.clone() }
     }
 
-    fn heartbeat(&self) -> Duration { (self.ttl / 3).max(Duration::from_millis(100)) }
+    fn heartbeat(&self) -> Duration { paced(self.ttl / 3) }
 
     fn sync_role(&self, utilization: f64) {
         self.agent.set_draining(self.is_draining());
@@ -288,7 +296,7 @@ struct MembershipRefresh<'a> {
 impl Job for MembershipRefresh<'_> {
     async fn due(&mut self) -> Due {
         let presence = self.presence;
-        let needs_summary = presence.membership.pool(&presence.pool).is_none_or(|view| !view.coverage().is_complete());
+        let needs_summary = agent_step::needs_summary(presence.membership.pool(&presence.pool).map(|view| view.coverage().is_complete()));
         tokio::select! {
             biased;
             _ = self.ticks.tick() => {}
@@ -391,6 +399,45 @@ pub struct AgentParts {
     pub views: crate::cut_views::CutViews,
 }
 
+/// What the timers of a node run over.
+struct DueWiring<'a> {
+    cell: Cell,
+    pool: Pool,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    wall: Arc<dyn WallClock>,
+    registers: DueStore,
+    log: rtdb_log::PoolLog,
+    databases: Arc<dyn WriterDatabases>,
+    ownership: Arc<dyn rtdb_cell_due::due_runner::ShardOwnership>,
+    register_disposal: Arc<ControlRegisterDisposal>,
+    residency: &'a NodeServing,
+    mover: &'a Arc<Mover>,
+    presence: &'a NodePresence,
+}
+
+impl DueWiring<'_> {
+    /// The node's due runner, and the unborn births that its executor sees.
+    fn runner(self) -> Result<(Arc<DueRunner>, Arc<crate::lifecycle::awaited_births::AwaitedBirths>)> {
+        let Self { cell, pool, monotonic, wall, registers, log, databases, ownership, register_disposal, residency, mover, presence } = self;
+        let memory = Arc::clone(&databases.opener().settings().memory);
+        let incidents = Arc::clone(databases.collection().incidents());
+        let work = Arc::new(NodePoolDueWork::new(
+            Arc::clone(&wall), cell.clone(), pool.clone(), registers.clone(), log.clone(), databases, Arc::clone(residency.acts()),
+        ).with_family_peers(Arc::clone(mover)));
+        let config = DueRunnerConfig::standard(log.clock_bounds())?;
+        let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
+            cell: cell.clone(), pool: pool.clone(), acts: Arc::clone(residency.acts()), registers: registers.clone(),
+            memory, log, work, wall: Arc::clone(&wall), disposal: register_disposal, incidents,
+        }));
+        let awaited_births = Arc::clone(executor.awaited_births());
+        let runner = Arc::new(DueRunner::new(DueRunnerParts {
+            cell, pool, node: presence.node().clone(), monotonic, wall, config, registers, executor, ownership,
+            claims: Arc::clone(presence.due_claims()),
+        }));
+        Ok((runner, awaited_births))
+    }
+}
+
 impl Agent {
     pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
@@ -451,45 +498,12 @@ impl Agent {
         });
         let exit = CancellationToken::new();
         let mover = Arc::new(Mover::new(network, identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?);
-        let due_memory = Arc::clone(&databases.opener().settings().memory);
-        let incidents = Arc::clone(databases.collection().incidents());
         let pending_retirements = Arc::clone(databases.collection().pending_retirements());
-        let pool_work = Arc::new(NodePoolDueWork::new(
-            Arc::clone(&wall),
-            cell_id.clone(),
-            pool.clone(),
-            registers.clone(),
-            log.clone(),
-            databases,
-            Arc::clone(residency.acts()),
-        ).with_family_peers(Arc::clone(&mover)));
-        let due_clock_bounds = log.clock_bounds();
-        let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
-            cell: cell_id.clone(),
-            pool: pool.clone(),
-            acts: Arc::clone(residency.acts()),
-            registers: registers.clone(),
-            memory: due_memory,
-            log,
-            work: pool_work,
-            wall: Arc::clone(&wall),
-            disposal: register_disposal,
-            incidents,
-        }));
-        let awaited_births = Arc::clone(executor.awaited_births());
-        let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
-            cell: cell_id,
-            pool,
-            node: presence.node().clone(),
-            monotonic,
-            wall,
-            config: DueRunnerConfig::standard(due_clock_bounds)?,
-            registers: registers.clone(),
-            executor,
-            ownership,
-            claims: Arc::clone(presence.due_claims()),
-        }));
-        let agent = Arc::new(Self {
+        let (due_runner, awaited_births) = DueWiring {
+            cell: cell_id, pool, monotonic, wall, registers, log, databases, ownership, register_disposal,
+            residency: &residency, mover: &mover, presence: &presence,
+        }.runner()?;
+        Ok(Arc::new(Self {
             residency,
             presence,
             membership_client,
@@ -500,8 +514,7 @@ impl Agent {
             untaken_jobs,
             store_admitted,
             exit,
-        });
-        Ok(agent)
+        }))
     }
 
     pub fn node_id(&self) -> &str { self.presence.node().as_str() }
@@ -605,7 +618,7 @@ impl Agent {
             }
             let behind = self.residency.control().receipt_births_behind();
             if behind > KEY_BIRTHS_LATE {
-                let detail = format!("The expired key births of the cell are not known to be deleted for {} minutes", behind.as_secs() / 60);
+                let detail = format!("The expired key births of the cell are not known to be deleted for {} minutes", agent_step::whole_minutes(behind.as_secs()));
                 self.residency.incidents().record(rtdb_observe::Incident::new(
                     KEY_BIRTHS_LATE_TOTAL, rtdb_cell_records::errors::DUE_EXECUTOR.name, detail,
                 ));
@@ -651,7 +664,7 @@ impl Agent {
         });
         run_passes(due, stopped_by(cancellation, &self.exit), || async move {
             for db_id in self.residency.take_due() {
-                if cancellation.is_cancelled() || self.exit.is_cancelled() { return; }
+                if agent_step::stops_visits(cancellation.is_cancelled(), self.exit.is_cancelled()) { return; }
                 self.residency.visit(db_id).await;
             }
         }).await;

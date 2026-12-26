@@ -15,8 +15,11 @@ use rtdb_value::{error::Result, index_key::{KeyRange, ordered_instant}};
 mod leaf_range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reaching;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_step;
 use leaf_range::{first_meeting, joined};
 pub use leaf_range::{LeafRange, canonical_meeting, clip, intersect, settles, uncovered};
+use spatial_step::{Payload, Posting, Touch};
 
 pub const COVERING_GEOMETRY: u8 = 0;
 /// This row requires exact evaluation even if a query's cover names no posting for it.
@@ -42,38 +45,50 @@ impl SpatialImage<'_> {
     pub(super) fn project(self, mut post: impl FnMut(&[u8], &[u8])) {
         match self {
             Self::Null => {}
-            Self::Point { lon, lat } => {
-                if !lon.is_finite() || !lat.is_finite() { return; }
-                let leaf = rtdb_geometry::cells::leaf_of([lon, lat]);
-                let mut payload = [0; 16];
-                payload[..8].copy_from_slice(&lon.to_be_bytes());
-                payload[8..].copy_from_slice(&lat.to_be_bytes());
-                post(&leaf.raw().to_be_bytes(), &payload);
-            }
-            Self::Shape(wkb) => {
-                // A point geometry posts as a point column does. An empty geometry meets nothing and posts nothing.
-                let geometry = stored_shape(wkb);
-                match geometry.as_ref().map(|geometry| &geometry.coords) {
-                    Some(Coords::Point([lon, lat])) => return Self::Point { lon: *lon, lat: *lat }.project(post),
-                    Some(_) if geometry.as_ref().is_some_and(Geometry::is_empty) => return,
-                    _ => {}
-                }
-                let cover = geometry.as_ref().map_or_else(unread_cover, shape_cover);
-                let payload = shape_payload(&cover);
-                for cell in cover { post(&cell.range().0.to_be_bytes(), &payload); }
-            }
-            Self::Tagged(bytes) => {
-                let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-                match Location::decode(bytes, &mut work).and_then(|location| posting_keys(&location, &mut work)) {
-                    Ok(keys) => {
-                        for &key in keys.as_slice() { post(&covering_key(key), &[]); }
-                    }
-                    Err(_) => post(&[GEOMETRY_RESIDUAL], &[]),
-                }
-            }
+            Self::Point { lon, lat } => post_position([lon, lat], post),
+            Self::Shape(wkb) => post_shape(stored_shape(wkb), post),
+            Self::Tagged(bytes) => post_tagged(bytes, post),
             Self::Residual => post(&[GEOMETRY_RESIDUAL], &[]),
         }
     }
+}
+
+fn post_position([lon, lat]: [f64; 2], mut post: impl FnMut(&[u8], &[u8])) {
+    if !spatial_step::is_posted(lon.is_finite(), lat.is_finite()) { return; }
+    let leaf = rtdb_geometry::cells::leaf_of([lon, lat]);
+    let mut payload = [0; 16];
+    payload[..8].copy_from_slice(&lon.to_be_bytes());
+    payload[8..].copy_from_slice(&lat.to_be_bytes());
+    post(&leaf.raw().to_be_bytes(), &payload);
+}
+
+/// Posts a stored geometry, or one whose bytes are not admitted. A point geometry posts as a point column does.
+fn post_shape(geometry: Option<Geometry>, post: impl FnMut(&[u8], &[u8])) {
+    let Some(geometry) = geometry else { return post_cover(unread_cover(), post); };
+    match (posting_kind(&geometry), &geometry.coords) {
+        (Posting::Point, Coords::Point(position)) => post_position(*position, post),
+        (Posting::Nothing, _) => {}
+        (Posting::Point | Posting::Cover, _) => post_cover(shape_cover(&geometry), post),
+    }
+}
+
+fn post_cover(cover: Vec<CellId>, mut post: impl FnMut(&[u8], &[u8])) {
+    let payload = shape_payload(&cover);
+    for cell in cover { post(&cell.range().0.to_be_bytes(), &payload); }
+}
+
+fn post_tagged(bytes: &[u8], mut post: impl FnMut(&[u8], &[u8])) {
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    match Location::decode(bytes, &mut work).and_then(|location| posting_keys(&location, &mut work)) {
+        Ok(keys) => {
+            for &key in keys.as_slice() { post(&covering_key(key), &[]); }
+        }
+        Err(_) => post(&[GEOMETRY_RESIDUAL], &[]),
+    }
+}
+
+fn posting_kind(geometry: &Geometry) -> Posting {
+    spatial_step::posting_of(matches!(geometry.coords, Coords::Point(_)), geometry.is_empty())
 }
 
 pub enum PostingKeys {
@@ -91,12 +106,12 @@ impl PostingKeys {
 }
 
 fn posting_keys(location: &Location, work: &mut GeometryWork) -> Result<PostingKeys> {
-    match &location.geometry.coords {
-        Coords::Point(coords) => point_key(coords, location.position_accuracy().unwrap_or(Some(0.0)))
+    match (posting_kind(&location.geometry), &location.geometry.coords) {
+        (Posting::Point, Coords::Point(coords)) => point_key(coords, location.position_accuracy().unwrap_or(Some(0.0)))
             .map(PostingKeys::One)
             .map_err(|error| invalid(error.to_string())),
-        _ if location.geometry.is_empty() => Ok(PostingKeys::One(empty_key())),
-        _ => shape_keys(&location.geometry, work)
+        (Posting::Nothing, _) => Ok(PostingKeys::One(empty_key())),
+        (Posting::Point | Posting::Cover, _) => shape_keys(&location.geometry, work)
             .map(PostingKeys::Cover)
             .map_err(geometry_error),
     }
@@ -120,9 +135,10 @@ pub fn shape_cover(geometry: &Geometry) -> Vec<CellId> {
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
     let cover = PreparedGeometry::new(geometry.clone(), Preparation::Topology, &mut work)
         .and_then(|prepared| cells::cover(&Near { geometry: &prepared, reach_m: 0.0 }, MAX_SHAPE_CELLS, &mut work));
+    let kept = spatial_step::keeps_cover(cover.as_ref().ok().map(Vec::len));
     let mut cover = match cover {
-        Ok(cover) if !cover.is_empty() => cover,
-        _ => CellId::faces().to_vec(),
+        Ok(cover) if kept => cover,
+        Ok(_) | Err(_) => CellId::faces().to_vec(),
     };
     cover.sort_unstable_by_key(|cell| cell.range().0);
     cover
@@ -134,7 +150,7 @@ pub const SHAPE_MARK: [u8; 8] = [0xFF; 8];
 /// A shape posting's payload: the mark, then the raw id of every cell of the shape's cover. Every posting of a shape
 /// carries its whole cover, so a read keeps exactly one of them without state.
 pub fn shape_payload(cover: &[CellId]) -> Vec<u8> {
-    let mut payload = Vec::with_capacity((cover.len() + 1) * 8);
+    let mut payload = Vec::with_capacity(spatial_step::payload_room(cover.len()));
     payload.extend_from_slice(&SHAPE_MARK);
     for cell in cover { payload.extend_from_slice(&cell.raw().to_be_bytes()); }
     payload
@@ -150,9 +166,10 @@ pub enum Posted {
 impl Posted {
     pub fn decode(payload: &[u8]) -> Option<Self> {
         let (chunks, []) = payload.as_chunks::<8>() else { return None };
-        match chunks {
-            [lon, lat] if *lon != SHAPE_MARK => Some(Self::Point([f64::from_be_bytes(*lon), f64::from_be_bytes(*lat)])),
-            [mark, cells @ ..] if *mark == SHAPE_MARK && !cells.is_empty() => cells.iter()
+        let kind = spatial_step::payload_of(chunks.len(), chunks.first() == Some(&SHAPE_MARK));
+        match (kind, chunks) {
+            (Payload::Point, [lon, lat]) => Some(Self::Point([f64::from_be_bytes(*lon), f64::from_be_bytes(*lat)])),
+            (Payload::Shape, [_, cells @ ..]) => cells.iter()
                 .map(|raw| CellId::from_raw(u64::from_be_bytes(*raw)).map(|cell| {
                     let (first, last) = cell.range();
                     LeafRange { first, last }
@@ -178,7 +195,7 @@ impl LeafRange {
     /// The typed point postings under these leaves after `prefix`, the ordered place and partition tuple.
     pub fn keys(self, prefix: &[u8]) -> KeyRange {
         let bound = |leaf: u64| [prefix, &leaf.to_be_bytes()[..]].concat();
-        (bound(self.first), bound(self.last + 1))
+        (bound(self.first), bound(spatial_step::end_behind(self.last)))
     }
 
     /// The ranges in ascending order, overlapping and adjacent ones joined ([`joined`]).
@@ -192,7 +209,8 @@ impl LeafRange {
 
     /// This range from the first leaf of its first leaf's face: every cell reaching into it starts there or later.
     pub fn from_face(self) -> Self {
-        let first = CellId::from_raw(self.first).map_or(self.first, |leaf| leaf.parent(0).range().0);
+        let face = CellId::from_raw(self.first).map(|leaf| leaf.parent(0).range().0);
+        let first = spatial_step::face_start(face, self.first);
         Self { first, last: self.last }
     }
 
@@ -241,28 +259,37 @@ struct BoxTarget(Vec<[f64; 4]>);
 impl CellTarget for BoxTarget {
     fn relate(&self, cell: &Cell, work: &mut GeometryWork) -> std::result::Result<CellRelation, GeometryRefusal> {
         let [west, south, east, north] = cell.bounds();
-        let mut piece = |west, east| -> std::result::Result<CellRelation, GeometryRefusal> {
+        let mut piece = |west, east| -> std::result::Result<Touch, GeometryRefusal> {
             work.charge(self.0.len())?;
             let bounds = [west, south - PIECE_PAD_DEGREES, east, north + PIECE_PAD_DEGREES];
-            Ok(if self.0.iter().any(|query| contains(query, &bounds)) { CellRelation::Inside }
-                else if self.0.iter().any(|query| boxes_meet(query, &bounds)) { CellRelation::Meets }
-                else { CellRelation::Misses })
+            Ok(spatial_step::touch_of(
+                self.0.iter().any(|query| contains(query, &bounds)),
+                self.0.iter().any(|query| boxes_meet(query, &bounds)),
+            ))
         };
         let (west, east) = (west - PIECE_PAD_DEGREES, east + PIECE_PAD_DEGREES);
-        if !(east - west < 360.0) { return piece(-180.0, 180.0); }
+        if !(east - west < 360.0) { return piece(-180.0, 180.0).map(relation); }
         let shift = ((west + 180.0) / 360.0).floor() * 360.0;
         let (west, east) = (west - shift, east - shift);
-        if east <= 180.0 { return piece(west, east); }
+        if east <= 180.0 { return piece(west, east).map(relation); }
 
         // Only agreement across both pieces can establish containment or exclusion.
         let first = piece(west, 180.0)?;
         let second = piece(-180.0, east - 360.0)?;
-        Ok(if first == second { first } else { CellRelation::Meets })
+        Ok(relation(spatial_step::touch_across(first, second)))
+    }
+}
+
+fn relation(touch: Touch) -> CellRelation {
+    match touch {
+        Touch::Inside => CellRelation::Inside,
+        Touch::Meets => CellRelation::Meets,
+        Touch::Misses => CellRelation::Misses,
     }
 }
 
 fn contains(outer: &[f64; 4], inner: &[f64; 4]) -> bool {
-    outer[0] <= inner[0] && outer[1] <= inner[1] && inner[2] <= outer[2] && inner[3] <= outer[3]
+    spatial_step::holds_sides(outer[0] <= inner[0], outer[1] <= inner[1], inner[2] <= outer[2], inner[3] <= outer[3])
 }
 
 #[cfg(test)]

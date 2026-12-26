@@ -3,6 +3,8 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod line;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod definition_step;
 
 use std::sync::Arc;
 
@@ -11,6 +13,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, c
 use rtdb_value::coord::TimedCut as Cut;
 
 use rtdb_value::keyed::change_one;
+use definition_step::Since;
 use line::Asked;
 use crate::meta::{BranchTable, Carried, CountRange, Defined, GroupedCount, IndexDefinition, Map};
 
@@ -28,8 +31,15 @@ impl Definitions {
 
     /// The version of the newest definition or restore. `None` where no table was ever defined.
     pub(crate) fn newest_change(&self) -> Option<Version> {
-        self.changed.or_else(|| self.tables.values().filter_map(|history| Some(history.last()?.basis)).max_by_key(|basis| basis.position()))
-            .map(Basis::version)
+        self.changed.or_else(|| self.newest_definition()).map(Basis::version)
+    }
+
+    fn newest_definition(&self) -> Option<Basis> {
+        let mut newest: Option<Basis> = None;
+        for defined in self.tables.values().filter_map(|history| history.last()) {
+            if definition_step::is_newest(newest.map(|basis| basis.position()), defined.basis.position()) { newest = Some(defined.basis); }
+        }
+        newest
     }
 
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
@@ -43,13 +53,14 @@ impl Definitions {
 
     /// The first version whose rows a read of `table` at `basis` shows ([`line::shown_from`]).
     pub(crate) fn shown_from(&self, table: &TableRef, basis: Basis) -> u64 {
-        self.history(table, basis).map_or(0, |history| line::shown_from(history, basis.position(), Defined::line))
+        definition_step::shown_since(self.history(table, basis).map(|history| line::shown_from(history, basis.position(), Defined::line)))
     }
 
     /// The definitions of `table` in the database that `basis` names.
     fn history(&self, table: &TableRef, basis: Basis) -> Option<&[Defined]> {
         let history = self.tables.get(table)?;
-        (history.last()?.basis.database_id() == basis.database_id()).then_some(history.as_slice())
+        let same = history.last().map(|newest| newest.basis.database_id() == basis.database_id());
+        definition_step::answers(same).then_some(history.as_slice())
     }
 
     /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.
@@ -62,10 +73,12 @@ impl Definitions {
     pub fn index_version(&self, table: &TableRef, index: &IndexDefinition, at: Basis) -> Option<Basis> {
         let mut since = None;
         for (offset, defined) in self.tables.get(table)?.iter().enumerate().rev().filter(|(_, defined)| defined.reached_by(at)) {
-            if defined.definition.dropped || defined.definition.indexes.get(&index.name) != Some(index) { break; }
-            since = Some(match offset {
-                0 => defined.carried.index_since.get(&index.name).copied().unwrap_or(defined.basis),
-                _ => defined.basis,
+            let same = defined.definition.indexes.get(&index.name).map(|declared| declared == index);
+            if !definition_step::extends_run(defined.definition.dropped, same) { break; }
+            let carried = defined.carried.index_since.get(&index.name).copied();
+            since = Some(match (definition_step::since(offset, carried.is_some()), carried) {
+                (Since::Carried, Some(basis)) => basis,
+                (Since::Carried | Since::Entry, _) => defined.basis,
             });
         }
         since
@@ -73,7 +86,7 @@ impl Definitions {
 
     /// The tables whose newest definition is a drop. A drop deletes no stored row of its table.
     pub fn dropped_tables(&self) -> impl Iterator<Item = &TableRef> {
-        self.tables.iter().filter(|(_, defined)| defined.last().is_some_and(|defined| defined.definition.dropped)).map(|(table, _)| table)
+        self.tables.iter().filter(|(_, history)| definition_step::is_dropped(history.last().map(|newest| newest.definition.dropped))).map(|(table, _)| table)
     }
 
     /// The version below which no read at or after `horizon` shows a row of `table`: a drop hides every row written before
@@ -87,7 +100,7 @@ impl Definitions {
     /// The definitions set by `basis` of each table that was ever dropped, oldest first.
     pub(crate) fn drops(&self, basis: Basis) -> std::collections::BTreeMap<TableRef, Vec<line::Line>> {
         self.tables.iter()
-            .filter(|(_, history)| history.iter().any(|defined| defined.definition.dropped || defined.definition.generation > 0))
+            .filter(|(_, history)| history.iter().any(|defined| definition_step::knows_drop(defined.definition.dropped, defined.definition.generation)))
             .map(|(table, history)| {
                 let set = history.iter().filter(|defined| defined.reached_by(basis));
                 (table.clone(), set.map(Defined::line).collect())
@@ -100,14 +113,14 @@ impl Definitions {
     pub(crate) fn redefined_as_dropped(&self) -> impl Iterator<Item = (&TableRef, u64)> {
         self.tables.iter().filter_map(|(table, history)| {
             let redefined = history.iter().rev().map(Defined::line)
-                .find(|line| !line.dropped && line.generation > 0 && line.generation == line.position)?;
+                .find(|line| definition_step::is_redefined(line.dropped, line.generation, line.position))?;
             Some((table, redefined.generation))
         })
     }
 
     /// The tables whose oldest kept definition follows a drop or is one, so an older commit that dropped the table can be gone.
     pub(crate) fn with_forgotten_drops(&self) -> impl Iterator<Item = &TableRef> {
-        self.tables.iter().filter(|(_, history)| history.first().is_some_and(|oldest| oldest.definition.generation > 0))
+        self.tables.iter().filter(|(_, history)| definition_step::lost_drop(history.first().map(|oldest| oldest.definition.generation)))
             .map(|(table, _)| table)
     }
 
@@ -118,8 +131,8 @@ impl Definitions {
 
     pub fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
         self.tables.keys().filter_map(move |table| {
-            let definition = self.definition(table, basis)?;
-            (!definition.dropped).then_some((table, definition))
+            let definition = self.definition(table, basis);
+            if definition_step::stands(definition.map(|definition| definition.dropped)) { Some((table, definition?)) } else { None }
         })
     }
 
@@ -195,11 +208,8 @@ fn lines(history: &[Defined]) -> Vec<line::Line> { history.iter().map(Defined::l
 fn evict_superseded(history: &mut Vec<Defined>, floor: Timestamp) {
     let evicted = line::unread(&lines(history), floor.0);
     if evicted == 0 { return; }
-    let mut rest = history.as_mut_slice();
-    for _ in 0..evicted {
-        let Some((older, newer)) = rest.split_first_mut() else { break };
-        if let Some(successor) = newer.first_mut() { older.carry_into(successor); }
-        rest = newer;
+    for place in 0..definition_step::carries(evicted, history.len()) {
+        if let Some([older, successor]) = history.get_mut(place..place + 2) { older.carry_into(successor); }
     }
     history.drain(..evicted);
 }

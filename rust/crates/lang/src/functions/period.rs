@@ -12,12 +12,58 @@ use crate::context::EvalContext;
 use crate::kernel::Kernel;
 use crate::volatility::Volatility;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod period_step;
+use period_step::{Answer, Containment, Held, Placed};
+
+/// What an operand holds.
+fn held(value: &Value) -> Held {
+    match value {
+        Value::Null | Value::Undefined => Held::Null,
+        Value::TimestampTzRange(_) => Held::Period,
+        Value::Timestamp { .. } => Held::Instant,
+        _ => Held::Other,
+    }
+}
+
 fn is_null(v: &Value) -> bool {
-    matches!(v, Value::Null | Value::Undefined)
+    matches!(held(v), Held::Null)
 }
 
 fn period_err(msg: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
+}
+
+/// The operands of a call that takes `N` of them.
+fn operands<'a, const N: usize>(args: &'a [Value], arity: &str) -> Result<&'a [Value; N]> {
+    if !period_step::takes(args.len(), N) { return Err(period_err(arity)); }
+    args.first_chunk().ok_or_else(|| period_err(arity))
+}
+
+/// The period that an operand holds.
+fn period_of<'a>(value: &'a Value, refusal: &str) -> Result<&'a Period> {
+    match value {
+        Value::TimestampTzRange(period) => Ok(period),
+        _ => Err(period_err(refusal)),
+    }
+}
+
+/// The period of the one operand of a call, or `None` for a null.
+fn only_period<'a>(args: &'a [Value], arity: &str) -> Result<Option<&'a Period>> {
+    let [value] = operands(args, arity)?;
+    match period_step::one_answer(held(value)) {
+        Answer::Null => Ok(None),
+        Answer::Evaluated | Answer::Refused => period_of(value, "Expected period").map(Some),
+    }
+}
+
+/// The two periods of a call, or `None` where either is null.
+fn two_periods<'a>(args: &'a [Value], arity: &str, refusal: &str) -> Result<Option<(&'a Period, &'a Period)>> {
+    let [left, right] = operands(args, arity)?;
+    match period_step::pair_answer(held(left), held(right)) {
+        Answer::Null => Ok(None),
+        Answer::Evaluated | Answer::Refused => Ok(Some((period_of(left, refusal)?, period_of(right, refusal)?))),
+    }
 }
 
 /// The microsecond of a bound, or `None` for the open end that NULL is.
@@ -27,106 +73,92 @@ fn bound_micros(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<i64>> {
 
 /// The microsecond of an instant. A date and a local timestamp are placed in the session zone.
 fn instant_micros(value: &Value, ctx: &EvalContext<'_>) -> Result<i64> {
-    if let Some(day) = value.date_days() {
-        return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone));
-    }
-    match value {
-        Value::Timestamp { value, unit, timezone: Some(_), .. } => unit.timestamp_micros(*value).map(|time| time.0),
-        Value::Timestamp { value, unit, timezone: None, .. } => crate::cast::local_timestamp_ticks(*value, *unit, TimeUnit::Microsecond, &ctx.timezone),
-        _ => Err(period_err("PERIOD endpoints must be dates, timestamps or NULL")),
+    let day = value.date_days();
+    let (ticks, unit, zoned) = match value {
+        Value::Timestamp { value, unit, timezone, .. } => (*value, *unit, Some(timezone.is_some())),
+        _ => (0, TimeUnit::Microsecond, None),
+    };
+    let endpoint = || period_err("PERIOD endpoints must be dates, timestamps or NULL");
+    match period_step::placed(day.is_some(), zoned) {
+        Placed::Day => crate::cast::date_timestamp_ticks(day.ok_or_else(endpoint)?, TimeUnit::Microsecond, Some(&ctx.timezone)),
+        Placed::Zoned => unit.timestamp_micros(ticks).map(|time| time.0),
+        Placed::Local => crate::cast::local_timestamp_ticks(ticks, unit, TimeUnit::Microsecond, &ctx.timezone),
+        Placed::Refused => Err(endpoint()),
     }
 }
 
 fn eval_period(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let [from, to] = args else { return Err(period_err("PERIOD expects 2 arguments")); };
+    let [from, to] = operands(args, "PERIOD expects 2 arguments")?;
     Period::new(bound_micros(from, ctx)?, bound_micros(to, ctx)?).map(Value::TimestampTzRange)
         .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PERIOD, "PERIOD start must be strictly before end"))
 }
 
+/// A bound as an instant, or null for the open end.
+fn bound_value(at: Option<i64>) -> Value {
+    at.map_or(Value::Null, |at| Value::instant(at, TimeUnit::Microsecond, "UTC"))
+}
+
 pub(super) fn eval_period_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a] = args else { return Err(period_err("Period lower expects 1 argument")); };
-    if is_null(a) { return Ok(Value::Null); }
-    let Value::TimestampTzRange(period) = a else { return Err(period_err("Expected period")); };
-    if period.lower() == i64::MIN {
-        Ok(Value::Null)
-    } else {
-        Ok(Value::instant(period.lower(), TimeUnit::Microsecond, "UTC"))
-    }
+    let period = only_period(args, "Period lower expects 1 argument")?;
+    Ok(bound_value(period.and_then(|period| period_step::start_of(period.lower()))))
 }
 
 pub(super) fn eval_period_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a] = args else { return Err(period_err("Period upper expects 1 argument")); };
-    if is_null(a) { return Ok(Value::Null); }
-    let Value::TimestampTzRange(period) = a else { return Err(period_err("Expected period")); };
-    if period.upper() == i64::MAX {
-        Ok(Value::Null)
-    } else {
-        Ok(Value::instant(period.upper(), TimeUnit::Microsecond, "UTC"))
-    }
+    let period = only_period(args, "Period upper expects 1 argument")?;
+    Ok(bound_value(period.and_then(|period| period_step::end_of(period.upper()))))
 }
 
 fn eval_lower_inf(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a] = args else { return Err(period_err("LOWER_INF expects 1 argument")); };
-    if is_null(a) { return Ok(Value::Null); }
-    let Value::TimestampTzRange(period) = a else { return Err(period_err("Expected period")); };
-    Ok(Value::Bool(period.lower() == i64::MIN))
+    let period = only_period(args, "LOWER_INF expects 1 argument")?;
+    Ok(period.map_or(Value::Null, |period| Value::Bool(period_step::starts_open(period.lower()))))
 }
 
 fn eval_upper_inf(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a] = args else { return Err(period_err("UPPER_INF expects 1 argument")); };
-    if is_null(a) { return Ok(Value::Null); }
-    let Value::TimestampTzRange(period) = a else { return Err(period_err("Expected period")); };
-    Ok(Value::Bool(period.upper() == i64::MAX))
+    let period = only_period(args, "UPPER_INF expects 1 argument")?;
+    Ok(period.map_or(Value::Null, |period| Value::Bool(period_step::ends_open(period.upper()))))
 }
 
 fn period_pair(args: &[Value], relation: Relation) -> Result<Value> {
-    let [a, b] = args else { return Err(period_err("Period predicate expects 2 arguments")); };
-    if is_null(a) || is_null(b) { return Ok(Value::Null); }
-    let (Value::TimestampTzRange(left), Value::TimestampTzRange(right)) = (a, b) else {
-        return Err(period_err("Period predicate requires period operands"));
-    };
-    Ok(Value::Bool(period_relation::relates(relation, left.lower(), left.upper(), right.lower(), right.upper())))
+    let periods = two_periods(args, "Period predicate expects 2 arguments", "Period predicate requires period operands")?;
+    Ok(periods.map_or(Value::Null, |(left, right)| {
+        Value::Bool(period_relation::relates(relation, left.lower(), left.upper(), right.lower(), right.upper()))
+    }))
 }
 
 fn eval_contains(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a, b] = args else { return Err(period_err("CONTAINS expects 2 arguments")); };
-    if is_null(a) || is_null(b) { return Ok(Value::Null); }
-    let Value::TimestampTzRange(outer) = a else {
-        return Err(period_err("CONTAINS first operand must be a period"));
-    };
-    match b {
-        Value::TimestampTzRange(inner) => {
+    let [outer, inner] = operands(args, "CONTAINS expects 2 arguments")?;
+    let first = "CONTAINS first operand must be a period";
+    let second = "CONTAINS second operand must be period or timestamp";
+    match period_step::containment(held(outer), held(inner)) {
+        Containment::Null => Ok(Value::Null),
+        Containment::OfPeriod => {
+            let (outer, inner) = (period_of(outer, first)?, period_of(inner, second)?);
             Ok(Value::Bool(period_relation::contains(outer.lower(), outer.upper(), inner.lower(), inner.upper())))
         }
-        Value::Timestamp { .. } => {
-            Ok(Value::Bool(period_relation::contains_point(outer.lower(), outer.upper(), i128::from(instant_micros(b, ctx)?))))
+        Containment::OfInstant => {
+            let outer = period_of(outer, first)?;
+            Ok(Value::Bool(period_relation::contains_point(outer.lower(), outer.upper(), i128::from(instant_micros(inner, ctx)?))))
         }
-        _ => Err(period_err("CONTAINS second operand must be period or timestamp")),
+        Containment::OuterRefused => Err(period_err(first)),
+        Containment::InnerRefused => Err(period_err(second)),
     }
 }
 
 fn eval_overlaps(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
     let (mut lower, mut upper) = (i64::MIN, i64::MAX);
     for value in args {
-        if is_null(value) {
+        if matches!(period_step::one_answer(held(value)), Answer::Null) {
             return Ok(Value::Null);
         }
-        let Value::TimestampTzRange(period) = value else {
-            return Err(period_err("OVERLAPS requires period operands"));
-        };
+        let period = period_of(value, "OVERLAPS requires period operands")?;
         (lower, upper) = period_relation::narrow(lower, upper, period.lower(), period.upper());
     }
     Ok(Value::Bool(period_relation::nonempty(lower, upper)))
 }
 
 pub(super) fn eval_intersection(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    let [left, right] = args else { return Err(period_err("Period intersection expects two arguments")); };
-    if is_null(left) || is_null(right) {
-        return Ok(Value::Null);
-    }
-    let (Value::TimestampTzRange(left), Value::TimestampTzRange(right)) = (left, right) else {
-        return Err(period_err("Period intersection requires period operands"));
-    };
+    let periods = two_periods(args, "Period intersection expects two arguments", "Period intersection requires period operands")?;
+    let Some((left, right)) = periods else { return Ok(Value::Null) };
     let (lower, upper) = period_relation::narrow(left.lower(), left.upper(), right.lower(), right.upper());
     Ok(Period::new(Some(lower), Some(upper)).map_or(Value::Null, Value::TimestampTzRange))
 }
@@ -142,14 +174,16 @@ pub(super) fn period_ty() -> LogicalType {
 }
 
 pub(super) fn period_bound_type() -> ResultRule {
-    ResultRule::Derived(|args| Ok(match super::operand(args, 0)? {
-        LogicalType::Nothing => LogicalType::Nothing,
-        LogicalType::Null => LogicalType::Null,
-        _ => LogicalType::Scalar(ScalarType::Timestamp {
+    ResultRule::Derived(|args| {
+        let operand = super::operand(args, 0)?;
+        if period_step::bound_passes(matches!(operand, LogicalType::Nothing), matches!(operand, LogicalType::Null)) {
+            return Ok(operand.clone());
+        }
+        Ok(LogicalType::Scalar(ScalarType::Timestamp {
             unit: TimeUnit::Microsecond,
             timezone: Some("UTC".into()),
-        }).maybe(),
-    }))
+        }).maybe())
+    })
 }
 
 fn bool_nullable() -> ResultRule {
@@ -170,6 +204,13 @@ fn period_pred_def(id: ScalarId, name: &'static str, aliases: &'static [&'static
 }
 
 pub fn defs() -> Vec<FunctionDef> {
+    let mut defs = bound_defs();
+    defs.extend(relation_defs());
+    defs
+}
+
+/// The constructor of a period and the scalars over one period.
+fn bound_defs() -> Vec<FunctionDef> {
     vec![
         FunctionDef {
             id: ScalarId::Period,
@@ -221,6 +262,12 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
+    ]
+}
+
+/// The predicates over two periods or more, and over a period and an instant.
+fn relation_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::PeriodContains,
             names: Nameable::with_aliases("contains", &["contains?"]),

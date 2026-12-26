@@ -21,6 +21,9 @@ mod domain_epoch;
 mod expected;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mask;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stated_step;
 pub use advance_step::{DomainAdvance, Entry};
 use advance_step::{domain_advance, moves_catalog, moves_erasure, next_epoch};
 use compare_step::all_hold;
@@ -29,6 +32,7 @@ use domain_epoch::epoch_of;
 use expected::in_force;
 pub use expected::{DomainExpectation, EpochChange, EpochExpectation, ObservedEpochs};
 pub use mask::StructuralMask;
+use stated_step::{Declared, carried_epoch, carried_places, declares, either, has_room, is_fresh, is_well_formed, row_bucket};
 
 use crate::{
     domain::{DomainBucket, DomainDecl, DomainName, DomainShape},
@@ -88,11 +92,11 @@ impl StructuralEpochs {
         for declared in pending {
             known.entry(&declared.name).or_insert(declared.shape());
         }
-        match known.get(&domain.name) {
-            Some(shape) if *shape != domain.shape() =>
-                Err(refuse(format!("The dependency domain {} is declared with another partitioning", domain.name))),
-            None if known.len() >= MAX_DOMAINS => Err(refuse(format!("A database declares at most {MAX_DOMAINS} dependency domains"))),
-            _ => Ok(()),
+        let same_shape = known.get(&domain.name).map(|shape| *shape == domain.shape());
+        match declares(same_shape, has_room(known.len(), MAX_DOMAINS)) {
+            Declared::Reshaped => Err(refuse(format!("The dependency domain {} is declared with another partitioning", domain.name))),
+            Declared::TooMany => Err(refuse(format!("A database declares at most {MAX_DOMAINS} dependency domains"))),
+            Declared::Admitted => Ok(()),
         }
     }
 
@@ -172,20 +176,20 @@ impl StructuralMask {
     pub fn record_row(
         &mut self, entry: Entry, gates: bool, domain: Option<&DomainDecl>, key: &[u8], bucket_of: impl Fn(&str) -> Option<DomainBucket>,
     ) {
-        self.catalog |= moves_catalog(entry);
-        self.erasure |= moves_erasure(entry, gates);
+        self.catalog = either(self.catalog, moves_catalog(entry));
+        self.erasure = either(self.erasure, moves_erasure(entry, gates));
         let Some(domain) = domain else { return };
         let values = domain.partition_columns().iter().map(|column| bucket_of(column).map(DomainBucket::number)).collect::<Vec<_>>();
         let partitioned = domain.shape() == DomainShape::Partitioned;
-        let key = if partitioned { DomainBucket::of_row(key).number() } else { 0 };
+        let key = row_bucket(partitioned.then(|| DomainBucket::of_row(key).number()));
         if let Some(advance) = domain_advance(entry, partitioned, key, &values) {
             self.add(&domain.name, advance);
         }
     }
 
     pub fn union(mut self, other: &Self) -> Self {
-        self.catalog |= other.catalog;
-        self.erasure |= other.erasure;
+        self.catalog = either(self.catalog, other.catalog);
+        self.erasure = either(self.erasure, other.erasure);
         for (name, advance) in &other.domains {
             self.add(name, *advance);
         }
@@ -197,8 +201,8 @@ impl StructuralMask {
     /// The epochs of `self` that `other` does not name.
     pub fn without(&self, other: &Self) -> Self {
         Self {
-            catalog: self.catalog && !other.catalog,
-            erasure: self.erasure && !other.erasure,
+            catalog: is_fresh(self.catalog, other.catalog),
+            erasure: is_fresh(self.erasure, other.erasure),
             domains: self.domains.iter().filter_map(|(name, advance)| match other.domains.get(name) {
                 None => Some((name.clone(), *advance)),
                 Some(folded) => advance.without(*folded).map(|fresh| (name.clone(), fresh)),
@@ -212,9 +216,8 @@ impl EpochExpectation {
     /// than [`MAX_EXPECTED_DOMAINS`] entries, or one domain and bucket twice.
     pub fn new(catalog: Option<u64>, erasure: Option<u64>, domains: Vec<DomainExpectation>) -> Option<Self> {
         let distinct = domains.iter().map(|entry| (&entry.domain, entry.bucket)).collect::<BTreeSet<_>>().len();
-        let well_formed = distinct == domains.len() && domains.len() <= MAX_EXPECTED_DOMAINS
-            && (catalog.is_some() || erasure.is_some() || !domains.is_empty());
-        well_formed.then_some(Self { catalog, erasure, domains })
+        is_well_formed(catalog.is_some(), erasure.is_some(), domains.len(), distinct, MAX_EXPECTED_DOMAINS)
+            .then_some(Self { catalog, erasure, domains })
     }
 
     /// Refuses an erasure expectation, Unsupported, on a database whose erasure epoch is not complete: an ancestor's mask
@@ -272,7 +275,7 @@ impl EpochMismatch {
         }
         let carried = error.context.get(MISMATCH_CONTEXT)?;
         // A JSON null is an epoch not observed.
-        let optional = |value: &serde_json::Value| if value.is_null() { Some(None) } else { value.as_u64().map(Some) };
+        let optional = |value: &serde_json::Value| carried_epoch(value.is_null(), value.as_u64());
         let observed = ObservedEpochs {
             catalog: carried.get("catalog")?.as_u64()?,
             erasure: optional(carried.get("erasure")?)?,
@@ -281,8 +284,7 @@ impl EpochMismatch {
         let changed = EpochChange {
             catalog: carried.get("changed_catalog")?.as_bool()?,
             erasure: carried.get("changed_erasure")?.as_bool()?,
-            domains: carried.get("changed_domains")?.as_array()?.iter()
-                .map(|index| index.as_u64().and_then(|index| u32::try_from(index).ok())).collect::<Option<Vec<_>>>()?,
+            domains: carried_places(&carried.get("changed_domains")?.as_array()?.iter().map(serde_json::Value::as_u64).collect::<Vec<_>>())?,
         };
         Some(Self { observed, changed })
     }

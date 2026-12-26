@@ -15,6 +15,9 @@ mod order;
 pub use order::InputOrder;
 mod top_k;
 pub use top_k::{RowNumberLimit, TopKWindow};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod window_step;
+use window_step::TextCell;
 
 pub struct BatchWindow {
     input: Option<BoxBatchCursor>,
@@ -75,156 +78,242 @@ impl BatchWindow {
         self
     }
 
-    async fn evaluate(&mut self, mut input: BoxBatchCursor) -> Result<(VecDeque<ColumnBatch>, Arc<MemoryReservation>)> {
-        use std::mem::size_of;
-        let context = self.work.as_ref();
-        let memory = context.memory();
-        let mut batches = Vec::new();
-        let mut offsets = Vec::new();
-        let mut total = 0usize;
-        let mut inventory = memory.reserve(256)?;
+    async fn evaluate(&mut self, input: BoxBatchCursor) -> Result<(VecDeque<ColumnBatch>, Arc<MemoryReservation>)> {
+        let mut held = self.gather(input).await?;
+        let (partitions, _storage) = self.take_partitions(&mut held)?;
+        let total = held.total;
+        let group = |index: usize| run_starts::partition(&partitions, total, index);
+        for expression in &self.expressions {
+            self.append_expression(expression, &mut held, group)?;
+        }
+        Ok((held.batches.into(), held.inventory))
+    }
+
+    /// Holds every page of the input. While the input keeps the order that it promised, no sort runs.
+    async fn gather(&mut self, mut input: BoxBatchCursor) -> Result<HeldPages> {
+        let memory = self.work.memory();
+        let page_rows = self.work.as_ref().options().batch_rows;
+        let mut held = HeldPages { batches: Vec::new(), offsets: Vec::new(), total: 0, inventory: memory.reserve(256)? };
         let mut ordered_input = self.ordered_input.take();
         let mut short_page = false;
         while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
             if batch.len == 0 { continue; }
-            let entry = 3 * size_of::<ColumnBatch>() + 2 * size_of::<usize>();
-            let storage = batches.len().checked_add(1usize).and_then(|count| count.checked_mul(entry))
-                .and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
-            let mut admit = || crate::sole(&mut inventory)?.cover(storage);
+            let storage = held.storage_with_next()?;
             if let Some((proof, _)) = &ordered_input {
-                let page_rows = context.options().batch_rows;
-                // A short page can be the tail; another page would change the ordinary sort's pull boundaries.
-                if short_page || batch.len > page_rows || !proof.admits(&batch) || admit().is_err() {
-                    let Some((_, sort)) = ordered_input.take() else {
-                        return Err(crate::broken("A window lost its upstream order"));
-                    };
-                    let replay = ReplayWindowInput { prefix: batches.into_iter(), pending: Some(batch), tail: input,
-                        inventory: Some(std::mem::replace(&mut inventory, memory.reserve(256)?)) };
-                    input = sort.open(Box::new(replay), Arc::clone(&self.work))?;
-                    batches = Vec::new();
-                    offsets = Vec::new();
-                    total = 0;
+                if !held.keeps_order(proof, &batch, storage, short_page, page_rows) {
+                    input = held.replayed(ordered_input.take(), batch, input, &self.work)?;
                     continue;
                 }
-                short_page = batch.len < page_rows;
+                short_page = window_step::is_short(batch.len, page_rows);
             } else {
-                admit()?;
+                held.admit(storage)?;
             }
-            offsets.push(total);
-            total = total.checked_add(batch.len).filter(|total| i64::try_from(*total).is_ok())
-                .ok_or_else(|| invalid(crate::errors::WINDOW_COUNT, "Window row number overflow"))?;
-            batches.push(batch);
+            held.push(batch)?;
             if ordered_input.is_some() { rtdb_effects::consume_budget().await; }
         }
         drop(input);
-        let reused_order = ordered_input.take().is_some() && total != 0;
+        self.tell_reuse(window_step::spares_sort(ordered_input.is_some(), held.total));
+        Ok(held)
+    }
+
+    fn tell_reuse(&self, reused_order: bool) {
         if self.observes_operators {
             self.observation.set_value(crate::trace::OperatorCounter::InputOrderReused, u64::from(reused_order));
         }
+    }
 
+    /// The rows where the partitions start. It takes the partition column out of the pages.
+    fn take_partitions(&self, held: &mut HeldPages) -> Result<(Vec<usize>, Arc<MemoryReservation>)> {
         let mut partitions = Vec::new();
-        let mut partition_storage = memory.reserve(0)?;
-        if let Some(position) = self.partition_column {
-            let mut previous = None;
-            for (batch, &start) in batches.iter_mut().zip(&offsets) {
-                let (column, _owner) = batch.remove_column(position);
-                for row in 0..batch.len {
-                    context.check_cancelled_at(row)?;
-                    let Some(ScalarKey::Signed(group)) = column.arrow_cell(row).and_then(ScalarKey::read) else {
-                        return Err(invalid(crate::errors::WINDOW_PARTITION, "Window batch lacks its partition identifier"));
-                    };
-                    if previous == Some(group) { continue; }
-                    let bound = partitions.len().checked_add(1).and_then(|len| len.checked_mul(4 * size_of::<usize>()))
-                        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
-                    crate::sole(&mut partition_storage)?.cover(bound)?;
-                    partitions.push(start + row);
-                    previous = Some(group);
+        let mut storage = self.work.memory().reserve(0)?;
+        let Some(position) = self.partition_column else { return Ok((partitions, storage)); };
+        let mut previous = None;
+        for (batch, &start) in held.batches.iter_mut().zip(&held.offsets) {
+            let (column, _owner) = batch.remove_column(position);
+            for row in 0..batch.len {
+                self.work.check_cancelled_at(row)?;
+                let group = partition_at(&column, row)?;
+                if !window_step::begins_partition(previous, group) { continue; }
+                let bound = window_step::storage_with_next(partitions.len(), 4 * std::mem::size_of::<usize>()).ok_or_else(window_size)?;
+                crate::sole(&mut storage)?.cover(bound)?;
+                partitions.push(start + row);
+                previous = Some(group);
+            }
+        }
+        Ok((partitions, storage))
+    }
+
+    fn append_expression(
+        &self, expression: &WindowExpr, held: &mut HeldPages, group: impl Fn(usize) -> (usize, usize) + Copy,
+    ) -> Result<()> {
+        let memory = self.work.memory();
+        let _suffixes = self.reserve_entries(held.batches.len(), std::mem::size_of::<(Column, Arc<MemoryReservation>)>())?;
+        let mut suffixes = Vec::with_capacity(held.batches.len());
+        for (batch, &start) in held.batches.iter().zip(&held.offsets) {
+            suffixes.push(self.suffix(expression, held, start..start + batch.len, group)?);
+        }
+        for (batch, (suffix, reservation)) in held.batches.iter_mut().zip(suffixes) {
+            batch.append_column(suffix, reservation, memory)?;
+        }
+        Ok(())
+    }
+
+    fn reserve_entries(&self, count: usize, each: usize) -> Result<Arc<MemoryReservation>> {
+        self.work.memory().reserve(window_step::storage(count, each, 0).ok_or_else(window_size)?)
+    }
+
+    /// The column that `expression` gives to the rows `output` of one page.
+    fn suffix(
+        &self, expression: &WindowExpr, held: &HeldPages, output: Range<usize>, group: impl Fn(usize) -> (usize, usize) + Copy,
+    ) -> Result<(Column, Arc<MemoryReservation>)> {
+        match expression.function {
+            WindowFunction::RowNumber => ordinal_column_by(output.len(), &expression.field.name, self.work.as_ref(), |row| {
+                let index = output.start + row;
+                window_target::row_number(group(index).0 as u64, index as u64) as i64
+            }),
+            WindowFunction::Lead { column, offset } | WindowFunction::Lag { column, offset } => {
+                let position = self.schema.position(column).ok_or_else(|| invalid(crate::errors::WINDOW_COLUMN, "Window value column is absent"))?;
+                match self.lent_suffix(expression.function, held, output.clone(), position, offset, group)? {
+                    Some(suffix) => Ok(suffix),
+                    None => self.picked_suffix(expression.function, held, output, position, offset, group),
                 }
             }
         }
-        let group = |index: usize| run_starts::partition(&partitions, total, index);
+    }
 
-        for expression in &self.expressions {
-            let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(rtdb_columnar::Column, Arc<rtdb_budget::memory::MemoryReservation>)>())
-                .ok_or_else(window_size)?)?;
-            let mut suffixes = Vec::with_capacity(batches.len());
-            for (batch, &start) in batches.iter().zip(&offsets) {
-                let suffix = match expression.function {
-                    WindowFunction::RowNumber => ordinal_column_by(batch.len, &expression.field.name, context, |row| {
-                        let index = start + row;
-                        window_target::row_number(group(index).0 as u64, index as u64) as i64
-                    })?,
-                    WindowFunction::Lead { column, offset } | WindowFunction::Lag { column, offset } => {
-                        let position = self.schema.position(column).ok_or_else(|| invalid(crate::errors::WINDOW_COLUMN, "Window value column is absent"))?;
-                        let single_source = shifted_span(expression.function, start, batch.len, offset, group).and_then(|span| {
-                            let (page, first) = run_starts::place(&offsets, span.start);
-                            let source = batches.get(page)?;
-                            let end = first + span.len();
-                            (end <= source.len).then_some((source, first..end))
-                        });
-                        if let Some((source, rows)) = single_source {
-                            for row in 0..batch.len {
-                                context.check_cancelled_at(row)?;
-                            }
-                            let suffix = match lend_column_span(source, position, rows.clone(), memory)? {
-                                Some(lent) => Some(lent),
-                                None => pack_shifted_text_span(crate::column_at(source, position)?, rows, memory)?,
-                            };
-                            if let Some(suffix) = suffix {
-                                suffixes.push(suffix);
-                                continue;
-                            }
-                        } else if refuse_offset(expression.function, (start + batch.len - 1) as u64, offset).is_ok() {
-                            let spans = shifted_runs(expression.function, start..start + batch.len, offset, group, &batches, &offsets);
-                            if let Some(suffix) = lend_column_spans(spans, position, batch.len, context)? {
-                                suffixes.push(suffix);
-                                continue;
-                            }
-                        }
-                        let _picks = memory.reserve(batch.len.checked_mul(size_of::<Option<(usize, usize)>>()).ok_or_else(window_size)?)?;
-                        let mut cells = Vec::with_capacity(batch.len);
-                        for row in 0..batch.len {
-                            context.check_cancelled_at(row)?;
-                            let index = start + row;
-                            let (lower, upper) = group(index);
-                            refuse_offset(expression.function, index as u64, offset)?;
-                            cells.push(target(expression.function, lower, upper, index, offset)
-                                .map(|target| run_starts::place(&offsets, target)));
-                        }
-                        #[allow(clippy::indexing_slicing, reason = "`cells` names pages by their place in `offsets`, which has one for each page.")]
-                        let source = |index: usize| &batches[index];
-                        gather_nullable_column(source, &cells, position, memory)?
-                    }
-                };
-                suffixes.push(suffix);
-            }
-            for (batch, (suffix, reservation)) in batches.iter_mut().zip(suffixes) {
-                batch.append_column(suffix, reservation, memory)?;
-            }
+    /// The shifted column as spans of the pages held, or `None` where its rows have to be picked one by one.
+    fn lent_suffix(
+        &self, function: WindowFunction, held: &HeldPages, output: Range<usize>, position: usize, offset: u64,
+        group: impl Fn(usize) -> (usize, usize) + Copy,
+    ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+        let memory = self.work.memory();
+        let Some((source, rows)) = held.single_source(function, &output, offset, group) else {
+            return self.lent_runs(function, held, output, position, offset, group);
+        };
+        for row in 0..output.len() {
+            self.work.check_cancelled_at(row)?;
         }
-        Ok((batches.into(), inventory))
+        match lend_column_span(source, position, rows.clone(), memory)? {
+            Some(lent) => Ok(Some(lent)),
+            None => pack_shifted_text_span(crate::column_at(source, position)?, rows, memory),
+        }
+    }
+
+    fn lent_runs(
+        &self, function: WindowFunction, held: &HeldPages, output: Range<usize>, position: usize, offset: u64,
+        group: impl Fn(usize) -> (usize, usize) + Copy,
+    ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+        let rows = output.len();
+        // The row-wise path reports a refused offset in cancellation order.
+        if !window_step::last_row(output.start, rows).is_some_and(|row| refuse_offset(function, row as u64, offset).is_ok()) {
+            return Ok(None);
+        }
+        let spans = shifted_runs(function, output, offset, group, &held.batches, &held.offsets);
+        lend_column_spans(spans, position, rows, self.work.as_ref())
+    }
+
+    fn picked_suffix(
+        &self, function: WindowFunction, held: &HeldPages, output: Range<usize>, position: usize, offset: u64,
+        group: impl Fn(usize) -> (usize, usize) + Copy,
+    ) -> Result<(Column, Arc<MemoryReservation>)> {
+        let _picks = self.reserve_entries(output.len(), std::mem::size_of::<Option<(usize, usize)>>())?;
+        let mut cells = Vec::with_capacity(output.len());
+        for (row, index) in output.enumerate() {
+            self.work.check_cancelled_at(row)?;
+            let (lower, upper) = group(index);
+            refuse_offset(function, index as u64, offset)?;
+            cells.push(target(function, lower, upper, index, offset).map(|target| run_starts::place(&held.offsets, target)));
+        }
+        #[allow(clippy::indexing_slicing, reason = "`cells` names pages by their place in `offsets`, which has one for each page.")]
+        let source = |index: usize| &held.batches[index];
+        gather_nullable_column(source, &cells, position, self.work.memory())
+    }
+}
+
+/// The pages of a window, with the row at which each one starts.
+struct HeldPages {
+    batches: Vec<ColumnBatch>,
+    offsets: Vec<usize>,
+    total: usize,
+    inventory: Arc<MemoryReservation>,
+}
+
+impl HeldPages {
+    fn storage_with_next(&self) -> Result<usize> {
+        use std::mem::size_of;
+        window_step::storage_with_next(self.batches.len(), 3 * size_of::<ColumnBatch>() + 2 * size_of::<usize>()).ok_or_else(window_size)
+    }
+
+    fn admit(&mut self, storage: usize) -> Result<()> {
+        crate::sole(&mut self.inventory)?.cover(storage)
+    }
+
+    /// Whether the next page can join the pages held without a sort.
+    /// A short page can be the tail; another page would change the ordinary sort's pull boundaries.
+    fn keeps_order(&mut self, proof: &InputOrder, batch: &ColumnBatch, storage: usize, after_short: bool, page_rows: usize) -> bool {
+        !window_step::breaks_pages(after_short, batch.len, page_rows) && proof.admits(batch) && self.admit(storage).is_ok()
+    }
+
+    /// Hands the pages held, `batch` and the rest of the input to the ordinary sort, and holds none of them.
+    fn replayed(
+        &mut self, ordered: Option<(InputOrder, WindowSort)>, batch: ColumnBatch, tail: BoxBatchCursor, work: &Arc<dyn SortWork>,
+    ) -> Result<BoxBatchCursor> {
+        let Some((_, sort)) = ordered else {
+            return Err(crate::broken("A window lost its upstream order"));
+        };
+        let inventory = std::mem::replace(&mut self.inventory, work.memory().reserve(256)?);
+        let prefix = std::mem::take(&mut self.batches).into_iter();
+        self.offsets = Vec::new();
+        self.total = 0;
+        sort.open(Box::new(ReplayWindowInput { prefix, pending: Some(batch), tail, inventory: Some(inventory) }), Arc::clone(work))
+    }
+
+    fn push(&mut self, batch: ColumnBatch) -> Result<()> {
+        let total = window_step::rows_after(self.total, batch.len)
+            .ok_or_else(|| invalid(crate::errors::WINDOW_COUNT, "Window row number overflow"))?;
+        self.offsets.push(self.total);
+        self.total = total;
+        self.batches.push(batch);
+        Ok(())
+    }
+
+    /// The rows that `output` reads, where one page has them all.
+    fn single_source(
+        &self, function: WindowFunction, output: &Range<usize>, offset: u64, group: impl Fn(usize) -> (usize, usize),
+    ) -> Option<(&ColumnBatch, Range<usize>)> {
+        let span = shifted_span(function, output.start, output.len(), offset, group)?;
+        let (page, first) = run_starts::place(&self.offsets, span.start);
+        let source = self.batches.get(page)?;
+        let end = window_step::end_in_page(first, span.len(), source.len)?;
+        Some((source, first..end))
+    }
+}
+
+fn partition_at(column: &Column, row: usize) -> Result<i64> {
+    let Some(ScalarKey::Signed(group)) = column.arrow_cell(row).and_then(ScalarKey::read) else {
+        return Err(invalid(crate::errors::WINDOW_PARTITION, "Window batch lacks its partition identifier"));
+    };
+    Ok(group)
+}
+
+/// The plain text of a cell, or a NULL. `None` for a cell that a packed text column cannot hold.
+fn shifted_text(column: &Column, row: usize) -> Option<Option<&str>> {
+    use arrow_schema::DataType;
+    let Some((array, field, logical, row)) = column.arrow_cell(row)? else { return Some(None); };
+    let read = window_step::text_cell(field.data_type() == &DataType::Null, field.is_nullable(), logical == Some(&LogicalType::Nothing),
+        field.data_type() == &DataType::Utf8, field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY));
+    match read {
+        TextCell::Null => Some(None),
+        TextCell::Text if array.is_null(row) => Some(None),
+        TextCell::Text => rtdb_columnar::ArrowCell { array, field, row }.utf8().map(Some),
+        TextCell::Other => None,
     }
 }
 
 fn pack_shifted_text_span(
     column: &Column, rows: Range<usize>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let strings = rows.map(|row| match column.arrow_cell(row)? {
-        None => Some(None),
-        Some((array, field, logical, row)) => {
-            use arrow_schema::DataType;
-            if field.data_type() == &DataType::Null && field.is_nullable()
-                && logical != Some(&LogicalType::Nothing)
-            {
-                return Some(None);
-            }
-            if field.data_type() != &DataType::Utf8 || field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {
-                return None;
-            }
-            let cell = rtdb_columnar::ArrowCell { array, field, row };
-            if array.is_null(row) { Some(None) } else { cell.utf8().map(Some) }
-        }
-    });
+    let strings = rows.map(|row| shifted_text(column, row));
     if strings.clone().any(|value| value.is_none()) || !strings.clone().any(|value| value.flatten().is_some()) {
         return Ok(None);
     }
@@ -312,7 +401,7 @@ impl BatchCursor for PartitionBatches {
         while let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? {
             self.partitions.validate()?;
             if batch.len == 0 { continue; }
-            let bytes = batch.len.checked_mul(std::mem::size_of::<i64>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
+            let bytes = window_step::storage(batch.len, std::mem::size_of::<i64>(), 256).ok_or_else(window_size)?;
             let reservation = memory.reserve(bytes)?;
             let mut groups = Vec::with_capacity(batch.len);
             self.partitions.identify(&batch, self.shape, self.context.as_ref(), |_, group, _| {
@@ -354,7 +443,6 @@ fn shifted_span(function: WindowFunction, start: usize, len: usize, offset: u64,
     Some(first as usize..end as usize)
 }
 
-#[allow(clippy::indexing_slicing, reason = "The pages counted off `offsets` all exist: it starts at 0 and has one start for each page.")]
 fn shifted_runs<'a>(
     function: WindowFunction,
     output: Range<usize>,
@@ -368,35 +456,45 @@ fn shifted_runs<'a>(
         (upper < output_end).then(|| (upper, group(upper)))
     });
     groups.flat_map(move |(start, (lower, upper))| {
-        let end = upper.min(output_end);
-        // The rows of the run that read are decided by `window_target` at once (`lead_run_end`, `lag_run_start`: a row
-        // reads exactly when the per-row decision reads), and their targets are the per-row targets of the first and
-        // last such row, which are consecutive because each lies `offset` rows away.
-        let (present, prefix, suffix) = if matches!(function, WindowFunction::Lead { .. }) {
-            let present_end = window_target::lead_run_end(upper as u64, start as u64, end as u64, offset) as usize;
-            (start..present_end, 0, end - present_end)
-        } else {
-            let present_start = window_target::lag_run_start(lower as u64, start as u64, end as u64, offset) as usize;
-            (present_start..end, present_start - start, 0)
-        };
-        let targets = if present.is_empty() { 0..0 } else {
-            target(function, lower, upper, present.start, offset)
-                .zip(target(function, lower, upper, present.end - 1, offset))
-                .map_or(0..0, |(first, last)| first..last + 1)
-        };
-        let (from, to) = (targets.start, targets.end);
-        let pages = if from < to {
-            let (first, last) = run_starts::reach(offsets, from, to);
-            first..last + 1
-        } else { 0..0 };
-        let sources = pages.map(move |page| {
-            let batch = &batches[page];
-            let (first, end) = run_starts::part(offsets[page], batch.len, from, to);
-            ColumnSpan::Source(batch, first..end)
-        });
+        let (targets, prefix, suffix) = run_targets(function, start..upper.min(output_end), lower, upper, offset);
         (prefix > 0).then_some(ColumnSpan::Null(prefix)).into_iter()
-            .chain(sources)
+            .chain(source_spans(targets, batches, offsets))
             .chain((suffix > 0).then_some(ColumnSpan::Null(suffix)))
+    })
+}
+
+/// The rows that a run of one partition `[lower, upper)` reads, and how many of its first and last rows read none.
+///
+/// The rows of the run that read are decided by `window_target` at once (`lead_run_end`, `lag_run_start`: a row
+/// reads exactly when the per-row decision reads), and their targets are the per-row targets of the first and
+/// last such row, which are consecutive because each lies `offset` rows away.
+fn run_targets(function: WindowFunction, run: Range<usize>, lower: usize, upper: usize, offset: u64) -> (Range<usize>, usize, usize) {
+    let lead = matches!(function, WindowFunction::Lead { .. });
+    let bound = if lead {
+        window_target::lead_run_end(upper as u64, run.start as u64, run.end as u64, offset)
+    } else {
+        window_target::lag_run_start(lower as u64, run.start as u64, run.end as u64, offset)
+    };
+    let (first, end, prefix, suffix) = window_step::reading_rows(lead, run.start, run.end, bound as usize);
+    if first == end { return (0..0, prefix, suffix); }
+    let (from, to) = window_step::target_rows(target(function, lower, upper, first, offset), target(function, lower, upper, end - 1, offset));
+    (from..to, prefix, suffix)
+}
+
+/// The rows `targets` as spans of the pages that hold them.
+#[allow(clippy::indexing_slicing, reason = "The pages counted off `offsets` all exist: it starts at 0 and has one start for each page.")]
+fn source_spans<'a>(
+    targets: Range<usize>, batches: &'a [ColumnBatch], offsets: &'a [usize],
+) -> impl Iterator<Item = ColumnSpan<'a>> + Clone + 'a {
+    let (from, to) = (targets.start, targets.end);
+    let pages = if from < to {
+        let (first, last) = run_starts::reach(offsets, from, to);
+        first..last + 1
+    } else { 0..0 };
+    pages.map(move |page| {
+        let batch = &batches[page];
+        let (first, end) = run_starts::part(offsets[page], batch.len, from, to);
+        ColumnSpan::Source(batch, first..end)
     })
 }
 

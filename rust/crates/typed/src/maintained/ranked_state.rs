@@ -21,6 +21,10 @@ mod ranked_seed_step;
 
 mod ranked_state_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ranked_change_step;
+use ranked_change_step::{Cell, Domain, FusedRow, KeyRead, PartnerSeed};
+
 use crate::{
     filter::{Column, Filter, Keyset, OrderKey, Predicate, ValidSelect, check_order, collect_filter_fields},
     index_projection::projection as index_projection_of,
@@ -42,7 +46,7 @@ pub use super::ranked_answer::{RankedEntry, RankedSnapshot};
 use super::{
     byte_sums::{admit_bytes, sum_bytes, times},
     fused_top_k::{
-        FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
+        ComputedJoinOutput, FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
         JoinedPartnerRowChange, MaintainedExactFusedTopK, MaintainedRankedJoinState,
         PartnerPlace, PartnerRepairStep, PartnerStored, keyset_held_bytes, partner_place,
     },
@@ -165,43 +169,33 @@ pub enum JoinKeyColumn {
 }
 
 impl JoinKeyColumn {
+    fn domain(&self) -> Domain {
+        match self {
+            Self::Utf8Id => Domain::TextId,
+            Self::Id => Domain::Id,
+            Self::Place => Domain::Place,
+            Self::Field(_) | Self::NullableField { .. } => Domain::Field,
+        }
+    }
+
     /// Extract in the partner's physical domain, also used by the seed's IN probe.
     /// Only a declared text identity admits conversion, never a binary or reference cell.
     fn key(&self, row: &Row, target: &Self) -> Result<Option<WrittenValue>, RefillReason> {
-        let invalid = RefillReason::InvalidJoinKey;
         let value = match self {
-            Self::Utf8Id => {
-                if !(1..=MAX_KEY_BYTES).contains(&row.id.len()) {
-                    return Err(invalid);
-                }
-                let text = std::str::from_utf8(&row.id).map_err(|_| invalid)?;
-                match target {
-                    Self::Utf8Id => Value::Id(row.id.clone()),
-                    Self::Field(_) | Self::NullableField { .. } => Value::Utf8(text.to_owned()),
-                    Self::Id | Self::Place => return Err(invalid),
-                }
-            }
-            Self::Id => Value::Id(row.id.clone()),
-            Self::Place => Value::Binary(row.place.clone()),
-            Self::Field(name) | Self::NullableField { name, .. } => match row.columns.get(name) {
-                None | Some(Value::Null) => return Ok(None),
-                Some(Value::Utf8(text)) if *target == Self::Utf8Id => {
-                    // No row has such an identity, so the text finds no partner, as a null finds none.
-                    if !(1..=MAX_KEY_BYTES).contains(&text.len()) {
-                        return Ok(None);
-                    }
-                    Value::Id(text.as_bytes().to_vec())
-                }
-                Some(_) if *target == Self::Utf8Id => return Err(invalid),
-                Some(value) => value.clone(),
-            },
+            Self::Utf8Id => Some(text_identity_key(&row.id, target.domain())?),
+            Self::Id => Some(Value::Id(row.id.clone())),
+            Self::Place => Some(Value::Binary(row.place.clone())),
+            Self::Field(name) | Self::NullableField { name, .. } => field_key(row.columns.get(name), target.domain())?,
         };
-        if matches!(target, Self::Id | Self::Utf8Id)
-            && !matches!(&value, Value::Id(id) if (1..=MAX_KEY_BYTES).contains(&id.len()))
-        {
-            return Err(invalid);
+        let Some(value) = value else { return Ok(None) };
+        let identity = match &value {
+            Value::Id(id) => Some(id.len()),
+            _ => None,
+        };
+        if !ranked_change_step::key_admitted(target.domain(), identity, MAX_KEY_BYTES) {
+            return Err(RefillReason::InvalidJoinKey);
         }
-        WrittenValue::of(value).map(Some).map_err(|_| invalid)
+        WrittenValue::of(value).map(Some).map_err(|_| RefillReason::InvalidJoinKey)
     }
 
     fn borrowed_bytes(&self, row: &Row) -> Result<u64, RefillReason> {
@@ -820,69 +814,103 @@ impl RankedStateSpec {
         Ok(sources)
     }
 
+    /// Adds what one ranked leg reads. A leg with a ceiling keeps its column to judge the rows by.
+    fn require_leg(
+        &self,
+        sources: &mut BTreeMap<TableName, RankedSourceRequirements>,
+        predicate: &Predicate,
+        field: &str,
+        filter: Option<&Filter>,
+        ceiling: Option<F64>,
+    ) -> Result<(), RefillReason> {
+        let source = include_source(sources, predicate, filter)?;
+        let columns = source.ranked.get_or_insert_with(|| {
+            RankedColumns::new(self.ranked_projection().output_for_table(&predicate.table))
+        });
+        columns.include_filter(predicate);
+        if let Projection::Columns(fetch) = &mut columns.fetch {
+            fetch.insert(field.to_owned());
+        }
+        if ceiling.is_some() {
+            columns.retain(field);
+        }
+        Ok(())
+    }
+
     fn collect_requirements(
         &self,
         sources: &mut BTreeMap<TableName, RankedSourceRequirements>,
     ) -> Result<(), RefillReason> {
-        let mut add = |predicate: &Predicate, field: &str, filter: Option<&Filter>, ceiling: Option<F64>| {
-            let source = include_source(sources, predicate, filter)?;
-            let columns = source.ranked.get_or_insert_with(|| {
-                RankedColumns::new(self.ranked_projection().output_for_table(&predicate.table))
-            });
-            columns.include_filter(predicate);
-            if let Projection::Columns(fetch) = &mut columns.fetch {
-                fetch.insert(field.to_owned());
-            }
-            if ceiling.is_some() {
-                columns.retain(field);
-            }
-            Ok::<_, RefillReason>(())
-        };
         match self {
-            Self::Spatial { leg, .. } => {
-                add(&leg.predicate, &leg.column, leg.predicate.row_filter(), None)?;
-            }
-            Self::Vector { leg, .. } => {
-                add(&leg.predicate, &leg.column, leg.predicate.row_filter(), None)?;
-            }
-            Self::Text { leg, .. } => {
-                add(&leg.predicate, &leg.column, None, None)?;
-            }
-            Self::Fused { legs, .. } => {
-                for leg in legs {
-                    match &leg.kind {
-                        FusedLegSpecKind::Vector(v) => {
-                            add(&v.predicate, &v.column, v.predicate.row_filter(), v.within)?;
-                        }
-                        FusedLegSpecKind::Text(t) => {
-                            add(&t.predicate, &t.column, None, None)?;
-                        }
-                    }
-                }
-            }
+            Self::Spatial { leg, .. } => self.require_leg(sources, &leg.predicate, &leg.column, leg.predicate.row_filter(), None),
+            Self::Vector { leg, .. } => self.require_leg(sources, &leg.predicate, &leg.column, leg.predicate.row_filter(), None),
+            Self::Text { leg, .. } => self.require_leg(sources, &leg.predicate, &leg.column, None, None),
+            Self::Fused { legs, .. } => legs.iter().try_for_each(|leg| match &leg.kind {
+                FusedLegSpecKind::Vector(v) => self.require_leg(sources, &v.predicate, &v.column, v.predicate.row_filter(), v.within),
+                FusedLegSpecKind::Text(t) => self.require_leg(sources, &t.predicate, &t.column, None, None),
+            }),
             Self::Joined { left, partner } => {
                 left.collect_requirements(sources)?;
-                for (table, source) in sources.iter_mut() {
-                    for key in partner.left_column(table)?.fields() {
-                        source.ranked.as_mut().ok_or(RefillReason::InvalidSeed)?.retain(key);
-                    }
-                }
-                let source = include_source(sources, &partner.predicate, partner.predicate.row_filter())?;
-                let mut right = partner.columns();
-                // A shared physical identity must agree on both equality inputs,
-                // even if the right role will ultimately keep just a marker.
-                if let Some(left) = &mut source.ranked {
-                    if let Projection::Columns(fields) = &mut left.fetch {
-                        fields.extend(partner.right_key_column.fields().map(str::to_owned));
-                    }
-                    if let Projection::Columns(fields) = &mut right.fetch {
-                        fields.extend(partner.left_column(&partner.predicate.table)?.fields().map(str::to_owned));
-                    }
-                }
-                source.partner = Some(right);
+                partner.collect_requirements(sources)
             }
         }
+    }
+}
+
+impl JoinedPartnerSpec {
+    /// Adds what the join reads to the `sources` of its left side.
+    fn collect_requirements(
+        &self,
+        sources: &mut BTreeMap<TableName, RankedSourceRequirements>,
+    ) -> Result<(), RefillReason> {
+        for (table, source) in sources.iter_mut() {
+            for key in self.left_column(table)?.fields() {
+                source.ranked.as_mut().ok_or(RefillReason::InvalidSeed)?.retain(key);
+            }
+        }
+        let source = include_source(sources, &self.predicate, self.predicate.row_filter())?;
+        let mut right = self.columns();
+        // A shared physical identity must agree on both equality inputs,
+        // even if the right role will ultimately keep just a marker.
+        if let Some(left) = &mut source.ranked {
+            if let Projection::Columns(fields) = &mut left.fetch {
+                fields.extend(self.right_key_column.fields().map(str::to_owned));
+            }
+            if let Projection::Columns(fields) = &mut right.fetch {
+                fields.extend(self.left_column(&self.predicate.table)?.fields().map(str::to_owned));
+            }
+        }
+        source.partner = Some(right);
         Ok(())
+    }
+}
+
+/// The key that a textual identity is in the domain `target`.
+fn text_identity_key(id: &[u8], target: Domain) -> Result<Value, RefillReason> {
+    let invalid = RefillReason::InvalidJoinKey;
+    if !ranked_change_step::is_sized(id.len(), MAX_KEY_BYTES) {
+        return Err(invalid);
+    }
+    let text = std::str::from_utf8(id).map_err(|_| invalid)?;
+    match ranked_change_step::identity_read(target) {
+        KeyRead::Identity => Ok(Value::Id(id.to_vec())),
+        KeyRead::Text => Ok(Value::Utf8(text.to_owned())),
+        KeyRead::Nothing | KeyRead::Stored | KeyRead::Refused => Err(invalid),
+    }
+}
+
+/// The key that a field is in the domain `target`.
+fn field_key(cell: Option<&Value>, target: Domain) -> Result<Option<Value>, RefillReason> {
+    let (held, text) = match cell {
+        None | Some(Value::Null) => (Cell::Absent, ""),
+        Some(Value::Utf8(text)) => (Cell::Text, text.as_str()),
+        Some(_) => (Cell::Other, ""),
+    };
+    match ranked_change_step::field_read(held, text.len(), MAX_KEY_BYTES, target) {
+        KeyRead::Nothing => Ok(None),
+        KeyRead::Identity => Ok(Some(Value::Id(text.as_bytes().to_vec()))),
+        KeyRead::Text | KeyRead::Stored => Ok(cell.cloned()),
+        KeyRead::Refused => Err(RefillReason::InvalidJoinKey),
     }
 }
 
@@ -1673,6 +1701,187 @@ impl RankedAnswerFingerprint {
     }
 }
 
+/// The output of a join that its snapshot shows whole, or none where it shows the left side alone.
+fn shown_join<'a>(
+    left: &RankedInner, join_state: &'a MaintainedRankedJoinState<Arc<RankedEntry<Row>>>,
+) -> Option<&'a ComputedJoinOutput<Arc<RankedEntry<Row>>>> {
+    let output = join_state.current_output();
+    match ranked_state_step::joined_snapshot_mode(
+        join_state.is_partner_complete(), left.is_complete(), left.truncated(), output.is_some(),
+    ) {
+        ranked_state_step::JoinedSnapshotMode::Full => output,
+        _ => None,
+    }
+}
+
+fn fused_snapshot_bytes(
+    operator: &MaintainedExactFusedTopK<Arc<RankedEntry<Row>>>, projection: &RankedProjection,
+) -> Result<u64, RefillReason> {
+    let mut total = 0;
+    for entry in operator.pre_require_all_window() {
+        let row = projected_entry_bytes(projection.output_for_table(&entry.table), &entry.row);
+        // Two lengths of values in memory never add up past `usize::MAX`.
+        let meta = ranked_change_step::fused_entry_bytes(
+            std::mem::size_of::<FusedTopEntry<RankedEntry<Row>>>(),
+            entry.table.schema.len() + entry.table.name.len(),
+            entry.id.len() + entry.place.len(),
+            entry.ranks.len(),
+            std::mem::size_of::<Option<u32>>(),
+        ).ok_or(RefillReason::MemoryBound)?;
+        total = ranked_change_step::entry_added(total, meta as u64, row).ok_or(RefillReason::MemoryBound)?;
+    }
+    Ok(total)
+}
+
+/// The bytes of a joined snapshot whose left side has `total` bytes.
+fn joined_snapshot_bytes(
+    out: &ComputedJoinOutput<Arc<RankedEntry<Row>>>, mut total: u64,
+) -> Result<u64, RefillReason> {
+    let slot = std::mem::size_of::<(usize, Option<RankedEntry<Row>>)>() as u64;
+    for (_, right) in &out.pairs {
+        let held = right.as_ref().map_or(0, |entry| entry.held_bytes());
+        total = ranked_change_step::entry_added(total, slot, held).ok_or(RefillReason::MemoryBound)?;
+    }
+    Ok(total)
+}
+
+fn fused_shown<R>(
+    operator: &MaintainedExactFusedTopK<Arc<RankedEntry<Row>>>, projection: &RankedProjection,
+    show: &impl Fn(&Projection, bool, &RankedEntry<Row>) -> RankedEntry<R>,
+) -> RankedSnapshot<R> {
+    RankedSnapshot::Fused {
+        entries: operator
+            .pre_require_all_window()
+            .iter()
+            .map(|entry| FusedTopEntry {
+                table: entry.table.clone(),
+                place: entry.place.clone(),
+                id: entry.id.clone(),
+                score: entry.score,
+                ranks: entry.ranks.clone(),
+                row: show(projection.output_for_table(&entry.table), projection.include_origin, &entry.row),
+            })
+            .collect(),
+        pre_require_all_truncated: operator.pre_require_all_truncated(),
+        leg_truncated: operator.leg_truncated().to_vec(),
+        leg_served: operator.leg_served().to_vec(),
+    }
+}
+
+fn joined_left<R>(left: RankedSnapshot<R>, complete: bool, truncated: bool) -> RankedSnapshot<R> {
+    RankedSnapshot::JoinedLeft { left: Box::new(left), left_complete: complete && !truncated }
+}
+
+fn joined_shown<R>(
+    left: RankedSnapshot<R>, out: &ComputedJoinOutput<Arc<RankedEntry<Row>>>,
+    show: &impl Fn(&Projection, bool, &RankedEntry<Row>) -> RankedEntry<R>,
+) -> RankedSnapshot<R> {
+    RankedSnapshot::Joined {
+        left: Box::new(left),
+        pairs: out
+            .pairs
+            .iter()
+            .map(|(ord, right)| (*ord, right.as_ref().map(|entry| show(&Projection::All, true, entry))))
+            .collect(),
+        omitted: out.omitted,
+        has_more: out.has_more,
+        left_complete: true,
+    }
+}
+
+fn check_spatial_versions(
+    operator: &mut MaintainedTopK<Rank, RankedRowKey, RankedEntry<Row>>, held: &RankedIndexVersion,
+    versions: &[RankedIndexVersion],
+) -> Result<(), RefillReason> {
+    match ranked_state_step::check_spatial_version(
+        operator.is_poisoned(),
+        versions.len(),
+        versions.first().is_some_and(|version| version == held),
+    ) {
+        ranked_state_step::VersionGate::Poisoned => Err(RefillReason::Poisoned),
+        ranked_state_step::VersionGate::Changed => {
+            operator.invalidate_with(RefillReason::IndexVersionChanged);
+            Err(RefillReason::IndexVersionChanged)
+        }
+        ranked_state_step::VersionGate::Ok => Ok(()),
+    }
+}
+
+/// Checks the versions of a join, the last of which is the partner's. Where one side fails, both are given up.
+fn check_joined_versions(
+    left: &mut RankedInner, join_state: &mut MaintainedRankedJoinState<Arc<RankedEntry<Row>>>,
+    versions: &[RankedIndexVersion],
+) -> Result<(), RefillReason> {
+    let Some((right_version, left_versions)) = versions.split_last() else {
+        left.invalidate_with(RefillReason::IndexVersionChanged);
+        join_state.invalidate_with(RefillReason::IndexVersionChanged);
+        return Err(RefillReason::IndexVersionChanged);
+    };
+    if let Err(reason) = left.check_index_versions(left_versions) {
+        join_state.invalidate_with(reason);
+        return Err(reason);
+    }
+    if let Err(reason) = join_state.check_right_version(right_version) {
+        left.invalidate_with(reason);
+        return Err(reason);
+    }
+    Ok(())
+}
+
+/// What a repair rebuilds for each row of a commit group and for each resident row.
+struct RepairShape<'a> {
+    left: &'a RankedInner,
+    partner: Option<&'a JoinedPartnerSpec>,
+    legs: u64,
+    terms: u64,
+    touches_left: bool,
+}
+
+impl RepairShape<'_> {
+    // Rebuilding ordered keys, fused windows and visible join keys can
+    // touch old residents. None of their Arc payloads is copied.
+    fn resident_bytes(&self, table: &TableName, row: &Row) -> Result<u64, RefillReason> {
+        let key = sum_bytes(&[table.schema.len() as u64, table.name.len() as u64,
+            row.id.len() as u64, row.place.len() as u64])?;
+        let mut size = times(sum_bytes(&[key, 128])?, 2)?;
+        if self.touches_left {
+            // apply_consolidated overlaps previous and next snapshots with
+            // negative and positive deltas. Only fused entries use Arc.
+            let payload = ranked_change_step::copied_bytes(self.legs, row.held_bytes() as u64);
+            let snapshot = sum_bytes(&[key, payload, 128, times(self.terms, 16)?])?;
+            size = sum_bytes(&[size, times(snapshot, 4)?])?;
+        }
+        if self.legs > 1 {
+            size = sum_bytes(&[size, times(sum_bytes(&[key, 256, times(self.legs, 8)?])?, 4)?])?;
+        }
+        if let Some(p) = self.partner {
+            size = sum_bytes(&[size, times(sum_bytes(&[p.left_column(table)?.borrowed_bytes(row)?, 64])?, 2)?])?;
+        }
+        Ok(size)
+    }
+
+    fn event_bytes(&self, event: &RankedChangeEvent) -> Result<u64, RefillReason> {
+        let (table, before, after) = match event {
+            RankedChangeEvent::Put { table, before, after } => (table, before, Some(&after.row)),
+            RankedChangeEvent::Delete { table, before, .. } => (table, before, None),
+            _ => return Ok(0),
+        };
+        let mut bytes = 0;
+        for row in before.iter().chain(after) {
+            if let Some(p) = self.partner.filter(|p| &p.predicate.table == table) {
+                let demand = partner_seed_entry_bytes(p, row)?;
+                bytes = sum_bytes(&[bytes, demand.index, demand.payload, 512])?;
+            }
+            if self.left.watches_table(table) {
+                let slots = sum_bytes(&[self.resident_bytes(table, row)?, 1024])?;
+                bytes = sum_bytes(&[bytes, times(slots, self.legs)?, times(self.terms, 32)?,
+                    row.held_bytes() as u64])?;
+            }
+        }
+        Ok(bytes)
+    }
+}
+
 /// One admitted typed change event delivered to [`MaintainedRankedState::step_page`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RankedChangeEvent {
@@ -1886,60 +2095,14 @@ impl RankedInner {
                     projected_entry_row_bytes(key, output, entry)
                 })
             }
-            Self::Fused { operator, .. } => {
-                let mut total = 0u64;
-                for entry in operator.pre_require_all_window() {
-                    let output = projection.output_for_table(&entry.table);
-                    let row_bytes = projected_entry_bytes(output, &entry.row);
-                    let meta_bytes = u64::try_from(
-                        std::mem::size_of::<FusedTopEntry<RankedEntry<Row>>>()
-                            .checked_add(entry.table.schema.len())
-                            .and_then(|n| n.checked_add(entry.table.name.len()))
-                            .and_then(|n| n.checked_add(entry.id.len()))
-                            .and_then(|n| n.checked_add(entry.place.len()))
-                            .and_then(|n| {
-                                n.checked_add(
-                                    entry
-                                        .ranks
-                                        .len()
-                                        .checked_mul(std::mem::size_of::<Option<u32>>())?,
-                                )
-                            })
-                            .ok_or(RefillReason::MemoryBound)?,
-                    )
-                    .map_err(|_| RefillReason::MemoryBound)?;
-                    total = total
-                        .checked_add(meta_bytes)
-                        .and_then(|n| n.checked_add(row_bytes))
-                        .ok_or(RefillReason::MemoryBound)?;
-                }
-                Ok(total)
-            }
-            Self::Joined { left, guard_projection, join_state, .. } => {
-                let mode = ranked_state_step::joined_snapshot_mode(
-                    join_state.is_partner_complete(), left.is_complete(), left.truncated(), join_state.current_output().is_some(),
-                );
-                if matches!(mode, ranked_state_step::JoinedSnapshotMode::Full)
-                    && let Some(out) = join_state.current_output()
-                {
-                    let mut total = left.snapshot_bytes_checked(projection)?;
-                    let slot = u64::try_from(std::mem::size_of::<(usize, Option<RankedEntry<Row>>)>())
-                        .map_err(|_| RefillReason::MemoryBound)?;
-                    for (_, right_opt) in &out.pairs {
-                        let right_bytes = right_opt.as_ref().map_or(0, |r| r.held_bytes());
-                        total = total
-                            .checked_add(slot)
-                            .and_then(|n| n.checked_add(right_bytes))
-                            .ok_or(RefillReason::MemoryBound)?;
-                    }
-                    Ok(total)
-                } else {
-                    // Guard-only `JoinedLeft` callers still need the left join key column to run
-                    // native right-side Store probes (`ranked_join.rs`), so preserve it alongside
-                    // output columns in both snapshot bytes and snapshot materialization.
-                    left.snapshot_bytes_checked(guard_projection)
-                }
-            }
+            Self::Fused { operator, .. } => fused_snapshot_bytes(operator, projection),
+            Self::Joined { left, guard_projection, join_state, .. } => match shown_join(left, join_state) {
+                Some(out) => joined_snapshot_bytes(out, left.snapshot_bytes_checked(projection)?),
+                // Guard-only `JoinedLeft` callers still need the left join key column to run
+                // native right-side Store probes (`ranked_join.rs`), so preserve it alongside
+                // output columns in both snapshot bytes and snapshot materialization.
+                None => left.snapshot_bytes_checked(guard_projection),
+            },
         }
     }
 
@@ -1952,122 +2115,77 @@ impl RankedInner {
     fn shown<R>(
         &self, projection: &RankedProjection, show: &impl Fn(&Projection, bool, &RankedEntry<Row>) -> RankedEntry<R>,
     ) -> RankedSnapshot<R> {
-        let project = |output: &Projection, entry: &RankedEntry<Row>| show(output, projection.include_origin, entry);
+        let project = |table: &TableName, entry: &RankedEntry<Row>|
+            show(projection.output_for_table(table), projection.include_origin, entry);
         match self {
-            Self::Spatial { leg, operator, .. } => {
-                let output = projection.output_for_table(&leg.predicate.table);
-                RankedSnapshot::Spatial {
-                    entries: operator
-                        .top_entries()
-                        .map(|(_, rank, entry)| (project(output, entry), rank.score))
-                        .collect(),
-                    truncated: operator.truncated(),
-                }
-            }
-            Self::Vector { leg, operator, .. } => {
-                let output = projection.output_for_table(&leg.predicate.table);
-                RankedSnapshot::Vector {
-                    entries: operator
-                        .top_entries()
-                        .map(|(_, score, entry)| (project(output, entry), score))
-                        .collect(),
-                    truncated: operator.truncated(),
-                    served: operator.counter(),
-                }
-            }
-            Self::Text { leg, operator, .. } => {
-                let output = projection.output_for_table(&leg.predicate.table);
-                RankedSnapshot::Text {
-                    entries: operator
-                        .top_entries()
-                        .map(|(_, score, entry)| (project(output, entry), score))
-                        .collect(),
-                    truncated: operator.truncated(),
-                    mode: operator.mode(),
-                    statistics: projection.include_statistics.then(|| operator.statistics().clone()),
-                }
-            }
-            Self::Fused { operator, .. } => RankedSnapshot::Fused {
-                entries: operator
-                    .pre_require_all_window()
-                    .iter()
-                    .map(|entry| {
-                        let output = projection.output_for_table(&entry.table);
-                        FusedTopEntry {
-                            table: entry.table.clone(),
-                            place: entry.place.clone(),
-                            id: entry.id.clone(),
-                            score: entry.score,
-                            ranks: entry.ranks.clone(),
-                            row: project(output, &entry.row),
-                        }
-                    })
-                    .collect(),
-                pre_require_all_truncated: operator.pre_require_all_truncated(),
-                leg_truncated: operator.leg_truncated().to_vec(),
-                leg_served: operator.leg_served().to_vec(),
+            Self::Spatial { leg, operator, .. } => RankedSnapshot::Spatial {
+                entries: operator.top_entries().map(|(_, rank, entry)| (project(&leg.predicate.table, entry), rank.score)).collect(),
+                truncated: operator.truncated(),
             },
-            Self::Joined { left, guard_projection, join_state, .. } => {
-                let mode = ranked_state_step::joined_snapshot_mode(
-                    join_state.is_partner_complete(), left.is_complete(), left.truncated(), join_state.current_output().is_some(),
-                );
-                if matches!(mode, ranked_state_step::JoinedSnapshotMode::Full)
-                    && let Some(out) = join_state.current_output()
-                {
-                    RankedSnapshot::Joined {
-                        left: Box::new(left.shown(projection, show)),
-                        pairs: out
-                            .pairs
-                            .iter()
-                            .map(|(ord, right)| (*ord, right.as_ref().map(|entry| show(&Projection::All, true, entry))))
-                            .collect(),
-                        omitted: out.omitted,
-                        has_more: out.has_more,
-                        left_complete: true,
-                    }
-                } else {
-                    RankedSnapshot::JoinedLeft {
-                        left: Box::new(left.shown(guard_projection, show)),
-                        left_complete: join_state.is_left_complete() && !left.truncated(),
+            Self::Vector { leg, operator, .. } => RankedSnapshot::Vector {
+                entries: operator.top_entries().map(|(_, score, entry)| (project(&leg.predicate.table, entry), score)).collect(),
+                truncated: operator.truncated(),
+                served: operator.counter(),
+            },
+            Self::Text { leg, operator, .. } => RankedSnapshot::Text {
+                entries: operator.top_entries().map(|(_, score, entry)| (project(&leg.predicate.table, entry), score)).collect(),
+                truncated: operator.truncated(),
+                mode: operator.mode(),
+                statistics: projection.include_statistics.then(|| operator.statistics().clone()),
+            },
+            Self::Fused { operator, .. } => fused_shown(operator, projection, show),
+            Self::Joined { left, guard_projection, join_state, .. } => match shown_join(left, join_state) {
+                Some(out) => joined_shown(left.shown(projection, show), out, show),
+                None => joined_left(left.shown(guard_projection, show), join_state.is_left_complete(), left.truncated()),
+            },
+        }
+    }
+
+    /// Visits every row that the operators of a left side hold, until one visit fails.
+    fn visit_resident(
+        &self, visit: &mut impl FnMut(&TableName, &Row) -> Result<(), RefillReason>,
+    ) -> Result<(), RefillReason> {
+        match self {
+            Self::Spatial { leg, operator, .. } =>
+                operator.resident_entries().try_for_each(|(_, _, entry)| visit(&leg.predicate.table, &entry.row)),
+            Self::Vector { leg, operator, .. } =>
+                operator.resident_entries().try_for_each(|(_, _, entry)| visit(&leg.predicate.table, &entry.row)),
+            Self::Text { leg, operator, .. } =>
+                operator.resident_entries().try_for_each(|(_, _, entry)| visit(&leg.predicate.table, &entry.row)),
+            Self::Fused { operator, .. } => {
+                let mut result = Ok(());
+                operator.visit_resident_rows(|table, entry| {
+                    result = result.and_then(|()| visit(table, &entry.row));
+                });
+                result
+            }
+            Self::Joined { .. } => Err(RefillReason::InvalidSeed),
+        }
+    }
+
+    /// How many legs rank the rows, and how many terms their texts are searched for.
+    fn leg_counts(&self) -> Result<(u64, u64), RefillReason> {
+        match self {
+            Self::Fused { legs, .. } => {
+                let mut terms = 0;
+                for leg in legs {
+                    if let FusedLegRuntime::Text { terms: words, .. } = leg {
+                        terms = sum_bytes(&[terms, words.len() as u64])?;
                     }
                 }
+                Ok((legs.len() as u64, terms))
             }
+            Self::Text { terms, .. } => Ok((1, terms.len() as u64)),
+            Self::Spatial { .. } | Self::Vector { .. } | Self::Joined { .. } => Ok((1, 0)),
         }
     }
 
     fn collect_resident_join_keys(&self, partner: &JoinedPartnerSpec) -> Result<BTreeSet<WrittenValue>, RefillReason> {
         let mut keys = BTreeSet::new();
-        let mut add = |table: &TableName, row: &Row| {
-            if let Some(key) = partner.left_key(table, row)? {
-                keys.insert(key);
-            }
-            Ok::<_, RefillReason>(())
-        };
-        match self {
-            Self::Spatial { leg, operator, .. } => {
-                for (_, _, entry) in operator.resident_entries() {
-                    add(&leg.predicate.table, &entry.row)?;
-                }
-            }
-            Self::Vector { leg, operator, .. } => {
-                for (_, _, entry) in operator.resident_entries() {
-                    add(&leg.predicate.table, &entry.row)?;
-                }
-            }
-            Self::Text { leg, operator, .. } => {
-                for (_, _, entry) in operator.resident_entries() {
-                    add(&leg.predicate.table, &entry.row)?;
-                }
-            }
-            Self::Fused { operator, .. } => {
-                let mut result = Ok(());
-                operator.visit_resident_rows(|table, entry| {
-                    result = result.and_then(|()| add(table, &entry.row));
-                });
-                result?;
-            }
-            Self::Joined { .. } => return Err(RefillReason::InvalidSeed),
-        }
+        self.visit_resident(&mut |table: &TableName, row: &Row| {
+            keys.extend(partner.left_key(table, row)?);
+            Ok(())
+        })?;
         Ok(keys)
     }
 
@@ -2091,51 +2209,20 @@ impl RankedInner {
     }
 
     fn check_index_versions(&mut self, versions: &[RankedIndexVersion]) -> Result<(), RefillReason> {
+        let changed = RefillReason::IndexVersionChanged;
+        let only = versions.first().filter(|_| ranked_change_step::is_one_index(versions.len()));
         match self {
-            Self::Spatial { index_version, operator, .. } => {
-                match ranked_state_step::check_spatial_version(
-                    operator.is_poisoned(),
-                    versions.len(),
-                    versions.first().is_some_and(|v| v == index_version),
-                ) {
-                    ranked_state_step::VersionGate::Poisoned => Err(RefillReason::Poisoned),
-                    ranked_state_step::VersionGate::Changed => {
-                        operator.invalidate_with(RefillReason::IndexVersionChanged);
-                        Err(RefillReason::IndexVersionChanged)
-                    }
-                    ranked_state_step::VersionGate::Ok => Ok(()),
-                }
-            }
-            Self::Vector { operator, .. } => {
-                let [version] = versions else {
-                    operator.invalidate_with(RefillReason::IndexVersionChanged);
-                    return Err(RefillReason::IndexVersionChanged);
-                };
-                operator.check_index_version(version)
-            }
-            Self::Text { operator, .. } => {
-                let [version] = versions else {
-                    operator.invalidate_with(RefillReason::IndexVersionChanged);
-                    return Err(RefillReason::IndexVersionChanged);
-                };
-                operator.check_index_version(version)
-            }
+            Self::Spatial { index_version, operator, .. } => check_spatial_versions(operator, index_version, versions),
+            Self::Vector { operator, .. } => match only {
+                Some(version) => operator.check_index_version(version),
+                None => { operator.invalidate_with(changed); Err(changed) }
+            },
+            Self::Text { operator, .. } => match only {
+                Some(version) => operator.check_index_version(version),
+                None => { operator.invalidate_with(changed); Err(changed) }
+            },
             Self::Fused { operator, .. } => operator.check_leg_versions(versions),
-            Self::Joined { left, join_state, .. } => {
-                let Some((right_version, left_versions)) = versions.split_last() else {
-                    self.invalidate_with(RefillReason::IndexVersionChanged);
-                    return Err(RefillReason::IndexVersionChanged);
-                };
-                if let Err(reason) = left.check_index_versions(left_versions) {
-                    join_state.invalidate_with(reason);
-                    return Err(reason);
-                }
-                if let Err(reason) = join_state.check_right_version(right_version) {
-                    left.invalidate_with(reason);
-                    return Err(reason);
-                }
-                Ok(())
-            }
+            Self::Joined { left, join_state, .. } => check_joined_versions(left, join_state, versions),
         }
     }
 
@@ -2406,87 +2493,19 @@ impl MaintainedRankedState {
             }
             inner => (inner, None, 0),
         };
-        let (legs, terms) = match left {
-            RankedInner::Fused { legs, .. } => {
-                let mut terms = 0;
-                for leg in legs {
-                    if let FusedLegRuntime::Text { terms: words, .. } = leg {
-                        terms = sum_bytes(&[terms, words.len() as u64])?;
-                    }
-                }
-                (legs.len() as u64, terms)
-            }
-            RankedInner::Text { terms, .. } => (1, terms.len() as u64),
-            _ => (1, 0),
-        };
+        let (legs, terms) = left.leg_counts()?;
         let touches_left = group.events.iter().any(|event| match event {
             RankedChangeEvent::Put { table, .. } | RankedChangeEvent::Delete { table, .. } =>
                 left.watches_table(table),
             _ => false,
         });
-        // Rebuilding ordered keys, fused windows and visible join keys can
-        // touch old residents. None of their Arc payloads is copied.
-        let resident = |table: &TableName, row: &Row| -> Result<u64, RefillReason> {
-            let key = sum_bytes(&[table.schema.len() as u64, table.name.len() as u64,
-                row.id.len() as u64, row.place.len() as u64])?;
-            let mut size = times(sum_bytes(&[key, 128])?, 2)?;
-            if touches_left {
-                // apply_consolidated overlaps previous and next snapshots with
-                // negative and positive deltas. Only fused entries use Arc.
-                let payload = if legs > 1 { 0 } else { row.held_bytes() as u64 };
-                let snapshot = sum_bytes(&[key, payload, 128, times(terms, 16)?])?;
-                size = sum_bytes(&[size, times(snapshot, 4)?])?;
-            }
-            if legs > 1 {
-                size = sum_bytes(&[size, times(sum_bytes(&[key, 256, times(legs, 8)?])?, 4)?])?;
-            }
-            if let Some(p) = partner {
-                size = sum_bytes(&[size, times(sum_bytes(&[p.left_column(table)?.borrowed_bytes(row)?, 64])?, 2)?])?;
-            }
-            Ok(size)
-        };
-        match left {
-            RankedInner::Spatial { leg, operator, .. } => {
-                for (_, _, e) in operator.resident_entries() {
-                    bytes = sum_bytes(&[bytes, resident(&leg.predicate.table, &e.row)?])?;
-                }
-            }
-            RankedInner::Vector { leg, operator, .. } => {
-                for (_, _, e) in operator.resident_entries() {
-                    bytes = sum_bytes(&[bytes, resident(&leg.predicate.table, &e.row)?])?;
-                }
-            }
-            RankedInner::Text { leg, operator, .. } => {
-                for (_, _, e) in operator.resident_entries() {
-                    bytes = sum_bytes(&[bytes, resident(&leg.predicate.table, &e.row)?])?;
-                }
-            }
-            RankedInner::Fused { operator, .. } => {
-                let mut total = Ok(bytes);
-                operator.visit_resident_rows(|table, e| {
-                    total = total.and_then(|n| sum_bytes(&[n, resident(table, &e.row)?]));
-                });
-                bytes = total?;
-            }
-            RankedInner::Joined { .. } => return Err(RefillReason::InvalidSeed),
-        }
+        let shape = RepairShape { left, partner, legs, terms, touches_left };
+        left.visit_resident(&mut |table: &TableName, row: &Row| {
+            bytes = sum_bytes(&[bytes, shape.resident_bytes(table, row)?])?;
+            Ok(())
+        })?;
         for event in &group.events {
-            let (table, before, after) = match event {
-                RankedChangeEvent::Put { table, before, after } => (table, before, Some(&after.row)),
-                RankedChangeEvent::Delete { table, before, .. } => (table, before, None),
-                _ => continue,
-            };
-            for row in before.iter().chain(after) {
-                if let Some(p) = partner.filter(|p| &p.predicate.table == table) {
-                    let demand = partner_seed_entry_bytes(p, row)?;
-                    bytes = sum_bytes(&[bytes, demand.index, demand.payload, 512])?;
-                }
-                if left.watches_table(table) {
-                    let slots = sum_bytes(&[resident(table, row)?, 1024])?;
-                    bytes = sum_bytes(&[bytes, times(slots, legs)?, times(terms, 32)?,
-                        row.held_bytes() as u64])?;
-                }
-            }
+            bytes = sum_bytes(&[bytes, shape.event_bytes(event)?])?;
         }
         Ok(bytes)
     }
@@ -2678,32 +2697,82 @@ fn holds_all(ty: &ColumnType, held: &ColumnType) -> bool {
     }
 }
 
+/// The type of a join key column of the table that `def` defines.
+fn key_column_type(column: &JoinKeyColumn, def: Option<&TableDef>) -> Result<ColumnType, RefillReason> {
+    match column {
+        JoinKeyColumn::Id => Ok(ColumnType::Id),
+        JoinKeyColumn::Utf8Id => Ok(ColumnType::Utf8),
+        JoinKeyColumn::Place => Ok(ColumnType::Binary),
+        JoinKeyColumn::Field(name) | JoinKeyColumn::NullableField { name, .. } =>
+            def.and_then(|def| def.column(name)).map(|column| column.ty.clone()).ok_or(RefillReason::InvalidJoinKey),
+    }
+}
+
 /// Refuses a join whose columns could give a key that no partner is found by, or none that has an order.
 fn check_key_types(partner: &JoinedPartnerSpec, right: &TableDef, left: &[&TableDef]) -> Result<(), RefillReason> {
-    let invalid = RefillReason::InvalidJoinKey;
     // A place joins any key that has an order.
     let probed = match &partner.right_key_column {
-        JoinKeyColumn::Id => Some(ColumnType::Id),
-        JoinKeyColumn::Utf8Id => Some(ColumnType::Utf8),
         JoinKeyColumn::Place => None,
-        JoinKeyColumn::Field(name) | JoinKeyColumn::NullableField { name, .. } =>
-            Some(right.column(name).ok_or(invalid)?.ty.clone()),
+        column => Some(key_column_type(column, Some(right))?),
     };
     for (table, column) in &partner.left_key_columns {
-        let held = match column {
-            JoinKeyColumn::Id => ColumnType::Id,
-            JoinKeyColumn::Utf8Id => ColumnType::Utf8,
-            JoinKeyColumn::Place => ColumnType::Binary,
-            JoinKeyColumn::Field(name) | JoinKeyColumn::NullableField { name, .. } =>
-                left.iter().find(|def| def.table == *table).and_then(|def| def.column(name)).ok_or(invalid)?.ty.clone(),
-        };
-        if [Some(&held), probed.as_ref()].into_iter().flatten().any(|ty| KeyWithoutOrder::of_column("", ty).is_some())
-            || probed.as_ref().is_some_and(|ty| !holds_all(ty, &held))
-        {
-            return Err(invalid);
+        let held = key_column_type(column, left.iter().find(|def| def.table == *table).copied())?;
+        let unordered = [Some(&held), probed.as_ref()].into_iter().flatten()
+            .any(|ty| KeyWithoutOrder::of_column("", ty).is_some());
+        if ranked_change_step::refuses_columns(unordered, probed.as_ref().map(|ty| holds_all(ty, &held))) {
+            return Err(RefillReason::InvalidJoinKey);
         }
     }
     Ok(())
+}
+
+/// Refuses a partner table that is not the one the join was made for. `rows` is the leg that reads it.
+fn check_described(
+    partner: &JoinedPartnerSpec, described: &Described, rows: Option<&SeedLegState>, left: &[&TableDef],
+) -> Result<(), RefillReason> {
+    if !ranked_state_step::partner_describe_eligible(
+        described.def.table == partner.predicate.table,
+        described.def.valid_time(),
+        described.def.expires,
+        partner.right_key_column.fields().all(|name| described.def.column(name).is_some()),
+    ) {
+        return Err(RefillReason::IndexVersionChanged);
+    }
+    check_key_types(partner, &described.def, left)?;
+    if let Some(SeedLegState::PartnerRows { fetch_projection, .. }) = rows
+        && (check_order(&partner.right_order, &described.def).is_err()
+            || fetch_projection.check(&described.def).is_err())
+    {
+        return Err(RefillReason::IndexVersionChanged);
+    }
+    Ok(())
+}
+
+/// Refuses a key that the partner's column cannot hold. A partner row is matched by the key's own value, which stands for the
+/// join only where both columns have one type.
+fn check_seed_keys<'k>(
+    partner: &JoinedPartnerSpec, def: &TableDef, mut keys: impl Iterator<Item = &'k WrittenValue>,
+) -> Result<(), RefillReason> {
+    let column = partner.right_key_column.declared_field().and_then(|name| def.column(name));
+    if column.is_some_and(|field| keys.any(|key| !field.ty.admits(key.as_value()))) {
+        return Err(RefillReason::InvalidJoinKey);
+    }
+    Ok(())
+}
+
+/// Begins the read of the partners of `keys`, or ends the leg `rows` where there is none to read.
+fn seed_partner_rows(rows: Option<&mut SeedLegState>, keys: Option<BTreeSet<WrittenValue>>, def: &TableDef) {
+    let Some(SeedLegState::PartnerRows { partner, cached_keys, partner_complete, done, .. }) = rows else { return };
+    let probes = keys.as_ref().and_then(|keys| build_partner_seed_predicate(partner, keys))
+        .is_some_and(|predicate| predicate.check(def).is_ok());
+    let seed = ranked_change_step::partner_seed(keys.as_ref().map(BTreeSet::len), probes);
+    cached_keys.clear();
+    *partner_complete = matches!(seed, PartnerSeed::Complete);
+    *done = true;
+    if let (PartnerSeed::Probe, Some(keys)) = (seed, keys) {
+        *cached_keys = keys;
+        *done = false;
+    }
 }
 
 fn ingest_describe_inner(
@@ -2724,21 +2793,7 @@ fn ingest_describe_inner(
     if *done {
         return Err(RefillReason::InvalidSeed);
     }
-    if !ranked_state_step::partner_describe_eligible(
-        described.def.table == partner.predicate.table,
-        described.def.valid_time(),
-        described.def.expires,
-        partner.right_key_column.fields().all(|name| described.def.column(name).is_some()),
-    ) {
-        return Err(RefillReason::IndexVersionChanged);
-    }
-    check_key_types(partner, &described.def, left)?;
-    if let Some(SeedLegState::PartnerRows { fetch_projection, .. }) = after_describe.first()
-        && (check_order(&partner.right_order, &described.def).is_err()
-            || fetch_projection.check(&described.def).is_err())
-    {
-        return Err(RefillReason::IndexVersionChanged);
-    }
+    check_described(partner, described, after_describe.first(), left)?;
     let identity = partner_schema_identity(described, partner.right_index.as_deref())
         .ok_or(RefillReason::IndexVersionChanged)?;
     *version = Some(RankedIndexVersion {
@@ -2749,41 +2804,8 @@ fn ingest_describe_inner(
     *done = true;
 
     let keys = seed_left_join_eligibility(spec, preceding, partner)?;
-    // A partner row is matched by the key's own value, which stands for the join only where both columns have one type.
-    if let Some(field) = partner.right_key_column.declared_field().and_then(|name| described.def.column(name))
-        && keys.iter().flatten().any(|key| !field.ty.admits(key.as_value()))
-    {
-        return Err(RefillReason::InvalidJoinKey);
-    }
-    if let Some(SeedLegState::PartnerRows {
-        partner: rows_partner,
-        cached_keys,
-        partner_complete,
-        done: rows_done,
-        ..
-    }) = after_describe.first_mut()
-    {
-        match keys {
-            Some(keys) if keys.is_empty() => {
-                cached_keys.clear();
-                *partner_complete = true;
-                *rows_done = true;
-            }
-            Some(keys)
-                if build_partner_seed_predicate(rows_partner, &keys)
-                    .is_some_and(|pred| pred.check(&described.def).is_ok()) =>
-            {
-                *cached_keys = keys;
-                *partner_complete = false;
-                *rows_done = false;
-            }
-            _ => {
-                cached_keys.clear();
-                *partner_complete = false;
-                *rows_done = true;
-            }
-        }
-    }
+    check_seed_keys(partner, &described.def, keys.iter().flatten())?;
+    seed_partner_rows(after_describe.first_mut(), keys, &described.def);
     Ok(())
 }
 
@@ -3528,6 +3550,94 @@ fn build_seed_legs(
     }
 }
 
+/// The join keys of the rows that one leg of the left side read, or none where they are not all of its rows.
+fn single_leg_keys<S>(
+    partner: &JoinedPartnerSpec, table: &TableName, eligible: bool, items: &[(RankedRowKey, S, Arc<RankedEntry<Row>>)],
+) -> Result<Option<BTreeSet<WrittenValue>>, RefillReason> {
+    if !eligible {
+        return Ok(None);
+    }
+    items.iter().filter_map(|(_, _, entry)| partner.left_key(table, &entry.row).transpose())
+        .collect::<Result<_, _>>().map(Some)
+}
+
+/// The vector ceilings that the rows of a fused left side are judged by again.
+fn seed_ceilings(legs: &[FusedLegSpec]) -> Vec<FusedCeiling> {
+    let mut ceilings = Vec::new();
+    for leg in legs {
+        if let FusedLegSpecKind::Vector(v) = &leg.kind
+            && let Some(within) = v.within
+        {
+            ceilings.push(FusedCeiling {
+                table: v.predicate.table.clone(),
+                column: v.column.clone(),
+                query: v.query_vector.iter().map(|c| c.0).collect(),
+                within,
+            });
+        }
+    }
+    ceilings
+}
+
+/// Each row that some leg of a fused left side read, by its table, place and id, with the legs of a positive weight that have it.
+type FusedCandidates<'a> = BTreeMap<(TableName, Vec<u8>, Vec<u8>), (&'a Row, Vec<bool>)>;
+
+/// Adds the first `limit` rows of one leg, which is at `slot` of the `legs`.
+fn add_candidates<'a, S>(
+    candidates: &mut FusedCandidates<'a>, table: &TableName, items: &'a [(RankedRowKey, S, Arc<RankedEntry<Row>>)],
+    limit: usize, legs: &[FusedLegSpec], slot: usize,
+) -> Result<(), RefillReason> {
+    let positive_weight = legs.get(slot).is_some_and(|leg| leg.weight.0 > 0.0);
+    for ((id, place), _, entry) in items.iter().take(limit) {
+        let (_, present) = candidates
+            .entry((table.clone(), place.clone(), id.clone()))
+            .or_insert_with(|| (&entry.row, vec![false; legs.len()]));
+        if positive_weight {
+            *present.get_mut(slot).ok_or(RefillReason::InvalidSeed)? = true;
+        }
+    }
+    Ok(())
+}
+
+/// The join keys that the window of `candidates` shows, or none where the window does not hold them all.
+fn fused_visible_keys(
+    partner: &JoinedPartnerSpec, ceilings: &[FusedCeiling], candidates: FusedCandidates<'_>, limit: usize, require_all: bool,
+) -> Result<Option<BTreeSet<WrittenValue>>, RefillReason> {
+    let (mut rows, mut keys) = (0, BTreeSet::new());
+    for ((table, _, _), (row, present)) in candidates {
+        let (some, each) = ranked_change_step::presence(&present);
+        let within = check_fused_ceilings(ceilings, &table, row)?;
+        let place = ranked_change_step::fused_row(within && some, each, require_all);
+        if matches!(place, FusedRow::Absent) {
+            continue;
+        }
+        let Some(next) = ranked_change_step::counted(rows, limit) else { return Ok(None) };
+        rows = next;
+        if matches!(place, FusedRow::Shown) {
+            keys.extend(partner.left_key(&table, row)?);
+        }
+    }
+    Ok(Some(keys))
+}
+
+/// The join keys that a fused left side shows, or none where one of its legs was not read to its end.
+fn fused_left_keys(
+    partner: &JoinedPartnerSpec, legs: &[FusedLegSpec], seed_legs: &[SeedLegState], limit: usize, require_all: bool,
+) -> Result<Option<BTreeSet<WrittenValue>>, RefillReason> {
+    let mut candidates = FusedCandidates::new();
+    for (slot, seed_leg) in seed_legs.iter().enumerate() {
+        match seed_leg {
+            SeedLegState::Vector { exhausted: false, .. } | SeedLegState::Text { exhausted: false, .. } => return Ok(None),
+            SeedLegState::Vector { leg, limit, items, .. } =>
+                add_candidates(&mut candidates, &leg.predicate.table, items, *limit, legs, slot)?,
+            SeedLegState::Text { leg, limit, items, .. } =>
+                add_candidates(&mut candidates, &leg.predicate.table, items, *limit, legs, slot)?,
+            _ => return Err(RefillReason::InvalidSeed),
+        }
+    }
+    fused_visible_keys(partner, &seed_ceilings(legs), candidates, limit, require_all)
+}
+
 /// Inspect completed left seed legs to determine whether the left ranking is complete and
 /// untruncated; when eligible, returns the exact non-null join key set of visible left hits
 /// (post-`require_all` for `Fused`). A complete component can include lookahead
@@ -3540,100 +3650,16 @@ fn seed_left_join_eligibility(
     let RankedStateSpec::Joined { left, .. } = spec else {
         return Ok(None);
     };
+    let eligible = ranked_state_step::single_leg_join_eligible;
     match (left.as_ref(), left_legs) {
-        (RankedStateSpec::Spatial { .. }, [SeedLegState::Spatial { leg, exhausted, limit, items, .. }]) => {
-            if !ranked_state_step::single_leg_join_eligible(*exhausted, items.len(), *limit) {
-                return Ok(None);
-            }
-            items.iter().filter_map(|(_, _, e)| partner.left_key(&leg.predicate.table, &e.row).transpose())
-                .collect::<Result<_, _>>().map(Some)
-        }
-        (RankedStateSpec::Vector { .. }, [SeedLegState::Vector { leg, exhausted, limit, items, .. }]) => {
-            if !ranked_state_step::single_leg_join_eligible(*exhausted, items.len(), *limit) {
-                return Ok(None);
-            }
-            items.iter().filter_map(|(_, _, e)| partner.left_key(&leg.predicate.table, &e.row).transpose())
-                .collect::<Result<_, _>>().map(Some)
-        }
-        (RankedStateSpec::Text { .. }, [SeedLegState::Text { leg, exhausted, limit, items, .. }]) => {
-            if !ranked_state_step::single_leg_join_eligible(*exhausted, items.len(), *limit) {
-                return Ok(None);
-            }
-            items.iter().filter_map(|(_, _, e)| partner.left_key(&leg.predicate.table, &e.row).transpose())
-                .collect::<Result<_, _>>().map(Some)
-        }
-        (RankedStateSpec::Fused { legs: leg_specs, limit, require_all, .. }, seed_legs)
-            if seed_legs.len() == leg_specs.len() =>
-        {
-            let mut ceilings = Vec::new();
-            for leg_spec in leg_specs {
-                if let FusedLegSpecKind::Vector(v) = &leg_spec.kind
-                    && let Some(within) = v.within
-                {
-                    ceilings.push(FusedCeiling {
-                        table: v.predicate.table.clone(),
-                        column: v.column.clone(),
-                        query: v.query_vector.iter().map(|c| c.0).collect(),
-                        within,
-                    });
-                }
-            }
-            let mut candidates: BTreeMap<(TableName, Vec<u8>, Vec<u8>), (&Row, Vec<bool>)> =
-                BTreeMap::new();
-            for (leg_idx, (leg_spec, seed_leg)) in leg_specs.iter().zip(seed_legs).enumerate() {
-                let positive_weight = leg_spec.weight.0 > 0.0;
-                match seed_leg {
-                    SeedLegState::Vector { leg, exhausted, limit: leg_limit, items, .. } => {
-                        if !*exhausted {
-                            return Ok(None);
-                        }
-                        for ((id, place), _, entry) in items.iter().take(*leg_limit) {
-                            let slot = candidates
-                                .entry((leg.predicate.table.clone(), place.clone(), id.clone()))
-                                .or_insert_with(|| (&entry.row, vec![false; leg_specs.len()]));
-                            if positive_weight {
-                                *slot.1.get_mut(leg_idx).ok_or(RefillReason::InvalidSeed)? = true;
-                            }
-                        }
-                    }
-                    SeedLegState::Text { leg, exhausted, limit: leg_limit, items, .. } => {
-                        if !*exhausted {
-                            return Ok(None);
-                        }
-                        for ((id, place), _, entry) in items.iter().take(*leg_limit) {
-                            let slot = candidates
-                                .entry((leg.predicate.table.clone(), place.clone(), id.clone()))
-                                .or_insert_with(|| (&entry.row, vec![false; leg_specs.len()]));
-                            if positive_weight {
-                                *slot.1.get_mut(leg_idx).ok_or(RefillReason::InvalidSeed)? = true;
-                            }
-                        }
-                    }
-                    _ => return Err(RefillReason::InvalidSeed),
-                }
-            }
-            let mut pre_require_all_count = 0usize;
-            let mut visible_keys = BTreeSet::new();
-            for ((table, _, _), (row, present)) in candidates {
-                if !check_fused_ceilings(&ceilings, &table, row)? {
-                    continue;
-                }
-                if !present.iter().any(|&p| p) {
-                    continue;
-                }
-                pre_require_all_count += 1;
-                if pre_require_all_count > *limit {
-                    return Ok(None);
-                }
-                if *require_all && present.iter().any(|&p| !p) {
-                    continue;
-                }
-                if let Some(val) = partner.left_key(&table, row)? {
-                    visible_keys.insert(val);
-                }
-            }
-            Ok(Some(visible_keys))
-        }
+        (RankedStateSpec::Spatial { .. }, [SeedLegState::Spatial { leg, exhausted, limit, items, .. }]) =>
+            single_leg_keys(partner, &leg.predicate.table, eligible(*exhausted, items.len(), *limit), items),
+        (RankedStateSpec::Vector { .. }, [SeedLegState::Vector { leg, exhausted, limit, items, .. }]) =>
+            single_leg_keys(partner, &leg.predicate.table, eligible(*exhausted, items.len(), *limit), items),
+        (RankedStateSpec::Text { .. }, [SeedLegState::Text { leg, exhausted, limit, items, .. }]) =>
+            single_leg_keys(partner, &leg.predicate.table, eligible(*exhausted, items.len(), *limit), items),
+        (RankedStateSpec::Fused { legs, limit, require_all, .. }, seed_legs) if seed_legs.len() == legs.len() =>
+            fused_left_keys(partner, legs, seed_legs, *limit, *require_all),
         _ => Err(RefillReason::InvalidSeed),
     }
 }
@@ -4095,28 +4121,36 @@ fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Result<Option<Wri
     partner.right_key(row)
 }
 
+fn covers(predicate: &Predicate, table: &TableName, place: &[u8]) -> bool {
+    *table == predicate.table && predicate.admits_place(place)
+}
+
+/// Whether the first of `images` is of the row at `place` that is named `id`.
+fn is_own_image(images: &[&Row], place: &[u8], id: &[u8]) -> bool {
+    images.first().is_some_and(|prior| prior.place == place && prior.id == id)
+}
+
 /// What `event` says of the rows that `predicate` covers, with the covered prior images that it carries. None where it is about
 /// no row.
 #[allow(clippy::type_complexity)]
 fn seen<'e>(
     predicate: &Predicate, event: &'e RankedChangeEvent,
 ) -> Result<Option<(Seen<&'e RankedEntry<Row>, RankedRowAt<'e>>, Vec<&'e Row>)>, RefillReason> {
-    let covers = |table: &TableName, place: &[u8]| *table == predicate.table && predicate.admits_place(place);
     let (seen, images) = match event {
-        RankedChangeEvent::Touched { table, place } => (Seen::Touched { covered: covers(table, place) }, Vec::new()),
+        RankedChangeEvent::Touched { table, place } => (Seen::Touched { covered: covers(predicate, table, place) }, Vec::new()),
         RankedChangeEvent::Put { table, after, before } => {
-            let covered = covers(table, &after.row.place);
+            let covered = covers(predicate, table, &after.row.place);
             if covered {
                 check_clear_row(&after.row)?;
             }
-            let images: Vec<&Row> = before.iter().filter(|prior| covers(table, &prior.place)).collect();
-            let same = images.first().is_some_and(|prior| prior.place == after.row.place && prior.id == after.row.id);
+            let images: Vec<&Row> = before.iter().filter(|prior| covers(predicate, table, &prior.place)).collect();
+            let same = is_own_image(&images, &after.row.place, &after.row.id);
             (Seen::Put { after, covered, images: images.len(), same }, images)
         }
         RankedChangeEvent::Delete { table, place, id, before } => {
-            let covered = covers(table, place);
+            let covered = covers(predicate, table, place);
             let images: Vec<&Row> = if covered { before.iter().collect() } else { Vec::new() };
-            let same = images.first().is_some_and(|prior| prior.place == *place && prior.id == *id);
+            let same = is_own_image(&images, place, id);
             (Seen::Delete { at: RankedRowAt { id, place }, covered, images: images.len(), same }, images)
         }
         RankedChangeEvent::Schema { .. } | RankedChangeEvent::Erased { .. } => return Ok(None),
@@ -4131,6 +4165,37 @@ struct RankedRowAt<'e> {
     place: &'e Vec<u8>,
 }
 
+/// The state of the row that an event changes, of which `images` are the covered images.
+fn prior_state<S>(
+    prior: Prior, images: &[&Row], state: &impl Fn(&Row) -> Result<S, RefillReason>,
+) -> Result<PriorRowState<S>, RefillReason> {
+    match prior {
+        Prior::Absent | Prior::Moved => Ok(PriorRowState::Absent),
+        Prior::Known => Ok(PriorRowState::Known(state(images.first().copied().ok_or(RefillReason::MissingPriorImage)?)?)),
+        Prior::Unknown => Ok(PriorRowState::Unknown),
+    }
+}
+
+/// The deletions of the rows that left, each of them by its own image.
+fn departures<S, R>(
+    images: &[&Row], state: &impl Fn(&Row) -> Result<S, RefillReason>,
+) -> Result<Vec<RankedRowChange<S, R>>, RefillReason> {
+    images.iter().map(|prior| {
+        Ok(RankedRowChange::Delete { id: prior.id.clone(), place: prior.place.clone(), before: PriorRowState::Known(state(prior)?) })
+    }).collect()
+}
+
+/// The deletions that a put row's move from another address makes.
+fn moves<S, R>(
+    prior: Prior, images: &[&Row], state: &impl Fn(&Row) -> Result<S, RefillReason>,
+) -> Result<Vec<RankedRowChange<S, R>>, RefillReason> {
+    if prior == Prior::Moved { departures(images, state) } else { Ok(Vec::new()) }
+}
+
+fn prior_of_deleted(known: bool) -> Prior {
+    if known { Prior::Known } else { Prior::Unknown }
+}
+
 /// What `events` do to the rows that `predicate` covers, in order, as [`told`] rules. `state` is what a watch keeps of a row
 /// version, and `kept` is what it stores of the row that the event at an ordinal leaves. The prior state is absent, or that of the
 /// row's own image, or unknown. A covered touch refuses the whole batch, so its caller has to fill the watch again.
@@ -4140,43 +4205,23 @@ fn row_changes<S, R>(
     state: impl Fn(&Row) -> Result<S, RefillReason>,
     mut kept: impl FnMut(usize, &RankedEntry<Row>, &S) -> R,
 ) -> Result<Vec<RankedRowChange<S, R>>, RefillReason> {
-    let known = |images: &[&Row]| -> Result<_, RefillReason> {
-        Ok(PriorRowState::Known(state(images.first().copied().ok_or(RefillReason::MissingPriorImage)?)?))
-    };
     let mut changes = Vec::new();
     for (ordinal, event) in events.iter().enumerate() {
         let Some((seen, images)) = seen(predicate, event)? else { continue };
-        let leaves = |prior: &Row| -> Result<_, RefillReason> {
-            Ok(RankedRowChange::Delete { id: prior.id.clone(), place: prior.place.clone(), before: PriorRowState::Known(state(prior)?) })
-        };
         match told(seen) {
             Told::Nothing => {}
             Told::Refill => return Err(RefillReason::MissingPriorImage),
-            Told::Left => {
-                for prior in images {
-                    changes.push(leaves(prior)?);
-                }
-            }
+            Told::Left => changes.extend(departures(&images, &state)?),
             Told::Put(after, prior) => {
                 let next = state(&after.row)?;
-                let before = match prior {
-                    Prior::Absent => PriorRowState::Absent,
-                    Prior::Known => known(&images)?,
-                    Prior::Moved => {
-                        for prior in images {
-                            changes.push(leaves(prior)?);
-                        }
-                        PriorRowState::Absent
-                    }
-                    Prior::Unknown => PriorRowState::Unknown,
-                };
+                changes.extend(moves(prior, &images, &state)?);
+                let before = prior_state(prior, &images, &state)?;
                 let row = kept(ordinal, after, &next);
-                changes.push(RankedRowChange::Upsert {
-                    id: after.row.id.clone(), place: after.row.place.clone(), before, after: next, row,
-                });
+                let (id, place) = (after.row.id.clone(), after.row.place.clone());
+                changes.push(RankedRowChange::Upsert { id, place, before, after: next, row });
             }
-            Told::Deleted { at: RankedRowAt { id, place }, known: own } => {
-                let before = if own { known(&images)? } else { PriorRowState::Unknown };
+            Told::Deleted { at: RankedRowAt { id, place }, known } => {
+                let before = prior_state(prior_of_deleted(known), &images, &state)?;
                 changes.push(RankedRowChange::Delete { id: id.clone(), place: place.clone(), before });
             }
         }

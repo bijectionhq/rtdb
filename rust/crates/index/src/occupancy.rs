@@ -8,6 +8,10 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, index_key::{KeyRange, o
 
 use crate::{projection::VersionId, section::{IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary}};
 
+#[path = "occupancy_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod occupancy_step;
+
 pub const MAX_PAGE_PLACES: usize = 256;
 
 fn identity() -> [u8; 32] { Sha256::digest(b"rtdb.index/place-occupancy/v2\0").into() }
@@ -16,7 +20,7 @@ fn identity() -> [u8; 32] { Sha256::digest(b"rtdb.index/place-occupancy/v2\0").i
 /// The reader supplies the selected table generation's lower version bound.
 pub fn key(table: TableRef) -> SectionKey { SectionKey { table, identity: identity(), generation: 0 } }
 
-pub fn is_occupancy(key: &SectionKey) -> bool { key.generation == 0 && key.identity == identity() }
+pub fn is_occupancy(key: &SectionKey) -> bool { occupancy_step::is_family(key.generation, key.identity == identity()) }
 
 /// The assertion uses no application payload. Unit fingerprints allow an inherited unit closure to mask a posting
 /// before the fork's own ledger names the exact version.
@@ -32,11 +36,9 @@ pub fn posting(
 
 fn parts(entry: &SignedEntry) -> Result<(i64, &[[u8; 32]])> {
     let invalid = || Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy posting");
+    if !occupancy_step::is_put(entry.sign == Sign::Plus, entry.payload.len()) { return Err(invalid()); }
     let (from, payload) = entry.payload.split_first_chunk::<8>().ok_or_else(invalid)?;
-    let (units, trailing) = payload.as_chunks::<32>();
-    if entry.sign != Sign::Plus || !trailing.is_empty() {
-        return Err(invalid());
-    }
+    let (units, _) = payload.as_chunks::<32>();
     Ok((i64::from_be_bytes(*from), units))
 }
 
@@ -84,7 +86,7 @@ impl Frontier {
     ) -> Result<()> {
         for entry in entries {
             let entry = entry?;
-            if entry.at >= generation && self.offer(entry).is_break() { break; }
+            if occupancy_step::is_retained(entry.at, generation) && self.offer(entry).is_break() { break; }
         }
         Ok(())
     }
@@ -99,7 +101,8 @@ impl Frontier {
     /// Offers a posting that has already passed time, erasure and custody admission.
     /// A break skips the remainder of this sorted run. Every other run must still be admitted.
     pub fn offer(&mut self, entry: &SignedEntry) -> ControlFlow<()> {
-        if self.entries.len() == self.capacity.get()
+        let full = occupancy_step::is_full(self.entries.len(), self.capacity.get());
+        if full
             && self.entries.last_key_value().is_some_and(|(last, _)| entry.key > *last)
         {
             return ControlFlow::Break(());
@@ -108,7 +111,7 @@ impl Frontier {
             *first = (*first).min(entry.at);
             *last = (*last).max(entry.at);
         } else {
-            if self.entries.len() == self.capacity.get() {
+            if full {
                 self.entries.pop_last();
             }
             self.entries.insert(entry.key.clone(), (entry.at, entry.at));
@@ -122,23 +125,22 @@ impl Frontier {
 }
 
 fn extent(key: &[u8], first: u64, last: u64) -> Result<Extent> {
-    let Some((place, [])) = split_ordered_place(key) else {
-        return Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy key"));
-    };
-    Ok(Extent { place, first, last })
+    match split_ordered_place(key) {
+        Some((place, rest)) if occupancy_step::ends_key(rest.len()) => Ok(Extent { place, first, last }),
+        _ => Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy key")),
+    }
 }
 
 /// Groups the surviving postings at the read's version into one extent per place.
 pub fn extents<'a>(read: &'a IndexRead<'_>, range: &KeyRange, generation: u64) -> impl Iterator<Item = Result<Extent>> + 'a {
-    let mut entries = read.entries(range, ScanDirection::Forward).filter(move |entry| entry.at >= generation).peekable();
+    let mut entries = read.entries(range, ScanDirection::Forward).filter(move |entry| occupancy_step::is_retained(entry.at, generation)).peekable();
     std::iter::from_fn(move || {
         let entry = entries.next()?;
-        let (mut first, mut last) = (entry.at, entry.at);
+        let mut held = (entry.at, entry.at);
         while let Some(next) = entries.next_if(|next| next.key == entry.key) {
-            first = first.min(next.at);
-            last = last.max(next.at);
+            held = occupancy_step::widened(held, next.at);
         }
-        Some(extent(&entry.key, first, last))
+        Some(extent(&entry.key, held.0, held.1))
     })
 }
 
@@ -152,7 +154,7 @@ pub fn count_new(read: &IndexRead<'_>, range: &KeyRange, generation: u64, since:
 /// Whether one admitted run has a surviving put of this table generation in the selected key range.
 pub fn has_retained<'a>(entries: impl Iterator<Item = Result<&'a SignedEntry>>, generation: u64) -> Result<bool> {
     for entry in entries {
-        if entry?.at >= generation { return Ok(true); }
+        if occupancy_step::is_retained(entry?.at, generation) { return Ok(true); }
     }
     Ok(false)
 }

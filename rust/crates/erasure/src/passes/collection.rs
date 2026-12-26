@@ -88,6 +88,8 @@ mod disposal_plan;
 mod ring_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pass_step;
 pub(super) mod disposal_evidence;
 
 
@@ -673,7 +675,7 @@ impl Names {
         match self {
             Self::Current => false,
             Self::Birth => birth_page_went(error),
-            Self::Own => birth_page_went(error) || is_damaged(error),
+            Self::Own => pass_step::leaves_gap(is_damaged(error), birth_page_went(error)),
         }
     }
 }
@@ -859,7 +861,7 @@ async fn archive_floor_bound(
         return Ok(Some(at));
     }
     let floor = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
-    if floor.position == 0 { return Ok(None); }
+    if !pass_step::is_floored(floor.position) { return Ok(None); }
     // Older annexes carry only the version. An archived opening can authenticate the physical boundary.
     let boundary = archive.signed_floor(rtdb_value::coord::Version(floor.position), head.value.recorded(), facts).await?;
     Ok(boundary.map(|bound| bound.position()))
@@ -1254,9 +1256,7 @@ impl<'a> BranchProbes<'a> {
         let mut collected: Option<BTreeSet<ObjectKey>> = Some(BTreeSet::new());
         let mut found = false;
         let walked = self.walk(root, historical, |key| {
-            if key == *target {
-                found = true;
-            }
+            found = pass_step::finds(found, key == *target);
             if let Some(set) = collected.as_mut() {
                 set.insert(key);
                 if ring_step::catalog_name_budget_exceeded(set.len(), root_names::MAX_NAMES_OF_ROOT) {
@@ -2022,7 +2022,7 @@ impl Reclamation<'_> {
             Ok(Walked::Whole(_)) => {}
             Ok(Walked::Gapped(_, gap)) => misses(gap),
             // What only a page that does not open names stays unknown, so the page stands for it.
-            Err(error) if is_damaged(&error) || birth_page_went(&error) => misses(error),
+            Err(error) if pass_step::leaves_gap(is_damaged(&error), birth_page_went(&error)) => misses(error),
             Err(error) => return Err(error),
         }
         missing.into_inner().unwrap_or_else(PoisonError::into_inner).none(db, checkpoint.through)?;
@@ -2064,7 +2064,7 @@ impl Reclamation<'_> {
         }).await;
         let whole = match walked {
             Ok(walked) => matches!(walked, Walked::Whole(_)),
-            Err(error) if is_damaged(&error) || birth_page_went(&error) => false,
+            Err(error) if pass_step::leaves_gap(is_damaged(&error), birth_page_went(&error)) => false,
             Err(error) => return Err(error),
         };
         Ok((named, whole))
@@ -2291,7 +2291,8 @@ impl Reclamation<'_> {
         &self, db: Uuid, head: Option<&Versioned<Head>>, pack: rtdb_reclaim_ledger::seal_archive::OwedPack,
         lower: rtdb_value::lapse::WitnessedLower,
     ) -> Option<Timestamp> {
-        if matches!(head.map(|head| &head.value), Some(Head::Hot { genesis, .. }) if genesis.id().0 == pack.segment) { return None; }
+        let appended = match head.map(|head| &head.value) { Some(Head::Hot { genesis, .. }) => Some(genesis.id().0), _ => None };
+        if pass_step::is_appended(appended, pack.segment) { return None; }
         if pack.overdue(SEGMENT_DROP_MARGIN, lower) {
             super::erasure::ErasureIncident::SegmentUndropped {
                 database: db, segment: Uuid::from_u128(pack.segment), committed: pack.committed,
@@ -2320,7 +2321,7 @@ impl Reclamation<'_> {
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        if records.is_empty() && family.root_set.published.is_empty() {
+        if pass_step::settles_nothing(records.len(), family.root_set.published.len()) {
             return Ok(Collected::default());
         }
         let claims = collection.claims(db).await?;
@@ -3303,7 +3304,20 @@ impl Reclamation<'_> {
         if listed.is_empty() {
             return Ok(0);
         }
-        let collection = CollectionRecords::new(store);
+        let accounted = self.accounted_objects(db).await?;
+        let listed = listed.into_iter().map(|object| object.key).collect();
+        let mut candidates = catalog_candidates::unaccounted(listed, &accounted);
+        drop(accounted);
+        if candidates.is_empty() || !self.protect_live_pages(family, db, &mut candidates).await? {
+            return Ok(0);
+        }
+        let probed = self.probe_retired_pages(db, candidates).await?;
+        self.delete_retired_pages(family, db, ended, probed).await
+    }
+
+    /// The objects of `db` that a claim or a retirement record answers for.
+    async fn accounted_objects(&self, db: Uuid) -> Result<BTreeSet<ObjectKey>> {
+        let collection = CollectionRecords::new(self.storage.store().as_ref());
         let mut accounted: BTreeSet<ObjectKey> = collection.claims(db).await?.into_keys().collect();
         for (_, record) in collection.retirements(db).await? {
             accounted.extend(record.retired_keys().into_iter().chain(record.added_keys()));
@@ -3311,32 +3325,28 @@ impl Reclamation<'_> {
         if let Some(final_record) = collection.final_retirement(db).await? {
             accounted.extend(final_record.retired_keys());
         }
-        let listed = listed.into_iter().map(|object| object.key).collect();
-        let mut candidates = catalog_candidates::unaccounted(listed, &accounted);
-        drop(accounted);
-        if candidates.is_empty() {
-            return Ok(0);
-        }
+        Ok(accounted)
+    }
+
+    /// Takes the pages that a current root reaches out of `candidates`. Answers false where none is left, or where a root
+    /// cannot be read and any page could be its own.
+    async fn protect_live_pages(&self, family: &Reachability<'_>, db: Uuid, candidates: &mut BTreeSet<ObjectKey>) -> Result<bool> {
         // Discard each reached key immediately. The walk need not retain the
         // live pages of this family, including those outside the listed database.
         let cache = crate::storage::page_cache(self.storage.options());
         let mut names_cache: BTreeMap<Uuid, _> = BTreeMap::new();
         for &(owner, through, digest) in &family.root_set.live {
-            let names = if let Some(cached) = names_cache.get(&owner).cloned() {
-                cached
-            } else {
+            if let std::collections::btree_map::Entry::Vacant(vacant) = names_cache.entry(owner) {
                 match self.storage.object_names(owner).await {
-                    Ok(loaded) => {
-                        names_cache.insert(owner, loaded.clone());
-                        loaded
-                    }
+                    Ok(loaded) => { vacant.insert(loaded); }
                     Err(error) => {
                         tracing::debug!(database = %db, code = %error.code.name,
                             "Skipping retired catalog page sweep while root object names are unreadable");
-                        return Ok(0);
+                        return Ok(false);
                     }
                 }
-            };
+            }
+            let Some(names) = names_cache.get(&owner).cloned() else { return Ok(false) };
             let pages = reachable_pages(
                 root_ref(owner, rtdb_value::coord::Lsn(through), digest),
                 Arc::clone(self.storage.store()),
@@ -3344,21 +3354,15 @@ impl Reclamation<'_> {
                 Arc::clone(&cache),
                 self.storage.head_codec(),
             );
-            futures::pin_mut!(pages);
-            while let Some(page) = pages.next().await {
-                match catalog_candidates::protect(&mut candidates, page.as_ref()) {
-                    Ok(true) => {}
-                    Ok(false) => return Ok(0),
-                    Err(error) => {
-                        tracing::debug!(database = %db, code = %error.code.name,
-                            "Skipping retired catalog page sweep while a current root is unreadable");
-                        return Ok(0);
-                    }
-                }
-            }
+            if !protect_pages(db, candidates, pages).await { return Ok(false); }
         }
-        let mut deleted = 0usize;
-        let mut leases = RetirementLeases::new(db);
+        Ok(true)
+    }
+
+    /// Begins the deletion of each page whose keyring is retired in both regions.
+    async fn probe_retired_pages(
+        &self, db: Uuid, candidates: BTreeSet<ObjectKey>,
+    ) -> Result<Vec<(ObjectKey, UnitSeal, RetirementProbe)>> {
         let mut probed = Vec::new();
         for key in candidates {
             let seal = match self.seal_of(&key).await {
@@ -3372,26 +3376,27 @@ impl Reclamation<'_> {
             if self.storage.units().keys().settle(seal.ring()).await? != KeyringRegions::Retired {
                 continue;
             }
-            let probe = RetirementProbe::begin(store, &key).await?;
+            let probe = RetirementProbe::begin(self.storage.store().as_ref(), &key).await?;
             probed.push((key, seal, probe));
         }
+        Ok(probed)
+    }
+
+    /// Deletes each of the `probed` pages that nothing claims or reaches, and answers how many went.
+    async fn delete_retired_pages(
+        &self, family: &mut Reachability<'_>, db: Uuid, ended: bool, probed: Vec<(ObjectKey, UnitSeal, RetirementProbe)>,
+    ) -> Result<usize> {
+        let store = self.storage.store().as_ref();
+        let (mut deleted, mut leases) = (0usize, RetirementLeases::new(db));
         if !probed.is_empty() {
-            let current_claims = collection.claims_listing(db).await?;
+            let current_claims = CollectionRecords::new(store).claims_listing(db).await?;
             family.refresh(db).await?;
             let mut withdrawn = self.withdrawn_roots(family, db).await?;
             // A claimed page stays below, so the decision is about pages without one.
             let no_claims = current_claims.with(Claims::default());
             for (key, seal, probe) in probed {
-                if current_claims.contains_key(&key) { continue; }
-                let unneeded = match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {
-                    Ok(RemovalDecision::Delete(unneeded)) => unneeded.earliest(withdrawn.since),
-                    Ok(RemovalDecision::Keep(_)) => continue,
-                    Err(error) => {
-                        tracing::warn!(database = %db, object = %key, code = %error.code.name,
-                            "Keeping retired-keyring catalog page because reachability could not be proved");
-                        continue;
-                    }
-                };
+                let unneeded = page_unneeded(family, db, &key, &current_claims, &no_claims, ended, withdrawn.since).await;
+                let Some(unneeded) = unneeded else { continue };
                 if withdrawn.hold(&family.probes, &key).await { continue; }
                 if !self.outlives_points(family, db, &key).await? { continue; }
                 if !probe.close_after(store, unneeded).await? || self.seal_of(&key).await? != Some(seal) { continue; }
@@ -3516,7 +3521,7 @@ impl Reclamation<'_> {
             if !incidents.is_empty() {
                 return Err(super::erasure::ErasureIncident::failure(&incidents));
             }
-            let until = condemned.map_or_else(|| self.next_disposal_pass(), |condemned| condemned.min(self.next_disposal_pass()));
+            let until = Timestamp(pass_step::runs_again(condemned.map(|at| at.0), self.next_disposal_pass().0));
             return Ok((collected, DisposalProgress::Remaining { until }));
         }
         if let Some(until) = self.disposal_pending(db_id).await? {
@@ -3539,7 +3544,7 @@ impl Reclamation<'_> {
             return Err(super::erasure::ErasureIncident::failure(&swept.incidents));
         }
         if !swept.gone {
-            let until = swept.condemned.map_or_else(|| self.next_disposal_pass(), |condemned| condemned.min(self.next_disposal_pass()));
+            let until = Timestamp(pass_step::runs_again(swept.condemned.map(|at| at.0), self.next_disposal_pass().0));
             return Ok((collected, DisposalProgress::Remaining { until }));
         }
         let parent = collection.tombstones(db_id).await?.first().and_then(Tombstone::parent);
@@ -3588,7 +3593,7 @@ impl Reclamation<'_> {
             collected.deleted += final_retry.deleted;
             collected.pending += final_retry.pending;
         }
-        if collected.pending == 0 {
+        if pass_step::is_settled(collected.pending) {
             return Ok(true);
         }
         // A changed inventory needs another pass. A missing pending row
@@ -3992,7 +3997,7 @@ impl Reclamation<'_> {
         let mut reached = Vec::new();
         for together in listed.chunks(PROBED_TOGETHER) {
             // After a deletion, so that every pass gets on. The rest stays listed, so the disposal is not complete.
-            if count > 0 && rtdb_effects::act::stops() {
+            if pass_step::has_begun(count) && rtdb_effects::act::stops() {
                 kept = true;
                 break;
             }
@@ -4351,10 +4356,9 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let mut audit = Audit { members: BTreeSet::from([db]), ..Audit::default() };
         let records = collection.retirements(db).await?;
-        let retirements = records.len();
-        if retirements > 0 { audit.retirements.insert(db, retirements); }
+        if let Some(retirements) = pass_step::audited(records.len()) { audit.retirements.insert(db, retirements); }
         let claims = collection.claims(db).await?;
-        if !claims.is_empty() { audit.tagged.insert(db, claims.len()); }
+        if let Some(claims) = pass_step::audited(claims.len()) { audit.tagged.insert(db, claims); }
         let retired = records.iter().flat_map(|(_, record)| record.retired.difference(&record.added))
             .map(|object| object.key());
         audit.retained_candidate_bytes = retained_candidate_bytes(store, retired.chain(claims.keys())).await;
@@ -4479,13 +4483,7 @@ impl Reclamation<'_> {
     async fn accounted_for_member(&self, db: Uuid, accounted: &mut BTreeSet<ObjectKey>, roots: &mut BTreeSet<CatalogRoot>) -> Result<()> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        accounted.extend(collection.claims(db).await?.into_keys());
-        for (_, record) in collection.retirements(db).await? {
-            accounted.extend(record.retired_keys().into_iter().chain(record.added_keys()));
-        }
-        if let Some(final_record) = collection.final_retirement(db).await? {
-            accounted.extend(final_record.retired_keys());
-        }
+        accounted.extend(self.accounted_objects(db).await?);
         roots.extend(current_roots_unbounded(store, db, collection.is_disposed(db).await?).await?.cut.live);
         self.accounted_birth_pages(db, accounted).await
     }
@@ -4544,6 +4542,43 @@ fn swap_claim_closed(claim: &Claim, closed: &BTreeMap<(Uuid, u64), u64>) -> bool
     }
 }
 
+/// The evidence, no newer than `since`, that nothing needs the page `key`. None where something claims or reaches it, or where
+/// nobody can tell.
+async fn page_unneeded(
+    family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey, claims: &BTreeMap<ObjectKey, Vec<Claim>>, no_claims: &Listing<Claims>,
+    ended: bool, since: ReadSince,
+) -> Option<rtdb_reclaim::Unneeded> {
+    if claims.contains_key(key) { return None; }
+    match family.decide(db, key, None, no_claims, ended, ReachReaders::Any).await {
+        Ok(RemovalDecision::Delete(unneeded)) => Some(unneeded.earliest(since)),
+        Ok(RemovalDecision::Keep(_)) => None,
+        Err(error) => {
+            tracing::warn!(database = %db, object = %key, code = %error.code.name,
+                "Keeping retired-keyring catalog page because reachability could not be proved");
+            None
+        }
+    }
+}
+
+/// Takes the `pages` of one current root out of `candidates`. Answers false where none is left or a page cannot be read.
+async fn protect_pages(
+    db: Uuid, candidates: &mut BTreeSet<ObjectKey>, pages: impl futures::Stream<Item = Result<ObjectKey>> + Send,
+) -> bool {
+    futures::pin_mut!(pages);
+    while let Some(page) = pages.next().await {
+        match catalog_candidates::protect(candidates, page.as_ref()) {
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(error) => {
+                tracing::debug!(database = %db, code = %error.code.name,
+                    "Skipping retired catalog page sweep while a current root is unreadable");
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// One stored claim as the kernel's evidence.
 fn claim_evidence(
     claim: &Claim, witnessed_lower: Option<rtdb_value::lapse::WitnessedLower>, covers: Option<&unrooted_uploads::RootCover>,
@@ -4589,7 +4624,7 @@ fn claim_lease_scopes(claims: &[Claim]) -> Vec<LeaseScope> {
 fn allocation_prefix(key: &ObjectKey) -> Option<String> {
     let mut parts = key.as_str().splitn(3, '/');
     match (parts.next(), parts.next(), parts.next()) {
-        (Some(OBJECTS), Some(allocation), Some(_)) => Some(format!("{OBJECTS}/{allocation}")),
+        (Some(first), Some(allocation), rest) if pass_step::is_allocated(first == OBJECTS, rest.is_some()) => Some(format!("{OBJECTS}/{allocation}")),
         _ => None,
     }
 }

@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, MapArray, NullArray, TimestampMicrosecondArra
     cast::AsArray, make_array, types::{ArrowPrimitiveType, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type}};
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use arrow_data::ArrayData;
-use arrow_schema::{DataType, Field, UnionMode};
+use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedPrimitiveBuilder, FundedStringBuilder, copy_event_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
@@ -12,6 +12,19 @@ use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunE
 use crate::{event::{EncodedEvent, PutColumn, event_size}, ipc::funded::sole_grant};
 use super::cell_rules::{cells_meet, names_apart};
 use rtdb_value::column_type::ColumnKind;
+
+#[path = "selected_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selected_step;
+
+use selected_step::{
+    bitmap_bytes, defers_size, extends_span, fits_buffer, fixed_ceiling, is_clean_tail, layout_bytes, masked_places, next_offset,
+    ranges_fit, sequence_ceiling, tells_fault, with_cell,
+};
+
+/// It dominates the fixed charges in `estimate_read_cell_bytes`, including each struct entry and sequence element.
+const READ_SLOT: usize = 1024 + 32 * (std::mem::size_of::<Value>() + std::mem::size_of::<String>());
+const OFFSET_LIMIT: usize = i32::MAX as usize;
 
 #[derive(Clone, Copy)]
 enum Cell<'a> {
@@ -21,32 +34,35 @@ enum Cell<'a> {
 }
 
 fn read_size_ceiling(field: &Field) -> Option<usize> {
-    // SLOT dominates the fixed charges in estimate_read_cell_bytes, including each struct entry and sequence element.
-    const SLOT: usize = 1024 + 32 * (std::mem::size_of::<Value>() + std::mem::size_of::<String>());
-    const OFFSET_LIMIT: usize = i32::MAX as usize;
-    let sequence = |child, count: usize| {
-        read_size_ceiling(child)?.checked_add(SLOT)?.checked_mul(count)?.checked_add(SLOT)
-    };
-    let payload = match field.data_type() {
-        DataType::Null if !field.is_nullable() => return None,
-        DataType::Null | DataType::Boolean => 0,
-        DataType::Utf8 | DataType::Binary => OFFSET_LIMIT.checked_mul(2)?,
-        DataType::FixedSizeBinary(width) => usize::try_from(*width).ok()?.checked_mul(2)?,
-        DataType::Timestamp(_, zone) => zone.as_ref().map_or(0, |zone| zone.len()),
-        DataType::List(child) | DataType::Map(child, _) => sequence(child, OFFSET_LIMIT)?,
-        DataType::FixedSizeList(child, width) => sequence(child, usize::try_from(*width).ok()?)?,
-        DataType::RunEndEncoded(_, child) => read_size_ceiling(child)?,
+    if matches!(field.data_type(), DataType::Null) && !field.is_nullable() { return None; }
+    READ_SLOT.checked_add(payload_ceiling(field.data_type())?)
+}
+
+fn payload_ceiling(ty: &DataType) -> Option<usize> {
+    let sequence = |child: &Field, count: usize| sequence_ceiling(read_size_ceiling(child)?, count, READ_SLOT);
+    match ty {
+        DataType::List(child) | DataType::Map(child, _) => sequence(child, OFFSET_LIMIT),
+        DataType::FixedSizeList(child, width) => sequence(child, usize::try_from(*width).ok()?),
+        DataType::RunEndEncoded(_, child) => read_size_ceiling(child),
         DataType::Union(fields, UnionMode::Dense) => fields.iter().try_fold(0usize, |max, (_, child)| {
             Some(max.max(read_size_ceiling(child)?))
-        })?,
+        }),
         DataType::Struct(fields) => fields.iter().try_fold(0usize, |total, child| {
-            total.checked_add(SLOT)?.checked_add(child.name().len().checked_mul(2)?)?
+            total.checked_add(READ_SLOT)?.checked_add(child.name().len().checked_mul(2)?)?
                 .checked_add(read_size_ceiling(child)?)
-        })?,
-        ty if ty.primitive_width().is_some() => 64,
-        _ => return None,
-    };
-    SLOT.checked_add(payload)
+        }),
+        leaf => leaf_ceiling(leaf),
+    }
+}
+
+fn leaf_ceiling(ty: &DataType) -> Option<usize> {
+    match ty {
+        DataType::Null | DataType::Boolean => Some(0),
+        DataType::Utf8 | DataType::Binary => OFFSET_LIMIT.checked_mul(2),
+        DataType::FixedSizeBinary(width) => fixed_ceiling(*width),
+        DataType::Timestamp(_, zone) => Some(zone.as_ref().map_or(0, |zone| zone.len())),
+        other => other.primitive_width().map(|_| 64),
+    }
 }
 
 pub(super) fn column<E: EncodedEvent>(
@@ -62,8 +78,10 @@ pub(super) fn column<E: EncodedEvent>(
         let Some(column) = event.put_column(target.name()) else { return Ok(None); };
         if defer_read_size && let PutColumn::Stored(field, array, row) = column {
             let key = std::ptr::from_ref(field);
-            defer_read_size = row < array.len() && field.data_type() == array.data_type()
-                && (previous == Some(key) || read_size_ceiling(field).is_some_and(|bytes| bytes <= limit));
+            let seen = previous == Some(key);
+            let plain = row < array.len() && field.data_type() == array.data_type();
+            let ceiling = if plain && !seen { read_size_ceiling(field) } else { None };
+            defer_read_size = defers_size(plain, seen, ceiling, limit);
             previous = Some(key);
         }
     }
@@ -134,7 +152,7 @@ pub(super) fn column<E: EncodedEvent>(
         Cell::Null => !logical.nullable(),
         Cell::Undefined => logical != &LogicalType::Nothing,
         Cell::Stored(..) => false,
-    }) && (reserved || row == 0) && can_gather {
+    }) && tells_fault(can_gather, reserved, row) {
         return Err(mismatch(row));
     }
     if !can_gather || !supported(target, true)
@@ -152,14 +170,12 @@ pub(super) fn column<E: EncodedEvent>(
     let bound = memory.map(|_| {
         let selected = runs.as_ref().map_or(cells.as_slice(), |(_, selected)| selected);
         let padding = estimate_event_null_cell_bytes(target)?;
-        selected.iter().try_fold(target.size().checked_mul(8)
-            .and_then(|size| size.checked_add(4096)).ok_or_else(event_size)?, |bytes, &cell| {
+        selected.iter().try_fold(layout_bytes(target.size()).ok_or_else(event_size)?, |bytes, &cell| {
             let selected = match cell {
                 Cell::Stored(field, array, row) => estimate_event_copy_cell_bytes(field, array, row)?,
                 _ => 0,
             };
-            selected.checked_add(padding).and_then(|cell| cell.checked_mul(4))
-                .and_then(|cell| bytes.checked_add(cell)).ok_or_else(event_size)
+            with_cell(bytes, selected, padding).ok_or_else(event_size)
         })
     }).transpose()?;
     let build = || match runs {
@@ -184,23 +200,34 @@ fn plain_primitive_column<E: EncodedEvent>(
     if !target.metadata().is_empty() || !(ty.is_integer() || ty.is_floating() || ty.is_temporal()) {
         return Ok(None);
     }
-    if !events.iter().all(|event| match event.put_column(target.name()) {
-        Some(PutColumn::Stored(field, array, row)) => field.metadata().is_empty()
-            && field.data_type() == ty && array.data_type() == ty
-            && row < array.len() && (target.is_nullable() || array.is_valid(row)),
-        Some(PutColumn::Absent) => target.is_nullable(),
-        None => false,
-    }) {
+    if !events.iter().all(|event| is_plain_cell(event.put_column(target.name()), target)) {
         return Ok(None);
     }
     let credit = Credit::with_chunk(memory, 0);
     macro_rules! primitive {
         ($array_type:ty) => { build_primitive::<$array_type, E>(events, target, &credit) };
     }
-    match arrow_array::downcast_primitive!(ty => (primitive), _ => return Ok(None)) {
-        Ok(col) => Ok(Some(Arc::clone(col.array()))),
+    funded(arrow_array::downcast_primitive!(ty => (primitive), _ => return Ok(None)))
+}
+
+/// A column that ran out of memory is none, and the caller takes its path cell by cell.
+fn funded(built: Result<FundedColumn>) -> Result<Option<ArrayRef>> {
+    match built {
+        Ok(column) => Ok(Some(Arc::clone(column.array()))),
         Err(error) if error.is_memory_exhausted() => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+/// Whether the cell is of the target's own type, or a null that the target takes.
+fn is_plain_cell(column: Option<PutColumn<'_>>, target: &Field) -> bool {
+    let ty = target.data_type();
+    match column {
+        Some(PutColumn::Stored(field, array, row)) => field.metadata().is_empty()
+            && field.data_type() == ty && array.data_type() == ty
+            && row < array.len() && (target.is_nullable() || array.is_valid(row)),
+        Some(PutColumn::Absent) => target.is_nullable(),
+        None => false,
     }
 }
 
@@ -336,11 +363,7 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
         }
         _ => return Ok(None),
     };
-    match built {
-        Ok(col) => Ok(Some(Arc::clone(col.array()))),
-        Err(error) if error.is_memory_exhausted() => Ok(None),
-        Err(error) => Err(error),
-    }
+    funded(built)
 }
 
 fn has_packed_null_payload(item: &Field, values: &dyn Array, start: usize, end: usize) -> bool {
@@ -358,36 +381,65 @@ fn has_packed_null_payload(item: &Field, values: &dyn Array, start: usize, end: 
     }
 }
 
-fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>, length: usize) -> Result<Option<ArrayRef>> {
-    let mut sources = Vec::new();
-    let mut slots = BTreeMap::new();
-    let mut spans: Vec<(Option<usize>, Range<usize>)> = Vec::new();
-    let mut masked = None;
-    for &cell in cells {
-        if let Cell::Stored(source, array, row) = cell {
-            let (source, values, start, end) = list_span(source, array, row);
-            if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return Ok(None); }
-            if start == end { continue; }
-            if source.data_type() != item.data_type() || source.metadata() != item.metadata() { return Ok(None); }
-            let slot = Some(*slots.entry(std::ptr::from_ref(values)).or_insert_with(|| {
-                let slot = sources.len();
-                sources.push(values);
-                slot
-            }));
-            if let Some((previous, range)) = spans.last_mut() && *previous == slot && range.end == start {
-                range.end = end;
-            } else {
-                spans.push((slot, start..end));
-            }
-        } else if let Some(width) = width.filter(|width| *width != 0) {
-            masked = Some(width);
-            spans.push((None, 0..width));
+/// The values of the lists that a column gathers, as spans of the arrays that hold them.
+#[derive(Default)]
+struct PackedSpans<'a> {
+    sources: Vec<&'a dyn Array>,
+    slots: BTreeMap<*const (dyn Array + 'a), usize>,
+    /// The array of each span, or none for the places below a null.
+    spans: Vec<(Option<usize>, Range<usize>)>,
+    masked: Option<usize>,
+}
+
+impl<'a> PackedSpans<'a> {
+    fn stored(&mut self, values: &'a dyn Array, start: usize, end: usize) {
+        let sources = &mut self.sources;
+        let slot = Some(*self.slots.entry(std::ptr::from_ref(values)).or_insert_with(|| {
+            let slot = sources.len();
+            sources.push(values);
+            slot
+        }));
+        if let Some((previous, range)) = self.spans.last_mut() && extends_span(*previous == slot, range.end, start) {
+            range.end = end;
+        } else {
+            self.spans.push((slot, start..end));
         }
     }
-    if let [(Some(slot), range)] = spans.as_slice() && let Some(source) = sources.get(*slot) {
-        let slice = source.slice(range.start, range.len());
-        if reusable_packed_child(slice.as_ref()) { return Ok(Some(slice)); }
+
+    fn null(&mut self, width: usize) {
+        self.masked = Some(width);
+        self.spans.push((None, 0..width));
     }
+
+    /// The spans of `cells`, or none where one of them holds values of another type.
+    fn of(item: &Field, cells: &[Cell<'a>], width: Option<usize>) -> Option<Self> {
+        let mut spans = Self::default();
+        for &cell in cells {
+            if let Cell::Stored(source, array, row) = cell {
+                let (source, values, start, end) = list_span(source, array, row);
+                if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return None; }
+                if start == end { continue; }
+                if source.data_type() != item.data_type() || source.metadata() != item.metadata() { return None; }
+                spans.stored(values, start, end);
+            } else if let Some(width) = masked_places(width) {
+                spans.null(width);
+            }
+        }
+        Some(spans)
+    }
+
+    /// The array of the only span, where it may stay as it lies.
+    fn as_it_lies(&self) -> Option<ArrayRef> {
+        let [(Some(slot), range)] = self.spans.as_slice() else { return None };
+        let slice = self.sources.get(*slot)?.slice(range.start, range.len());
+        reusable_packed_child(slice.as_ref()).then_some(slice)
+    }
+}
+
+fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>, length: usize) -> Result<Option<ArrayRef>> {
+    let Some(packed) = PackedSpans::of(item, cells, width) else { return Ok(None); };
+    if let Some(child) = packed.as_it_lies() { return Ok(Some(child)); }
+    let PackedSpans { mut sources, spans, masked, .. } = packed;
     if sources.is_empty() { return Ok(Some(arrow_array::new_null_array(item.data_type(), length))); }
     // Both scalar and Arrow-backed fixed lists pad a masked parent with the
     // child's null array, including its declared null leg in a dense union.
@@ -403,34 +455,42 @@ fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>,
 }
 
 fn reusable_packed_child(array: &dyn Array) -> bool {
-    let fits = |buffer: &arrow_buffer::Buffer, bytes: usize| {
-        buffer.len() >= bytes && (bytes..=bytes.saturating_add(63)).contains(&buffer.capacity())
-    };
     let data = array.to_data();
-    if let DataType::Union(fields, UnionMode::Dense) = data.data_type() {
-        let union = array.as_union();
-        let ([tags, places, ..], Some(offsets)) = (data.buffers(), union.offsets()) else { return false };
-        if !fits(tags, array.len()) || !fits(places, array.len() * 4) { return false; }
-        let mut lengths = [0; 128];
-        for (&tag, &offset) in union.type_ids().iter().zip(offsets.iter()) {
-            let Some(length) = lengths.get_mut(tag as usize) else { return false };
-            if offset != *length { return false; }
-            *length += 1;
-        }
-        return fields.iter().all(|(tag, _)| {
-            let child = union.child(tag);
-            lengths.get(tag as usize).is_some_and(|length| child.len() == *length as usize) && reusable_packed_child(child.as_ref())
-        });
-    }
+    if let DataType::Union(fields, UnionMode::Dense) = data.data_type() { return is_reusable_union(array, &data, fields); }
     if let Some(width) = data.data_type().primitive_width()
-        && data.buffers().first().is_none_or(|values| !fits(values, array.len() * width)) { return false; }
-    array.nulls().is_none_or(|nulls| {
-        let bytes = array.len().div_ceil(8);
-        let tail = array.len() % 8;
-        // A retained validity bitmap must serialize the same zero padding as a fresh gather.
-        nulls.offset() == 0 && fits(nulls.buffer(), bytes)
-            && (tail == 0 || nulls.buffer().as_slice().get(bytes - 1).is_some_and(|last| last >> tail == 0))
+        && data.buffers().first().is_none_or(|values| !is_tight(values, array.len() * width)) { return false; }
+    array.nulls().is_none_or(|nulls| is_fresh_bitmap(nulls, array.len()))
+}
+
+fn is_tight(buffer: &arrow_buffer::Buffer, bytes: usize) -> bool { fits_buffer(buffer.len(), buffer.capacity(), bytes) }
+
+/// A retained validity bitmap must serialize the same zero padding as a fresh gather.
+fn is_fresh_bitmap(nulls: &arrow_buffer::NullBuffer, rows: usize) -> bool {
+    let bytes = bitmap_bytes(rows);
+    nulls.offset() == 0 && is_tight(nulls.buffer(), bytes)
+        && is_clean_tail(nulls.buffer().as_slice().get(..bytes).and_then(<[u8]>::last).copied(), rows)
+}
+
+fn is_reusable_union(array: &dyn Array, data: &ArrayData, fields: &UnionFields) -> bool {
+    let union = array.as_union();
+    let ([tags, places, ..], Some(offsets)) = (data.buffers(), union.offsets()) else { return false };
+    if !is_tight(tags, array.len()) || !is_tight(places, array.len() * 4) { return false; }
+    let Some(lengths) = dense_lengths(union.type_ids(), offsets) else { return false };
+    fields.iter().all(|(tag, _)| {
+        let child = union.child(tag);
+        lengths.get(tag as usize).is_some_and(|length| child.len() == *length as usize) && reusable_packed_child(child.as_ref())
     })
+}
+
+/// How many rows each leg of a dense union has, or none where the rows do not stand in the order of their places.
+fn dense_lengths(tags: &[i8], offsets: &[i32]) -> Option<[i32; 128]> {
+    let mut lengths = [0; 128];
+    for (&tag, &offset) in tags.iter().zip(offsets) {
+        let length = lengths.get_mut(tag as usize)?;
+        if offset != *length { return None; }
+        *length += 1;
+    }
+    Some(lengths)
 }
 
 fn relayout_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>) -> Result<Option<ArrayRef>> {
@@ -438,37 +498,36 @@ fn relayout_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usiz
     for &cell in cells {
         match cell {
             Cell::Stored(source, array, row) => {
-                let (source, values, start, end) = list_span(source, array, row);
-                if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return Ok(None); }
-                let values = values.slice(start, end - start);
-                let _length = i32::try_from(values.len()).map_err(|_| event_size())?;
-                let picks = (0..values.len()).map(|row| Some((0, row))).collect::<Vec<_>>();
-                let selected = copy_event_cells(&[values.as_ref()], &picks)?;
-                if selected.is_empty() {
-                    chunks.push(arrow_array::new_empty_array(item.data_type()));
-                    continue;
-                }
-                let Ok((_, aligned)) = rtdb_columnar::relayout_arrow_column(selected, source, item) else { return Ok(None); };
-                if aligned.data_type() != item.data_type() { return Ok(None); }
-                chunks.push(aligned);
+                let Some(chunk) = relayout_list(item, source, array, row)? else { return Ok(None); };
+                chunks.push(chunk);
             }
             _ => chunks.extend(width.map(|width| arrow_array::new_null_array(item.data_type(), width))),
         }
     }
-    match chunks.as_slice() {
-        [] => Ok(Some(arrow_array::new_empty_array(item.data_type()))),
-        [child] => Ok(Some(Arc::clone(child))),
-        _ => {
-            let arrays = chunks.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
-            let picks = arrays.iter().enumerate()
-                .flat_map(|(source, array)| (0..array.len()).map(move |row| (source, row)))
-                .collect::<Vec<_>>();
-            if picks.is_empty() {
-                return Ok(Some(arrow_array::new_empty_array(item.data_type())));
-            }
-            copy_selected_cells(&arrays, &picks).map(Some)
-        }
-    }
+    joined_chunks(item, &chunks).map(Some)
+}
+
+/// The values of one stored list in the layout of `item`, or none where they have no such layout.
+fn relayout_list(item: &Field, source: &Field, array: &dyn Array, row: usize) -> Result<Option<ArrayRef>> {
+    let (source, values, start, end) = list_span(source, array, row);
+    if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return Ok(None); }
+    let values = values.slice(start, end - start);
+    let _length = i32::try_from(values.len()).map_err(|_| event_size())?;
+    let picks = (0..values.len()).map(|row| Some((0, row))).collect::<Vec<_>>();
+    let selected = copy_event_cells(&[values.as_ref()], &picks)?;
+    if selected.is_empty() { return Ok(Some(arrow_array::new_empty_array(item.data_type()))); }
+    let Ok((_, aligned)) = rtdb_columnar::relayout_arrow_column(selected, source, item) else { return Ok(None); };
+    Ok((aligned.data_type() == item.data_type()).then_some(aligned))
+}
+
+fn joined_chunks(item: &Field, chunks: &[ArrayRef]) -> Result<ArrayRef> {
+    if let [child] = chunks { return Ok(Arc::clone(child)); }
+    let arrays = chunks.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
+    let picks = arrays.iter().enumerate()
+        .flat_map(|(source, array)| (0..array.len()).map(move |row| (source, row)))
+        .collect::<Vec<_>>();
+    if picks.is_empty() { return Ok(arrow_array::new_empty_array(item.data_type())); }
+    copy_selected_cells(&arrays, &picks)
 }
 
 #[allow(clippy::expect_used, clippy::unreachable, reason = "Arrow builds no union with a tag that its fields lack, and no run-end array with another width of its ends.")]
@@ -504,20 +563,28 @@ fn select<'a>(field: &'a Field, array: &'a dyn Array, row: usize) -> Cell<'a> {
 fn supported(field: &Field, declared: bool) -> bool {
     match field.data_type() {
         DataType::Struct(fields) => fields.iter().all(|field| supported(field, declared)),
-        DataType::Union(legs, UnionMode::Dense) => legs.iter().all(|(_, leg)| supported(leg, declared))
-            && (!declared || names_apart(&legs.iter().map(|(_, leg)| leg.name().as_bytes()).collect::<Vec<_>>())),
+        DataType::Union(legs, UnionMode::Dense) => supports_legs(legs, declared),
         DataType::List(child) | DataType::FixedSizeList(child, _) => {
-            field.metadata().get(EXTENSION_NAME_KEY).is_none_or(|extension| {
-                matches!(
-                    rtdb_columnar::ExtensionType::from_name(extension),
-                    Some(rtdb_columnar::ExtensionType::Set | rtdb_columnar::ExtensionType::TimestampTzRange)
-                )
-            })
-                && supported(child, declared)
+            copies_extension(field) && supported(child, declared)
         }
         DataType::Map(entries, _) | DataType::RunEndEncoded(_, entries) => supported(entries, declared),
         _ => true,
     }
+}
+
+fn supports_legs(legs: &UnionFields, declared: bool) -> bool {
+    legs.iter().all(|(_, leg)| supported(leg, declared))
+        && (!declared || names_apart(&legs.iter().map(|(_, leg)| leg.name().as_bytes()).collect::<Vec<_>>()))
+}
+
+/// Whether a list of this extension type is copied as a plain list of its values.
+fn copies_extension(field: &Field) -> bool {
+    field.metadata().get(EXTENSION_NAME_KEY).is_none_or(|extension| {
+        matches!(
+            rtdb_columnar::ExtensionType::from_name(extension),
+            Some(rtdb_columnar::ExtensionType::Set | rtdb_columnar::ExtensionType::TimestampTzRange)
+        )
+    })
 }
 
 fn compatible_kind(source: &Field, target: &Field) -> bool {
@@ -679,7 +746,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
             rtdb_columnar::build_struct_array(fields.clone(), &arrays, cells.len(), valid.finish()).map(Some)
         }
         DataType::FixedSizeList(item, 2) if is_range(target) => {
-            if cells.len() > i32::MAX as usize / 2 {
+            if !ranges_fit(cells.len()) {
                 return Err(Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"));
             }
             // Range values store the endpoint integers verbatim and write them in the canonical UTC layout.
@@ -737,8 +804,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                     }
                 };
                 let overflow = || Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets");
-                let offset = i32::try_from(added).map_err(|_| overflow())?;
-                length = length.checked_add(offset).ok_or_else(overflow)?;
+                length = next_offset(length, added).ok_or_else(overflow)?;
                 if width.is_none() { offsets.push(length); }
             }
             let child = if packed {

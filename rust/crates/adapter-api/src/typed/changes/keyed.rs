@@ -15,6 +15,10 @@ use uuid::Uuid;
 use super::proto;
 use crate::{status::{field_refused, invalid_request_status as invalid}, told::field::present};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keyed_step;
+use keyed_step::{CursorForm, GuardForm};
+
 pub const FEATURE: &str = "typed.keyed-reactions";
 pub const FIXED_FANOUT_FEATURE: &str = "typed.keyed-reactions-fixed-fanout";
 pub const FIRING_LOOKUP_FEATURE: &str = "typed.reaction-lane-lookup";
@@ -37,9 +41,8 @@ pub fn member_wake(wire: &proto::LookupReactionLaneRequest) -> Result<Option<Mem
     let Some(host) = &wire.host else { return Ok(None); };
     let invalid_wake = || invalid("A lookup with the cursor of the host requires an exact firing of a reaction without a key");
     let address = wire.address.as_ref().ok_or_else(invalid_wake)?;
-    if address.purpose != rtdb_history::row_deadline::REACTION_PURPOSE || ReactionAddress::lane_parts(&address.row_key).is_some() {
-        return Err(invalid_wake());
-    }
+    let reaction = address.purpose == rtdb_history::row_deadline::REACTION_PURPOSE;
+    if !keyed_step::wakes_whole(reaction, ReactionAddress::lane_parts(&address.row_key).is_some()) { return Err(invalid_wake()); }
     let row = RowAddress { table: super::super::table(address.table.as_ref())?.table_ref(), row_key: address.row_key.to_vec() };
     Ok(Some(MemberWake {
         address: ReactionAddress::try_from(row).map_err(|_| invalid_wake())?,
@@ -95,44 +98,45 @@ pub fn keyed_rows(wire: &proto::interest::KeyedRows) -> Result<KeyedRows, Status
     let key = key_selector(wire.key.as_ref())?;
     let range = hash_range(wire.lane_range.as_ref())?;
     let table = super::super::table(wire.table.as_ref())?;
-    if wire.place.is_empty() || wire.place.len() > MAX_KEY_BYTES {
-        return Err(invalid("Keyed Changes requires an exact typed place"));
-    }
+    if !keyed_step::place_stands(wire.place.len(), MAX_KEY_BYTES) { return Err(invalid("Keyed Changes requires an exact typed place")); }
     let selection = Selection { table, places: [wire.place.to_vec()].into(), families: Default::default(),
         filter: None, projection: if wire.ids_only { ChangeProjection::Ids } else { ChangeProjection::Full } };
-    let binding = if wire.reaction.is_empty() && wire.lane.is_none() {
-        None
-    } else {
-        let id = reaction_id(&wire.reaction).ok_or_else(|| invalid("A bound lane requires its reaction id"))?;
-        let guard = lane_guard(wire.lane.as_ref())?;
-        if guard.start != range.start() { return Err(invalid("The lane guard must start at the requested range")); }
-        Some((id, guard))
-    };
-    Ok(KeyedRows { selection, lane_range: range, key, binding })
+    Ok(KeyedRows { selection, lane_range: range, key, binding: binding(wire, range)? })
+}
+
+/// The reaction and the guard of the lane that an interest in `range` is bound to, if to any.
+fn binding(wire: &proto::interest::KeyedRows, range: KeyHashRange) -> Result<Option<(Uuid, LaneGuard)>, Status> {
+    if keyed_step::is_unbound(wire.reaction.is_empty(), wire.lane.is_none()) { return Ok(None); }
+    let id = reaction_id(&wire.reaction).ok_or_else(|| invalid("A bound lane requires its reaction id"))?;
+    let guard = lane_guard(wire.lane.as_ref())?;
+    if !keyed_step::starts_range(guard.start, range.start()) { return Err(invalid("The lane guard must start at the requested range")); }
+    Ok(Some((id, guard)))
 }
 
 fn lane_guard(wire: Option<&proto::ReactionLaneGuard>) -> Result<LaneGuard, Status> {
     let guard = wire.ok_or_else(|| invalid("A lane edit requires its guard"))?;
-    let start = guard.start.ok_or_else(|| invalid("A lane guard requires its start hash"))?;
-    let revised_at = guard.revised_at.filter(|at| *at != 0).ok_or_else(|| invalid("A lane guard requires its revision"))?;
-    let layout_generation = guard.layout_generation.filter(|at| *at != 0 && *at <= revised_at)
-        .ok_or_else(|| invalid("A lane guard requires its layout generation"))?;
-    Ok(LaneGuard { start, layout_generation: Version(layout_generation), revised_at: Version(revised_at) })
+    match keyed_step::guard_form(guard.start, guard.layout_generation, guard.revised_at) {
+        GuardForm::Whole { start, layout, revised } =>
+            Ok(LaneGuard { start, layout_generation: Version(layout), revised_at: Version(revised) }),
+        GuardForm::NoStart => Err(invalid("A lane guard requires its start hash")),
+        GuardForm::NoRevision => Err(invalid("A lane guard requires its revision")),
+        GuardForm::NoLayout => Err(invalid("A lane guard requires its layout generation")),
+    }
 }
 
 fn change_cursor(wire: Option<&proto::ChangeCursor>) -> Result<WriterChangeCursor, Status> {
     let cursor = wire.ok_or_else(|| invalid("A lane edit requires its consumed cursor"))?;
     let position = present("change_cursor.position", cursor.position).map_err(field_refused)?;
-    let version = Version(position);
-    match &cursor.event {
-        Some(event) if position != 0 => {
-            let receipt = event.event_key.as_ref().try_into().map_err(|_| invalid("A writer receipt is 32 bytes"))?;
-            Ok(WriterChangeCursor::event(version, receipt))
-        }
-        Some(_) => Err(invalid("The empty commit has no writer receipts")),
-        None => Ok(WriterChangeCursor::commit(version)),
+    let receipt: &[u8] = cursor.event.as_ref().map_or(&[], |event| &event.event_key[..]);
+    match keyed_step::cursor_form(position, cursor.event.as_ref().map(|event| event.event_key.len())) {
+        CursorForm::Commit => Ok(WriterChangeCursor::commit(Version(position))),
+        CursorForm::Event => Ok(WriterChangeCursor::event(Version(position), receipt.try_into().map_err(|_| short_receipt())?)),
+        CursorForm::NoReceipts => Err(invalid("The empty commit has no writer receipts")),
+        CursorForm::BadReceipt => Err(short_receipt()),
     }
 }
+
+fn short_receipt() -> Status { invalid("A writer receipt is 32 bytes") }
 
 fn change_cursor_to_wire(cursor: WriterChangeCursor, interest: u64) -> proto::ChangeCursor {
     proto::ChangeCursor {
@@ -142,16 +146,19 @@ fn change_cursor_to_wire(cursor: WriterChangeCursor, interest: u64) -> proto::Ch
 }
 
 pub fn lost_history(wire: &proto::LostHistory) -> Result<LostHistory, Status> {
-    Ok(LostHistory {
-        through: Version(wire.through.ok_or_else(|| invalid("A loss names the last version given up"))?),
-        reason: match proto::LossReason::try_from(wire.reason) {
-            Ok(proto::LossReason::BelowFloor) => LossReason::BelowFloor,
-            Ok(proto::LossReason::Inherited) => LossReason::Inherited,
-            Ok(proto::LossReason::Unsigned) => LossReason::Unsigned,
-            Ok(proto::LossReason::Erased) => LossReason::Erased,
-            Ok(proto::LossReason::Unspecified) | Err(_) => return Err(invalid("A loss names a known reason")),
-        },
-    })
+    let through = Version(wire.through.ok_or_else(|| invalid("A loss names the last version given up"))?);
+    Ok(LostHistory { through, reason: loss_reason(wire.reason)? })
+}
+
+fn loss_reason(wire: i32) -> Result<LossReason, Status> {
+    let unknown = || invalid("A loss names a known reason");
+    match proto::LossReason::try_from(wire).map_err(|_| unknown())? {
+        proto::LossReason::BelowFloor => Ok(LossReason::BelowFloor),
+        proto::LossReason::Inherited => Ok(LossReason::Inherited),
+        proto::LossReason::Unsigned => Ok(LossReason::Unsigned),
+        proto::LossReason::Erased => Ok(LossReason::Erased),
+        proto::LossReason::Unspecified => Err(unknown()),
+    }
 }
 
 pub fn lost_history_to_wire(lost: LostHistory) -> proto::LostHistory {
@@ -167,9 +174,7 @@ pub fn lost_history_to_wire(lost: LostHistory) -> proto::LostHistory {
 pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<ReactionLaneMutation, Status> {
     use proto::reaction_lane_edit::Edit;
     let reaction = reaction_id(&wire.reaction).ok_or_else(|| invalid("A lane edit requires its reaction id"))?;
-    if wire.place.is_empty() || wire.place.len() > MAX_KEY_BYTES {
-        return Err(invalid("A lane edit requires an exact typed place"));
-    }
+    if !keyed_step::place_stands(wire.place.len(), MAX_KEY_BYTES) { return Err(invalid("A lane edit requires an exact typed place")); }
     let commit = match wire.edit.as_ref().ok_or_else(|| invalid("Missing lane edit"))? {
         Edit::Advance(advance) => LaneCommit::Advance {
             lane: lane_guard(advance.lane.as_ref())?,

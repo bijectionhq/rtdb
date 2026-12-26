@@ -7,6 +7,7 @@
 
 use rtdb_typed::{
     algebra::{Disclosure, ValidTime},
+    model::TableName,
     planning::{
         IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget, PlanChoice,
         validate_join_order_choice, validate_join_order_request,
@@ -22,6 +23,9 @@ use super::{
     invalid, proto, table, table_to_wire,
     work::{plan_receipt_from_wire, plan_receipt_to_wire},
 };
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod planning_step;
 
 /// Capability feature advertised when `rtdb.data.v1.Data/PlanJoinOrder` is served.
 pub use rtdb_typed::planning::PLAN_JOIN_ORDER_FEATURE;
@@ -82,16 +86,43 @@ pub struct DecodedPlanJoinOrderAnswer {
 }
 
 fn check_identifier(value: &str, label: &'static str) -> Result<(), Status> {
-    if value.is_empty() || value.len() > MAX_PLAN_IDENTIFIER_BYTES {
-        return Err(invalid(label));
-    }
-    Ok(())
+    if planning_step::identifier_fits(value.len(), MAX_PLAN_IDENTIFIER_BYTES) { Ok(()) } else { Err(invalid(label)) }
+}
+
+fn check_optional_identifier(value: Option<&String>, label: &'static str) -> Result<(), Status> {
+    if planning_step::optional_fits(value.map(String::len), MAX_PLAN_IDENTIFIER_BYTES) { Ok(()) } else { Err(invalid(label)) }
 }
 
 fn check_table_bounds(wire: &proto::Table) -> Result<(), Status> {
     check_identifier(&wire.schema, "invalid join plan table schema length")?;
-    check_identifier(&wire.name, "invalid join plan table name length")?;
-    Ok(())
+    check_identifier(&wire.name, "invalid join plan table name length")
+}
+
+fn check_target_columns(key_columns: &[String], filter_column: Option<&String>) -> Result<(), Status> {
+    for column in key_columns {
+        check_identifier(column, "invalid join plan key column name")?;
+    }
+    check_optional_identifier(filter_column, "invalid join plan filter column name")
+}
+
+fn check_wait(wait_millis: u32) -> Result<(), Status> {
+    if planning_step::wait_fits(wait_millis, MAX_PLAN_WAIT_MILLIS) { Ok(()) } else { Err(invalid("join plan wait exceeds 30 seconds")) }
+}
+
+fn check_dependencies(parents: usize, barriers: usize) -> Result<(), Status> {
+    if planning_step::dependencies_fit(parents, barriers, MAX_RELATIONSHIPS) {
+        Ok(())
+    } else {
+        Err(invalid("join plan step exceeds relationship dependency bound"))
+    }
+}
+
+fn check_request(request: &JoinOrderPlanRequest) -> Result<(), Status> {
+    validate_join_order_request(request).map_err(|_| invalid("invalid join order plan request"))
+}
+
+fn ordinals_to_wire(places: &[usize], label: &'static str) -> Result<Vec<u32>, Status> {
+    planning_step::ordinals(places).ok_or_else(|| invalid(label))
 }
 
 fn disclosure_to_wire(disclosure: Disclosure) -> proto::JoinOrderDisclosure {
@@ -106,12 +137,14 @@ fn disclosure_to_wire(disclosure: Disclosure) -> proto::JoinOrderDisclosure {
 fn disclosure_from_wire(wire: Option<&proto::JoinOrderDisclosure>) -> Result<Disclosure, Status> {
     let lost = || invalid("missing join order disclosure");
     let wire = wire.ok_or_else(lost)?;
-    Ok(Disclosure {
-        per_row_admitted: wire.per_row_admitted.ok_or_else(lost)?,
-        clear_fields_only: wire.clear_fields_only.ok_or_else(lost)?,
-        erasure_unit_sensitive: wire.erasure_unit_sensitive.ok_or_else(lost)?,
-        expiry_enforced: wire.expiry_enforced.ok_or_else(lost)?,
-    })
+    planning_step::all_said(wire.per_row_admitted, wire.clear_fields_only, wire.erasure_unit_sensitive, wire.expiry_enforced)
+        .map(|(per_row_admitted, clear_fields_only, erasure_unit_sensitive, expiry_enforced)| Disclosure {
+            per_row_admitted,
+            clear_fields_only,
+            erasure_unit_sensitive,
+            expiry_enforced,
+        })
+        .ok_or_else(lost)
 }
 
 fn valid_time_to_wire(valid_time: ValidTime) -> proto::JoinOrderValidTime {
@@ -183,6 +216,62 @@ fn index_shape_from_wire(wire: i32) -> Result<IndexShape, Status> {
     }
 }
 
+fn checked_table_to_wire(named: &TableName) -> Result<proto::Table, Status> {
+    let wire = table_to_wire(named);
+    check_table_bounds(&wire)?;
+    Ok(wire)
+}
+
+fn checked_table_from_wire(wire: &proto::Table) -> Result<TableName, Status> {
+    check_table_bounds(wire)?;
+    table(Some(wire))
+}
+
+fn target_to_wire(target: &JoinOrderTarget) -> Result<proto::join_order_step_spec::Target, Status> {
+    use proto::join_order_step_spec::Target;
+    match target {
+        JoinOrderTarget::Table { table: named, index, key_columns, index_shape, filter_column, has_residual_filter } => {
+            let table = checked_table_to_wire(named)?;
+            check_identifier(index, "invalid join plan index name")?;
+            check_target_columns(key_columns, filter_column.as_ref())?;
+            Ok(Target::Table(proto::JoinOrderTableTarget {
+                table: Some(table),
+                index: index.clone(),
+                key_columns: key_columns.clone(),
+                index_shape: index_shape_to_wire(*index_shape) as i32,
+                filter_column: filter_column.clone(),
+                has_residual_filter: Some(*has_residual_filter),
+            }))
+        }
+        JoinOrderTarget::Materialized { rows, distinct_keys, max_key_fanout, index_shape } => {
+            Ok(Target::Materialized(proto::JoinOrderMaterializedTarget {
+                rows: Some(*rows),
+                distinct_keys: *distinct_keys,
+                max_key_fanout: *max_key_fanout,
+                index_shape: index_shape_to_wire(*index_shape) as i32,
+            }))
+        }
+    }
+}
+
+fn step_to_wire(step: &JoinOrderStepSpec) -> Result<proto::JoinOrderStepSpec, Status> {
+    check_dependencies(step.parents.len(), step.must_precede_by.len())?;
+    check_optional_identifier(step.base_key_column.as_ref(), "invalid join plan base key column")?;
+    let target = target_to_wire(&step.target)?;
+    Ok(proto::JoinOrderStepSpec {
+        parents: ordinals_to_wire(&step.parents, "join plan parent ordinal out of range")?,
+        must_precede_by: ordinals_to_wire(&step.must_precede_by, "join plan barrier ordinal out of range")?,
+        commutes: step.commutes,
+        mode: mode_to_wire(step.mode) as i32,
+        unique: step.unique,
+        right_disclosure: Some(disclosure_to_wire(step.right_disclosure)),
+        right_valid_time: valid_time_to_wire(step.right_valid_time) as i32,
+        staged: Some(step.staged),
+        base_key_column: step.base_key_column.clone(),
+        target: Some(target),
+    })
+}
+
 /// Encode a validated [`JoinOrderPlanRequest`] into its wire [`proto::PlanJoinOrderRequest`].
 #[allow(clippy::too_many_arguments)]
 pub fn plan_join_order_request_to_wire(
@@ -193,91 +282,10 @@ pub fn plan_join_order_request_to_wire(
     wait_millis: u32,
     request: &JoinOrderPlanRequest,
 ) -> Result<proto::PlanJoinOrderRequest, Status> {
-    if wait_millis > MAX_PLAN_WAIT_MILLIS {
-        return Err(invalid("join plan wait exceeds 30 seconds"));
-    }
-    validate_join_order_request(request)
-        .map_err(|_| invalid("invalid join order plan request"))?;
-    let base_table = match &request.base_table {
-        Some(base) => {
-            let wire = table_to_wire(base);
-            check_table_bounds(&wire)?;
-            Some(wire)
-        }
-        None => None,
-    };
-    let mut steps = Vec::with_capacity(request.steps.len());
-    for step in &request.steps {
-        if step.parents.len() > MAX_RELATIONSHIPS || step.must_precede_by.len() > MAX_RELATIONSHIPS {
-            return Err(invalid("join plan step exceeds relationship dependency bound"));
-        }
-        if let Some(col) = &step.base_key_column {
-            check_identifier(col, "invalid join plan base key column")?;
-        }
-        let target = match &step.target {
-            JoinOrderTarget::Table {
-                table: target_table,
-                index,
-                key_columns,
-                index_shape,
-                filter_column,
-                has_residual_filter,
-            } => {
-                let wire_table = table_to_wire(target_table);
-                check_table_bounds(&wire_table)?;
-                check_identifier(index, "invalid join plan index name")?;
-                for col in key_columns {
-                    check_identifier(col, "invalid join plan key column name")?;
-                }
-                if let Some(col) = filter_column {
-                    check_identifier(col, "invalid join plan filter column name")?;
-                }
-                proto::join_order_step_spec::Target::Table(proto::JoinOrderTableTarget {
-                    table: Some(wire_table),
-                    index: index.clone(),
-                    key_columns: key_columns.clone(),
-                    index_shape: index_shape_to_wire(*index_shape) as i32,
-                    filter_column: filter_column.clone(),
-                    has_residual_filter: Some(*has_residual_filter),
-                })
-            }
-            JoinOrderTarget::Materialized {
-                rows,
-                distinct_keys,
-                max_key_fanout,
-                index_shape,
-            } => proto::join_order_step_spec::Target::Materialized(
-                proto::JoinOrderMaterializedTarget {
-                    rows: Some(*rows),
-                    distinct_keys: *distinct_keys,
-                    max_key_fanout: *max_key_fanout,
-                    index_shape: index_shape_to_wire(*index_shape) as i32,
-                },
-            ),
-        };
-        let parents = step
-            .parents
-            .iter()
-            .map(|&p| u32::try_from(p).map_err(|_| invalid("join plan parent ordinal out of range")))
-            .collect::<Result<Vec<_>, _>>()?;
-        let must_precede_by = step
-            .must_precede_by
-            .iter()
-            .map(|&p| u32::try_from(p).map_err(|_| invalid("join plan barrier ordinal out of range")))
-            .collect::<Result<Vec<_>, _>>()?;
-        steps.push(proto::JoinOrderStepSpec {
-            parents,
-            must_precede_by,
-            commutes: step.commutes,
-            mode: mode_to_wire(step.mode) as i32,
-            unique: step.unique,
-            right_disclosure: Some(disclosure_to_wire(step.right_disclosure)),
-            right_valid_time: valid_time_to_wire(step.right_valid_time) as i32,
-            staged: Some(step.staged),
-            base_key_column: step.base_key_column.clone(),
-            target: Some(target),
-        });
-    }
+    check_wait(wait_millis)?;
+    check_request(request)?;
+    let base_table = request.base_table.as_ref().map(checked_table_to_wire).transpose()?;
+    let steps = request.steps.iter().map(step_to_wire).collect::<Result<Vec<_>, _>>()?;
     Ok(proto::PlanJoinOrderRequest {
         database,
         database_id,
@@ -294,89 +302,76 @@ pub fn plan_join_order_request_to_wire(
     })
 }
 
+fn table_target_from_wire(wire: &proto::JoinOrderTableTarget) -> Result<JoinOrderTarget, Status> {
+    let named = wire.table.as_ref().ok_or_else(|| invalid("missing join plan target table"))?;
+    let named = checked_table_from_wire(named)?;
+    check_identifier(&wire.index, "invalid join plan index name")?;
+    if !planning_step::names_some(wire.key_columns.len(), MAX_JOIN_KEYS) {
+        return Err(invalid("join plan table target names 1 to 8 key columns"));
+    }
+    check_target_columns(&wire.key_columns, wire.filter_column.as_ref())?;
+    Ok(JoinOrderTarget::Table {
+        table: named,
+        index: wire.index.clone(),
+        key_columns: wire.key_columns.clone(),
+        index_shape: index_shape_from_wire(wire.index_shape)?,
+        filter_column: wire.filter_column.clone(),
+        has_residual_filter: wire.has_residual_filter.ok_or_else(|| invalid("a join plan target must say whether a filter is left over"))?,
+    })
+}
+
+fn materialized_target_from_wire(wire: &proto::JoinOrderMaterializedTarget) -> Result<JoinOrderTarget, Status> {
+    let index_shape = index_shape_from_wire(wire.index_shape)?;
+    Ok(JoinOrderTarget::Materialized {
+        rows: wire.rows.ok_or_else(|| invalid("a materialized join plan target must say its rows"))?,
+        distinct_keys: wire.distinct_keys,
+        max_key_fanout: wire.max_key_fanout,
+        index_shape,
+    })
+}
+
+fn target_from_wire(wire: Option<&proto::join_order_step_spec::Target>) -> Result<JoinOrderTarget, Status> {
+    use proto::join_order_step_spec::Target;
+    match wire {
+        Some(Target::Table(wire)) => table_target_from_wire(wire),
+        Some(Target::Materialized(wire)) => materialized_target_from_wire(wire),
+        None => Err(invalid("missing join plan step target")),
+    }
+}
+
+fn step_from_wire(wire: &proto::JoinOrderStepSpec) -> Result<JoinOrderStepSpec, Status> {
+    check_dependencies(wire.parents.len(), wire.must_precede_by.len())?;
+    let mode = mode_from_wire(wire.mode)?;
+    let right_disclosure = disclosure_from_wire(wire.right_disclosure.as_ref())?;
+    let right_valid_time = valid_time_from_wire(wire.right_valid_time)?;
+    check_optional_identifier(wire.base_key_column.as_ref(), "invalid join plan base key column")?;
+    let target = target_from_wire(wire.target.as_ref())?;
+    Ok(JoinOrderStepSpec {
+        parents: planning_step::places(&wire.parents),
+        must_precede_by: planning_step::places(&wire.must_precede_by),
+        commutes: wire.commutes,
+        mode,
+        unique: wire.unique,
+        right_disclosure,
+        right_valid_time,
+        staged: wire.staged.ok_or_else(|| invalid("a join plan step must say whether it reads staged rows"))?,
+        base_key_column: wire.base_key_column.clone(),
+        target,
+    })
+}
+
 /// Decode and strictly validate the planner portion of a wire [`proto::PlanJoinOrderRequest`].
 pub fn plan_join_order_request_from_wire(
     wire: &proto::PlanJoinOrderRequest,
 ) -> Result<JoinOrderPlanRequest, Status> {
-    if wire.wait_millis > MAX_PLAN_WAIT_MILLIS {
-        return Err(invalid("join plan wait exceeds 30 seconds"));
-    }
-    if !(1..=MAX_RELATIONSHIPS).contains(&wire.steps.len()) {
+    check_wait(wire.wait_millis)?;
+    if !planning_step::names_some(wire.steps.len(), MAX_RELATIONSHIPS) {
         return Err(invalid("join plan names 1 to 7 relationships"));
     }
-    let base_table = match wire.base_table.as_ref() {
-        Some(raw) => {
-            check_table_bounds(raw)?;
-            Some(table(Some(raw))?)
-        }
-        None => None,
-    };
+    let base_table = wire.base_table.as_ref().map(checked_table_from_wire).transpose()?;
     let base_disclosure = disclosure_from_wire(wire.base_disclosure.as_ref())?;
     let base_valid_time = valid_time_from_wire(wire.base_valid_time)?;
-
-    let mut steps = Vec::with_capacity(wire.steps.len());
-    for step in &wire.steps {
-        if step.parents.len() > MAX_RELATIONSHIPS || step.must_precede_by.len() > MAX_RELATIONSHIPS {
-            return Err(invalid("join plan step exceeds relationship dependency bound"));
-        }
-        let parents: Vec<usize> = step.parents.iter().map(|&p| p as usize).collect();
-        let must_precede_by: Vec<usize> = step.must_precede_by.iter().map(|&p| p as usize).collect();
-        let mode = mode_from_wire(step.mode)?;
-        let right_disclosure = disclosure_from_wire(step.right_disclosure.as_ref())?;
-        let right_valid_time = valid_time_from_wire(step.right_valid_time)?;
-        if let Some(col) = &step.base_key_column {
-            check_identifier(col, "invalid join plan base key column")?;
-        }
-        let target = match step.target.as_ref() {
-            Some(proto::join_order_step_spec::Target::Table(raw)) => {
-                let raw_table = raw.table.as_ref().ok_or_else(|| invalid("missing join plan target table"))?;
-                check_table_bounds(raw_table)?;
-                let target_table = table(Some(raw_table))?;
-                check_identifier(&raw.index, "invalid join plan index name")?;
-                if !(1..=MAX_JOIN_KEYS).contains(&raw.key_columns.len()) {
-                    return Err(invalid("join plan table target names 1 to 8 key columns"));
-                }
-                for col in &raw.key_columns {
-                    check_identifier(col, "invalid join plan key column name")?;
-                }
-                if let Some(col) = &raw.filter_column {
-                    check_identifier(col, "invalid join plan filter column name")?;
-                }
-                let index_shape = index_shape_from_wire(raw.index_shape)?;
-                JoinOrderTarget::Table {
-                    table: target_table,
-                    index: raw.index.clone(),
-                    key_columns: raw.key_columns.clone(),
-                    index_shape,
-                    filter_column: raw.filter_column.clone(),
-                    has_residual_filter: raw.has_residual_filter.ok_or_else(|| invalid("a join plan target must say whether a filter is left over"))?,
-                }
-            }
-            Some(proto::join_order_step_spec::Target::Materialized(raw)) => {
-                let index_shape = index_shape_from_wire(raw.index_shape)?;
-                JoinOrderTarget::Materialized {
-                    rows: raw.rows.ok_or_else(|| invalid("a materialized join plan target must say its rows"))?,
-                    distinct_keys: raw.distinct_keys,
-                    max_key_fanout: raw.max_key_fanout,
-                    index_shape,
-                }
-            }
-            None => return Err(invalid("missing join plan step target")),
-        };
-        steps.push(JoinOrderStepSpec {
-            parents,
-            must_precede_by,
-            commutes: step.commutes,
-            mode,
-            unique: step.unique,
-            right_disclosure,
-            right_valid_time,
-            staged: step.staged.ok_or_else(|| invalid("a join plan step must say whether it reads staged rows"))?,
-            base_key_column: step.base_key_column.clone(),
-            target,
-        });
-    }
-
+    let steps = wire.steps.iter().map(step_from_wire).collect::<Result<Vec<_>, _>>()?;
     let request = JoinOrderPlanRequest {
         base_table,
         base_disclosure,
@@ -386,8 +381,7 @@ pub fn plan_join_order_request_from_wire(
         allow_cost_alternatives: wire.allow_cost_alternatives,
         steps,
     };
-    validate_join_order_request(&request)
-        .map_err(|_| invalid("invalid join order plan request"))?;
+    check_request(&request)?;
     Ok(request)
 }
 
@@ -401,18 +395,23 @@ pub fn plan_join_order_answer_to_wire(
 ) -> Result<proto::PlanJoinOrderAnswer, Status> {
     validate_join_order_choice(request, choice)
         .map_err(|_| invalid("server produced an invalid join order plan choice"))?;
-    let order = choice
-        .plan
-        .iter()
-        .map(|&step| u32::try_from(step).map_err(|_| invalid("join order step ordinal out of range")))
-        .collect::<Result<Vec<_>, _>>()?;
     Ok(proto::PlanJoinOrderAnswer {
         cut: Some(cut),
-        order,
+        order: ordinals_to_wire(&choice.plan, "join order step ordinal out of range")?,
         receipt: Some(plan_receipt_to_wire(&choice.receipt)),
         served_by_replica,
         edep_evidence,
     })
+}
+
+/// The cut of an answer, which has to name a database.
+fn answer_cut(wire: &proto::PlanJoinOrderAnswer) -> Result<&proto::Cut, Status> {
+    let cut = wire.cut.as_ref().ok_or_else(|| invalid("join plan answer omitted cut"))?;
+    if cut.told().is_ok_and(|told| planning_step::names_database(&told.database)) {
+        Ok(cut)
+    } else {
+        Err(invalid("join plan answer cut carries invalid database id"))
+    }
 }
 
 /// Decode and strictly validate a wire [`proto::PlanJoinOrderAnswer`] against `request`.
@@ -420,17 +419,11 @@ pub fn plan_join_order_answer_from_wire(
     request: &JoinOrderPlanRequest,
     wire: &proto::PlanJoinOrderAnswer,
 ) -> Result<DecodedPlanJoinOrderAnswer, Status> {
-    let cut = wire
-        .cut
-        .as_ref()
-        .ok_or_else(|| invalid("join plan answer omitted cut"))?;
-    if cut.told().map_or(true, |cut| cut.database == [0; 16]) {
-        return Err(invalid("join plan answer cut carries invalid database id"));
-    }
-    if wire.order.len() != request.steps.len() {
+    let cut = answer_cut(wire)?;
+    if !planning_step::orders_each(wire.order.len(), request.steps.len()) {
         return Err(invalid("join plan answer order length does not match request"));
     }
-    let plan: Vec<usize> = wire.order.iter().map(|&step| step as usize).collect();
+    let plan = planning_step::places(&wire.order);
     let receipt_wire = wire
         .receipt
         .as_ref()

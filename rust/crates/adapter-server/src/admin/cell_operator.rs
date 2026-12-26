@@ -19,6 +19,8 @@ use super::operator_reads::OperatorReads;
 use crate::protocol::{RefusalEffect, status::{WriteStatus, status_from_anomaly, unsupported_status}};
 
 mod fence_rebuild;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod order_step;
 
 #[derive(Clone)]
 pub(super) struct CellOperatorService {
@@ -56,7 +58,7 @@ impl CellOperatorService {
         let (port, admitted, certificate) = told(|| {
             let port = self.recovery.service().map_err(not_applied)?;
             let loss = recovery_certificate::decode_loss(required(body.loss.as_ref())?).map_err(invalid_evidence)?;
-            if body.reader_expires_at_micros <= 0 {
+            if !order_step::names_expiry(body.reader_expires_at_micros) {
                 return Err(invalid_request_status("A region loss fence names its partner reader expiry"));
             }
             let admitted = AdmittedLoss { loss, reader_expires_at: Timestamp(body.reader_expires_at_micros) };
@@ -181,7 +183,7 @@ impl OperatorReads<'_> {
     }
 
     pub(super) async fn read_recovery(&self, body: proto::ReadCellRecoveryRequest) -> Result<proto::ReadCellRecoveryReply, Status> {
-        if body.source_cell.is_empty() { return Err(invalid_request_status("A source Cell is required")); }
+        if !order_step::names_cell(body.source_cell.len()) { return Err(invalid_request_status("A source Cell is required")); }
         let port = self.coverage().map_err(not_applied)?;
         let Some((certificate, view)) = port.latest(&body.source_cell).await.map_err(not_applied)? else {
             let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
@@ -209,18 +211,7 @@ impl OperatorReads<'_> {
         let request = SurvivingCertificateRequest { source_cell, source_database, manifest_digest, installation };
 
         let outcome = match self.surviving_certificate(request).await {
-            Ok(opened) => Outcome::Certificate(proto::SurvivingRecoveryCertificate {
-                cell_recovery: Some(proto::ReadCellRecoveryReply {
-                    certificate: Some(recovery_certificate::encode(&opened.certificate)),
-                    view: Some(recovery_certificate::encode_view(&opened.view)),
-                }),
-                checked_root: opened.checked_root.map(|root| root.to_vec()),
-                control_spki: opened.control_spki,
-                sealed_certificate: opened.database.certificate.to_vec(),
-                certified_head: Some(recovery_certificate_read::encode_certified_head(&opened.database)),
-                checked_family_head: Some(recovery_certificate_read::encode_family_head(opened.database.checked_head)),
-                witnessed_now_micros: opened.database.witnessed_now.0,
-            }),
+            Ok(opened) => Outcome::Certificate(encode_surviving(opened)),
             Err(CertificateReadRefusal::Unavailable(_)) => Outcome::RecoveryCertificateUnavailable(data::Empty {}),
             Err(CertificateReadRefusal::Integrity(_)) => Outcome::RecoveryCertificateIntegrity(data::Empty {}),
         };
@@ -299,9 +290,21 @@ pub(super) fn not_applied(error: Anomaly) -> Status {
 pub(super) fn told<T>(read: impl FnOnce() -> Result<T, Status>) -> Result<T, WriteStatus> { read().map_err(WriteStatus::refused) }
 
 fn encode_record(record: CellAccount) -> proto::CellAccountRecord {
-    let state = match record.state {
-        CellAccountState::Open => proto::CellAccountState::Open,
-        CellAccountState::Closed => proto::CellAccountState::Closed,
-    };
-    proto::CellAccountRecord { revision: record.revision.get(), state: state as i32 }
+    let state = order_step::state_number(matches!(record.state, CellAccountState::Open));
+    proto::CellAccountRecord { revision: record.revision.get(), state }
+}
+
+fn encode_surviving(opened: rtdb_cell::lifecycle::region_recovery::SurvivingCertificate) -> proto::SurvivingRecoveryCertificate {
+    proto::SurvivingRecoveryCertificate {
+        cell_recovery: Some(proto::ReadCellRecoveryReply {
+            certificate: Some(recovery_certificate::encode(&opened.certificate)),
+            view: Some(recovery_certificate::encode_view(&opened.view)),
+        }),
+        checked_root: opened.checked_root.map(|root| root.to_vec()),
+        control_spki: opened.control_spki,
+        sealed_certificate: opened.database.certificate.to_vec(),
+        certified_head: Some(recovery_certificate_read::encode_certified_head(&opened.database)),
+        checked_family_head: Some(recovery_certificate_read::encode_family_head(opened.database.checked_head)),
+        witnessed_now_micros: opened.database.witnessed_now.0,
+    }
 }

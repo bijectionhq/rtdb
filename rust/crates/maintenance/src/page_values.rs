@@ -9,7 +9,7 @@ use arrow_array::{
     Array, ArrayRef, BinaryArray, RecordBatch, TimestampMicrosecondArray, UInt32Array, UnionArray, new_null_array,
 };
 use arrow_buffer::{Buffer, ScalarBuffer};
-use arrow_schema::{DataType, SchemaRef, UnionMode};
+use arrow_schema::{DataType, SchemaRef, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bytes::Bytes;
 use rtdb_fold_core::erasure::Slot;
@@ -20,6 +20,10 @@ use {
 };
 
 use rtdb_format::{LeafTimes, event::{ENTITY_KEY_FIELD, EVIDENCE_FIELDS}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, page_directory::PageDirectory, run_index::RunIndexRef};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_step;
+use page_step::Patched;
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_PATCH, message.to_string())
@@ -57,16 +61,7 @@ pub fn slot_event_page(
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PageRedaction>> {
     let events = EventBatch::new(batch.clone())?;
-    let mut slots = Vec::new();
-    let mut kinds = Vec::with_capacity(batch.num_rows());
-    for row in 0..batch.num_rows() {
-        let header = events.header(row)?;
-        let named = slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal());
-        let evidence = named.is_some() && events.holds_evidence(row);
-        let kind = slot_for(header.op, named, evidence);
-        if kind.is_some() { slots.push(row); }
-        kinds.push(kind);
-    }
+    let (slots, kinds) = named_slots(batch.num_rows(), &events, slot)?;
     if slots.is_empty() { return Ok(None); }
     let slotted: Vec<bool> = kinds.iter().map(Option::is_some).collect();
     let erased: Vec<bool> = kinds.iter().map(|kind| *kind == Some(Slot::Erased)).collect();
@@ -91,6 +86,23 @@ pub fn slot_event_page(
     Ok(Some(PageRedaction { batch, slots, leaf }))
 }
 
+/// The rows of an event page that become slots, and for each row the slot that it becomes.
+fn named_slots(
+    rows: usize, events: &EventBatch, slot: impl Fn(Iid, Timestamp, u64, u64) -> Option<Slot>,
+) -> Result<(Vec<usize>, Vec<Option<Slot>>)> {
+    let mut slots = Vec::new();
+    let mut kinds = Vec::with_capacity(rows);
+    for row in 0..rows {
+        let header = events.header(row)?;
+        let named = slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal());
+        let evidence = named.is_some() && events.holds_evidence(row);
+        let kind = slot_for(header.op, named, evidence);
+        if kind.is_some() { slots.push(row); }
+        kinds.push(kind);
+    }
+    Ok((slots, kinds))
+}
+
 /// The column at `index` of `columns` becomes what `slotted` makes of it.
 fn replace(columns: &mut [ArrayRef], index: usize, slotted: impl FnOnce(&dyn Array) -> Result<ArrayRef>) -> Result<()> {
     let column = columns.get_mut(index).ok_or_else(|| invalid("An event page lacks a column of its schema"))?;
@@ -105,12 +117,14 @@ fn replace(columns: &mut [ArrayRef], index: usize, slotted: impl FnOnce(&dyn Arr
 /// each page, so a patch that changed an id would hide the row from a point read. The erase stops here, before anything
 /// names the patch.
 fn same_rows(original: &RecordBatch, patched: RecordBatch) -> Result<RecordBatch> {
-    if patched.num_rows() != original.num_rows() {
-        return Err(invalid(format!("A page of {} rows was patched to {}", original.num_rows(), patched.num_rows())));
-    }
-    match (original.column_by_name("_iid"), patched.column_by_name("_iid")) {
-        (Some(before), Some(after)) if Arc::ptr_eq(before, after) || before == after => Ok(patched),
-        _ => Err(invalid("A patch changed the row ids of a page")),
+    let same_ids = match (original.column_by_name("_iid"), patched.column_by_name("_iid")) {
+        (Some(before), Some(after)) => Arc::ptr_eq(before, after) || before == after,
+        _ => false,
+    };
+    match page_step::patched_as(original.num_rows(), patched.num_rows(), same_ids) {
+        Patched::Fits => Ok(patched),
+        Patched::OtherCount => Err(invalid(format!("A page of {} rows was patched to {}", original.num_rows(), patched.num_rows()))),
+        Patched::OtherIds => Err(invalid("A patch changed the row ids of a page")),
     }
 }
 
@@ -124,6 +138,24 @@ fn slotted_operations(op: &dyn Array, slotted: &[Option<Slot>], memory: &Arc<Mem
         .map(|(id, _)| id).ok_or_else(|| invalid(format!("Event operations lack a payload-free {name} leg")));
     let erase = leg("erase")?;
     let delete = if slotted.contains(&Some(Slot::Tombstone)) { Some(leg("delete")?) } else { None };
+    let Placed { type_ids, leg_offsets, kept } = placed_rows(op, fields, slotted, erase, delete)?;
+    let children = kept_children(op, fields, kept, memory)?;
+    let union = UnionArray::try_new(fields.clone(), ScalarBuffer::from(type_ids), Some(ScalarBuffer::from(leg_offsets)), children)
+        .map_err(invalid)?;
+    Ok(Arc::new(union))
+}
+
+/// The rows of a dense union after some of them became slots.
+struct Placed {
+    /// The leg of each row.
+    type_ids: Vec<i8>,
+    /// The place of each row in its leg.
+    leg_offsets: Vec<i32>,
+    /// The stored places that each leg keeps, in their new order.
+    kept: Vec<(i8, Vec<u32>)>,
+}
+
+fn placed_rows(op: &UnionArray, fields: &UnionFields, slotted: &[Option<Slot>], erase: i8, delete: Option<i8>) -> Result<Placed> {
     let offsets = op.offsets().ok_or_else(|| invalid("A dense union carries offsets"))?;
     let mut kept: Vec<(i8, Vec<u32>)> = fields.iter().map(|(id, _)| (id, Vec::new())).collect();
     let mut places = rtdb_columnar::UnionPlaces::new(kept.len());
@@ -143,14 +175,18 @@ fn slotted_operations(op: &dyn Array, slotted: &[Option<Slot>], memory: &Arc<Mem
         });
         type_ids.push(id);
     }
-    let children = fields.iter().zip(kept).map(|((id, field), (_, rows))| {
+    Ok(Placed { type_ids, leg_offsets, kept })
+}
+
+/// The child of each leg, of the rows that it keeps.
+fn kept_children(
+    op: &UnionArray, fields: &UnionFields, kept: Vec<(i8, Vec<u32>)>, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<ArrayRef>> {
+    fields.iter().zip(kept).map(|((id, field), (_, rows))| {
         if field.data_type() == &DataType::Null { return Ok(new_null_array(&DataType::Null, rows.len())) }
         let child = rtdb_columnar::kernel::take_from_array(op.child(id).as_ref(), &UInt32Array::from(rows), memory)?;
         Ok(Arc::clone(child.array()))
-    }).collect::<Result<Vec<_>>>()?;
-    let union = UnionArray::try_new(fields.clone(), ScalarBuffer::from(type_ids), Some(ScalarBuffer::from(leg_offsets)), children)
-        .map_err(invalid)?;
-    Ok(Arc::new(union))
+    }).collect()
 }
 
 /// One data block re-encoded for its patch: the block's bytes, of its original's exact metadata and body lengths.
@@ -184,7 +220,7 @@ pub fn patch_block_slots(
     read: impl FnOnce(&RecordBatch), calculate_blooms: bool, seed: StatsSeed, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PatchedBlock>> {
     let (range, metadata) = (decoder.page_range(block)?, decoder.page_metadata_range(block)?);
-    if u64::try_from(bytes.len()).map_err(invalid)? != range.end - range.start {
+    if !page_step::is_whole_block(bytes.len(), range.start, range.end) {
         return Err(invalid("A block read for its patch differs from its footer length"));
     }
     let metadata_length = i32::try_from(metadata.end - metadata.start).map_err(invalid)?;
@@ -216,7 +252,8 @@ impl PatchBasis {
         let mut outside = 0;
         for row in 0..batch.num_rows() {
             let header = events.header(row)?;
-            if !times.hold(header.valid_time.lower(), header.valid_time.upper(), header.system_from) { outside += 1; }
+            let within = times.hold(header.valid_time.lower(), header.valid_time.upper(), header.system_from);
+            outside = page_step::outside_after(outside, within);
         }
         Ok(outside)
     }
@@ -225,7 +262,7 @@ impl PatchBasis {
     /// from bytes this directory verifies, since the patch gives it a new digest.
     pub fn pages(&self, length: u64) -> Result<(Arc<PageDirectory>, Arc<PageDecoder>)> {
         let (directory, decoder) = self.pages.as_ref().ok_or_else(|| invalid("A patched file's metadata records no page directory"))?;
-        if directory.file_size() != length { return Err(invalid("A patched file differs in length from its page directory")); }
+        if !page_step::is_recorded_length(directory.file_size(), length) { return Err(invalid("A patched file differs in length from its page directory")); }
         Ok((Arc::clone(directory), Arc::clone(decoder)))
     }
 }
@@ -274,9 +311,9 @@ impl RebuiltLeaves {
     /// Keeps `statistics` for the row group `page`. Their size is known only once they are made, so they are paid for then,
     /// and those that find no room are not kept.
     pub fn insert(&mut self, page: usize, statistics: Vec<Value>) -> Result<()> {
-        let spare = (statistics.capacity() - statistics.len()).saturating_mul(std::mem::size_of::<Value>());
-        let bytes = statistics.iter().try_fold(Self::PLACE_BYTES.saturating_add(spare), |bytes, value| {
-            Ok::<_, Anomaly>(bytes.saturating_add(value.retained_bytes()?))
+        let spare = page_step::spare_places(statistics.capacity(), statistics.len()).saturating_mul(std::mem::size_of::<Value>());
+        let bytes = statistics.iter().try_fold(page_step::charge_with(Self::PLACE_BYTES, spare), |bytes, value| {
+            Ok::<_, Anomaly>(page_step::charge_with(bytes, value.retained_bytes()?))
         })?;
         Arc::get_mut(&mut self.held).ok_or_else(|| invalid("The charge of rebuilt statistics is shared"))?.extend(bytes)?;
         self.leaves.insert(page, LeafColumns::new(statistics));
@@ -298,9 +335,9 @@ pub fn rewrite_parquet_metadata(
         }
         node.clone()
     }).collect();
-    if rebuilt != leaves.len() { return Err(invalid("A rewritten Row Group has no metadata leaf")); }
+    if page_step::lacks_leaf(rebuilt, leaves.len()) { return Err(invalid("A rewritten Row Group has no metadata leaf")); }
     // The writer builds every leaf again as a column: at most what they hold now, twice while a column grows.
-    let _columns = memory.reserve(opened.file.stored_bytes().saturating_add(rebuilt_leaves.held.bytes()).saturating_mul(2))?;
+    let _columns = memory.reserve(page_step::columns_charge(opened.file.stored_bytes(), rebuilt_leaves.held.bytes()))?;
     let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
     let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;
     let written = file.write_to(&mut sink, memory).map(drop);
@@ -335,7 +372,7 @@ pub fn patch_metadata(
         },
         node => node.clone(),
     }).collect();
-    if rebuilt != blocks.len() { return Err(invalid("A patched block has no leaf in its file's metadata")) }
+    if page_step::lacks_leaf(rebuilt, blocks.len()) { return Err(invalid("A patched block has no leaf in its file's metadata")) }
     let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
     let written = match opened.point {
         Some(point) => file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink, memory).map(|(_, index)| Some(index)),
@@ -347,7 +384,7 @@ pub fn patch_metadata(
 
 fn with_slot_time(column: &dyn Array, slotted: &[bool], slot: Timestamp) -> Result<ArrayRef> {
     let times = column.as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or_else(|| invalid("Valid time must be microsecond timestamps"))?;
-    let values: Vec<i64> = slotted.iter().enumerate().map(|(row, slotted)| if *slotted { slot.0 } else { times.value(row) }).collect();
+    let values: Vec<i64> = slotted.iter().enumerate().map(|(row, slotted)| page_step::valid_time(*slotted, slot.0, times.value(row))).collect();
     Ok(Arc::new(TimestampMicrosecondArray::from(values).with_data_type(times.data_type().clone())))
 }
 
@@ -359,7 +396,7 @@ fn without_entity_keys(column: &dyn Array, slotted: &[bool]) -> Result<ArrayRef>
 
 fn without_evidence(column: &dyn Array, slotted: &[bool]) -> Result<ArrayRef> {
     let evidence = column.as_any().downcast_ref::<BinaryArray>().ok_or_else(|| invalid("Event evidence must be binary"))?;
-    Ok(Arc::new(evidence.iter().zip(slotted).map(|(held, slotted)| held.filter(|_| !slotted)).collect::<BinaryArray>()))
+    Ok(Arc::new(evidence.iter().zip(slotted).map(|(held, slotted)| page_step::kept_evidence(*slotted, held)).collect::<BinaryArray>()))
 }
 
 #[cfg(test)]

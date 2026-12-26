@@ -37,6 +37,11 @@ use super::top_k::{
     RefillReason, TopKChange, TopKDelta, TopKOrder, TopKStep,
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_step;
+use text_step::{EpochTouch, IndexCheck, Prior};
+
 /// Whether the baseline text read used exact signed-entry statistics or published epoch statistics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextCorpusMode {
@@ -88,7 +93,7 @@ impl TextRowAnalysis {
         let frequencies = self
             .term_frequencies
             .into_iter()
-            .filter(|&(index, tf)| tf > 0 && terms.get(index).is_some_and(|spec| spec.scoring))
+            .filter(|&(index, tf)| text_step::adds_score(tf, terms.get(index).map(|spec| spec.scoring)))
             .collect();
         TextCandidate { length: self.length, frequencies }
     }
@@ -119,7 +124,7 @@ pub fn analyze_text_str(
         .enumerate()
         .filter_map(|(index, spec)| {
             let tf = *document_terms.get(&spec.term)?;
-            (tf > 0).then_some((index, tf))
+            text_step::occurs(tf).then_some((index, tf))
         })
         .collect();
     let matched = row_matches && crate::text::matches_document(query, text);
@@ -178,10 +183,7 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
     where
         F: Fn(&RankedRowKey, &F64, &R) -> u64,
     {
-        if index_version.router_generation.is_some() {
-            return Err(RefillReason::InvalidSeed);
-        }
-        if !stats_valid(&statistics, terms.len()) {
+        if !text_step::seeds(index_version.router_generation.is_some(), stats_valid(&statistics, terms.len())) {
             return Err(RefillReason::InvalidSeed);
         }
         let scorer = Scorer::for_postings(&statistics, terms.iter().map(|spec| spec.scoring));
@@ -278,14 +280,14 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
 
     /// Verify table generation and index projection identity; poisons immediately on drift.
     pub fn check_index_version(&mut self, current: &RankedIndexVersion) -> Result<(), RefillReason> {
-        if self.operator.is_poisoned() {
-            return Err(RefillReason::Poisoned);
+        match text_step::index_check(self.operator.is_poisoned(), *current == self.index_version) {
+            IndexCheck::Stands => Ok(()),
+            IndexCheck::Over => Err(RefillReason::Poisoned),
+            IndexCheck::Moved => {
+                self.invalidate_with(RefillReason::IndexVersionChanged);
+                Err(RefillReason::IndexVersionChanged)
+            }
         }
-        if *current != self.index_version {
-            self.invalidate_with(RefillReason::IndexVersionChanged);
-            return Err(RefillReason::IndexVersionChanged);
-        }
-        Ok(())
     }
 
     pub fn invalidate_with(&mut self, reason: RefillReason) {
@@ -307,163 +309,64 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
             return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
         }
 
-        let mut consolidated: BTreeMap<
-            RankedRowKey,
-            (PriorRowState<TextRowAnalysis>, Option<(TextRowAnalysis, R)>),
-        > = BTreeMap::new();
-        for change in changes {
-            match change {
-                RankedRowChange::Upsert { id, place, before, after, row } => {
-                    let key = (id, place);
-                    match consolidated.get_mut(&key) {
-                        Some((_, final_after)) => *final_after = Some((after, row)),
-                        None => {
-                            consolidated.insert(key, (before, Some((after, row))));
-                        }
-                    }
-                }
-                RankedRowChange::Delete { id, place, before } => {
-                    let key = (id, place);
-                    match consolidated.get_mut(&key) {
-                        Some((_, final_after)) => *final_after = None,
-                        None => {
-                            consolidated.insert(key, (before, None));
-                        }
-                    }
-                }
-            }
-        }
+        let consolidated = consolidate(changes);
         if consolidated.is_empty() {
             return ExactTextStep::Quiet;
         }
-
-        // Resident rows updated without a before-image must fail closed rather than
-        // double-counting corpus documents (`N += 1`).
-        for (key, (before, _)) in &consolidated {
-            if self.operator.contains_key(key) && matches!(before, PriorRowState::Absent) {
-                self.invalidate_with(RefillReason::MissingPriorImage);
-                return ExactTextStep::NeedsRefill(RefillReason::MissingPriorImage);
+        match self.counts_after(&consolidated) {
+            Ok(next_stats) => self.apply_counted(next_stats, consolidated, measure_bytes),
+            Err(reason) => {
+                self.invalidate_with(reason);
+                ExactTextStep::NeedsRefill(reason)
             }
         }
+    }
 
-        // In `PublishedEpoch` mode, `TextRead::complete_statistics` records `0` for
-        // non-scoring terms, so checking per-row corpus touches BEFORE subtracting `df`
-        // ensures deletes/edits affecting non-scoring terms cleanly return
-        // `CorpusStatsDrifted` (never spurious `Poisoned`), while pure filter-column
-        // updates leaving document text unchanged (`length` and `term_frequencies` equal)
-        // still step incrementally.
-        let (next_stats, stats_changed) = if self.mode == TextCorpusMode::PublishedEpoch {
-            for (before, after) in consolidated.values() {
-                match (before, after) {
-                    (PriorRowState::Unknown, _) => {
-                        self.invalidate_with(RefillReason::MissingPriorImage);
-                        return ExactTextStep::NeedsRefill(RefillReason::MissingPriorImage);
-                    }
-                    (PriorRowState::Known(old), Some((new_analysis, _)))
-                        if old.length == new_analysis.length
-                            && old.term_frequencies == new_analysis.term_frequencies => {}
-                    _ => {
-                        self.invalidate_with(RefillReason::CorpusStatsDrifted);
-                        return ExactTextStep::NeedsRefill(RefillReason::CorpusStatsDrifted);
-                    }
-                }
+    /// The corpus statistics after the commit, or why it ends the list.
+    ///
+    /// Resident rows updated without a before-image must fail closed rather than
+    /// double-counting corpus documents (`N += 1`).
+    fn counts_after(&self, consolidated: &Consolidated<R>) -> Result<TextStatistics, RefillReason> {
+        for (key, (before, _)) in consolidated {
+            if text_step::counts_twice(self.operator.contains_key(key), prior(before)) {
+                return Err(RefillReason::MissingPriorImage);
             }
-            (self.statistics.clone(), false)
-        } else {
-            let mut next_stats = self.statistics.clone();
-            for (before, after) in consolidated.values() {
-                match before {
-                    PriorRowState::Unknown => {
-                        self.invalidate_with(RefillReason::MissingPriorImage);
-                        return ExactTextStep::NeedsRefill(RefillReason::MissingPriorImage);
-                    }
-                    PriorRowState::Absent => {}
-                    PriorRowState::Known(old) => {
-                        let Some(docs) = next_stats.documents.checked_sub(1) else {
-                            self.invalidate_with(RefillReason::Poisoned);
-                            return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
-                        };
-                        let Some(len) = next_stats.length.checked_sub(i128::from(old.length)) else {
-                            self.invalidate_with(RefillReason::Poisoned);
-                            return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
-                        };
-                        next_stats.documents = docs;
-                        next_stats.length = len;
-                        for &(term_index, tf) in &old.term_frequencies {
-                            if tf > 0 {
-                                let Some(slot) = next_stats.frequencies.get_mut(term_index) else {
-                                    self.invalidate_with(RefillReason::InvalidSeed);
-                                    return ExactTextStep::NeedsRefill(RefillReason::InvalidSeed);
-                                };
-                                let Some(next_df) = slot.checked_sub(1) else {
-                                    self.invalidate_with(RefillReason::Poisoned);
-                                    return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
-                                };
-                                *slot = next_df;
-                            }
-                        }
-                    }
-                }
-                if let Some((new_analysis, _)) = after {
-                    let Some(docs) = next_stats.documents.checked_add(1) else {
-                        self.invalidate_with(RefillReason::Poisoned);
-                        return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
-                    };
-                    let Some(len) = next_stats.length.checked_add(i128::from(new_analysis.length)) else {
-                        self.invalidate_with(RefillReason::Poisoned);
-                        return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
-                    };
-                    next_stats.documents = docs;
-                    next_stats.length = len;
-                    for &(term_index, tf) in &new_analysis.term_frequencies {
-                        if tf > 0 {
-                            let Some(slot) = next_stats.frequencies.get_mut(term_index) else {
-                                self.invalidate_with(RefillReason::InvalidSeed);
-                                return ExactTextStep::NeedsRefill(RefillReason::InvalidSeed);
-                            };
-                            let Some(next_df) = slot.checked_add(1) else {
-                                self.invalidate_with(RefillReason::Poisoned);
-                                return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
-                            };
-                            *slot = next_df;
-                        }
-                    }
-                }
+        }
+        match self.mode {
+            TextCorpusMode::PublishedEpoch => {
+                keeps_epoch(consolidated)?;
+                Ok(self.statistics.clone())
             }
+            TextCorpusMode::Exact => self.exact_counts_after(consolidated),
+        }
+    }
 
-            if !stats_valid(&next_stats, self.terms.len()) {
-                self.invalidate_with(RefillReason::Poisoned);
-                return ExactTextStep::NeedsRefill(RefillReason::Poisoned);
-            }
+    /// The exact statistics after the commit. They stand, and a list that lacks a row of its source has them unchanged.
+    fn exact_counts_after(&self, consolidated: &Consolidated<R>) -> Result<TextStatistics, RefillReason> {
+        let mut next_stats = self.statistics.clone();
+        for (before, after) in consolidated.values() {
+            count_change(&mut next_stats, before, after.as_ref().map(|(analysis, _)| analysis))?;
+        }
+        if !stats_valid(&next_stats, self.terms.len()) {
+            return Err(RefillReason::Poisoned);
+        }
+        if text_step::drifts(next_stats != self.statistics, self.operator.is_complete()) {
+            return Err(RefillReason::CorpusStatsDrifted);
+        }
+        Ok(next_stats)
+    }
 
-            let stats_changed = next_stats != self.statistics;
-            if stats_changed && !self.operator.is_complete() {
-                self.invalidate_with(RefillReason::CorpusStatsDrifted);
-                return ExactTextStep::NeedsRefill(RefillReason::CorpusStatsDrifted);
-            }
-            (next_stats, stats_changed)
-        };
-
+    /// Scores the changed rows by `next_stats`, and every resident as well where those differ from the present ones.
+    fn apply_counted<F>(
+        &mut self, next_stats: TextStatistics, consolidated: Consolidated<R>, measure_bytes: F,
+    ) -> ExactTextStep<R>
+    where
+        F: Fn(&RankedRowKey, &F64, &R) -> u64,
+    {
+        let stats_changed = next_stats != self.statistics;
         let scorer = Scorer::for_postings(&next_stats, self.terms.iter().map(|spec| spec.scoring));
         let has_documents = next_stats.documents > 0;
-        let mut top_k_changes = Vec::with_capacity(consolidated.len());
-        for (key, (_, after)) in consolidated {
-            match after {
-                Some((analysis, row)) if analysis.matched => {
-                    let candidate = analysis.into_candidate(&self.terms);
-                    let score = score_candidate(&scorer, &self.terms, has_documents, &candidate);
-                    top_k_changes.push(TopKChange::Upsert {
-                        key,
-                        score,
-                        row: StoredTextEntry { candidate, row },
-                    });
-                }
-                _ => {
-                    top_k_changes.push(TopKChange::Delete { key });
-                }
-            }
-        }
-
+        let top_k_changes = ranked_changes(&scorer, &self.terms, has_documents, consolidated);
         let terms = &self.terms;
         let step = if stats_changed {
             self.operator.rescore_complete_then_apply(
@@ -477,57 +380,136 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
                 |key, score, entry| stored_entry_bytes(&measure_bytes, key, score, entry),
             )
         };
+        self.tell(step, next_stats, stats_changed)
+    }
 
-        match step {
+    /// What a reader is told of a step that the operator took, and the statistics that stand after it.
+    fn tell(
+        &mut self, step: TopKStep<F64, RankedRowKey, StoredTextEntry<R>>, next_stats: TextStatistics, stats_changed: bool,
+    ) -> ExactTextStep<R> {
+        let (deltas, top, truncated) = match step {
             TopKStep::NeedsRefill(reason) => {
                 self.statistics = TextStatistics::default();
-                ExactTextStep::NeedsRefill(reason)
+                return ExactTextStep::NeedsRefill(reason);
             }
+            TopKStep::Quiet if stats_changed => (Vec::new(), self.snapshot(), self.truncated()),
             TopKStep::Quiet => {
                 self.statistics = next_stats;
-                if stats_changed {
-                    ExactTextStep::Changed {
-                        deltas: Vec::new(),
-                        top: self.snapshot(),
-                        truncated: self.truncated(),
-                        statistics: self.statistics.clone(),
-                    }
-                } else {
-                    ExactTextStep::Quiet
-                }
+                return ExactTextStep::Quiet;
             }
-            TopKStep::Changed { deltas, top, truncated } => {
-                self.statistics = next_stats;
-                ExactTextStep::Changed {
-                    deltas: deltas
-                        .into_iter()
-                        .map(|d| TopKDelta {
-                            key: d.key,
-                            score: d.score,
-                            row: d.row.row,
-                            weight: d.weight,
-                        })
-                        .collect(),
-                    top: top
-                        .into_iter()
-                        .map(|(key, score, entry)| (key, score, entry.row))
-                        .collect(),
-                    truncated,
-                    statistics: self.statistics.clone(),
-                }
-            }
-        }
+            TopKStep::Changed { deltas, top, truncated } => (
+                deltas.into_iter().map(shown_delta).collect(),
+                top.into_iter().map(|(key, score, entry)| (key, score, entry.row)).collect(),
+                truncated,
+            ),
+        };
+        self.statistics = next_stats;
+        ExactTextStep::Changed { deltas, top, truncated, statistics: self.statistics.clone() }
     }
 }
 
+/// Each changed row once: what it was before the commit, and what it is after the last change of it.
+type Consolidated<R> = BTreeMap<RankedRowKey, (PriorRowState<TextRowAnalysis>, Option<(TextRowAnalysis, R)>)>;
+
+fn consolidate<R>(changes: impl IntoIterator<Item = RankedRowChange<TextRowAnalysis, R>>) -> Consolidated<R> {
+    let mut consolidated = BTreeMap::new();
+    for change in changes {
+        let (key, before, last) = match change {
+            RankedRowChange::Upsert { id, place, before, after, row } => ((id, place), before, Some((after, row))),
+            RankedRowChange::Delete { id, place, before } => ((id, place), before, None),
+        };
+        consolidated.entry(key).or_insert((before, None)).1 = last;
+    }
+    consolidated
+}
+
+fn prior<T>(state: &PriorRowState<T>) -> Prior {
+    match state {
+        PriorRowState::Absent => Prior::Absent,
+        PriorRowState::Known(_) => Prior::Known,
+        PriorRowState::Unknown => Prior::Unknown,
+    }
+}
+
+/// Whether a row stays with the same length and the same terms.
+fn same_text(before: &PriorRowState<TextRowAnalysis>, after: Option<&TextRowAnalysis>) -> bool {
+    match (before, after) {
+        (PriorRowState::Known(old), Some(new)) => old.length == new.length && old.term_frequencies == new.term_frequencies,
+        _ => false,
+    }
+}
+
+/// In `PublishedEpoch` mode, `TextRead::complete_statistics` records `0` for
+/// non-scoring terms, so checking per-row corpus touches and never subtracting `df`
+/// ensures deletes/edits affecting non-scoring terms cleanly return
+/// `CorpusStatsDrifted` (never spurious `Poisoned`), while pure filter-column
+/// updates leaving document text unchanged (`length` and `term_frequencies` equal)
+/// still step incrementally.
+fn keeps_epoch<R>(consolidated: &Consolidated<R>) -> Result<(), RefillReason> {
+    for (before, after) in consolidated.values() {
+        match text_step::epoch_touch(prior(before), same_text(before, after.as_ref().map(|(analysis, _)| analysis))) {
+            EpochTouch::Stays => {}
+            EpochTouch::Unread => return Err(RefillReason::MissingPriorImage),
+            EpochTouch::Drifts => return Err(RefillReason::CorpusStatsDrifted),
+        }
+    }
+    Ok(())
+}
+
+/// Takes the document that a row was out of `stats`, and counts the one that it is.
+fn count_change(
+    stats: &mut TextStatistics, before: &PriorRowState<TextRowAnalysis>, after: Option<&TextRowAnalysis>,
+) -> Result<(), RefillReason> {
+    match before {
+        PriorRowState::Unknown => return Err(RefillReason::MissingPriorImage),
+        PriorRowState::Absent => {}
+        PriorRowState::Known(old) => {
+            stats.documents = text_step::one_less(stats.documents).ok_or(RefillReason::Poisoned)?;
+            stats.length = text_step::shorter(stats.length, old.length).ok_or(RefillReason::Poisoned)?;
+            count_terms(stats, old, text_step::one_less)?;
+        }
+    }
+    if let Some(new) = after {
+        stats.documents = text_step::one_more(stats.documents).ok_or(RefillReason::Poisoned)?;
+        stats.length = text_step::longer(stats.length, new.length).ok_or(RefillReason::Poisoned)?;
+        count_terms(stats, new, text_step::one_more)?;
+    }
+    Ok(())
+}
+
+/// Moves the count of each term that stands in `row` by `counted`.
+fn count_terms(
+    stats: &mut TextStatistics, row: &TextRowAnalysis, counted: fn(i128) -> Option<i128>,
+) -> Result<(), RefillReason> {
+    for &(term_index, tf) in &row.term_frequencies {
+        if text_step::occurs(tf) {
+            let slot = stats.frequencies.get_mut(term_index).ok_or(RefillReason::InvalidSeed)?;
+            *slot = counted(*slot).ok_or(RefillReason::Poisoned)?;
+        }
+    }
+    Ok(())
+}
+
+/// The changes as the operator takes them: a row that matches with its score, and any other as one that is gone.
+fn ranked_changes<R>(
+    scorer: &Scorer<()>, terms: &[TextTermSpec], has_documents: bool, consolidated: Consolidated<R>,
+) -> Vec<TopKChange<F64, RankedRowKey, StoredTextEntry<R>>> {
+    consolidated.into_iter().map(|(key, (_, after))| match after {
+        Some((analysis, row)) if analysis.matched => {
+            let candidate = analysis.into_candidate(terms);
+            let score = score_candidate(scorer, terms, has_documents, &candidate);
+            TopKChange::Upsert { key, score, row: StoredTextEntry { candidate, row } }
+        }
+        _ => TopKChange::Delete { key },
+    }).collect()
+}
+
+fn shown_delta<R>(delta: TopKDelta<F64, RankedRowKey, StoredTextEntry<R>>) -> TopKDelta<F64, RankedRowKey, R> {
+    TopKDelta { key: delta.key, score: delta.score, row: delta.row.row, weight: delta.weight }
+}
+
 fn stats_valid(stats: &TextStatistics, term_count: usize) -> bool {
-    stats.documents >= 0
-        && stats.length >= 0
-        && stats.frequencies.len() == term_count
-        && stats
-            .frequencies
-            .iter()
-            .all(|&df| (0..=stats.documents).contains(&df))
+    text_step::counts_stand(stats.documents, stats.length, &stats.frequencies, term_count)
 }
 
 fn score_candidate(
@@ -541,7 +523,7 @@ fn score_candidate(
     }
     let mut score = 0.0;
     for &(term_index, tf) in &candidate.frequencies {
-        if terms.get(term_index).is_some_and(|spec| spec.scoring) {
+        if text_step::adds_score(tf, terms.get(term_index).map(|spec| spec.scoring)) {
             score += scorer.term_score(term_index, tf, candidate.length);
         }
     }
@@ -558,16 +540,11 @@ pub(crate) fn score_text_candidate(
 }
 
 pub(crate) fn text_candidate_overhead_bytes(candidate: &TextCandidate) -> Option<u64> {
-    let freq_bytes = candidate
-        .frequencies
-        .len()
-        .checked_mul(std::mem::size_of::<(usize, u32)>())?
-        .checked_add(24)?;
-    u64::try_from(freq_bytes).ok()
+    text_step::terms_bytes(candidate.frequencies.len().checked_mul(std::mem::size_of::<(usize, u32)>()))
 }
 
 pub(crate) fn stored_text_entry_extra_size<R>() -> usize {
-    std::mem::size_of::<StoredTextEntry<R>>().saturating_sub(std::mem::size_of::<R>())
+    text_step::beside(std::mem::size_of::<StoredTextEntry<R>>(), std::mem::size_of::<R>())
 }
 
 fn stored_entry_bytes<R>(
@@ -576,8 +553,7 @@ fn stored_entry_bytes<R>(
     score: &F64,
     entry: &StoredTextEntry<R>,
 ) -> u64 {
-    let candidate_bytes = text_candidate_overhead_bytes(&entry.candidate).unwrap_or(u64::MAX);
-    candidate_bytes.saturating_add(measure_bytes(key, score, &entry.row))
+    text_step::entry_charge(text_candidate_overhead_bytes(&entry.candidate), measure_bytes(key, score, &entry.row))
 }
 
 #[cfg(test)]

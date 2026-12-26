@@ -14,6 +14,10 @@ use super::suspend_run;
 use super::verbs::{over, require_live};
 use crate::seat::SeatKind;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod suspension_step;
+use suspension_step::ReceiptTells;
+
 impl LifecycleActs {
     /// Amendment 8 suspension act: transitions `Standing` -> `Suspending` -> `Suspended`, releases
     /// any held seat/writer so the suspended database holds NO idle seat, and brackets the park
@@ -41,9 +45,25 @@ impl LifecycleActs {
         {
             return Ok(LifecycleOutcome::Suspended { identity, cut: *cut, sealed: fence_sealed.clone() });
         }
-        if let Standing::Live { service: Service::Suspended { identity: held, fence, retired_through, .. }, .. } = &current {
+        self.refuse_beside_another(db, version, &current, &identity).await?;
+        current.require_not_resuming()?;
+        self.retain_completed_resume(db, &current).await?;
+        let (tenancy, order) = (&tenancy, &identity);
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.suspend_act(db, tenancy, order, act).await.unwrap_or_else(suspend_run::Told::Failed))
+        };
+        let Ok(end) = drive(suspend_run::begin(version), port).await;
+        match end {
+            Ok((cut, sealed)) => Ok(LifecycleOutcome::Suspended { identity, cut, sealed }),
+            Err(unfinished) => Err(suspend_unfinished(db, unfinished)),
+        }
+    }
+
+    /// Refuses the Suspend of `identity` where another suspension stands. The one of `identity` itself was answered before.
+    async fn refuse_beside_another(&self, db: Db, version: u64, current: &Standing, identity: &SuspensionId) -> Result<()> {
+        if let Standing::Live { service: Service::Suspended { identity: held, fence, retired_through, .. }, .. } = current {
             // An erase under the suspension and a Resume that was withdrawn retire later epochs, and the suspension stands.
-            if identity.writer_epoch <= *retired_through && identity.writer_epoch < held.writer_epoch {
+            if suspension_step::is_outlived(identity.writer_epoch, *retired_through, held.writer_epoch) {
                 return Err(rtdb_writer::retired_suspension(
                     db, identity.writer_epoch, held.writer_epoch, self.pool.as_str(), self.cell.as_str(),
                 ));
@@ -56,20 +76,7 @@ impl LifecycleActs {
             }
             return Err(held.refusal(fence, &self.pool, &self.cell));
         }
-        current.require_not_resuming()?;
-        self.retain_completed_resume(db, &current).await?;
-        let (tenancy, order) = (&tenancy, &identity);
-        let port = |act| async move {
-            Ok::<_, Infallible>(self.suspend_act(db, tenancy, order, act).await.unwrap_or_else(suspend_run::Told::Failed))
-        };
-        let Ok(end) = drive(suspend_run::begin(version), port).await;
-        match end {
-            Ok((cut, sealed)) => Ok(LifecycleOutcome::Suspended { identity, cut, sealed }),
-            Err(suspend_run::Unfinished::Unconfirmed) =>
-                Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The original suspension seal cannot be confirmed")),
-            Err(suspend_run::Unfinished::Unsettled) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
-            Err(suspend_run::Unfinished::Failed(error)) => Err(error),
-        }
+        Ok(())
     }
 
     /// Carries out one act of the Suspend of `identity`. An error says nothing of whether a write landed.
@@ -253,6 +260,11 @@ impl LifecycleActs {
         let next_standing = standing.step(StandingEvent::WithdrawResume {
             next_head_version: next_u64(version, exhausted)?, taken_over_by,
         }).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+        self.seal_withdrawal(db, version, next_standing).await
+    }
+
+    /// Writes what a withdrawn Resume leaves over the head of `version`, and answers whether it stands.
+    async fn seal_withdrawal(&self, db: Db, version: u64, next_standing: Standing) -> Result<bool> {
         match self.heads.apply_seal(db, SealOp::WithdrawResume { expected_version: version, next_standing }).await? {
             SealOutcome::Sealed { version, .. } => {
                 tracing::warn!(%db, version, "A Resume that could not be finished was withdrawn, and the database stays suspended");
@@ -315,39 +327,35 @@ impl LifecycleActs {
                 expected_version: over, next_standing: resuming.clone(),
             }).await,
             Act::Place { version, .. } => {
-                let placed = self.heads.locate(db).await?;
-                return Ok(Told::Placed {
-                    hot: matches!(placed, Some((at, Place::Here | Place::Writer(_))) if at == version),
-                });
+                let hot_at = seated_version(self.heads.locate(db).await?);
+                return Ok(Told::Placed { hot: suspension_step::is_seated_at(hot_at, version) });
             }
             Act::Seat { over, epoch } => self.heads.apply_seal(db, SealOp::Seat {
                 expected_version: over, permit: Permit::Own, writer_epoch: epoch, next_standing: resuming.clone(),
             }).await,
-            Act::Complete { over, epoch, at } => {
-                let next_standing = resuming.step(StandingEvent::CompleteResume { successor_epoch: epoch, completion_version: at })
-                    .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
-                let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = &next_standing else {
-                    return Err(resume_unsettled());
-                };
-                let record = completed.clone();
-                match self.heads.apply_seal(db, SealOp::FinishResume { expected_version: over, next_standing }).await {
-                    Ok(SealOutcome::Sealed { version, writer_epoch, .. }) => {
-                        return Ok(Told::Completed { version, writer_epoch, record });
-                    }
-                    unsealed => unsealed,
-                }
-            }
+            Act::Complete { over, epoch, at } => { return self.complete_act(db, resuming, over, epoch, at).await; }
             Act::Quarantine(report) => {
                 self.record_equivocation_quarantine(db, tenancy, &report).await?;
                 return Ok(Told::Quarantined);
             }
             Act::Look => return Ok(Told::Seen(self.completed_order(db, order).await)),
         };
-        Ok(match sealed {
-            Ok(SealOutcome::Sealed { version, writer_epoch, .. }) => Told::Landed { version, writer_epoch },
-            Ok(SealOutcome::Equivocated(report)) => Told::Equivocated(report),
-            Err(Unsealed::NotWritten(error)) => Told::NotDone(error),
-            Err(Unsealed::Unknown(error)) => Told::Failed(error),
+        Ok(told_of(sealed))
+    }
+
+    /// Completes the Resume that `resuming` selected over the head `over`, whose writer was seated at `epoch`.
+    async fn complete_act(
+        &self, db: Db, resuming: &Standing, over: u64, epoch: u64, at: u64,
+    ) -> Result<Told<EquivocationReport, Anomaly, Box<CompletedResume>>> {
+        let next_standing = resuming.step(StandingEvent::CompleteResume { successor_epoch: epoch, completion_version: at })
+            .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+        let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = &next_standing else {
+            return Err(resume_unsettled());
+        };
+        let record = completed.clone();
+        Ok(match self.heads.apply_seal(db, SealOp::FinishResume { expected_version: over, next_standing }).await {
+            Ok(SealOutcome::Sealed { version, writer_epoch, .. }) => Told::Completed { version, writer_epoch, record },
+            unsealed => told_of(unsealed),
         })
     }
 
@@ -386,9 +394,8 @@ impl LifecycleActs {
                 _ => {}
             }
         }
-        let watermark = self.records.receipt_watermarks()
-            .read(&self.records.receipt_watermark_key(pool)?).await?.map_or(i64::MIN, |record| record.value);
-        if order.key.issued_at_millis <= watermark { return Ok(()); }
+        let watermark = self.records.receipt_watermarks().read(&self.records.receipt_watermark_key(pool)?).await?;
+        if suspension_step::is_forgotten(order.key.issued_at_millis, watermark.map(|record| record.value)) { return Ok(()); }
         Err(resume_unsettled())
     }
 
@@ -407,13 +414,38 @@ pub(super) fn confirms_resume(
     order: &ResumeOrder,
     outcome: &LifecycleOutcome,
 ) -> Result<bool> {
-    if record.request_fingerprint != order.fingerprint {
-        return Err(resume_unsettled());
+    let same_outcome = record.outcome.as_ref().map(|held| held == outcome);
+    match suspension_step::receipt_tells(record.request_fingerprint == order.fingerprint, same_outcome) {
+        ReceiptTells::Confirmed => Ok(true),
+        ReceiptTells::Pending => Ok(false),
+        ReceiptTells::Unsettled => Err(resume_unsettled()),
     }
-    match &record.outcome {
-        None => Ok(false),
-        Some(held) if held == outcome => Ok(true),
-        Some(_) => Err(resume_unsettled()),
+}
+
+/// The version of a head with a seated writer, whichever node it is on.
+fn seated_version(located: Option<(u64, Place)>) -> Option<u64> {
+    match located {
+        Some((at, Place::Here | Place::Writer(_))) => Some(at),
+        _ => None,
+    }
+}
+
+/// What a write of a Resume tells its run.
+fn told_of(sealed: std::result::Result<SealOutcome, Unsealed>) -> Told<EquivocationReport, Anomaly, Box<CompletedResume>> {
+    match sealed {
+        Ok(SealOutcome::Sealed { version, writer_epoch, .. }) => Told::Landed { version, writer_epoch },
+        Ok(SealOutcome::Equivocated(report)) => Told::Equivocated(report),
+        Err(Unsealed::NotWritten(error)) => Told::NotDone(error),
+        Err(Unsealed::Unknown(error)) => Told::Failed(error),
+    }
+}
+
+fn suspend_unfinished(db: Db, unfinished: suspend_run::Unfinished<Anomaly>) -> Anomaly {
+    match unfinished {
+        suspend_run::Unfinished::Unconfirmed =>
+            Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The original suspension seal cannot be confirmed"),
+        suspend_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
+        suspend_run::Unfinished::Failed(error) => error,
     }
 }
 

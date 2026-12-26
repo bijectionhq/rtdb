@@ -1,0 +1,805 @@
+{
+  "summary": "Pure decisions for lease spaces, upload claims, Apply rows and charges, join comparisons, analytical readers and HyperLogLog sketches.",
+  "caller_sources": [
+    "rust/crates/unit-store/src/ephemeral.rs",
+    "rust/crates/columnar/src/apply.rs",
+    "rust/crates/query-operators/src/theta.rs",
+    "rust/crates/unit-store/src/publication.rs",
+    "rust/crates/cell/src/analytical_pool.rs",
+    "rust/crates/format/src/hll.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::ephemeral_step::lists_leases": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
+    "proof::ephemeral_step::reads_register": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
+    "proof::apply_step::end_after": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::row_at": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::page_rows": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::span_rows": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::column_charge": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::owner_list": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::fourfold": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::vector_charge": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::kept_after": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::descriptor_bytes": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::is_one_page": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::apply_step::is_nullable": "rust/crates/columnar/src/apply/apply_step.rs",
+    "proof::theta_step::shared_kind": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::theta_step::needs_residual_keys": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::theta_step::test_bytes": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::theta_step::day_of": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::theta_step::settled_by_left": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::theta_step::holds": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::theta_step::reads_null": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::theta_step::reads_counts": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::theta_step::counts_alike": "rust/crates/query-operators/src/theta/theta_step.rs",
+    "proof::publication_step::attempt_id": "rust/crates/unit-store/src/publication/publication_step.rs",
+    "proof::publication_step::attempt_position": "rust/crates/unit-store/src/publication/publication_step.rs",
+    "proof::publication_step::claim_end": "rust/crates/unit-store/src/publication/publication_step.rs",
+    "proof::publication_step::claimed_under": "rust/crates/unit-store/src/publication/publication_step.rs",
+    "proof::publication_step::keeps_claims": "rust/crates/unit-store/src/publication/publication_step.rs",
+    "proof::analytical_pool_step::endpoint_refusal": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+    "proof::analytical_pool_step::is_listed": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+    "proof::analytical_pool_step::member_id": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+    "proof::analytical_pool_step::taken": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+    "proof::analytical_pool_step::reader_of_slice": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+    "proof::analytical_pool_step::rank_numerator": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+    "proof::analytical_pool_step::next_generation": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+    "proof::hll_step::sketch_length": "rust/crates/format/src/hll/hll_step.rs",
+    "proof::hll_step::register_count": "rust/crates/format/src/hll/hll_step.rs",
+    "proof::hll_step::unseen_after": "rust/crates/format/src/hll/hll_step.rs",
+    "proof::hll_step::estimator": "rust/crates/format/src/hll/hll_step.rs",
+    "proof::hll_step::sketch_charge": "rust/crates/format/src/hll/hll_step.rs",
+    "proof::hll_step::range_fits": "rust/crates/format/src/hll/hll_step.rs",
+    "proof::hll_step::is_put": "rust/crates/format/src/hll/hll_step.rs",
+    "proof::hll_step::added_hash": "rust/crates/format/src/hll/hll_step.rs",
+    "proof::laws::an_attempt_id_names_one_position": "verification/verus/w18_c05_steps/laws.rs",
+    "proof::laws::spans_that_meet_are_one": "verification/verus/w18_c05_steps/laws.rs",
+    "proof::laws::a_page_adds_one_vector": "verification/verus/w18_c05_steps/laws.rs",
+    "proof::laws::a_moment_has_one_day": "verification/verus/w18_c05_steps/laws.rs",
+    "proof::laws::days_keep_the_order_of_moments": "verification/verus/w18_c05_steps/laws.rs",
+    "proof::laws::one_kind_ignores_the_sides": "verification/verus/w18_c05_steps/laws.rs",
+    "proof::laws::a_round_gives_no_reader_two_slices": "verification/verus/w18_c05_steps/laws.rs",
+    "proof::laws::a_range_in_a_batch_fits_a_larger_one": "verification/verus/w18_c05_steps/laws.rs",
+    "proof::laws::one_length_is_one_register_count": "verification/verus/w18_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w18_c05_ephemeral_lists_leases": {
+      "defect": "Lists a directory of units for leases.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
+          "find": "matches!(space, Some(Space::Lease))",
+          "replace": "matches!(space, Some(Space::Lease | Space::Unit))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
+          "function": "lists_leases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_ephemeral_reads_register": {
+      "defect": "Reads a lease as the register that it is judged by.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
+          "find": "matches!(space, Space::Register)",
+          "replace": "matches!(space, Space::Register | Space::Lease)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
+          "function": "reads_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_end_after": {
+      "defect": "Stops one row short of the most that an output may have.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "rows <= 0x7fff_ffff - held {",
+          "replace": "rows < 0x7fff_ffff - held {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "end_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_row_at": {
+      "defect": "Takes a row of the selection for a row of the whole output.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "{ Some(start + row) }",
+          "replace": "{ Some(row) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "row_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_page_rows": {
+      "defect": "Leaves the rows at the start of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "Some((place, place + (end - start)))",
+          "replace": "Some((0, end - start))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "page_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_span_rows": {
+      "defect": "Gives an outer row without a page no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "page.unwrap_or(1)",
+          "replace": "page.unwrap_or(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "span_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_column_charge": {
+      "defect": "Leaves out the bytes beside the vectors.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "    bytes.checked_add(512)\n",
+          "replace": "    Some(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "column_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_owner_list": {
+      "defect": "Counts the owners without the page's own.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "Some(bytes) => Some((count, bytes)),",
+          "replace": "Some(bytes) => Some((others, bytes)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "owner_list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_fourfold": {
+      "defect": "Charges one copy more than there are.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "    bytes.checked_mul(4)\n",
+          "replace": "    bytes.checked_mul(5)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "fourfold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_vector_charge": {
+      "defect": "Leaves out the logical type.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "    logical.checked_add(sources)\n",
+          "replace": "    Some(sources)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "vector_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_kept_after": {
+      "defect": "Forgets what the earlier vectors keep.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "    kept.checked_add(bytes)\n",
+          "replace": "    Some(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "kept_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_descriptor_bytes": {
+      "defect": "Charges the buffers once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "{ whole - buffers } else",
+          "replace": "{ whole } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "descriptor_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_is_one_page": {
+      "defect": "Lends one page for an output that repeats it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "    spans == 1 && pages == 1\n",
+          "replace": "    pages == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "is_one_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_apply_is_nullable": {
+      "defect": "Trusts the type where the array has nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "    declared || nulls != 0\n",
+          "replace": "    declared\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "function": "is_nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_theta_shared_kind": {
+      "defect": "Compares two types that have no kind in common as numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "find": "else { Shared::Nothing }",
+          "replace": "else { Shared::Number }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "function": "shared_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_theta_needs_residual_keys": {
+      "defect": "Forgets that an earlier test asked for residual keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "find": "    asked || !number\n",
+          "replace": "    !number\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "function": "needs_residual_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_theta_test_bytes": {
+      "defect": "Leaves the new test uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "find": "    count.checked_mul(each)\n",
+          "replace": "    held.checked_mul(each)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "function": "test_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_theta_day_of": {
+      "defect": "Puts a moment before the epoch on the day after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "find": "{ -whole - 1 }",
+          "replace": "{ -whole }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "function": "day_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_theta_settled_by_left": {
+      "defect": "Reads no right side where the left one is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "find": "    residual && !left\n",
+          "replace": "    residual && left\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "function": "settled_by_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_theta_holds": {
+      "defect": "Lets a comparison without an answer hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "find": "    matches!(answer, Some(true))\n",
+          "replace": "    !matches!(answer, Some(false))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_theta_reads_null": {
+      "defect": "Reads a column that can hold no null as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "find": "    marked || (null_column && nullable)\n",
+          "replace": "    marked || null_column\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "function": "reads_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_theta_reads_counts": {
+      "defect": "Reads the counts of a column that declares another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "find": "    !extension && !matches!(declared, Some(false))\n",
+          "replace": "    !extension\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "function": "reads_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_theta_counts_alike": {
+      "defect": "Compares a timestamp with a zone to one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "find": "    same_unit && zoned == other_zoned\n",
+          "replace": "    same_unit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/theta/theta_step.rs",
+          "function": "counts_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_publication_attempt_id": {
+      "defect": "Gives every job the attempt of the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "find": "    position as u128\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "function": "attempt_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_publication_attempt_position": {
+      "defect": "Loses the last bit of the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "find": "(id % 0x1_0000_0000_0000_0000) as u64",
+          "replace": "(id % 0x8000_0000_0000_0000) as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "function": "attempt_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_publication_claim_end": {
+      "defect": "Ends a claim where the tag was made to end, although the job renewed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "find": "    lease.unwrap_or(own)\n",
+          "replace": "    own\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "function": "claim_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_publication_claimed_under": {
+      "defect": "Claims the upload of an erase job under the uploader's own database.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "find": "    issuer.unwrap_or(own)\n",
+          "replace": "    own\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "function": "claimed_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_publication_keeps_claims": {
+      "defect": "Keeps the claims of a writer and forgets those of a job.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "find": "    issuer.is_some()\n",
+          "replace": "    issuer.is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/publication_step.rs",
+          "function": "keeps_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_pool_endpoint_refusal": {
+      "defect": "Takes an endpoint whose load is no share.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "find": "    } else if !loaded {\n        Some(Refusal::Load)",
+          "replace": "    } else if !loaded {\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "function": "endpoint_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_pool_is_listed": {
+      "defect": "Lists a member at the moment it expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "find": "    expires > now\n",
+          "replace": "    expires >= now\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "function": "is_listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_pool_member_id": {
+      "defect": "Prefers the id of the instance.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "find": "{ stated } else { instance }",
+          "replace": "{ instance } else { stated }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "function": "member_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_pool_taken": {
+      "defect": "Takes more readers than the plan asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "find": "    if eligible <= most as usize { eligible } else { most as usize }\n",
+          "replace": "    eligible\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_pool_reader_of_slice": {
+      "defect": "Gives every slice to the first reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "find": "Some(slice as usize % count)",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "function": "reader_of_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_pool_rank_numerator": {
+      "defect": "Ranks a hash of small numbers at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "find": "    (raw >> 11u64) + 1\n",
+          "replace": "    raw >> 11u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "function": "rank_numerator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_pool_next_generation": {
+      "defect": "Publishes a change under the number of the last snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "find": "{ generation + 1 } else",
+          "replace": "{ generation } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
+          "function": "next_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_hll_sketch_length": {
+      "defect": "Makes a sketch of a size that none has.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "find": "    if bits.is_none() { None } else { count.checked_mul(4) }\n",
+          "replace": "    count.checked_mul(4)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "function": "sketch_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_hll_register_count": {
+      "defect": "Counts half of the registers.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "find": "    bytes / 4\n",
+          "replace": "    bytes / 8\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "function": "register_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_hll_unseen_after": {
+      "defect": "Counts a register that saw something.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "find": "    if register == 0 && unseen",
+          "replace": "    if register != 0 && unseen"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "function": "unseen_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_hll_estimator": {
+      "defect": "Reads a full sketch by its unseen registers.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "find": "if unseen == 0 { Estimator::Mean } else { Estimator::Unseen }",
+          "replace": "Estimator::Unseen"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "function": "estimator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_hll_sketch_charge": {
+      "defect": "Charges no name.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "find": "else { name + sketch }",
+          "replace": "else { sketch }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "function": "sketch_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_hll_range_fits": {
+      "defect": "Takes a range that ends before it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "find": "    start <= end && end <= rows\n",
+          "replace": "    end <= rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "function": "range_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_hll_is_put": {
+      "defect": "Counts every event but the puts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "find": "    event == put\n",
+          "replace": "    event != put\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "function": "is_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c05_hll_added_hash": {
+      "defect": "Adds the hashes of every child with the name.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "find": "    if index == last { hash } else { None }\n",
+          "replace": "    hash\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/hll_step.rs",
+          "function": "added_hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

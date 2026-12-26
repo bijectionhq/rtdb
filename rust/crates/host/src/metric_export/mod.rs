@@ -20,6 +20,8 @@ use stepping::{Stepping, SteppingAct, SteppingEvent, SteppingSource};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stepping;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod export_step;
 
 /// The incident lines of the process's log ([`crate::logging::incident_lines`]). Every process that exports metrics reports
 /// it, so an incident reaches an operator whatever part of the process found it.
@@ -68,7 +70,6 @@ impl Process {
 }
 
 const STEP_DURATION: Duration = Duration::from_secs(60);
-const STEP_MS: i64 = 60_000;
 
 #[async_trait::async_trait]
 trait MetricPublisher: Send + Sync {
@@ -106,8 +107,9 @@ impl MetricsExporter {
         let memory = metrics.memory();
         let monotonic = Arc::clone(effects.monotonic());
         let wall = Arc::clone(effects.wall());
-        if modules.is_empty() { return Ok(None); }
-        let reservation = memory.reserve(modules.len().checked_mul(4096).and_then(|size| size.checked_add(4096)).ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
+        if !export_step::exports(modules.len()) { return Ok(None); }
+        let reservation = memory.reserve(export_step::reserved_bytes(modules.len())
+            .ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
         let incidents = metrics.register_observed_counters(
             incident_series(),
             Arc::new(|| [crate::logging::incident_lines()].into_iter()
@@ -122,11 +124,7 @@ impl MetricsExporter {
                 ModuleSettings::CloudWatch { namespace } => open_cloudwatch(namespace, memory, cloudwatch)?,
                 ModuleSettings::Otlp(settings) => {
                     let endpoint = settings.endpoint();
-                    let bytes = endpoint.url.len().checked_add(metrics.node_id().len())
-                        .and_then(|n| n.checked_add(process.instance.len() + process.cell.len() + process.pool.len()))
-                        .and_then(|n| n.checked_mul(8)).and_then(|n| n.checked_add(65_536))
-                        .ok_or_else(crate::metrics::overflow)?;
-                    let lease = memory.reserve(bytes)?;
+                    let lease = memory.reserve(stream_bytes(endpoint.url.len(), &metrics, &process)?)?;
                     let export = rtdb_outbound::binding::bind(endpoint, network, memory)?;
                     cumulative.push(otlp::Publisher::new(export, settings.interval(), &process, &metrics, index,
                         crate::metrics::trace::nanos(wall.now()), lease)?);
@@ -134,16 +132,15 @@ impl MetricsExporter {
                 }
             };
             let random = effects.entropy().draw_u64().map_err(rtdb_effects::entropy_failed)?;
-            let offset = (random % 48_000).saturating_sub(2) as i64;
-            let delay = STEP_MS + 2 + offset;
-            publishers.push(Publisher { value, next: monotonic.now().saturating_add(Duration::from_millis(delay as u64)), busy: false, last_published_step: 0 });
+            let delay = Duration::from_millis(export_step::first_delay_ms(random));
+            publishers.push(Publisher { value, next: monotonic.now().saturating_add(delay), busy: false, last_published_step: 0 });
         }
         let handle = MetricExportHandle { stop: CancellationToken::new() };
         Ok(Some((handle.clone(), Self { handle, metrics, publishers, cumulative, monotonic, origin, wall, _incidents: Some(incidents), _reservation: reservation })))
     }
 
     fn step_ms(&self) -> i64 {
-        self.monotonic.now().saturating_duration_since(self.origin).as_millis().min(i64::MAX as u128) as i64
+        export_step::elapsed_ms(self.monotonic.now().saturating_duration_since(self.origin).as_millis())
     }
 
     /// Drives rollover and publication until the handle closes, then joins sends and exports the final partial step.
@@ -175,7 +172,7 @@ impl MetricsExporter {
     }
 
     async fn run_steps(&mut self) {
-        if self.publishers.is_empty() { return; }
+        if !export_step::exports(self.publishers.len()) { return; }
         let mut close = CloseLimit { handle: self.handle.clone(), monotonic: Arc::clone(&self.monotonic), until: None };
         let next_roll = self.monotonic.now().saturating_add(STEP_DURATION + Duration::from_millis(1));
         let mut desk = StepDesk { exporter: self, running: Publications::new(), next_roll, rolled: None };
@@ -220,28 +217,33 @@ impl StepDesk<'_> {
         while self.next_roll <= now { self.next_roll = self.next_roll.saturating_add(STEP_DURATION); }
         let now_ms = self.exporter.step_ms();
         self.exporter.metrics.roll_step(now_ms, false);
-        self.rolled = Some(now_ms / STEP_MS);
+        self.rolled = Some(export_step::step_of(now_ms));
     }
 
     fn publish_due(&mut self) {
         let now = self.exporter.monotonic.now();
-        let current_step = self.exporter.step_ms() / STEP_MS;
+        let current_step = export_step::step_of(self.exporter.step_ms());
         for index in 0..self.exporter.publishers.len() {
-            let publisher = &mut self.exporter.publishers[index];
-            if publisher.next > now { continue; }
-            while publisher.next <= now { publisher.next = publisher.next.saturating_add(STEP_DURATION); }
-            if !publisher.busy {
-                publisher.busy = true;
-                publisher.last_published_step = current_step;
-                self.start(index);
-            }
+            if self.takes_turn(index, now, current_step) { self.start(index); }
         }
+    }
+
+    /// Moves the next turn of a destination past `now`, and says whether it samples the step now.
+    fn takes_turn(&mut self, index: usize, now: Tick, step: i64) -> bool {
+        let publisher = &mut self.exporter.publishers[index];
+        let samples = export_step::samples_now(publisher.next <= now, publisher.busy);
+        while publisher.next <= now { publisher.next = publisher.next.saturating_add(STEP_DURATION); }
+        if samples {
+            publisher.busy = true;
+            publisher.last_published_step = step;
+        }
+        samples
     }
 
     /// A destination that samples now takes the rolled step with it, so only the idle ones still owe it.
     async fn finish_step(&mut self) {
         let owing: Vec<_> = self.exporter.publishers.iter().enumerate()
-            .filter(|(_, publisher)| !publisher.busy && self.rolled.is_some_and(|step| step > publisher.last_published_step))
+            .filter(|(_, publisher)| export_step::owes_step(publisher.busy, self.rolled, publisher.last_published_step))
             .map(|(index, _)| index).collect();
         self.join().await;
         for index in owing { self.start(index); }
@@ -255,6 +257,15 @@ impl StepDesk<'_> {
     }
 }
 
+/// Tells of the event at the instant, or never where there is none.
+async fn told_at(monotonic: &Arc<dyn Monotonic>, at: Option<Tick>, event: SteppingEvent) -> StepNews {
+    match at {
+        Some(at) => monotonic.sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+    StepNews::Told(event)
+}
+
 impl Sources<Stepping, StepNews> for StepDesk<'_> {
     fn sources(&mut self, _: &Stepping) -> Vec<(SteppingSource, BoxFuture<'_, StepNews>)> {
         let monotonic = &self.exporter.monotonic;
@@ -262,23 +273,14 @@ impl Sources<Stepping, StepNews> for StepDesk<'_> {
         let next_roll = self.next_roll;
         let running = &mut self.running;
         vec![
-            (SteppingSource::Roll, async move {
-                monotonic.sleep_until(next_roll).await;
-                StepNews::Told(SteppingEvent::RollDue)
-            }.boxed()),
+            (SteppingSource::Roll, told_at(monotonic, Some(next_roll), SteppingEvent::RollDue).boxed()),
             (SteppingSource::Published, async move {
                 match running.next().await {
                     Some(published) => StepNews::Published(published),
                     None => std::future::pending().await,
                 }
             }.boxed()),
-            (SteppingSource::Due, async move {
-                match next_publish {
-                    Some(due) => monotonic.sleep_until(due).await,
-                    None => std::future::pending().await,
-                }
-                StepNews::Told(SteppingEvent::PublicationDue)
-            }.boxed()),
+            (SteppingSource::Due, told_at(monotonic, next_publish, SteppingEvent::PublicationDue).boxed()),
         ]
     }
 }
@@ -326,14 +328,16 @@ impl Sources<Stepping, StepNews> for CloseLimit {
             return vec![(SteppingSource::Close, self.handle.stop.cancelled().map(|()| StepNews::Told(SteppingEvent::Close)).boxed())];
         }
         let until = *self.until.get_or_insert_with(|| self.monotonic.now().saturating_add(Self::DRAIN));
-        let monotonic = &self.monotonic;
-        vec![(SteppingSource::Deadline, async move {
-            monotonic.sleep_until(until).await;
-            StepNews::Told(SteppingEvent::Deadline)
-        }.boxed())]
+        vec![(SteppingSource::Deadline, told_at(&self.monotonic, Some(until), SteppingEvent::Deadline).boxed())]
     }
 }
 impl Drop for MetricsExporter { fn drop(&mut self) { self.handle.close(); } }
+
+/// The bytes to reserve for the stream to an endpoint whose address has `url` bytes.
+fn stream_bytes(url: usize, metrics: &Registry, process: &Process) -> Result<usize> {
+    let names = [metrics.node_id().len(), process.instance.len(), process.cell.len(), process.pool.len()];
+    export_step::stream_bytes(names.into_iter().fold(Some(url), export_step::lengthened)).ok_or_else(crate::metrics::overflow)
+}
 
 /// A CloudWatch module publishes only through the AWS use its process's providers bound for it.
 fn open_cloudwatch(

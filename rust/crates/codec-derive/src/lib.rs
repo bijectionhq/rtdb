@@ -6,7 +6,10 @@
 use proc_macro::TokenStream;
 use proc_macro2::{Punct, Spacing, TokenStream as Tokens, TokenTree};
 use quote::{format_ident, quote};
-use syn::{Attribute, Data, DataEnum, DeriveInput, Fields, Ident, LitInt, Member, Type, Visibility, parse_macro_input};
+use syn::{Attribute, Data, DataEnum, DataStruct, DeriveInput, Fields, Ident, LitInt, Member, Type, Visibility, parse_macro_input};
+
+mod codec_step;
+use codec_step::{EnumForm, RecordForm};
 
 /// Implements `rtdb_value::codec::CanonicalCodec`: the writer and the reader of one record, in declaration order.
 ///
@@ -66,7 +69,7 @@ fn packed(leaves: &[Tokens]) -> Tokens {
         [] => quote! { () },
         [only] => only.clone(),
         many => {
-            let (left, right) = many.split_at(many.len() / 2);
+            let (left, right) = many.split_at(codec_step::parting(many.len()));
             let (left, right) = (packed(left), packed(right));
             quote! { ::rtdb_value::codec::Pair(#left, #right) }
         },
@@ -79,7 +82,7 @@ fn packed_type(leaves: &[Tokens]) -> Tokens {
         [] => quote! { () },
         [only] => only.clone(),
         many => {
-            let (left, right) = many.split_at(many.len() / 2);
+            let (left, right) = many.split_at(codec_step::parting(many.len()));
             let (left, right) = (packed_type(left), packed_type(right));
             quote! { ::rtdb_value::codec::Pair<#left, #right> }
         },
@@ -90,7 +93,7 @@ fn declared_tag(attrs: &[Attribute]) -> syn::Result<Option<u8>> {
     let mut tag = None;
     for attr in attrs.iter().filter(|attr| attr.path().is_ident("codec")) {
         attr.parse_nested_meta(|meta| {
-            if !meta.path.is_ident("tag") || tag.is_some() {
+            if !codec_step::is_first_tag(meta.path.is_ident("tag"), tag.is_some()) {
                 return Err(meta.error("Expected one `tag = N`"));
             }
             tag = Some(meta.value()?.parse::<LitInt>()?.base10_parse::<u8>()?);
@@ -106,14 +109,13 @@ fn variant_tags(data: &DataEnum) -> syn::Result<Vec<u8>> {
     let mut declares = None;
     for (at, variant) in data.variants.iter().enumerate() {
         let declared = declared_tag(&variant.attrs)?;
-        if *declares.get_or_insert(declared.is_some()) != declared.is_some() {
+        if !codec_step::declares_alike(declares, declared.is_some()) {
             return Err(syn::Error::new_spanned(variant, "Either every variant declares its tag or none does"));
         }
-        let tag = match declared {
-            Some(tag) => tag,
-            None => u8::try_from(at).map_err(|_| syn::Error::new_spanned(variant, "An enum has at most 256 variants"))?,
-        };
-        if tags.contains(&tag) {
+        declares = Some(declared.is_some());
+        let tag = codec_step::tag_of(declared, at)
+            .ok_or_else(|| syn::Error::new_spanned(variant, "An enum has at most 256 variants"))?;
+        if !codec_step::is_free(&tags, tag) {
             return Err(syn::Error::new_spanned(variant, "Two variants cannot have one tag"));
         }
         tags.push(tag);
@@ -133,11 +135,11 @@ struct Openness {
 impl Openness {
     fn of(input: &DeriveInput) -> Self {
         let public = |vis: &Visibility| matches!(vis, Visibility::Public(_));
-        let fields = match &input.data {
-            Data::Struct(data) => data.fields.iter().all(|field| public(&field.vis)),
-            _ => true,
+        let fields: Vec<bool> = match &input.data {
+            Data::Struct(data) => data.fields.iter().map(|field| public(&field.vis)).collect(),
+            _ => Vec::new(),
         };
-        if public(&input.vis) && fields {
+        if codec_step::unfolds(public(&input.vis), &fields) {
             Self { image: quote! { open }, inherent: quote! { pub open } }
         } else {
             Self { image: quote! { closed }, inherent: quote! {} }
@@ -147,35 +149,42 @@ impl Openness {
 
 fn canonical_codec(input: &DeriveInput) -> syn::Result<Tokens> {
     let name = &input.ident;
-    if !input.generics.params.is_empty() {
+    if !codec_step::is_concrete(input.generics.params.len()) {
         return Err(syn::Error::new_spanned(name, "A stored record is a concrete type"));
     }
     let tag = declared_tag(&input.attrs)?;
     match &input.data {
-        Data::Struct(data) => {
-            let shape = Shape::read(quote! { #name }, &data.fields)?;
-            match tag {
-                Some(tag) => Ok(tagged(name, &Openness::of(input), &[(tag, shape)])),
-                None if shape.fields.is_empty() =>
-                    Err(syn::Error::new_spanned(name, "A record of no bytes needs a tag")),
-                None => Ok(untagged(name, &Openness::of(input), &shape)),
-            }
-        },
-        Data::Enum(data) => {
-            if tag.is_some() {
-                return Err(syn::Error::new_spanned(name, "The variants of an enum have the tags"));
-            }
-            if data.variants.is_empty() {
-                return Err(syn::Error::new_spanned(name, "An enum without variants has no value to store"));
-            }
-            let arms = variant_tags(data)?.into_iter().zip(&data.variants).map(|(tag, variant)| {
-                let label = &variant.ident;
-                Ok((tag, Shape::read(quote! { #name::#label }, &variant.fields)?))
-            }).collect::<syn::Result<Vec<_>>>()?;
-            Ok(tagged(name, &Openness::of(input), &arms))
-        },
+        Data::Struct(data) => record_codec(input, data, tag),
+        Data::Enum(data) => enum_codec(input, data, tag),
         Data::Union(_) => Err(syn::Error::new_spanned(name, "A union does not say which field it holds")),
     }
+}
+
+fn record_codec(input: &DeriveInput, data: &DataStruct, tag: Option<u8>) -> syn::Result<Tokens> {
+    let name = &input.ident;
+    let shape = Shape::read(quote! { #name }, &data.fields)?;
+    match codec_step::record_form(tag, shape.fields.len()) {
+        RecordForm::Tagged(tag) => Ok(tagged(name, &Openness::of(input), &[(tag, shape)])),
+        RecordForm::Plain => Ok(untagged(name, &Openness::of(input), &shape)),
+        RecordForm::Empty => Err(syn::Error::new_spanned(name, "A record of no bytes needs a tag")),
+    }
+}
+
+fn enum_codec(input: &DeriveInput, data: &DataEnum, tag: Option<u8>) -> syn::Result<Tokens> {
+    let name = &input.ident;
+    match codec_step::enum_form(tag.is_some(), data.variants.len()) {
+        EnumForm::Misplaced => Err(syn::Error::new_spanned(name, "The variants of an enum have the tags")),
+        EnumForm::Empty => Err(syn::Error::new_spanned(name, "An enum without variants has no value to store")),
+        EnumForm::Arms => Ok(tagged(name, &Openness::of(input), &variant_arms(name, data)?)),
+    }
+}
+
+/// The shape of each variant, behind its tag.
+fn variant_arms<'a>(name: &Ident, data: &'a DataEnum) -> syn::Result<Vec<(u8, Shape<'a>)>> {
+    variant_tags(data)?.into_iter().zip(&data.variants).map(|(tag, variant)| {
+        let label = &variant.ident;
+        Ok((tag, Shape::read(quote! { #name::#label }, &variant.fields)?))
+    }).collect()
 }
 
 /// The two packs of one shape. The writer packs borrowed fields and the reader owned ones.
@@ -196,10 +205,10 @@ impl Packs {
         let value = packed(&names.iter().map(|name| quote! { #name }).collect::<Vec<_>>());
         let borrowed = packed_type(&shape.types.iter().map(|ty| quote! { &'a #ty }).collect::<Vec<_>>());
         let owned = packed_type(&shape.types.iter().map(|ty| quote! { #ty }).collect::<Vec<_>>());
-        let (lifetime, receiver) = if names.is_empty() {
-            (quote! {}, quote! { &self })
-        } else {
+        let (lifetime, receiver) = if codec_step::borrows(names.len()) {
             (quote! { <'a> }, quote! { &'a self })
+        } else {
+            (quote! {}, quote! { &self })
         };
         Self { fields, value, borrowed, owned, lifetime, receiver }
     }

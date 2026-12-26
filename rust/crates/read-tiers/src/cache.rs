@@ -21,6 +21,9 @@ use logkeeper_contract::effects::Monotonic;
 use crate::cache_step::{Brought, Erases, keeps};
 use crate::decoded_cache::{DecodedBatchCache, DecodedCacheKey, DecodedCacheStats, PoolId};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod budget_step;
+
 /// Monitor Object: the ONE memory admission ceiling shared by every buffer pool on a node (Pass L §2, §3.3, I01-49).
 /// Every wire read lease and every resident decoded hot-batch entry is charged to this budget's [`MemoryBudget`].
 pub struct CacheBudget {
@@ -45,7 +48,7 @@ impl CacheBudget {
     }
 
     pub fn with_clock(memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Arc<Self> {
-        let decoded_limit = memory.limit_bytes() / 2;
+        let decoded_limit = budget_step::decoded_share(memory.limit_bytes());
         Self::with_decoded_cache_limit(memory, decoded_limit, monotonic)
     }
 
@@ -228,7 +231,7 @@ impl CacheBudget {
         if let Ok(reservation) = scope.reserve(bytes) {
             return Ok(reservation);
         }
-        if self.decoded_batches.evict_for_pressure(bytes) > 0
+        if budget_step::tries_again(self.decoded_batches.evict_for_pressure(bytes))
             && let Ok(reservation) = scope.reserve(bytes)
         {
             return Ok(reservation);

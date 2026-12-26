@@ -1,6 +1,12 @@
 //! Fork attachment and discard state transitions.
 
+use std::ops::ControlFlow;
+
 use super::{*, fork_step::{AttachHead, AttachStart, AttachStep, AttachTold, Phase, Reservation, may_follow}};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod attach_end_step;
+use attach_end_step::{EndMove, Named, Standing};
 
 /// How long the record of an ended attach stands after a control process first saw it. It is far longer than an act runs, and
 /// no call holds an attach between a reservation and the read that follows it for more than one act.
@@ -84,6 +90,25 @@ impl ForkDisposition {
         }
     }
 
+    /// What the disposition says of an attach.
+    fn standing(&self) -> Standing {
+        match self {
+            Self::Claimed { .. } => Standing::Claimed,
+            Self::Attaching { .. } => Standing::Attaching,
+            Self::Attached { .. } => Standing::Attached,
+            Self::Ended { .. } => Standing::Ended,
+            Self::Expired | Self::Discarding { .. } | Self::Discarded { .. } => Standing::Without,
+        }
+    }
+
+    /// Whether an ended attach was seen, and `None` for a disposition that is no end.
+    fn end_seen(&self) -> Option<bool> {
+        match self {
+            Self::Ended { seen_at_millis, .. } => Some(seen_at_millis.is_some()),
+            _ => None,
+        }
+    }
+
     /// What an attach may do with the fork.
     pub fn attach_step(&self) -> AttachStep { fork_step::attach_step(Some(self.phase())) }
 
@@ -103,10 +128,10 @@ impl ForkDisposition {
     fn keeps(&self, next: &Self) -> bool {
         let same = match (self, next) {
             (Self::Discarding { order, target }, Self::Discarded { order: ended, target: named, .. }) =>
-                order == ended && target == named,
+                attach_end_step::is_same_discard(order == ended, target == named),
             _ => self.binding().is_some() && self.binding() == next.binding(),
         };
-        let first_look = matches!((self, next), (Self::Ended { seen_at_millis: None, .. }, Self::Ended { seen_at_millis: Some(_), .. }));
+        let first_look = attach_end_step::is_first_look(self.end_seen(), next.end_seen());
         super::life_step::goes_on(self.phase(), next.phase(), same, first_look)
     }
 }
@@ -115,7 +140,7 @@ impl ForkDisposition {
 pub fn attach_start(
     disposition: Option<&ForkDisposition>, reservation: &ReceiptKey, held: Reservation, recorded: bool,
 ) -> AttachStart {
-    let own = disposition.and_then(ForkDisposition::binding).is_some_and(|binding| binding.owner == *reservation);
+    let own = attach_end_step::is_own(disposition.and_then(ForkDisposition::binding).map(|binding| binding.owner == *reservation));
     fork_step::attach_start(disposition.map(ForkDisposition::phase), own, held, recorded)
 }
 
@@ -162,9 +187,8 @@ impl ControlRecords {
     /// its drain stands ([`ControlRecords::pool_still_needed`]), so one of the two sees the other. An attach that goes on already
     /// holds its pool open until it ends.
     pub async fn name_attach(&self, cell: &Cell, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>) -> Result<AttachName> {
-        let ForkDisposition::Claimed { binding } = &claimed.value else {
-            return Err(Anomaly::from_code(crate::errors::STANDING_STEP, format!("{db}'s attach has no open claim")));
-        };
+        let binding = claimed.value.binding().filter(|_| attach_end_step::asks_name(claimed.value.standing()))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::STANDING_STEP, format!("{db}'s attach has no open claim")))?;
         if let Err(closed) = self.require_open_route_pool(cell, pool).await {
             return self.withdraw_claim(pool, db, claimed, closed).await;
         }
@@ -176,15 +200,15 @@ impl ControlRecords {
             }
         }
         let step = self.put_fork_disposition(pool, db, Some(claimed), &ForkDisposition::Attaching { binding: binding.clone() }).await?;
-        Ok(match step {
-            CasOutcome::Applied(_) => AttachName::Taken,
-            CasOutcome::Conflict => AttachName::Overtaken,
+        Ok(match attach_end_step::named(step.applied().is_some()) {
+            Named::Taken => AttachName::Taken,
+            Named::Overtaken => AttachName::Overtaken,
         })
     }
 
     /// Ends a claim that cannot go on and answers why. The fork is as it was prepared, and its expiry still finds it.
     async fn withdraw_claim(&self, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>, why: Anomaly) -> Result<AttachName> {
-        if !why.code.is_one_of(&[crate::errors::POOL_CLOSED, crate::errors::NAME_TAKEN]) { return Err(why); }
+        if !attach_end_step::withdraws(why.code == crate::errors::POOL_CLOSED, why.code == crate::errors::NAME_TAKEN) { return Err(why); }
         let ended = self.fork_dispositions().delete_tagged(claimed.tag.at(&self.fork_disposition_key(pool, db)?)?).await?;
         // Whoever took a claim that is missing can have let the attach go on first.
         Ok(if ended.is_deleted() { AttachName::Withdrawn(why) } else { AttachName::Overtaken })
@@ -195,9 +219,7 @@ impl ControlRecords {
     /// that is read without an open attach never has one again.
     pub(super) async fn require_no_open_attach(&self, cell: &Cell, db: Db) -> Result<()> {
         let Some(pool) = self.named(cell, db).await?.and_then(|birth| birth.value.fork_reservation_pool) else { return Ok(()) };
-        if self.fork_disposition(&pool, db).await?.is_some_and(|record| {
-            matches!(record.value, ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. })
-        }) {
+        if self.fork_disposition(&pool, db).await?.is_some_and(|record| attach_end_step::is_open(record.value.standing())) {
             return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("The attach of the fork {db} has not ended; retry")));
         }
         Ok(())
@@ -221,7 +243,7 @@ impl ControlRecords {
     /// after the preparation pool's timers of the database went to the destination.
     pub(super) async fn end_lost_attach(&self, cell: &Cell, db: Db) -> Result<()> {
         if let Some(pool) = self.named(cell, db).await?.and_then(|birth| birth.value.fork_reservation_pool) {
-            self.record_attach_end(&pool, db, |attach| !matches!(attach, ForkDisposition::Attached { .. })).await?;
+            self.record_attach_end(&pool, db, |attach| attach_end_step::loss_ends(attach.standing())).await?;
         }
         Ok(())
     }
@@ -231,18 +253,28 @@ impl ControlRecords {
         &self, pool: &Pool, db: Db, ends: impl Fn(&ForkDisposition) -> bool,
     ) -> Result<Option<ForkPublication>> {
         const ATTEMPTS: usize = 8;
-        for _ in 0..ATTEMPTS {
-            let Some(record) = self.fork_disposition(pool, db).await? else { return Ok(None) };
-            let binding = match &record.value {
-                ForkDisposition::Ended { binding, .. } => return Ok(Some(binding.clone())),
-                ForkDisposition::Claimed { binding } | ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. }
-                    if ends(&record.value) => binding.clone(),
-                _ => return Ok(None),
-            };
-            let ended = ForkDisposition::Ended { binding: binding.clone(), seen_at_millis: None };
-            if self.put_fork_disposition(pool, db, Some(&record), &ended).await?.applied().is_some() { return Ok(Some(binding)); }
+        let mut made = 0;
+        while let Some(next) = attach_end_step::next_attempt(made, ATTEMPTS) {
+            made = next;
+            if let ControlFlow::Break(bound) = self.end_attach_as_read(pool, db, &ends).await? { return Ok(bound); }
         }
         Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("The attach of the fork {db} kept changing; retry")))
+    }
+
+    /// Reads the attach of `db` once and writes its end over what it read. It goes on where another write came between.
+    async fn end_attach_as_read(
+        &self, pool: &Pool, db: Db, ends: &impl Fn(&ForkDisposition) -> bool,
+    ) -> Result<ControlFlow<Option<ForkPublication>>> {
+        let Some(record) = self.fork_disposition(pool, db).await? else { return Ok(ControlFlow::Break(None)) };
+        let Some(binding) = record.value.binding().cloned() else { return Ok(ControlFlow::Break(None)) };
+        match attach_end_step::end_move(record.value.standing(), ends(&record.value)) {
+            EndMove::Answer => return Ok(ControlFlow::Break(Some(binding))),
+            EndMove::Nothing => return Ok(ControlFlow::Break(None)),
+            EndMove::Write => {}
+        }
+        let ended = ForkDisposition::Ended { binding: binding.clone(), seen_at_millis: None };
+        let written = self.put_fork_disposition(pool, db, Some(&record), &ended).await?.applied();
+        Ok(written.map_or(ControlFlow::Continue(()), |_| ControlFlow::Break(Some(binding))))
     }
 
     /// Deletes the record of an attach that ended long ago, after it gave up once more what a process that stopped may have
