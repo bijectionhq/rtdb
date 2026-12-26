@@ -21,6 +21,7 @@ pub(crate) open spec fn joined(cuts: Seq<(u64, u64)>, n: int, version: u64) -> b
     exists|i: int| 0 <= i < n && #[trigger] both(cuts[i], version)
 }
 
+// lean-link: erase_review
 pub(crate) open spec fn alike(shared: Option<u64>, version: u64) -> bool {
     match shared { Some(through) => version <= through, None => false }
 }
@@ -64,13 +65,46 @@ pub(super) fn shared_through(cuts: &[(u64, u64)]) -> Option<u64> {
 
 /// Whether `version` means one commit on two lines that share the versions `shared` through this one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == alike(shared, version)))]
+// lean-link: erase_review = RTDB.Erase.Review.SharedCommit
 pub(super) fn means_one_commit(shared: Option<u64>, version: u64) -> bool {
     match shared { Some(through) => version <= through, None => false }
+}
+
+/// A cap on valid time alone can never hide an entry with no slice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match slice { Some(start) => start, None => i64::MIN }),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.sliceStart
+pub(super) fn starts_at(slice: Option<i64>) -> i64 {
+    match slice { Some(from) => from, None => i64::MIN }
+}
+
+/// Only a punctured key proves that no reader opens this section.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if punctured { Ok(()) } else { Err(error) }),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.sectionFailure
+pub(super) fn section_error<E>(punctured: bool, error: E) -> Result<(), E> {
+    if punctured { return Ok(()); }
+    Err(error)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_section_without_a_slice_is_shown_at_every_valid_time() {
+        assert_eq!(starts_at(None), i64::MIN);
+        assert_eq!(starts_at(Some(0)), 0);
+        assert_eq!(starts_at(Some(i64::MAX)), i64::MAX);
+    }
+
+    #[test]
+    fn a_failed_section_read_propagates_unless_the_key_was_punctured() {
+        assert_eq!(section_error(true, 9), Ok(()));
+        assert_eq!(section_error(false, 17), Err(17));
+    }
 
     #[test]
     fn two_lines_share_the_longest_prefix_that_both_read_of_one_ancestor() {

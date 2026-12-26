@@ -18,13 +18,15 @@ use rtdb_value::{error::Result, id::{Iid, TableRef}, object::ObjectName, timesta
 use super::{line_step, plan::{SourceCut, SourceCuts}, unseen::{Shown, hidden, may_hide, newest_cap, oldest_generation, search_needed}};
 
 /// The object of each index section beside `file`: those written with it, and those that a backfill built later. A failed
-/// backfill has none.
+/// backfill's marker is not a section.
 pub(super) fn section_objects(file: &publication::File) -> impl Iterator<Item = &publication::PhysicalObject> {
     use publication::index_backfill::Outcome;
 
     file.sections.iter().filter_map(|held| held.object.as_ref())
-        .chain(file.index_backfills.iter().filter(|backfill| matches!(backfill.outcome, Some(Outcome::Runs(_))))
-            .flat_map(publication::IndexBackfill::objects))
+        .chain(file.index_backfills.iter().flat_map(|backfill| match &backfill.outcome {
+            Some(Outcome::Runs(runs)) => runs.objects.as_slice(),
+            Some(Outcome::Failure(_)) | None => &[],
+        }))
 }
 
 /// What the retained roots show of one file, and the bounds of the versions that its sections can name. Every entry of a
@@ -101,7 +103,7 @@ impl LineVersions<'_> {
     /// row can stand. A read under a cap judges an entry by its own slice, and shows each that has none.
     pub(super) fn names(&self, entry: &SignedEntry) -> bool {
         let version = &entry.version;
-        let starts = entry.temporal_bounds().map_or(i64::MIN, |(slice, _)| slice.from);
+        let starts = line_step::starts_at(entry.temporal_bounds().map(|(slice, _)| slice.from));
         let mark = EraseMark { time: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal };
         hidden(self.shown, version.version, starts) || self.files.iter().any(|(shared, held)| {
             line_step::means_one_commit(*shared, version.version)
@@ -130,8 +132,7 @@ impl<'a> Beside<'a> {
                     let section = rtdb_index::section::Section::decode(&bytes)?;
                     if section.entries().iter().any(|entry| named.names(entry)) { return Ok(true) }
                 }
-                Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
-                Err(error) => return Err(error.into()),
+                Err(error) => line_step::section_error(matches!(&error, rtdb_blob::error::Error::KeyPunctured { .. }), error)?,
             }
         }
         Ok(false)

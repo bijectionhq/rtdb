@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/erasure/src/passes/erasure/retractions.rs"
+      ],
+      "require": {
+        "the section scan includes original and backfilled runs but no failure marker": "file\\.sections\\.iter\\(\\)\\.filter_map\\(\\|held\\| held\\.object\\.as_ref\\(\\)\\)\\s*\\.chain\\(file\\.index_backfills\\.iter\\(\\)\\.flat_map\\(\\|backfill\\| match &backfill\\.outcome \\{\\s*Some\\(Outcome::Runs\\(runs\\)\\) => runs\\.objects\\.as_slice\\(\\),\\s*Some\\(Outcome::Failure\\(_\\)\\) \\| None => &\\[\\],\\s*\\}\\)\\)",
+        "a shown section entry requires the exact erased mark on a shared commit": "let version = &entry\\.version;\\s*let starts = line_step::starts_at\\(entry\\.temporal_bounds\\(\\)\\.map\\(\\|\\(slice, _\\)\\| slice\\.from\\)\\);\\s*let mark = EraseMark \\{ time: Timestamp\\(version\\.system_from\\), version: version\\.version, ordinal: version\\.ordinal \\};\\s*hidden\\(self\\.shown, version\\.version, starts\\) \\|\\| self\\.files\\.iter\\(\\)\\.any\\(\\|\\(shared, held\\)\\| \\{\\s*line_step::means_one_commit\\(\\*shared, version\\.version\\)\\s*&& held\\.versions\\.get\\(&Iid\\(version\\.iid\\)\\)\\.is_some_and\\(\\|versions\\| versions\\.contains\\(&mark\\)\\)\\s*\\}\\)",
+        "a section read can be skipped only with a punctured key": "if !search_needed\\(self\\.view\\.files\\.len\\(\\), self\\.shown\\.len\\(\\)\\) \\{ return Ok\\(false\\) \\}\\s*let named = self\\.on\\(source\\)\\?;\\s*for object in section_objects\\(file\\) \\{\\s*let Some\\(\\(key, _, _\\)\\) = super::sealed_object\\(Some\\(object\\)\\)\\? else \\{ continue \\};\\s*match store\\.read_object\\(&key, ObjectRead::Whole\\)\\.await \\{\\s*Ok\\(bytes\\) => \\{\\s*let section = rtdb_index::section::Section::decode\\(&bytes\\)\\?;\\s*if section\\.entries\\(\\)\\.iter\\(\\)\\.any\\(\\|entry\\| named\\.names\\(entry\\)\\) \\{ return Ok\\(true\\) \\}\\s*\\}\\s*Err\\(error\\) => line_step::section_error\\(matches!\\(&error, rtdb_blob::error::Error::KeyPunctured \\{ \\.\\. \\}\\), error\\)\\?,\\s*\\}\\s*\\}\\s*Ok\\(false\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erasure/src/passes/erasure/content.rs"
       ],
       "require": {

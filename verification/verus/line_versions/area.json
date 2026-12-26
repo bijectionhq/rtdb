@@ -10,10 +10,66 @@
   "required_functions": {
     "proof::production::shared_through": "rust/crates/erasure/src/passes/erasure/line_step.rs",
     "proof::production::means_one_commit": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+    "proof::production::starts_at": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+    "proof::production::section_error": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+    "proof::laws::a_cap_excludes_only_a_later_slice": "verification/verus/line_versions/laws.rs",
+    "proof::laws::a_failed_read_requires_a_punctured_key": "verification/verus/line_versions/laws.rs",
     "proof::laws::a_number_means_one_commit_exactly_where_the_lines_share_it": "verification/verus/line_versions/laws.rs",
     "proof::laws::a_line_shares_all_of_itself": "verification/verus/line_versions/laws.rs"
   },
   "controls": {
+    "a_missing_slice_disappears_before_epoch": {
+      "defect": "A valid-time cap before zero hides an entry with no slice.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+        "find": "Some(from) => from, None => i64::MIN",
+        "replace": "Some(from) => from, None => 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+        "function": "starts_at",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "an_unread_section_is_taken_for_punctured": {
+      "defect": "Failure to open the section authorizes a clean answer.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+        "find": "if punctured { return Ok(()); }",
+        "replace": "if !punctured { return Ok(()); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+        "function": "section_error",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_cap_law_ignores_the_slice": {
+      "defect": "The caller discards the valid-time slice.",
+      "mutate": [{
+        "file": "verification/verus/line_versions/laws.rs",
+        "find": "let start = starts_at(slice);",
+        "replace": "let start = starts_at(None);"
+      }],
+      "expect": [{
+        "file": "verification/verus/line_versions/laws.rs",
+        "function": "a_cap_excludes_only_a_later_slice",
+        "category": "assertion failed"
+      }]
+    },
+    "the_refusal_law_loses_the_error": {
+      "defect": "The caller replaces the actual refusal by another one.",
+      "mutate": [{
+        "file": "verification/verus/line_versions/laws.rs",
+        "find": "let decision = section_error(punctured, error);",
+        "replace": "let decision = section_error(punctured, 0u64);"
+      }],
+      "expect": [{
+        "file": "verification/verus/line_versions/laws.rs",
+        "function": "a_failed_read_requires_a_punctured_key",
+        "category": "assertion failed"
+      }]
+    },
     "a_number_counts_on_every_line": {
       "defect": "The key of a row that stands goes, because another line gave its number to an erased version.",
       "mutate": [

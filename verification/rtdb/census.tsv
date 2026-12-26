@@ -1454,7 +1454,7 @@ rust/crates/erasure/src/passes/erasure/holders.rs	rust/crates/erasure	kernel+tes
 rust/crates/erasure/src/passes/erasure/images.rs	rust/crates/erasure	kernel+test	47	0	0	0	0	2	0	37	6	2	0	0	-
 rust/crates/erasure/src/passes/erasure/images_step.rs	rust/crates/erasure	kernel	12	11	1	0	0	0	0	0	0	0	12	0	w14_c01_steps
 rust/crates/erasure/src/passes/erasure/joins.rs	rust/crates/erasure	kernel+test	19	7	3	0	0	0	0	1	7	1	10	0	erase_joins;outside_readers
-rust/crates/erasure/src/passes/erasure/line_step.rs	rust/crates/erasure	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	line_versions
+rust/crates/erasure/src/passes/erasure/line_step.rs	rust/crates/erasure	kernel+test	7	1	3	0	0	0	0	0	3	0	4	0	line_versions
 rust/crates/erasure/src/passes/erasure/member_due.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	member_due
 rust/crates/erasure/src/passes/erasure/named_rows.rs	rust/crates/erasure	kernel	11	7	2	0	0	0	0	0	0	2	9	0	named_rows;w20_c05_steps
 rust/crates/erasure/src/passes/erasure/pass_state.rs	rust/crates/erasure	kernel	3	2	0	0	0	0	0	0	0	1	2	0	pass_state
@@ -1465,7 +1465,7 @@ rust/crates/erasure/src/passes/erasure/plan/plan_step.rs	rust/crates/erasure	ker
 rust/crates/erasure/src/passes/erasure/plan/search_step.rs	rust/crates/erasure	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	erase_search
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	rust/crates/erasure	kernel	5	0	0	0	0	1	0	4	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/retained.rs	rust/crates/erasure	kernel+test	12	5	3	0	0	0	0	0	3	1	8	0	final_receipt;retained_images
-rust/crates/erasure/src/passes/erasure/retractions.rs	rust/crates/erasure	kernel	11	0	0	2	0	3	0	6	0	0	0	0	-
+rust/crates/erasure/src/passes/erasure/retractions.rs	rust/crates/erasure	kernel	11	0	0	2	0	0	0	9	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/searched_step.rs	rust/crates/erasure	kernel+test	20	5	8	0	0	0	0	0	6	1	13	0	unnamed_row
 rust/crates/erasure/src/passes/erasure/swap.rs	rust/crates/erasure	kernel+test	62	0	0	2	0	5	0	40	13	2	0	0	-
 rust/crates/erasure/src/passes/erasure/swap/floor.rs	rust/crates/erasure	kernel	3	3	0	0	0	0	0	0	0	0	3	0	swap_floor

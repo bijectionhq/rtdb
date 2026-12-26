@@ -90,6 +90,28 @@ theorem footer_requires_key_loss {E : Type} (lost : Bool) (reason : E) :
       (lost = false → footerPermission lost reason = .error reason) := by
   cases lost <;> simp [footerPermission]
 
+/-- A row version belongs to a shared commit only through the last common ancestor cut. -/
+def SharedCommit (shared : Option Nat) (version : Nat) : Prop :=
+  ∃ cut, shared = some cut ∧ version ≤ cut
+
+def sliceStart (slice : Option Int) : Int := slice.getD (-9223372036854775808)
+
+def sectionFailure {E : Type} (punctured : Bool) (reason : E) : Except E Unit :=
+  if punctured then .ok () else .error reason
+
+theorem a_later_commit_is_distinct {cut version : Nat} (later : cut < version) :
+    ¬ SharedCommit (some cut) version := by
+  simp [SharedCommit, Nat.not_le.mpr later]
+
+theorem only_a_later_slice_is_hidden (slice : Option Int) (cap : Int)
+    (valid : -9223372036854775808 ≤ cap) :
+    cap < sliceStart slice ↔ ∃ start, slice = some start ∧ cap < start := by
+  cases slice <;> simp [sliceStart, Int.not_lt.mpr valid]
+
+theorem a_refused_section_stops_review {E : Type} (reason : E) :
+    sectionFailure false reason = .error reason ∧ sectionFailure true reason = .ok () := by
+  exact ⟨rfl, rfl⟩
+
 /-- A row with unreadable units may belong to the erase unless its slot is already named. -/
 def NeedsReading (whole before named : Bool) : Prop :=
   (whole = true ∨ before = true) ∧ named = false

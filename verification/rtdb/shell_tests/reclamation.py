@@ -2446,6 +2446,18 @@ class ReclamationShellTests(ShellCase):
 
     def test_closed_content_reader_mutants(self):
         for law, original, mutant in (
+            ("the section scan includes original and backfilled runs but no failure marker",
+             "Some(Outcome::Runs(runs)) => runs.objects.as_slice()", "Some(Outcome::Runs(_)) => &[]"),
+            ("a shown section entry requires the exact erased mark on a shared commit",
+             "line_step::means_one_commit(*shared, version.version)", "true"),
+            ("a shown section entry requires the exact erased mark on a shared commit",
+             "versions.contains(&mark)", "!versions.is_empty()"),
+            ("a shown section entry requires the exact erased mark on a shared commit",
+             "hidden(self.shown, version.version, starts)", "false"),
+            ("a section read can be skipped only with a punctured key",
+             "matches!(&error, rtdb_blob::error::Error::KeyPunctured { .. })", "true"),
+            ("a section read can be skipped only with a punctured key",
+             "rtdb_index::section::Section::decode(&bytes)?", "match rtdb_index::section::Section::decode(&bytes) { Ok(section) => section, Err(_) => continue }"),
             ("a metadata key loss triggers exact footer inspection and other failures propagate",
              "self.pages(subjects, false).await", "self.pages(subjects, true).await"),
             ("a metadata key loss triggers exact footer inspection and other failures propagate",

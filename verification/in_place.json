@@ -29887,7 +29887,9 @@
         "rtdb_erasure::passes::erasure::joins::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::tells_later": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::line_step::means_one_commit": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+        "rtdb_erasure::passes::erasure::line_step::section_error": "rust/crates/erasure/src/passes/erasure/line_step.rs",
         "rtdb_erasure::passes::erasure::line_step::shared_through": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+        "rtdb_erasure::passes::erasure::line_step::starts_at": "rust/crates/erasure/src/passes/erasure/line_step.rs",
         "rtdb_erasure::passes::erasure::member_due::before": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::due": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::review": "rust/crates/erasure/src/passes/erasure/member_due.rs",
@@ -30203,6 +30205,18 @@
           "file": "rust/crates/erasure/src/progress/reader_lease.rs",
           "find": "pub(crate) fn in_step(keyrings: usize, punctured: u64, until: Option<i64>) -> bool {\n    if keyrings == 0 { return punctured == 0; }",
           "replace": "pub(crate) fn in_step(keyrings: usize, punctured: u64, until: Option<i64>) -> bool {\n    if keyrings == 0 { return true; }"
+        },
+        "a_missing_slice_disappears_before_epoch": {
+          "function": "rtdb_erasure::passes::erasure::line_step::starts_at",
+          "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+          "find": "Some(from) => from, None => i64::MIN",
+          "replace": "Some(from) => from, None => 0"
+        },
+        "an_unread_section_is_taken_for_punctured": {
+          "function": "rtdb_erasure::passes::erasure::line_step::section_error",
+          "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+          "find": "if punctured { return Ok(()); }",
+          "replace": "if !punctured { return Ok(()); }"
         },
         "a_number_counts_on_every_line": {
           "function": "rtdb_erasure::passes::erasure::line_step::means_one_commit",

@@ -1,5 +1,26 @@
 [
   {
+    "name": "another_lines_commit_is_the_same",
+    "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+    "find": "ensures out == alike(shared, version)",
+    "replace": "ensures out == alike(shared, 0)",
+    "theorem": "link_means_one_commit"
+  },
+  {
+    "name": "a_missing_slice_begins_at_epoch",
+    "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+    "find": "Some(start) => start, None => i64::MIN",
+    "replace": "Some(start) => start, None => 0",
+    "theorem": "link_starts_at"
+  },
+  {
+    "name": "a_section_refusal_counts_as_punctured",
+    "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+    "find": "if punctured { Ok(()) } else { Err(error) }",
+    "replace": "if !punctured { Ok(()) } else { Err(error) }",
+    "theorem": "link_section_error"
+  },
+  {
     "name": "the_whole_file_has_only_local_obligations",
     "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "find": "if limit == u64::MAX { ReadRole::Whole }",

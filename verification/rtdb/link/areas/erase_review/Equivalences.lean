@@ -115,6 +115,25 @@ theorem link_require_lost_route {E : Type} [Nonempty E] (lost : Bool) (reason : 
     require_lost_route lost reason = Review.footerPermission lost reason := by
   cases lost <;> rfl
 
+theorem link_means_one_commit (shared : Option Nat) (version : Nat) :
+    means_one_commit shared version ↔ Review.SharedCommit shared version := by
+  cases shared <;> simp [means_one_commit, alike, Review.SharedCommit]
+
+theorem link_starts_at (slice : Option Int) :
+    starts_at slice = Review.sliceStart slice := by
+  cases slice <;> rfl
+
+theorem link_section_error {E : Type} [Nonempty E] (punctured : Bool) (reason : E) :
+    section_error punctured reason = Review.sectionFailure punctured reason := by
+  cases punctured <;> rfl
+
+#print axioms link_means_one_commit
+#print axioms link_starts_at
+#print axioms link_section_error
+#print axioms Review.a_later_commit_is_distinct
+#print axioms Review.only_a_later_slice_is_hidden
+#print axioms Review.a_refused_section_stops_review
+
 def contentOf : Read → Review.Reading
   | .Clean => .clean
   | .Unread => .unread

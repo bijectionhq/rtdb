@@ -1,4 +1,4 @@
-use crate::production::{alike, both, joined, means_one_commit, shared_through};
+use crate::production::{alike, both, joined, means_one_commit, section_error, shared_through, starts_at};
 use vstd::prelude::*;
 
 verus! {
@@ -52,6 +52,17 @@ fn a_line_shares_all_of_itself(cuts: &[(u64, u64)], own: usize, version: u64)
         assert(alike(shared, version));
     }
     assert(out);
+}
+
+fn a_cap_excludes_only_a_later_slice(slice: Option<i64>, cap: i64) {
+    let start = starts_at(slice);
+    assert((cap < start) <==> (slice matches Some(from) && cap < from));
+}
+
+fn a_failed_read_requires_a_punctured_key(punctured: bool, error: u64) {
+    let decision = section_error(punctured, error);
+    assert((decision is Ok) <==> punctured);
+    assert(!punctured ==> decision == Err(error));
 }
 
 }
