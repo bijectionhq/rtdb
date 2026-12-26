@@ -761,7 +761,7 @@ class HistoryShellTests(ShellCase):
              ('self.grow(&mut written, batch)?;\n        self.refuse_while_throttled()?;\n        Ok(Admission { scope: Scope::Erasing { budget: Arc::clone(self), written }, ..Admission::read(&memory.overdraft())? })',
               'self.grow(&mut written, batch)?;\n        Ok(Admission { scope: Scope::Erasing { budget: Arc::clone(self), written }, ..Admission::read(memory)? })')),
             ('one overdraft at a time holds bytes beyond the memory of the node',
-             'if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| level.reserve_turn()); }\n        if beyond.turn.is_none() { return false; }',
+             'if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| level.reserve_turn()); }\n        if beyond.turn.is_none() { return Err(Denied::Lent { level, bytes }); }',
              ('',)),
             ('the reads of one erase have the same limit on every node',
              'self.overdraft_within(ERASE_READ_BYTES, Beyond::default())',

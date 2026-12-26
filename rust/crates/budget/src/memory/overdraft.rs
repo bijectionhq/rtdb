@@ -1,4 +1,4 @@
-//! What a budget that went beyond its parent gives back, and when its turn to do so ends.
+//! What a budget can hold beyond its parent, what it gives back, and when its turn ends.
 //!
 //! `verification/verus/byte_budget` mounts this file.
 
@@ -6,6 +6,17 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Concurrent claims can have passed the same limit check before either was counted.
+/// Only the locked balance includes every outstanding charge against the reserve.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(total) ==> total == beyond + bytes,
+        out is None <==> beyond + bytes > usize::MAX,
+))]
+pub(super) fn charge(beyond: usize, bytes: usize) -> Option<usize> {
+    beyond.checked_add(bytes)
+}
 
 /// Of `bytes` released by an overdraft that holds `beyond` bytes its parent had no room for, those that end the excess. The
 /// parent gets back the others. The excess ends first, so the parent never gets back more than it gave.

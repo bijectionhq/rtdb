@@ -412,12 +412,15 @@ impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
     fn grant(&mut self, _: &MemoryBudget, share: &TenantShare, bytes: usize) -> bool { share.admit(bytes) }
     fn give_share(&mut self, _: &MemoryBudget, share: &TenantShare, bytes: usize) { share.release(bytes); }
 
-    fn hold(&mut self, level: &MemoryBudget, excess: &Mutex<Beyond>, bytes: usize) -> bool {
+    fn hold(&mut self, level: &'a MemoryBudget, excess: &Mutex<Beyond>, bytes: usize)
+        -> std::result::Result<(), Denied<'a, Counts, TenantShare, Mutex<Beyond>, Lease>>
+    {
         let mut beyond = excess.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = overdraft::charge(beyond.bytes, bytes).ok_or(Denied::TooLarge { level, bytes })?;
         if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| level.reserve_turn()); }
-        if beyond.turn.is_none() { return false; }
-        beyond.bytes += bytes;
-        true
+        if beyond.turn.is_none() { return Err(Denied::Lent { level, bytes }); }
+        beyond.bytes = next;
+        Ok(())
     }
     fn repay(&mut self, _: &MemoryBudget, excess: &Mutex<Beyond>, bytes: usize) -> usize {
         let mut beyond = excess.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -627,6 +630,21 @@ fn a_large_page_of_an_erase_has_a_limit_beside_its_other_reads_and_shares_its_tu
     assert_eq!((erase.used_bytes(), other.used_bytes(), node.used_bytes()), (0, 0, 0));
     assert!(node.pages_of_erase().unwrap().is_none(), "only an erase has such pages");
     assert!(erase.scope().may_go_beyond() && node.replay_overdraft().may_go_beyond() && !node.scope().may_go_beyond());
+}
+
+#[test]
+fn a_second_replay_charge_before_the_first_is_counted_cannot_wrap_the_excess() {
+    let node = MemoryBudget::new(0);
+    let replay = node.replay_overdraft();
+    let Up::Beyond(_, excess) = &replay.up else { panic!("expected an overdraft") };
+    assert!(Counters.hold(&replay, excess, usize::MAX).is_ok());
+    assert_eq!(replay.used_bytes(), 0);
+    assert!(matches!(Counters.hold(&replay, excess, 1), Err(Denied::TooLarge { bytes: 1, .. })));
+    assert_eq!(replay.reserve(1).unwrap_err().code, crate::errors::MEMORY_BUDGET_EXCEEDED);
+    assert_eq!(replay.used_bytes(), 0);
+    assert!(node.replay_overdraft().try_reserve(1).is_none());
+    assert_eq!(Counters.repay(&replay, excess, usize::MAX), usize::MAX);
+    assert!(node.replay_overdraft().try_reserve(1).is_some());
 }
 
 #[test]

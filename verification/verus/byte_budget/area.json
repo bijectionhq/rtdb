@@ -29,13 +29,49 @@
     "proof::byte_sums::admit_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
     "proof::byte_sums::sum_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
     "proof::byte_sums::times": "rust/crates/typed/src/maintained/byte_sums.rs",
+    "proof::overdraft::charge": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::overdraft::release": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::overdraft::repaid": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::overdraft::keeps_turn": "rust/crates/budget/src/memory/overdraft.rs",
+    "proof::laws::rolling_back_an_excess_restores_the_balance": "verification/verus/byte_budget/laws.rs",
     "proof::laws::the_parent_gets_back_what_it_gave": "verification/verus/byte_budget/laws.rs",
     "proof::laws::one_overdraft_at_a_time_goes_beyond": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
+    "a_racing_charge_saturates_the_reserve": {
+      "defect": "A charge above addressable memory succeeds with less than the requested increment.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "beyond.checked_add(bytes)",
+          "replace": "Some(beyond.saturating_add(bytes))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rollback_returns_the_old_balance": {
+      "defect": "The rollback repays the old balance instead of the failed increment.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "release(total, bytes, waited)",
+          "replace": "release(total, beyond, waited)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "rolling_back_an_excess_restores_the_balance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_paid_overdraft_keeps_its_turn": {
       "defect": "The release decides from the balance before repayment.",
       "mutate": [

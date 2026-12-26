@@ -5681,6 +5681,7 @@
         "rtdb_budget::memory::memory_step::up_has_parent": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::up_is_beyond": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::up_is_prepaid": "rust/crates/budget/src/memory/memory_step.rs",
+        "rtdb_budget::memory::overdraft::charge": "rust/crates/budget/src/memory/overdraft.rs",
         "rtdb_budget::memory::overdraft::keeps_turn": "rust/crates/budget/src/memory/overdraft.rs",
         "rtdb_budget::memory::overdraft::release": "rust/crates/budget/src/memory/overdraft.rs",
         "rtdb_budget::memory::overdraft::repaid": "rust/crates/budget/src/memory/overdraft.rs",
@@ -5762,6 +5763,12 @@
           "file": "rust/crates/budget/src/qos/slots.rs",
           "find": "taken: 0, all }",
           "replace": "taken: 0, all: 0 }"
+        },
+        "a_racing_charge_saturates_the_reserve": {
+          "function": "rtdb_budget::memory::overdraft::charge",
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "beyond.checked_add(bytes)",
+          "replace": "Some(beyond.saturating_add(bytes))"
         },
         "a_paid_overdraft_keeps_its_turn": {
           "function": "rtdb_budget::memory::overdraft::release",

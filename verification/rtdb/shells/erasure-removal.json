@@ -164,7 +164,7 @@
         "rust/crates/budget/src/memory.rs"
       ],
       "require": {
-        "one overdraft at a time holds bytes beyond the memory of the node": "if\\s+beyond\\.turn\\.is_none\\(\\)\\s+\\{\\s+beyond\\.turn\\s+=\\s+beyond\\.lent\\.upgrade\\(\\)\\.or_else\\(\\|\\|\\s+level\\.reserve_turn\\(\\)\\);\\s+\\}\\s+if\\s+beyond\\.turn\\.is_none\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+beyond\\.bytes\\s+\\+=\\s+bytes;\\s+true",
+        "one overdraft at a time holds bytes beyond the memory of the node": "let next = overdraft::charge\\(beyond\\.bytes, bytes\\)\\.ok_or\\(Denied::TooLarge \\{ level, bytes \\}\\)\\?;\\s+if\\s+beyond\\.turn\\.is_none\\(\\)\\s+\\{\\s+beyond\\.turn\\s+=\\s+beyond\\.lent\\.upgrade\\(\\)\\.or_else\\(\\|\\|\\s+level\\.reserve_turn\\(\\)\\);\\s+\\}\\s+if\\s+beyond\\.turn\\.is_none\\(\\)\\s+\\{\\s+return Err\\(Denied::Lent \\{ level, bytes \\}\\);\\s+\\}\\s+beyond\\.bytes = next;\\s+Ok\\(\\(\\)\\)",
         "an overdraft pays its excess before it gives room back": "let \\(repaid, left, keep\\) = overdraft::release\\(beyond\\.bytes, bytes, beyond\\.keeps_turn\\);\\s*beyond\\.bytes = left;",
         "the reads of one erase have the same limit on every node": "pub\\ fn\\ overdraft\\(self:\\ \\&Arc<Self>\\)\\ \\->\\ Arc<Self>\\ \\{\\ self\\.overdraft_within\\(ERASE_READ_BYTES,\\ Beyond::default\\(\\)\\)\\ \\}",
         "the large pages of an erase have one limit on every node and use its turn": "let turn = beyond\\.turn\\.clone\\(\\)\\.or_else\\(\\|\\| erase\\.reserve_turn\\(\\)\\)[\\s\\S]*?node\\.overdraft_within\\(ERASE_PAGE_BYTES, Beyond \\{ keeps_turn: true, turn: Some\\(turn\\), for_pages: true",

@@ -170,7 +170,7 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "if !books.hold(level, excess, bytes) { return Err(Denied::Lent { level, bytes }); }",
+          "find": "if let Err(denied) = books.hold(level, excess, bytes) { return Err(denied); }",
           "replace": "let _ = books.hold(level, excess, bytes);"
         }
       ],

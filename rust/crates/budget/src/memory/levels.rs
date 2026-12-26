@@ -94,7 +94,7 @@ pub trait Shown {}
 impl<B> Shown for B {}
 
 /// Why a claim was refused, and which budget refused it.
-pub(super) enum Denied<'a, C, T, E, L> {
+pub enum Denied<'a, C, T, E, L> {
     /// The budget itself, or its share, had no room when its count showed `shown`.
     Full { level: &'a Level<C, T, E, L>, bytes: usize, shown: usize },
     /// No count holds the sum.
@@ -364,13 +364,13 @@ pub trait Books<'a, C, T, E, L>: Shown + Sized {
     ))]
     fn give_share(&mut self, level: &Level<C, T, E, L>, share: &T, bytes: usize);
 
-    /// Holds `bytes` more beyond the parent, if it is the turn of this overdraft.
+    /// Holds `bytes` more beyond the parent if this overdraft has the turn and the excess still fits.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out ==> stepped(*old(self), *final(self),
+        out is Ok ==> stepped(*old(self), *final(self),
             has_beside(old(self).sheet(), level.depth as int, old(self).sheet().beside[level.depth as int] + bytes)),
-        !out ==> unmoved(*old(self), *final(self)),
+        out is Err ==> unmoved(*old(self), *final(self)),
     ))]
-    fn hold(&mut self, level: &Level<C, T, E, L>, excess: &E, bytes: usize) -> bool;
+    fn hold(&mut self, level: &'a Level<C, T, E, L>, excess: &E, bytes: usize) -> Result<(), Denied<'a, C, T, E, L>>;
 
     /// Of `bytes` that go back, those that were held beyond the parent. The excess ends first.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -522,7 +522,7 @@ fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
             #[cfg(verus_keep_ghost)]
             proof! { seen_from_below(*level, *parent, start, first, second, start.held[parent.depth as int]); }
             if out.is_ok() { return Ok(()); }
-            if !books.hold(level, excess, bytes) { return Err(Denied::Lent { level, bytes }); }
+            if let Err(denied) = books.hold(level, excess, bytes) { return Err(denied); }
             #[cfg(verus_keep_ghost)]
             proof! {
                 let last = books.sheet();

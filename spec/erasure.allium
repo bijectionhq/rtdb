@@ -1563,6 +1563,8 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- A transaction that erases bypasses it whichever way it names the rows, by an id or by a unit.
     -- What an erase reads does not count as unpublished, and neither its size nor a backlog of compactions refuses the erase.
     -- It is counted in the node's memory, and one erase or replay at a time may go beyond that memory. Another erase waits for it, for one second at most, because its own database decides no write meanwhile. Then it is refused as busy and can be repeated.
+    -- Concurrent claims within that turn include charges still awaiting the replay's own byte count.
+    -- A charge that would overflow the reserve balance is refused without changing that balance or releasing the turn.
     -- Limit for now: one erase reads at most 256 MiB on any node, whatever its settings, so the replay of its record reads no more.
     -- A page of a file that does not fit beside what the erase holds is read alone, beside that limit and up to 512 MiB, in the same turn of the node. A larger page is refused as page-too-large.
     -- A node whose memory limit is below both limits together says so when it starts.
