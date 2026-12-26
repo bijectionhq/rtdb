@@ -1,9 +1,32 @@
 // What a seal relies on: which lineages one span takes.
 
 use crate::lineage::*;
+use crate::issuer_order::{Stand, Turned, enrolled, newer, turned};
 use vstd::prelude::*;
 
 verus! {
+
+/// An equal edition with conflicting lineages can neither act nor be installed.
+fn conflicting_lineages_cannot_enroll(held: Stand, offered: Stand, was_active: bool, active: bool)
+    requires
+        held.store_epoch == offered.store_epoch,
+        held.generation == offered.generation,
+        held.lineage != offered.lineage,
+{
+    let refusal = turned(offered, held);
+    let next = enrolled(Some((held, was_active)), offered, active);
+    assert(refusal == Some(Turned::Superseded));
+    assert(next is None);
+}
+
+/// Replaying a stale activation cannot grant claims under a later issuer.
+fn stale_activation_has_no_effect(held: Stand, offered: Stand, was_active: bool)
+    requires newer(held, offered),
+{
+    let next = enrolled(Some((held, was_active)), offered, true);
+    assert(next is Some);
+    assert(next->0.keeps && next->0.active == was_active);
+}
 
 // LAW: the seal of one lineage shuts out its writers alone. The lineage after it, which the owner moves to, stays open.
 pub fn a_seal_of_one_lineage_takes_no_other(sealed: FenceLineage, asked: FenceLineage) -> (out: bool)

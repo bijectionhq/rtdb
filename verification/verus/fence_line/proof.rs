@@ -24,6 +24,8 @@ pub mod unit_digest;
 pub mod lawful_keys;
 #[path = "../../../rust/crates/typed/src/fence/lineage.rs"]
 pub mod lineage;
+#[path = "../../../rust/crates/typed/src/fence/issuer_order.rs"]
+mod issuer_order;
 
 mod laws;
 

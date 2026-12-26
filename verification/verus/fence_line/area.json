@@ -8,6 +8,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::issuer_order::issuers_have_one_line": "rust/crates/typed/src/fence/issuer_order.rs",
+    "proof::issuer_order::place": "rust/crates/typed/src/fence/issuer_order.rs",
+    "proof::issuer_order::turned": "rust/crates/typed/src/fence/issuer_order.rs",
+    "proof::issuer_order::enrolled": "rust/crates/typed/src/fence/issuer_order.rs",
+    "proof::issuer_order::follows": "rust/crates/typed/src/fence/issuer_order.rs",
+    "proof::issuer_order::stands": "rust/crates/typed/src/fence/issuer_order.rs",
+    "proof::issuer_order::admits": "rust/crates/typed/src/fence/issuer_order.rs",
+    "proof::laws::conflicting_lineages_cannot_enroll": "verification/verus/fence_line/laws.rs",
+    "proof::laws::stale_activation_has_no_effect": "verification/verus/fence_line/laws.rs",
     "proof::lineage::two_ledgers": "rust/crates/typed/src/fence/lineage.rs",
     "proof::lineage::two_lineages": "rust/crates/typed/src/fence/lineage.rs",
     "proof::lineage::three_lineages": "rust/crates/typed/src/fence/lineage.rs",
@@ -34,6 +43,36 @@
     "proof::laws::no_lineage_stands_before_the_first": "verification/verus/fence_line/laws.rs"
   },
   "controls": {
+    "ignore_generation": {
+      "defect": "An older generation in the current store is treated as current.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "one.generation < other.generation {\n        Place::Older", "replace": "one.generation < other.generation {\n        Place::Same"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "clashing_issuer_acts": {
+      "defect": "A conflicting lineage may act on the register.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "Place::Clash => Some(Turned::Superseded),", "replace": "Place::Clash => None,"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "turned", "category": "postcondition not satisfied"}]
+    },
+    "clash_keeps_active_ledger": {
+      "defect": "The stored ledger silently wins a clash instead of refusing enrollment.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "Place::Clash => None,", "replace": "Place::Clash => Some(Enrolled { keeps: true, active: was_active }),"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "enrolled", "category": "postcondition not satisfied"}]
+    },
+    "stamp_forgets_ledger": {
+      "defect": "A later stamp may forget a sealed ledger.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "    if !ids_kept { return false; }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "issuer_lists_itself": {
+      "defect": "An issuer lists its own live ledger as sealed.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "!lists_own && seal.ledger.same(issuer.ledger)", "replace": "seal.ledger.same(issuer.ledger)"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "stands", "category": "postcondition not satisfied"}]
+    },
+    "bypass_enrollment_ownership": {
+      "defect": "An enrolling raise may target another ledger.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "=> !enrolling || own_ledger,", "replace": "=> true,"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
     "the_law_asks_about_the_sealed_lineage": {
       "defect": "The law asks whether the seal holds its own lineage.",
       "mutate": [

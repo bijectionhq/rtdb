@@ -77979,6 +77979,12 @@
           "find": "candidates: 0 }",
           "replace": "candidates: 1 }"
         },
+        "the_previous_ledger_wins_an_edition_clash": {
+          "function": "rtdb_typed::fence::issuer_order::enrolled",
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "Place::Clash => None,",
+          "replace": "Place::Clash => Some(Enrolled { keeps: true, active: was_active }),"
+        },
         "a_newer_enrollment_inherits_the_claims_of_the_older_one": {
           "function": "rtdb_typed::fence::issuer_order::enrolled",
           "file": "rust/crates/typed/src/fence/issuer_order.rs",

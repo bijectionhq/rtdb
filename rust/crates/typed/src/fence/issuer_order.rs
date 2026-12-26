@@ -123,6 +123,7 @@ pub(super) fn place(one: Stand, other: Stand) -> Place {
     out is None <==> issuer == current,
     out == Some(Turned::Behind) <==> newer(issuer, current),
     out == Some(Turned::Rebuilt) <==> newer(current, issuer) && issuer.lineage == current.lineage,
+    out == Some(Turned::Superseded) <==> !newer(issuer, current) && issuer.lineage != current.lineage,
 ))]
 pub(super) fn turned(issuer: Stand, current: Stand) -> Option<Turned> {
     match place(issuer, current) {
@@ -138,6 +139,7 @@ pub(super) fn turned(issuer: Stand, current: Stand) -> Option<Turned> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     None => held is Some && place_of(held->Some_0.0, issuer) is Clash,
     Some(next) => {
+        &&& held is Some ==> !(place_of(held->Some_0.0, issuer) is Clash)
         &&& next.keeps ==> held is Some && !newer(issuer, held->Some_0.0)
         &&& !next.keeps ==> held is None || newer(issuer, held->Some_0.0)
         &&& next.active == ((next.keeps && held->Some_0.1) || (active && (!next.keeps || held->Some_0.0 == issuer)))
@@ -221,5 +223,15 @@ mod tests {
         assert_eq!(enrolled(Some((new, false)), old, true), Some(Enrolled { keeps: true, active: false }));
         assert_eq!(enrolled(Some((new, true)), new, false), Some(Enrolled { keeps: true, active: true }));
         assert_eq!(enrolled(Some((new, true)), stand(1, 2, 3), true), None);
+    }
+
+    #[test]
+    fn a_clash_cannot_reactivate_an_issuer_in_either_order() {
+        let (a, b) = (stand(4, 8, 1), stand(4, 8, 2));
+        for (current, offered) in [(a, b), (b, a)] {
+            assert_eq!(turned(offered, current), Some(Turned::Superseded));
+            assert_eq!(enrolled(Some((current, false)), offered, true), None);
+            assert_eq!(enrolled(Some((current, true)), offered, false), None);
+        }
     }
 }

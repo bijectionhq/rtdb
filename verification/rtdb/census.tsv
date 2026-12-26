@@ -4311,7 +4311,7 @@ rust/crates/typed/src/fence/authority.rs	rust/crates/typed	kernel	24	0	0	6	0	0	0
 rust/crates/typed/src/fence/authority_step.rs	rust/crates/typed	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w20_c11_steps
 rust/crates/typed/src/fence/fence_step.rs	rust/crates/typed	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w7_typed_mem_steps
 rust/crates/typed/src/fence/issued.rs	rust/crates/typed	kernel	2	2	0	0	0	0	0	0	0	0	2	0	told
-rust/crates/typed/src/fence/issuer_order.rs	rust/crates/typed	kernel+test	12	0	0	0	0	6	0	0	3	3	0	0	-
+rust/crates/typed/src/fence/issuer_order.rs	rust/crates/typed	kernel+test	13	6	0	0	0	0	0	0	4	3	6	0	fence_line
 rust/crates/typed/src/fence/lineage.rs	rust/crates/typed	kernel+test	18	13	0	0	0	0	0	0	4	1	13	0	fence_line
 rust/crates/typed/src/fence/mark.rs	rust/crates/typed	kernel	6	5	0	0	0	0	0	0	0	1	5	0	fence_mark
 rust/crates/typed/src/fence/reseal.rs	rust/crates/typed	kernel+test	10	0	0	0	0	5	0	0	5	0	0	0	-
