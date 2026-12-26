@@ -769,6 +769,38 @@ class ControlPlaneShellTests(ShellCase):
                 ("self.rows.insert([0; 32], (row, at));",),
             ),
             (
+                "the snapshot draws its canonical principal order from the fold key",
+                "self.rows.rows().map(|(row, _)| row)",
+                ("self.rows.rows().map(|(row, _)| row).skip(1)",),
+            ),
+            (
+                "a stored revocation encodes and decodes the very same UUID",
+                "Uuid::from_bytes(id.0).serialize(serializer)",
+                ("Uuid::nil().serialize(serializer)",),
+            ),
+            (
+                "a stored revocation encodes and decodes the very same UUID",
+                "Uuid::deserialize(deserializer).map(UuidKey::from)",
+                ("Uuid::deserialize(deserializer).map(|_| UuidKey([0; 16]))",),
+            ),
+            (
+                "row admission forwards the whole identity and returns the stored UUID bytes",
+                "Self::identified_by(cell, principal, UuidKey::from(revocation_id))",
+                ("Self::identified_by(cell, [0; 32], UuidKey::from(revocation_id))",
+                 "Self::identified_by(cell, principal, UuidKey::from(Uuid::nil()))"),
+            ),
+            (
+                "row admission forwards the whole identity and returns the stored UUID bytes",
+                "Uuid::from_bytes(self.revocation_id.0)",
+                ("Uuid::nil()",),
+            ),
+            (
+                "restamping preserves every key and row and replaces only the observation",
+                "self.rows.iter().map(|(principal, (row, _))| (*principal, (row.clone(), at)))",
+                ("self.rows.iter().skip(1).map(|(principal, (row, _))| (*principal, (row.clone(), at)))",
+                 "self.rows.iter().map(|(_, (row, _))| ([0; 32], (row.clone(), at)))"),
+            ),
+            (
                 "a complete observation must preserve every immutable ordered row before producing a delta",
                 "view.get(&held.principal()) != Some(held)",
                 ("view.get(&held.principal()).is_some_and(|row| row != held)", "view.get(&held.principal()).is_none()"),

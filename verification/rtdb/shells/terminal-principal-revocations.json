@@ -19,7 +19,10 @@
         "rust/crates/domain/src/principal_revocation.rs"
       ],
       "require": {
-        "the snapshot draws its canonical principal order from the fold key": "rows: BTreeMap<Digest, \\(TerminalPrincipalRevocation, At\\)>[\\s\\S]+?self\\.rows\\.insert\\(row\\.principal, \\(row, at\\)\\);[\\s\\S]+?fn rows\\(&self\\) -> impl ExactSizeIterator<Item = &\\(TerminalPrincipalRevocation, At\\)> \\{\\s*self\\.rows\\.values\\(\\)"
+        "the snapshot draws its canonical principal order from the fold key": "rows: BTreeMap<Digest, \\(TerminalPrincipalRevocation, At\\)>[\\s\\S]+?self\\.rows\\.insert\\(row\\.principal, \\(row, at\\)\\);[\\s\\S]+?fn rows\\(&self\\) -> impl ExactSizeIterator<Item = &\\(TerminalPrincipalRevocation, At\\)> \\{\\s*self\\.rows\\.values\\(\\)\\s*\\}[\\s\\S]+?fn rows\\(&self\\) -> impl ExactSizeIterator<Item = &TerminalPrincipalRevocation> \\{\\s*self\\.rows\\.rows\\(\\)\\.map\\(\\|\\(row, _\\)\\| row\\)\\s*\\}",
+        "a stored revocation encodes and decodes the very same UUID": "#\\[serde\\(with = \"stored_id\"\\)\\]\\s*revocation_id: UuidKey,[\\s\\S]*?mod stored_id \\{\\s*(?:use [^;]+;\\s*)*pub\\(super\\) fn serialize<S: Serializer>\\(id: &UuidKey, serializer: S\\) -> Result<S::Ok, S::Error> \\{\\s*Uuid::from_bytes\\(id\\.0\\)\\.serialize\\(serializer\\)\\s*\\}\\s*pub\\(super\\) fn deserialize<'de, D: Deserializer<'de>>\\(deserializer: D\\) -> Result<UuidKey, D::Error> \\{\\s*Uuid::deserialize\\(deserializer\\)\\.map\\(UuidKey::from\\)\\s*\\}",
+        "row admission forwards the whole identity and returns the stored UUID bytes": "pub fn new\\(cell: String, principal: Digest, revocation_id: Uuid\\) -> Result<Self> \\{\\s*Self::identified_by\\(cell, principal, UuidKey::from\\(revocation_id\\)\\)\\s*\\}\\s*pub fn revocation_id\\(&self\\) -> Uuid \\{ Uuid::from_bytes\\(self\\.revocation_id\\.0\\) \\}",
+        "restamping preserves every key and row and replaces only the observation": "pub fn all_at<Next: Copy>\\(&self, at: Next\\) -> RevocationRows<Next> \\{\\s*RevocationRows \\{ rows: self\\.rows\\.iter\\(\\)\\.map\\(\\|\\(principal, \\(row, _\\)\\)\\| \\(\\*principal, \\(row\\.clone\\(\\), at\\)\\)\\)\\.collect\\(\\) \\}\\s*\\}"
       }
     },
     {
