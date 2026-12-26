@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::result_step::schema_only": "rust/crates/query-operators/src/result_step.rs",
-    "proof::result_step::width_matches": "rust/crates/query-operators/src/result_step.rs",
-    "proof::result_step::field_bound": "rust/crates/query-operators/src/result_step.rs",
-    "proof::result_step::settled_field": "rust/crates/query-operators/src/result_step.rs",
-    "proof::result_step::extend_schema": "rust/crates/query-operators/src/result_step.rs",
-    "proof::result_step::column_storage": "rust/crates/query-operators/src/result_step.rs",
-    "proof::result_step::page_bound": "rust/crates/query-operators/src/result_step.rs",
-    "proof::result_step::conformance_bound": "rust/crates/query-operators/src/result_step.rs",
+    "proof::funding::needs_page_backing": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::width_matches": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::schema_bound": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::schema_bytes": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::page_bytes": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::conform_scratch": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::admission": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::relayout": "rust/crates/query-operators/src/result/funding.rs",
     "proof::fences_step::accepts_incarnation": "rust/crates/tx/src/transact/fences_step.rs",
     "proof::fences_step::authority_scope": "rust/crates/tx/src/transact/fences_step.rs",
     "proof::fences_step::sealed_raise": "rust/crates/tx/src/transact/fences_step.rs",
@@ -66,6 +66,7 @@
     "proof::allocation_step::typed_expression": "rust/crates/plan/src/allocation_step.rs",
     "proof::laws::result_projection_covers_the_plan_name_and_owned_type": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::settling_a_smaller_field_keeps_the_projection": "verification/verus/w23_c17_steps/laws.rs",
+    "proof::laws::a_relayout_charges_only_the_source_buffers_it_keeps": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::enrollment_requires_a_matching_register_and_ledger": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::releasing_a_permit_removes_only_the_last_pool_entry": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::a_closed_node_has_no_reply": "verification/verus/w23_c17_steps/laws.rs",
@@ -75,6 +76,16 @@
     "proof::laws::accepted_neutral_tags_are_canonical": "verification/verus/w23_c17_steps/laws.rs"
   },
   "controls": {
+    "result_relayout_loses_owner": {
+      "defect": "A relayout keeps borrowed buffers without the input reservation.",
+      "mutate": [{"file":"rust/crates/query-operators/src/result/funding.rs","find":"Some((source, owner)) => EmittedFunding::Relayout(source, owner),","replace":"Some((source, owner)) => EmittedFunding::Copy,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/result/funding.rs","function":"relayout","category":"postcondition not satisfied"}]
+    },
+    "result_shared_is_unfunded": {
+      "defect": "A shared result loses the original charge.",
+      "mutate": [{"file":"rust/crates/query-operators/src/result/funding.rs","find":"EmittedFunding::Shared(charge) => (None, Some(charge), true),","replace":"EmittedFunding::Shared(charge) => (None, None, false),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/result/funding.rs","function":"admission","category":"postcondition not satisfied"}]
+    },
     "w23_c17_fences_accepts_incarnation": {
       "defect": "Ignores the expected incarnation marker.",
       "mutate": [

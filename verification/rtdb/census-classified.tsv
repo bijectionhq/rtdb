@@ -24184,9 +24184,11 @@ rust/crates/query-operators/src/result.rs	cached	shell	Returns the caller's cach
 rust/crates/query-operators/src/result.rs	cached_column_batch	shell	Forwards all columns to emit_columns with no deferred fields
 rust/crates/query-operators/src/result.rs	check_output_width	shell	Attaches ROW_WIDTH to a mismatch reported by funding::width_matches.
 rust/crates/query-operators/src/result.rs	column_batch	shell	Checks width and builds the Arrow schema before forwarding to cached_column_batch
+rust/crates/query-operators/src/result.rs	emit_columns	shell	Feeds each emitted array and the admission tuple from funding to FundedColumn and absorbs any residual into the page.
 rust/crates/query-operators/src/result.rs	emit_result_page	shell	Reserves funding::page_bytes, invokes the column emitter for each field and transfers the reservation to the funded batch.
 rust/crates/query-operators/src/result.rs	funded_batch	shell	Attaches the retained schema reservation to the batch built by FundedBatch::from_columns
 rust/crates/query-operators/src/result.rs	funded_batch_with_page_reservation	shell	Uses funding::needs_page_backing to attach the schema alone or retain both reservations through the memory budget.
+rust/crates/query-operators/src/result.rs	new	shell	Reserves the schema_bound fold for the projected fields and settles the schema_bytes fold over the constructed Arrow fields, using null storage where the caller defers a field.
 rust/crates/query-operators/src/row_batch_policy.rs	column_pair	shell	supplies type validity and input membership to direct_equality
 rust/crates/query-operators/src/row_batch_policy.rs	derive	shell	Visits the root and its nested children with a stack, handing each local policy to demand::RowBatchPolicy::include for accumulation and the stop decision.
 rust/crates/query-operators/src/row_batch_policy.rs	direct_join	shell	walks conjunctions and checks each equality selected by predicate

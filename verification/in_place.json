@@ -73088,9 +73088,11 @@
         "rtdb_query_operators::reduction_step::scale_duration_value": "rust/crates/query-operators/src/reduction_step.rs",
         "rtdb_query_operators::reduction_step::variance_divisor": "rust/crates/query-operators/src/reduction_step.rs",
         "rtdb_query_operators::reduction_step::with_digits_matches": "rust/crates/query-operators/src/reduction_step.rs",
+        "rtdb_query_operators::result::funding::admission": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::result::funding::conform_scratch": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::result::funding::needs_page_backing": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::result::funding::page_bytes": "rust/crates/query-operators/src/result/funding.rs",
+        "rtdb_query_operators::result::funding::relayout": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::result::funding::schema_bound": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::result::funding::schema_bytes": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::result::funding::width_matches": "rust/crates/query-operators/src/result/funding.rs",
@@ -74141,6 +74143,18 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "Some((&pages[at], at + 1))",
           "replace": "Some((&pages[at], at))"
+        },
+        "result_relayout_shares_all": {
+          "function": "rtdb_query_operators::result::funding::admission",
+          "file": "rust/crates/query-operators/src/result/funding.rs",
+          "find": "EmittedFunding::Relayout(array, charge) => (Some(array), Some(charge), false),",
+          "replace": "EmittedFunding::Relayout(array, charge) => (Some(array), Some(charge), true),"
+        },
+        "result_relayout_forgets_source": {
+          "function": "rtdb_query_operators::result::funding::relayout",
+          "file": "rust/crates/query-operators/src/result/funding.rs",
+          "find": "Some((source, owner)) => EmittedFunding::Relayout(source, owner),",
+          "replace": "Some((source, owner)) => EmittedFunding::Shared(owner),"
         },
         "result_drop_borrowed": {
           "function": "rtdb_query_operators::result::funding::needs_page_backing",

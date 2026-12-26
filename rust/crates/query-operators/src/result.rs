@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use arrow_array::{ArrayRef, NullArray};
+use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaRef};
 use rtdb_columnar::{FundedBatch, FundedColumn, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -12,6 +12,7 @@ use crate::invalid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod funding;
+use funding::EmittedFunding;
 
 pub struct ResultArrowSchema {
     schema: SchemaRef,
@@ -97,33 +98,18 @@ pub fn column_batch(schema: &Schema, memory: &Arc<MemoryBudget>, batch: ColumnBa
 pub fn cached_column_batch(
     schema: &Schema, arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, batch: ColumnBatch,
 ) -> Result<FundedBatch> {
-    emit_columns(schema, arrow, memory, &batch, &|_| false)
-}
-
-enum EmittedFunding<'a> {
-    Copy,
-    Shared(&'a Arc<MemoryReservation>),
-    Relayout(&'a ArrayRef, &'a Arc<MemoryReservation>),
+    emit_columns(schema, arrow, memory, &batch)
 }
 
 fn emit_columns(
     schema: &Schema, arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, batch: &ColumnBatch,
-    defer: &impl Fn(usize) -> bool,
 ) -> Result<FundedBatch> {
     let mut indices = 0..schema.len();
     emit_result_page(arrow, memory, batch.len, |field, page| {
         let index = indices.next().ok_or_else(|| crate::broken("An output field has no input column"))?;
-        let (array, scratch, funding) = if defer(index) {
-            let scratch = memory.reserve(256)?;
-            (Arc::new(NullArray::new(batch.len)) as ArrayRef, scratch, EmittedFunding::Copy)
-        } else {
-            emit_result_column(batch, index, &crate::field_at(schema, index)?.data_type, field, false, memory)?
-        };
-        let (source_array, source_reservation, share_all) = match funding {
-            EmittedFunding::Copy => (None, None, false),
-            EmittedFunding::Shared(charge) => (None, Some(charge), true),
-            EmittedFunding::Relayout(source, charge) => (Some(source), Some(charge), false),
-        };
+        let logical = &crate::field_at(schema, index)?.data_type;
+        let (array, scratch, emitted) = emit_result_column(batch, index, logical, field, memory)?;
+        let (source_array, source_reservation, share_all) = funding::admission(emitted);
         let (column, residual) = FundedColumn::admit_relayout(
             array,
             scratch,
@@ -156,8 +142,8 @@ fn emit_result_page(
 
 fn emit_result_column<'a>(
     batch: &'a ColumnBatch, source: usize, logical: &LogicalType, layout: &ArrowField,
-    selected_probe: bool, memory: &Arc<MemoryBudget>,
-) -> Result<(ArrayRef, Arc<MemoryReservation>, EmittedFunding<'a>)> {
+    memory: &Arc<MemoryBudget>,
+) -> Result<(ArrayRef, Arc<MemoryReservation>, EmittedFunding<&'a ArrayRef, &'a Arc<MemoryReservation>>)> {
     let column = crate::column_at(batch, source)?;
     if let Column::Arrow { logical: Some(_), .. } = column {
         let bound = funding::conform_scratch(layout.size())
@@ -167,17 +153,12 @@ fn emit_result_column<'a>(
             return Ok((array, scratch, EmittedFunding::Shared(batch.column_reservation(source))));
         }
     }
-    let relayout = if selected_probe {
-        rtdb_columnar::relayout_spatial_probe_output(column, logical, layout, memory)
-    } else {
-        rtdb_columnar::relayout_output(column, logical, layout, memory)
-    };
-    if let Some((array, scratch)) = relayout? {
-        let funding = match column {
-            Column::Arrow { array, .. } => EmittedFunding::Relayout(array, batch.column_reservation(source)),
-            _ => EmittedFunding::Copy,
+    if let Some((array, scratch)) = rtdb_columnar::relayout_output(column, logical, layout, memory)? {
+        let original = match column {
+            Column::Arrow { array, .. } => Some((array, batch.column_reservation(source))),
+            Column::Selected(_) => None,
         };
-        return Ok((array, scratch, funding));
+        return Ok((array, scratch, funding::relayout(original)));
     }
     if let Some((array, scratch)) = column.relayout_floats(batch.len, layout, memory)? {
         return Ok((array, scratch, EmittedFunding::Copy));

@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/query-operators/src/result/funding.rs"]
+mod funding;
 #[path = "../../../rust/crates/tx/src/transact/fences_step.rs"]
 mod fences_step;
 #[path = "../../../rust/crates/cell/src/edge/ingress_step.rs"]

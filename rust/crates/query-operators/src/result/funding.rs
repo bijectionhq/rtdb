@@ -3,6 +3,43 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum EmittedFunding<A, R> {
+    Copy,
+    Shared(R),
+    Relayout(A, R),
+}
+
+/// A relayout of a direct Arrow column retains its original array and the matching charge together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match original {
+        Some((array, charge)) => EmittedFunding::Relayout(array, charge),
+        None => EmittedFunding::Copy,
+    },
+))]
+pub(super) fn relayout<A, R>(original: Option<(A, R)>) -> EmittedFunding<A, R> {
+    match original {
+        Some((source, owner)) => EmittedFunding::Relayout(source, owner),
+        None => EmittedFunding::Copy,
+    }
+}
+
+/// Only an unchanged array borrows the entire input charge.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match emitted {
+        EmittedFunding::Copy => (None, None, false),
+        EmittedFunding::Shared(owner) => (None, Some(owner), true),
+        EmittedFunding::Relayout(source, owner) => (Some(source), Some(owner), false),
+    },
+))]
+pub(super) fn admission<A, R>(emitted: EmittedFunding<A, R>) -> (Option<A>, Option<R>, bool) {
+    match emitted {
+        EmittedFunding::Copy => (None, None, false),
+        EmittedFunding::Shared(charge) => (None, Some(charge), true),
+        EmittedFunding::Relayout(array, charge) => (Some(array), Some(charge), false),
+    }
+}
+
 /// A zero-byte reservation may still own every buffer backing a borrowed array.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (bytes > 0 || backing > 0),
@@ -64,6 +101,13 @@ pub(super) fn conform_scratch(layout: usize) -> Option<usize> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relayout_preserves_the_source_pair_without_claiming_all_buffers() {
+        assert_eq!(admission(relayout(Some((7, 11)))), (Some(7), Some(11), false));
+        assert_eq!(admission(relayout::<u8, u8>(None)), (None, None, false));
+        assert_eq!(admission::<u8, _>(EmittedFunding::Shared(11)), (None, Some(11), true));
+    }
 
     #[test]
     fn only_a_page_without_bytes_or_backing_can_be_released() {

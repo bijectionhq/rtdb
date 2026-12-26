@@ -1,10 +1,40 @@
 //! Composition of allocation bounds, admission decisions and wire forms.
 
+use crate::{allocation_step, custody_edep_step, fences_step, funding, head_annex_step, ingress_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn result_projection_covers_the_plan_name_and_owned_type(prior: usize, ty: usize, name: usize) {
+    let projected = funding::schema_bound(prior, ty, name);
+    let named = allocation_step::scan_column_name(name);
+    let owned = allocation_step::owned_bytes(ty);
+    if let Some(total) = projected {
+        assert(named is Some && owned is Some);
+        if let (Some(n), Some(t)) = (named, owned) {
+            assert(total == prior + n + 2 * t);
+        }
+    }
+}
 
+fn settling_a_smaller_field_keeps_the_projection(prior: usize, ty: usize, name: usize, field: usize)
+    requires field + 32 <= (ty + name) * 8 + 1024,
+{
+    let projected = funding::schema_bound(prior, ty, name);
+    let settled = funding::schema_bytes(prior, field);
+    if let Some(bound) = projected {
+        assert(settled is Some);
+        if let Some(used) = settled { assert(prior <= used <= bound); }
+    }
+}
+
+fn a_relayout_charges_only_the_source_buffers_it_keeps(array: usize, owner: usize) {
+    let relaid = funding::relayout(Some((array, owner)));
+    let parts = funding::admission(relaid);
+    assert(parts == (Some(array), Some(owner), false));
+    let shared = funding::admission::<usize, usize>(funding::EmittedFunding::Shared(owner));
+    assert(shared == (None, Some(owner), true));
+}
 
 proof fn enrollment_requires_a_matching_register_and_ledger(
     namespace: bool, actual: (u128, u64), expected: (u128, u64), registered: bool,
