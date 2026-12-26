@@ -18,6 +18,7 @@ use bucket_step::Admission;
 use super::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyWitnessRead, HeadIdentity, open_checked};
 
 pub mod witness;
+pub(super) use witness::authority_step::same_name;
 pub mod buckets;
 pub mod cell;
 pub mod family_state;

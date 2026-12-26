@@ -13,6 +13,12 @@ namespace RTDB.Link.witness_record
 
 open RTDB.Erase.FamilyHead
 
+theorem link_same_name_spec (held asked : List UInt8) :
+    same_name_spec held asked ↔ identicalName held asked := by
+  simp [same_name_spec, identicalName]
+
+#print axioms link_same_name_spec
+
 theorem link_put_landed (next : Nat) (read : Option (Nat × Bool)) :
     put_landed next read ↔ confirmsPut next read := by
   simp [put_landed, confirmsPut]

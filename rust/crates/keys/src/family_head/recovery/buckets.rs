@@ -130,7 +130,7 @@ impl BucketGenerations {
     }
 
     fn require_domain(&self, bucket: &Bucket) -> Result<()> {
-        if bucket.domain != self.domain.as_str() {
+        if !super::same_name(bucket.domain.as_bytes(), self.domain.as_str().as_bytes()) {
             return Err(fault("Recovery bucket generations belong to another storage domain"));
         }
         Ok(())

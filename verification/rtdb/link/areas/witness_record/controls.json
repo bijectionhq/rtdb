@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_matching_length_substitutes_for_the_region",
+    "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "find": "    left =~= right\n}",
+    "replace": "    left.len() == right.len()\n}",
+    "theorem": "link_same_name_spec"
+  },
+  {
     "name": "a_different_value_confirms_the_put",
     "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "find": "out == (read == Some((next, true)))",

@@ -151,6 +151,14 @@ fn family_head() -> (FamilyHead, Arc<Journal>, Arc<Region>, Arc<Region>) {
     (home, journal, serving, recovery)
 }
 
+#[test]
+fn regional_placements_compare_the_entire_name() {
+    let (home, journal, _, _) = family_head();
+    assert!(FamilyHead::new(home.family.clone(), journal.clone(), region("west"), region("west")).is_err());
+    assert!(FamilyHead::new(home.family.clone(), journal.clone(), region("west"), region("west-2")).is_ok());
+    assert!(FamilyHead::new(home.family, journal, region("west-1"), region("west-2")).is_ok());
+}
+
 fn successor(home: &FamilyHead, previous: Option<HeadIdentity>, operation: u8) -> FamilyHeader {
     FamilyHeader::successor(home.family.clone(), previous, [operation; 32], [9; 32]).unwrap()
 }

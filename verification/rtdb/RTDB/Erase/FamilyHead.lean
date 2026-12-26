@@ -167,6 +167,14 @@ theorem read_basis_keeps_every_committed_close (scanned suffix : Journal) {basis
 theorem unavailable_probe_withholds_basis (scanned : Journal) :
     readBasis scanned none = none := rfl
 
+def identicalName (held asked : List UInt8) : Prop := held = asked
+
+theorem a_strict_prefix_is_a_different_placement (name : List UInt8) (extra : UInt8) (rest : List UInt8) :
+    ¬ identicalName name (name ++ extra :: rest) := by
+  intro same
+  have lengths := congrArg List.length (show name = name ++ extra :: rest from same)
+  simp at lengths <;> omega
+
 def confirmsPut (next : Nat) (read : Option (Nat × Bool)) : Prop :=
   read = some (next, true)
 

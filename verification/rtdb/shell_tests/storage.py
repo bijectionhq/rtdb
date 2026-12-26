@@ -751,6 +751,18 @@ class StorageShellTests(ShellCase):
 
     def test_family_head_mutants(self):
         for law, original, mutant in (
+            ("the family head requires two distinct regional names",
+             "serving.region().as_bytes(), recovery.region().as_bytes()", "serving.region().as_bytes(), serving.region().as_bytes()"),
+            ("the header prefix commits the entire domain and founder", "bytes.extend_from_slice(domain);", ""),
+            ("the header prefix commits the entire domain and founder", "bytes.extend_from_slice(family.founder.as_bytes());", ""),
+            ("both header layouts encode the chosen revision and exact roots",
+             "predecessor: previous.digest, operation, state_root", "predecessor: operation, operation, state_root"),
+            ("bucket generation names separate the database space and the generation number",
+             "digest.update(generation.database.as_bytes());", ""),
+            ("the same domain gates generation creation and destruction", "self.require_domain(expired.bucket())?;", ""),
+            ("the same domain gates generation creation and destruction", "self.require_domain(bucket)?;", ""),
+            ("destruction spends the expiry only after all three tombstones",
+             "retirement.destroy_generation(generation_name(generation)).await?;", ""),
             ("both regional preparations precede the witness advance and original-outcome recovery",
              "tokio::try_join!(self.serving.prepare(header), self.recovery.prepare(header))?;",
              "self.serving.prepare(header).await?;"),

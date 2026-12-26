@@ -2,9 +2,29 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/keys/src/family_head/recovery/destroyed.rs"
+      ],
+      "require": {
+        "destruction spends the expiry only after all three tombstones": "async fn destroy\\(self, retirement: &KeyRetirement\\) -> Result<DestroyedBucket> \\{\\s*for generation in self\\.0\\.checked_generations\\(\\)\\? \\{\\s*retirement\\.destroy_generation\\(generation_name\\(generation\\)\\)\\.await\\?;\\s*\\}\\s*Ok\\(DestroyedBucket\\(self\\.0\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/family_head/recovery/buckets.rs"
+      ],
+      "require": {
+        "bucket generation names separate the database space and the generation number": "let mut digest = Sha256::new\\(\\);\\s*digest\\.update\\(BUCKET_SPACE\\);\\s*digest\\.update\\(generation\\.database\\.as_bytes\\(\\)\\);\\s*KeyName \\{ series: KeySeries::RecoveryBuckets, space: SpaceId\\(digest\\.finalize\\(\\)\\.into\\(\\)\\), generation: generation\\.number \\}",
+        "the same domain gates generation creation and destruction": "(?s)fn require_domain\\(&self, bucket: &Bucket\\).*?if !super::same_name\\(bucket\\.domain\\.as_bytes\\(\\), self\\.domain\\.as_str\\(\\)\\.as_bytes\\(\\)\\) \\{\\s*return Err\\(fault\\([^;]+;\\s*\\}\\s*Ok\\(\\(\\)\\).*?fn create\\(&self, bucket: &Bucket\\) -> Result<\\(\\)> \\{\\s*self\\.require_domain\\(bucket\\)\\?;\\s*for generation in bucket\\.checked_generations\\(\\)\\? \\{\\s*self\\.service\\(\\)\\.create\\(generation_name\\(generation\\)\\)\\.await\\?;\\s*\\}.*?fn destroy\\(&self, expired: ExpiredBucket\\) -> Result<DestroyedBucket> \\{\\s*self\\.require_domain\\(expired\\.bucket\\(\\)\\)\\?;\\s*expired\\.destroy\\(&self\\.retirement\\)\\.await"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/keys/src/family_head.rs"
       ],
       "require": {
+        "the family head requires two distinct regional names": "if recovery::same_name\\(serving\\.region\\(\\)\\.as_bytes\\(\\), recovery\\.region\\(\\)\\.as_bytes\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(KEY_HOME_FAULT,[^;]+;\\s*\\}\\s*Ok\\(Self \\{ family, witness, serving, recovery \\}\\)",
+        "the header prefix commits the entire domain and founder": "let domain = family\\.domain\\.as_str\\(\\)\\.as_bytes\\(\\);\\s*let mut bytes = Vec::with_capacity\\([^;]+;\\s*bytes\\.extend_from_slice\\(HEADER_PURPOSE\\);\\s*bytes\\.extend_from_slice\\(&\\(domain\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*bytes\\.extend_from_slice\\(domain\\);\\s*bytes\\.extend_from_slice\\(family\\.founder\\.as_bytes\\(\\)\\);\\s*bytes\\s*\\}",
+        "both header layouts encode the chosen revision and exact roots": "let mut bytes = header_prefix\\(family\\);\\s*bytes\\.extend_from_slice\\(&revision\\.to_be_bytes\\(\\)\\);\\s*bytes\\.extend\\(match predecessor \\{\\s*None => image\\(&stored::First \\{ operation, state_root \\}\\),\\s*Some\\(previous\\) => image\\(&stored::Later \\{ predecessor: previous\\.digest, operation, state_root \\}\\),\\s*\\}\\);\\s*bytes\\s*\\}",
         "the header hashes the successor of its own predecessor": "let revision = match header_revision\\(predecessor\\.map\\(\\|head\\| head\\.revision\\)\\) \\{\\s*HeaderRevision::Next\\(revision\\) => revision,\\s*HeaderRevision::ZeroPredecessor => return Err\\([^;]+?\\),\\s*HeaderRevision::Exhausted => return Err\\([^;]+?\\),\\s*\\};\\s*let bytes = header_bytes\\(&family, revision, predecessor, operation, state_root\\);\\s*let identity = HeadIdentity \\{ revision, digest: Sha256::digest\\(&bytes\\)\\.into\\(\\) \\};",
         "a regional header pairs its predecessor digest with the preceding revision": "let \\(revision, tail\\) = u64::restore\\(tail\\)\\.map_err\\(\\|_\\| invalid_header\\(\\)\\)\\?;\\s*let \\(predecessor, operation, state_root\\) = match header_layout\\(revision, expected\\.revision\\) \\{\\s*HeaderLayout::Invalid => return Err\\(invalid_header\\(\\)\\),\\s*HeaderLayout::First => \\{\\s*let stored::First \\{ operation, state_root \\} = read_image\\(tail\\)[^;]+;\\s*\\(None, operation, state_root\\)\\s*\\}\\s*HeaderLayout::Later\\(previous\\) => \\{\\s*let stored::Later \\{ predecessor, operation, state_root \\} = read_image\\(tail\\)[^;]+;\\s*\\(Some\\(HeadIdentity \\{ revision: previous, digest: predecessor \\}\\), operation, state_root\\)",
         "both regional preparations precede the witness advance and original-outcome recovery": "if let Some\\(outcome\\) = self\\.outcome\\(header\\)\\.await\\? \\{\\s*return Ok\\(outcome\\);\\s*\\}\\s*tokio::try_join!\\(self.serving.prepare\\(header\\), self.recovery.prepare\\(header\\)\\)\\?;\\s*let response = self.witness.compare_and_advance\\(&self.family, header.predecessor\\(\\), header.identity\\(\\)\\).await;\\s*recovery::witness::after_advance\\(response, self\\.outcome\\(header\\)\\.await\\?\\)\\.map_err\\(\\|error\\| \\{\\s*error\\.unwrap_or_else\\(\\|\\| Anomaly::from_code\\(KEY_HOME_FAULT,",

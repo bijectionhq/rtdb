@@ -10,9 +10,17 @@ pub(crate) fn named_region(bytes: usize) -> bool {
     bytes != 0
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: witness_record = RTDB.Erase.FamilyHead.identicalName
+pub(crate) open spec fn same_name_spec(left: Seq<u8>, right: Seq<u8>) -> bool {
+    left =~= right
+}
+}
+
 /// Region and domain names are compared in their entirety, as are the bytes naming a family head.
 #[allow(clippy::indexing_slicing, reason = "The lengths agree and the loop stops at the common bound.")]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left@ =~= right@)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == same_name_spec(left@, right@)))]
 pub(crate) fn same_name(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() { return false; }
     let mut i = 0usize;

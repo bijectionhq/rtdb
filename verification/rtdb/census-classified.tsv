@@ -18920,8 +18920,11 @@ rust/crates/keys/src/database_secret.rs	read	shell	reads a wrapped record withou
 rust/crates/keys/src/database_secret.rs	seal	shell	one Record::seal call
 rust/crates/keys/src/database_secret.rs	unordered	shell	constructs KEY_OBJECT for a mismatched secret reply
 rust/crates/keys/src/database_secret.rs	wrapping	shell	encodes the database and record name in binding order
+rust/crates/keys/src/family_head.rs	header_bytes	shell	Serializes the selected revision and the predecessor variant of the header with both roots under the family-head encoding rule.
+rust/crates/keys/src/family_head.rs	header_prefix	shell	Length-prefixes the domain and appends the founder under HEADER_PURPOSE. The family-head rule fixes the byte order and fields.
+rust/crates/keys/src/family_head.rs	new	shell	Uses same_name on both regional names before storing the two media and witness.
 rust/crates/keys/src/family_head.rs	commit	shell	prepares both copies only for a pending outcome, then passes the compare reply and fresh journal outcome to after_advance
-rust/crates/keys/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes; open callees: header_bytes (this file)
+rust/crates/keys/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes
 rust/crates/keys/src/family_head.rs	invalid_header	shell	constructs KEY_HOME_FAULT for a header disagreement
 rust/crates/keys/src/family_head.rs	open	shell	strips the requested family prefix, decodes the layout selected by header_layout and checks the rebuilt successor against the full witnessed identity
 rust/crates/keys/src/family_head.rs	open_checked	shell	reads one header; FamilyHeader::open decides whether it is the one asked for; open callees: open (this file)
@@ -18985,11 +18988,13 @@ rust/crates/keys/src/family_head/recovery.rs	verify	shell	Async regional recover
 rust/crates/keys/src/family_head/recovery.rs	verify_certificate_read	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	verify_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	verify_shipment_inventory	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/keys/src/family_head/recovery/buckets.rs	generation_name	shell	Encodes the database in the recovery bucket series and carries the checked generation number unchanged.
+rust/crates/keys/src/family_head/recovery/buckets.rs	require_domain	shell	Projects the two domain names into same_name and translates disagreement into the recovery fault.
 rust/crates/keys/src/family_head/recovery/buckets.rs	at_epoch	shell	Wraps epoch_term and epoch_generations in the scheduled domain, class and region names.
 rust/crates/keys/src/family_head/recovery/buckets.rs	checked_generations	shell	Projects the two regions and escrow, then maps each generations_match verdict to the original triple or its fault.
 rust/crates/keys/src/family_head/recovery/buckets.rs	covering	shell	Converts epoch_at to a nonzero epoch for at_epoch or reports time before the schedule.
 rust/crates/keys/src/family_head/recovery/buckets.rs	create	shell	After require_domain and checked_generations, submits each returned key name in sequence and propagates errors.
-rust/crates/keys/src/family_head/recovery/buckets.rs	destroy	shell	passes the expired bucket on after require_domain; open callees: require_domain (this file), destroy (keys/src/family_head/recovery/destroyed.rs)
+rust/crates/keys/src/family_head/recovery/buckets.rs	destroy	shell	passes the expired bucket to destroy only after require_domain
 rust/crates/keys/src/family_head/recovery/buckets.rs	epoch_generations	shell	Attaches the database to the three generation_numbers or reports exhaustion.
 rust/crates/keys/src/family_head/recovery/buckets.rs	new	shell	BucketSchedule orders the two names after schedule_allowed accepts them. BucketGenerations stores its two inputs.
 rust/crates/keys/src/family_head/recovery/cell.rs	admit	shell	writer_serves decides, from the generation of a serving Cell
@@ -19055,6 +19060,7 @@ rust/crates/keys/src/family_head/recovery/custody.rs	read_sealed	shell	requires 
 rust/crates/keys/src/family_head/recovery/custody.rs	register_shipment	shell	writes the same canonical record to each signed region via medium and create_exact, propagating each error
 rust/crates/keys/src/family_head/recovery/custody.rs	registration	shell	passes the body and the locator to canonical
 rust/crates/keys/src/family_head/recovery/custody.rs	registration_key	shell	prefixes the ordered hexadecimal SHA-256 digest of the locator with the custody namespace
+rust/crates/keys/src/family_head/recovery/destroyed.rs	destroy	shell	Consumes the expiry and awaits each tombstone in checked_generations order, propagating failure before constructing DestroyedBucket.
 rust/crates/keys/src/family_head/recovery/destroyed.rs	of	shell	IrreversibleDeadline::judge of Logkeeper decides; only its verdict Past gives a destroyed bucket
 rust/crates/keys/src/family_head/recovery/family_state.rs	advance	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
 rust/crates/keys/src/family_head/recovery/family_state.rs	applied	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
@@ -19482,7 +19488,7 @@ rust/crates/keys/src/pool_lineage.rs	wrapping_key	shell	feeds the domain label a
 rust/crates/keys/src/service.rs	default	shell	a new identity
 rust/crates/keys/src/service.rs	destroy_generation	shell	awaits the registered destruction callback for this generation
 rust/crates/keys/src/service.rs	faulty	shell	wraps the service in the fault injector of the test builds
-rust/crates/keys/src/service.rs	for_provider	shell	shares the service with the retirement that destroys its keys; open callees: destroy (keys/src/family_head/recovery/destroyed.rs)
+rust/crates/keys/src/service.rs	for_provider	shell	shares the service with the retirement that destroys its keys
 rust/crates/keys/src/service.rs	for_service	shell	passes the service and its destroy call to for_provider; open callees: destroy_key (keys/src/memory.rs)
 rust/crates/keys/src/service.rs	from	shell	gives each failure its own error code
 rust/crates/keys/src/service.rs	new	shell	service_step::next_identity advances the counter in one atomic update

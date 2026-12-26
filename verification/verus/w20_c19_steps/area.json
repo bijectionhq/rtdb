@@ -1,6 +1,8 @@
 {
   "summary": "Fork selection, member protocols, keeper placement, sort budgets, range fronts and recovery authority.",
   "caller_sources": [
+    "rust/crates/keys/src/family_head.rs",
+    "rust/crates/keys/src/family_head/recovery/buckets.rs",
     "rust/crates/history/src/fork_filter.rs",
     "rust/crates/identity/src/network_caps/members.rs",
     "rust/crates/log/src/keeper/tier.rs",

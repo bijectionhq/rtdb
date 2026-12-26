@@ -211,7 +211,7 @@ impl FamilyHead {
         serving: Arc<dyn FamilyMaterial>,
         recovery: Arc<dyn FamilyMaterial>,
     ) -> Result<Self> {
-        if serving.region() == recovery.region() {
+        if recovery::same_name(serving.region().as_bytes(), recovery.region().as_bytes()) {
             return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family head needs two regional placements"));
         }
         Ok(Self { family, witness, serving, recovery })
