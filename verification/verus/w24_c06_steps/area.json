@@ -33,14 +33,9 @@
     "proof::family_step::read_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::member_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::failure": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::route_view_step::joined": "rust/crates/cell/src/head_access/route_view_step.rs",
-    "proof::route_view_step::left": "rust/crates/cell/src/head_access/route_view_step.rs",
-    "proof::route_view_step::is_idle": "rust/crates/cell/src/head_access/route_view_step.rs",
-    "proof::route_view_step::has_reads": "rust/crates/cell/src/head_access/route_view_step.rs",
-    "proof::route_view_step::page_offset": "rust/crates/cell/src/head_access/route_view_step.rs",
-    "proof::route_view_step::page_part": "rust/crates/cell/src/head_access/route_view_step.rs",
-    "proof::route_view_step::is_expired": "rust/crates/cell/src/head_access/route_view_step.rs",
-    "proof::route_view_step::is_same_read": "rust/crates/cell/src/head_access/route_view_step.rs",
+    "proof::head_access_step::held_offset": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::held_refusal": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::remaining_interest": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::health_step::budget_bytes": "rust/crates/host/src/health_step.rs",
     "proof::health_step::default_address": "rust/crates/host/src/health_step.rs",
     "proof::health_step::default_limits": "rust/crates/host/src/health_step.rs",
@@ -71,7 +66,12 @@
     "proof::laws::a_replaced_status_is_carried": "verification/verus/w24_c06_steps/laws.rs",
     "proof::laws::a_late_judgement_is_dropped": "verification/verus/w24_c06_steps/laws.rs",
     "proof::laws::the_sooner_instant_ignores_the_order_of_arguments": "verification/verus/w24_c06_steps/laws.rs",
-    "proof::laws::the_ids_of_an_interest_take_four_postings": "verification/verus/w24_c06_steps/laws.rs"
+    "proof::laws::the_ids_of_an_interest_take_four_postings": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::head_access_step::page_part": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::laws::a_shared_answer_keeps_the_waiters_next_entry": "verification/verus/w24_c06_steps/laws.rs",
+    "proof::head_access_step::joined": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::has_reads": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::laws::leaving_after_a_join_restores_the_cursor": "verification/verus/w24_c06_steps/laws.rs"
   },
   "controls": {
     "a_mean_uses_the_wrong_divisor": {
@@ -595,6 +595,108 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
           "function": "filed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_w12_ha_held_page_at_end": {
+      "defect": "A caught-up reader is answered from an exhausted page instead of waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if (skipped as u128) < listed as u128 { Some(skipped as usize) }",
+          "replace": "if (skipped as u128) <= listed as u128 { Some(skipped as usize) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "held_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_w12_ha_held_ahead_shared": {
+      "defect": "An ahead response is passed to readers at later cursors.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "HeldRefusal::Ahead => start == cursor,",
+          "replace": "HeldRefusal::Ahead => start <= cursor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "held_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c06_w12_ha_held_releases_late": {
+      "defect": "The last waiter leaves its position subscribed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if count <= 1 { None } else { Some(count - 1) }",
+          "replace": "if count == 0 { None } else { Some(count - 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "remaining_interest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_suffix_overruns_the_allowance": {
+      "defect": "The waiter can receive more entries than requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if left < limit { left } else { limit }",
+          "replace": "if left < limit { limit } else { left }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "page_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_join_loses_a_waiter": {
+      "defect": "A second waiter loses the first registration.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if count >= capacity { None } else { Some(count + 1) }",
+          "replace": "if count >= capacity { None } else { Some(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_follower_ignores_one_pool": {
+      "defect": "One waiting pool does not wake the journal reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "has_reads",
           "category": "postcondition not satisfied"
         }
       ]

@@ -10193,6 +10193,9 @@
         "rtdb_cell::head_access::ended::ended_step::order_stands": "rust/crates/cell/src/head_access/ended/ended_step.rs",
         "rtdb_cell::head_access::ended::ended_step::time_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
         "rtdb_cell::head_access::filter_step::filter_head": "rust/crates/cell/src/head_access/filter_step.rs",
+        "rtdb_cell::head_access::head_access_step::joined": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::has_reads": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::page_part": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::archive_floor_raises": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::archive_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::counter_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -12048,6 +12051,24 @@
           "file": "rust/crates/cell/src/decide/decide_step.rs",
           "find": "    is_writer && permit_reaches\n}",
           "replace": "    permit_reaches\n}"
+        },
+        "held_join_loses_a_waiter": {
+          "function": "rtdb_cell::head_access::head_access_step::joined",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if count >= capacity { None } else { Some(count + 1) }",
+          "replace": "if count >= capacity { None } else { Some(1) }"
+        },
+        "held_follower_ignores_one_pool": {
+          "function": "rtdb_cell::head_access::head_access_step::has_reads",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count > 1\n"
+        },
+        "held_suffix_overruns_the_allowance": {
+          "function": "rtdb_cell::head_access::head_access_step::page_part",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if left < limit { left } else { limit }",
+          "replace": "if left < limit { limit } else { left }"
         },
         "w12_ha_archive_floor_raises_on_equal": {
           "function": "rtdb_cell::head_access::head_access_step::archive_floor_raises",

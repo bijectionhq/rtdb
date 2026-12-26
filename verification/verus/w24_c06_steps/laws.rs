@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use crate::{
     family_step as family, health_step as health, held_judgement_step as held, place_step as place,
-    route_view_step as route, counts as stability,
+    head_access_step as route, counts as stability,
 };
 use vstd::prelude::*;
 
@@ -48,6 +48,25 @@ proof fn a_name_spells_one_feature(names: Seq<u8>, start: int, stop: int, one: S
     assert forall|i: int| 0 <= i < one.len() implies one[i] == other[i] by {
         assert(names[start + i] == one[i]);
         assert(names[start + i] == other[i]);
+    }
+}
+
+fn leaving_after_a_join_restores_the_cursor(count: usize, capacity: usize) {
+    if let Some(after) = route::joined(count, capacity) {
+        let left = route::remaining_interest(after);
+        let had_reads = route::has_reads(count);
+        assert(left is Some <==> had_reads);
+        assert(had_reads ==> left == Some(count));
+        assert(after <= capacity);
+    }
+}
+
+fn a_shared_answer_keeps_the_waiters_next_entry(start: u64, cursor: u64, entries: usize, limit: usize) {
+    if let Some(offset) = route::held_offset(start, cursor, entries) {
+        let count = route::page_part(offset, entries, limit);
+        assert(start + offset == cursor);
+        assert(offset + count <= entries);
+        assert(limit > 0 ==> count > 0);
     }
 }
 

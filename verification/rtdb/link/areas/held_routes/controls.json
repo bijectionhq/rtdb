@@ -12,5 +12,12 @@
     "find": "HeldRefusal::Expired(floor) => cursor + 1 < floor,",
     "replace": "HeldRefusal::Expired(floor) => cursor + 1 <= floor,",
     "theorem": "link_refusal_applies"
+  },
+  {
+    "name": "each_waiter_gets_the_whole_suffix",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "if offset + limit < entries { offset + limit } else { entries }",
+    "replace": "entries",
+    "theorem": "link_cut"
   }
 ]

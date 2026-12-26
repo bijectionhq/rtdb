@@ -77,22 +77,22 @@ impl RouteView {
         })).collect()
     }
 
-    fn subscribe(&self, pool: &Pool, after: RoutePosition) -> watch::Receiver<Page> {
+    fn subscribe(&self, pool: &Pool, after: RoutePosition) -> Option<watch::Receiver<Page>> {
         let mut interest = self.interests();
         let pool = interest.entry(pool.clone()).or_insert_with(|| PoolInterest {
             positions: BTreeMap::new(), page: watch::channel(None).0,
         });
-        *pool.positions.entry(after).or_default() += 1;
-        pool.page.subscribe()
+        let count = pool.positions.entry(after).or_default();
+        *count = head_access_step::joined(*count, MAX_WAITERS)?;
+        Some(pool.page.subscribe())
     }
 
     pub(super) async fn hold(
         &self, pool: &Pool, after: RoutePosition, limit: usize, clock: &dyn Monotonic, deadline: Tick,
     ) -> Result<RouteChanges> {
-        let _slot = self.slots.try_acquire().map_err(|_| {
-            Anomaly::from_code(rtdb_cell_records::errors::ROUTE, "Too many held route reads on this node")
-        })?;
-        let mut page = self.subscribe(pool, after);
+        let full = || Anomaly::from_code(rtdb_cell_records::errors::ROUTE, "Too many held route reads on this node");
+        let _slot = self.slots.try_acquire().map_err(|_| full())?;
+        let mut page = self.subscribe(pool, after).ok_or_else(full)?;
         let _interest = Interest { view: self, pool, after };
         self.wake.notify_one();
         let mut timeout = clock.sleep_until(deadline);
@@ -115,7 +115,8 @@ fn answer(start: RoutePosition, changes: &RouteChanges, after: RoutePosition, li
     let refusal = match changes {
         RouteChanges::Page(entries) => {
             let offset = head_access_step::held_offset(start.0, after.0, entries.len())?;
-            return Some(RouteChanges::Page(entries.iter().skip(offset).take(limit).cloned().collect()));
+            let count = head_access_step::page_part(offset, entries.len(), limit);
+            return Some(RouteChanges::Page(entries.iter().skip(offset).take(count).cloned().collect()));
         }
         RouteChanges::Expired { floor } => HeldRefusal::Expired(floor.0),
         RouteChanges::Ahead { .. } => HeldRefusal::Ahead,
@@ -140,7 +141,7 @@ impl RouteViewFollower {
     async fn follow_routes(&self, clock: &dyn Monotonic, cancelled: &CancellationToken) {
         loop {
             let reads = self.view.reads();
-            if reads.is_empty() {
+            if !head_access_step::has_reads(reads.len()) {
                 tokio::select! {
                     biased;
                     _ = cancelled.cancelled() => return,
@@ -184,6 +185,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn held_page_allowance_cannot_wrap_past_the_end() {
+        assert_eq!(head_access_step::page_part(3, 8, 0), 0);
+        assert_eq!(head_access_step::page_part(3, 8, 2), 2);
+        assert_eq!(head_access_step::page_part(3, 8, usize::MAX), 5);
+        assert_eq!(head_access_step::page_part(usize::MAX, usize::MAX, 1), 0);
+    }
+
+    #[test]
     fn a_shared_page_only_answers_a_cursor_whose_next_entry_it_holds() {
         assert_eq!(head_access_step::held_offset(5, 4, 3), None);
         assert_eq!(head_access_step::held_offset(5, 5, 3), Some(0));
@@ -201,11 +210,22 @@ mod tests {
     }
 
     #[test]
+    fn the_last_slot_registers_once_and_leaving_restores_the_count() {
+        let last = head_access_step::joined(MAX_WAITERS - 1, MAX_WAITERS).unwrap();
+        assert_eq!(last, MAX_WAITERS);
+        assert_eq!(head_access_step::joined(last, MAX_WAITERS), None);
+        assert_eq!(head_access_step::remaining_interest(last), Some(MAX_WAITERS - 1));
+        assert_eq!(head_access_step::joined(usize::MAX, usize::MAX), None);
+        assert!(!head_access_step::has_reads(0));
+        assert!(head_access_step::has_reads(1));
+    }
+
+    #[test]
     fn releasing_one_waiter_keeps_the_earliest_shared_cursor_until_the_last_leaves() {
         let view = RouteView::default();
         let pool = Pool::new("one");
         let register = |after| {
-            let _page = view.subscribe(&pool, after);
+            let _page = view.subscribe(&pool, after).unwrap();
             Interest { view: &view, pool: &pool, after }
         };
         let first = register(RoutePosition(2));

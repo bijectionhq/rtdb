@@ -5,10 +5,18 @@
         "rust/crates/cell/src/head_access/route_view.rs"
       ],
       "require": {
-        "a shared route reader passes only its held page suffix or its own refusal": "let refusal = match changes \\{\\s+RouteChanges::Page\\(entries\\) => \\{\\s+let offset = head_access_step::held_offset\\(start\\.0, after\\.0, entries\\.len\\(\\)\\)\\?;\\s+return Some\\(RouteChanges::Page\\(entries\\.iter\\(\\)\\.skip\\(offset\\)\\.take\\(limit\\)\\.cloned\\(\\)\\.collect\\(\\)\\)\\);\\s+\\}\\s+RouteChanges::Expired \\{ floor \\} => HeldRefusal::Expired\\(floor\\.0\\),\\s+RouteChanges::Ahead \\{ \\.\\. \\} => HeldRefusal::Ahead,\\s+\\};\\s+head_access_step::held_refusal\\(start\\.0, after\\.0, refusal\\)\\.then\\(\\|\\| changes\\.clone\\(\\)\\)",
+        "no pool reads are scheduled until some position has a waiter": "let reads = self\\.view\\.reads\\(\\);\\s*if !head_access_step::has_reads\\(reads\\.len\\(\\)\\) \\{\\s*tokio::select! \\{\\s*biased;\\s*_ = cancelled\\.cancelled\\(\\) => return,\\s*_ = self\\.view\\.wake\\.notified\\(\\) => \\{\\}\\s*\\}\\s*continue;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/route_view.rs"
+      ],
+      "require": {
+        "a shared route reader passes only its held page suffix or its own refusal": "let refusal = match changes \\{\\s+RouteChanges::Page\\(entries\\) => \\{\\s+let offset = head_access_step::held_offset\\(start\\.0, after\\.0, entries\\.len\\(\\)\\)\\?;\\s+let count = head_access_step::page_part\\(offset, entries\\.len\\(\\), limit\\);\\s+return Some\\(RouteChanges::Page\\(entries\\.iter\\(\\)\\.skip\\(offset\\)\\.take\\(count\\)\\.cloned\\(\\)\\.collect\\(\\)\\)\\);\\s+\\}\\s+RouteChanges::Expired \\{ floor \\} => HeldRefusal::Expired\\(floor\\.0\\),\\s+RouteChanges::Ahead \\{ \\.\\. \\} => HeldRefusal::Ahead,\\s+\\};\\s+head_access_step::held_refusal\\(start\\.0, after\\.0, refusal\\)\\.then\\(\\|\\| changes\\.clone\\(\\)\\)",
         "the follower asks from the earliest held cursor in each pool": "self\\.interests\\(\\)\\.iter\\(\\)\\.filter_map\\(\\|\\(pool, interest\\)\\| Some\\(PoolRead \\{\\s+pool: pool\\.clone\\(\\),\\s+after: \\*interest\\.positions\\.first_key_value\\(\\)\\?\\.0,\\s+page: interest\\.page\\.clone\\(\\),\\s+\\}\\)\\)\\.collect\\(\\)",
-        "one waiter slot registers one cursor and its matching drop guard before sleeping": "let _slot = self\\.slots\\.try_acquire\\(\\)\\.map_err\\([\\s\\S]*?\\}\\)\\?;\\s+let mut page = self\\.subscribe\\(pool, after\\);\\s+let _interest = Interest \\{ view: self, pool, after \\};\\s+self\\.wake\\.notify_one\\(\\);\\s+let mut timeout = clock\\.sleep_until\\(deadline\\);",
-        "subscriptions stay on the pool and position requested": "let pool = interest\\.entry\\(pool\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\| PoolInterest \\{\\s+positions: BTreeMap::new\\(\\), page: watch::channel\\(None\\)\\.0,\\s+\\}\\);\\s+\\*pool\\.positions\\.entry\\(after\\)\\.or_default\\(\\) \\+= 1;\\s+pool\\.page\\.subscribe\\(\\)",
+        "one waiter slot registers one cursor and its matching drop guard before sleeping": "let _slot = self\\.slots\\.try_acquire\\(\\)\\.map_err\\(\\|_\\| full\\(\\)\\)\\?;\\s+let mut page = self\\.subscribe\\(pool, after\\)\\.ok_or_else\\(full\\)\\?;\\s+let _interest = Interest \\{ view: self, pool, after \\};\\s+self\\.wake\\.notify_one\\(\\);\\s+let mut timeout = clock\\.sleep_until\\(deadline\\);",
+        "subscriptions stay on the pool and position requested": "let pool = interest\\.entry\\(pool\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\| PoolInterest \\{\\s+positions: BTreeMap::new\\(\\), page: watch::channel\\(None\\)\\.0,\\s+\\}\\);\\s+let count = pool\\.positions\\.entry\\(after\\)\\.or_default\\(\\);\\s+\\*count = head_access_step::joined\\(\\*count, MAX_WAITERS\\)\\?;\\s+Some\\(pool\\.page\\.subscribe\\(\\)\\)",
         "releasing a route interest preserves every other waiter": "let Some\\(pool\\) = interest\\.get_mut\\(self\\.pool\\) else \\{ return \\};\\s+if let Some\\(count\\) = pool\\.positions\\.get_mut\\(&self\\.after\\) \\{\\s+match head_access_step::remaining_interest\\(\\*count\\) \\{\\s+Some\\(left\\) => \\*count = left,\\s+None => \\{ pool\\.positions\\.remove\\(&self\\.after\\); \\}\\s+\\}\\s+\\}\\s+if pool\\.positions\\.is_empty\\(\\) \\{\\s+interest\\.remove\\(self\\.pool\\);\\s+\\}"
       }
     },

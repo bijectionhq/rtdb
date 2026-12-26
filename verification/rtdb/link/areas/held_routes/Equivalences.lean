@@ -5,6 +5,13 @@ namespace RTDB.Link.held_routes
 
 open RTDB.Cell
 
+theorem link_cut (offset entries limit : Int) :
+    cut offset entries limit = HeldRoutes.pageEnd offset entries limit := by
+  unfold cut HeldRoutes.pageEnd
+  split <;> omega
+
+#print axioms link_cut
+
 theorem link_covers_next (start cursor listed : Nat) :
     covers_next start cursor listed ↔ HeldRoutes.coversNext start cursor listed := by
   unfold covers_next HeldRoutes.coversNext

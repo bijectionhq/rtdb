@@ -11,6 +11,9 @@ mod held_judgement_step;
 #[path = "../../../rust/crates/adapter-server/src/protocol/interests/place_step.rs"]
 mod place_step;
 
+#[path = "../../../rust/crates/cell/src/head_access/head_access_step.rs"]
+mod head_access_step;
+
 mod laws;
 
 fn main() {}

@@ -2,6 +2,14 @@ import Std
 
 namespace RTDB.Cell.HeldRoutes
 
+/-- Exclusive end of a shared suffix, in mathematical indices before the platform bound. -/
+def pageEnd (offset entries limit : Int) : Int := min entries (offset + limit)
+
+theorem successive_pages_compose (offset entries first second : Int) (nonnegative : 0 ≤ second) :
+    pageEnd (pageEnd offset entries first) entries second = pageEnd offset entries (first + second) := by
+  unfold pageEnd
+  omega
+
 /-- A page read after `start` holds entries numbered from `start + 1` through `start + listed`. -/
 def coversNext (start cursor listed : Nat) : Prop :=
   start < cursor + 1 ∧ cursor + 1 ≤ start + listed

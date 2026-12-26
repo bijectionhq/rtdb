@@ -236,6 +236,11 @@ pub enum HeldRefusal {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: held_routes = RTDB.Cell.HeldRoutes.pageEnd
+pub open spec fn cut(offset: int, entries: int, limit: int) -> int {
+    if offset + limit < entries { offset + limit } else { entries }
+}
+
 // lean-link: held_routes = RTDB.Cell.HeldRoutes.coversNext
 pub open spec fn covers_next(start: u64, cursor: u64, listed: usize) -> bool {
     start <= cursor && cursor - start < listed
@@ -248,6 +253,18 @@ pub open spec fn refusal_applies(start: u64, cursor: u64, refusal: HeldRefusal) 
         HeldRefusal::Ahead => cursor == start,
     }
 }
+}
+
+/// The held suffix consumes the smaller of the remaining entries and the requested allowance.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= limit,
+    offset >= entries ==> out == 0,
+    offset <= entries ==> offset + out == cut(offset as int, entries as int, limit as int),
+))]
+pub fn page_part(offset: usize, entries: usize, limit: usize) -> usize {
+    if offset >= entries { return 0; }
+    let left = entries - offset;
+    if left < limit { left } else { limit }
 }
 
 /// The first entry after the held cursor must still be in the shared page.
@@ -270,6 +287,20 @@ pub fn held_refusal(start: u64, cursor: u64, refusal: HeldRefusal) -> bool {
         HeldRefusal::Expired(floor) => floor > 0 && cursor < floor - 1,
         HeldRefusal::Ahead => start == cursor,
     }
+}
+
+/// A shared position cannot hold more registrations than the node has slots.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> count < capacity,
+    out matches Some(after) ==> after == count + 1 && after <= capacity,
+))]
+pub fn joined(count: usize, capacity: usize) -> Option<usize> {
+    if count >= capacity { None } else { Some(count + 1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count > 0))]
+pub fn has_reads(count: usize) -> bool {
+    count != 0
 }
 
 /// Forget the position when the last waiter leaves.

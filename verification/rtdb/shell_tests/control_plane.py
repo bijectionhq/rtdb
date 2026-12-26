@@ -11,6 +11,13 @@ from shell_tests.base import ShellCase
 
 
 class ControlPlaneShellTests(ShellCase):
+    def test_route_follower_sleeps(self):
+        for law, original, mutant in (
+            ("no pool reads are scheduled until some position has a waiter",
+             "has_reads(reads.len())", "has_reads(1)"),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, (mutant,))
+
     def test_reservation_basis(self):
         for law, original, mutant in (
             ("an edit checks the routed database and the dedicated ceiling before its numbered exchange",
@@ -1737,14 +1744,15 @@ class ControlPlaneShellTests(ShellCase):
         prefix = "a shared route reader passes only its held page suffix or its own refusal"
         for law, original, mutant in (
             (prefix, "held_offset(start.0, after.0, entries.len())", "held_offset(start.0, start.0, entries.len())"),
-            (prefix, ".skip(offset).take(limit)", ".take(limit).skip(offset)"),
+            (prefix, "page_part(offset, entries.len(), limit)", "page_part(0, entries.len(), limit)"),
+            (prefix, ".skip(offset).take(count)", ".take(count).skip(offset)"),
             (prefix, "held_refusal(start.0, after.0, refusal)", "held_refusal(start.0, start.0, refusal)"),
             ("the follower asks from the earliest held cursor in each pool",
              "interest.positions.first_key_value()", "interest.positions.last_key_value()"),
             ("one waiter slot registers one cursor and its matching drop guard before sleeping",
              "let _interest = Interest { view: self, pool, after };", "let _ = Interest { view: self, pool, after };"),
             ("subscriptions stay on the pool and position requested",
-             "*pool.positions.entry(after).or_default() += 1;", "*pool.positions.entry(after).or_default() = 1;"),
+             "*count = head_access_step::joined(*count, MAX_WAITERS)?;", "*count = 1;"),
             ("releasing a route interest preserves every other waiter",
              "head_access_step::remaining_interest(*count)", "head_access_step::remaining_interest(1)"),
         ):
