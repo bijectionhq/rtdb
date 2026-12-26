@@ -902,10 +902,16 @@ pub(crate) async fn family_subject_rows(
     attach_owner_window(&mut source, owner, storage, owner_cut, &names, window).await?;
 
     let custody_edep = owner.owner_read_evidence().edep_at(cut.basis.version())?;
-    let (place, after) = match after {
-        Some(after) if !after.suffix.is_empty() => (Some(after.place.clone()), Some(after)),
-        after => (next_binding_place(&source, &query.predicate, after.as_ref().map(|after| after.place.as_slice()),
-            &mut budget).await?, None),
+    let cursor = after.map(|position| {
+        let length = position.suffix.len();
+        (position, length)
+    });
+    let (place, after) = match adapter_read_step::binding_start(cursor) {
+        adapter_read_step::BindingStart::Resume(position) => (Some(position.place.clone()), Some(position)),
+        adapter_read_step::BindingStart::Seek(previous) => {
+            let boundary = previous.as_ref().map(|position| position.place.as_slice());
+            (next_binding_place(&source, &query.predicate, boundary, &mut budget).await?, None)
+        }
     };
     let Some(place) = place else {
         return Ok(SubjectPart { hits: Vec::new(), next: None, custody_edep, rows_scanned: 0 });
@@ -4605,6 +4611,17 @@ async fn eval_late_materialize_rows(
         columnar,
         qwork,
     ))
+}
+
+#[cfg(test)]
+#[test]
+fn a_binding_cursor_keeps_the_place_but_only_resumes_a_nonempty_suffix() {
+    use adapter_read_step::{BindingStart, binding_start};
+
+    assert!(matches!(binding_start::<u64>(None), BindingStart::Seek(None)));
+    assert!(matches!(binding_start(Some((42, 0))), BindingStart::Seek(Some(42))));
+    assert!(matches!(binding_start(Some((42, 1))), BindingStart::Resume(42)));
+    assert!(matches!(binding_start(Some((42, usize::MAX))), BindingStart::Resume(42)));
 }
 
 #[cfg(test)]

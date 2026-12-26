@@ -56,6 +56,8 @@
     "proof::keyrings_step::closed_floor_or_zero": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::leaf_puncture_merge_is_whole": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::publication_publish_active": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::adapter_read_step::binding_start": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::laws::exhausting_a_binding_suffix_keeps_the_exclusive_place": "verification/verus/auth_db_engine_steps/laws.rs",
     "proof::adapter_read_step::definitions_cache_admitted": "rust/crates/database/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::cached_defs_entry_valid": "rust/crates/database/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::definitions_memo_has_room": "rust/crates/database/src/feeds/adapter_read_step.rs",
@@ -779,6 +781,23 @@
         {
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
           "function": "publication_publish_active",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "binding_seek_loses_the_exhausted_place": {
+      "defect": "The seek after an exhausted place starts again at the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "Some((position, 0)) => BindingStart::Seek(Some(position)),",
+          "replace": "Some((_, 0)) => BindingStart::Seek(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "binding_start",
           "category": "postcondition not satisfied"
         }
       ]

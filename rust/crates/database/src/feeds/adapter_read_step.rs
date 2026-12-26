@@ -12,6 +12,31 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A suffix belongs to its place. An exhausted place is only the exclusive lower bound of a new seek.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum BindingStart<T> {
+    Seek(Option<T>),
+    Resume(T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match cursor {
+        None => BindingStart::Seek(None),
+        Some((position, length)) => if length > 0 {
+            BindingStart::Resume(position)
+        } else {
+            BindingStart::Seek(Some(position))
+        },
+    },
+))]
+pub fn binding_start<T>(cursor: Option<(T, usize)>) -> BindingStart<T> {
+    match cursor {
+        None => BindingStart::Seek(None),
+        Some((position, 0)) => BindingStart::Seek(Some(position)),
+        Some((position, _)) => BindingStart::Resume(position),
+    }
+}
+
 /// Fast-path classification before scanning per-trie unit filters for active erasures.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

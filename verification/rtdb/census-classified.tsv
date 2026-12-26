@@ -7905,8 +7905,7 @@ rust/crates/database/src/feeds/adapter_read.rs	eval_primary_columnar	shell	reads
 rust/crates/database/src/feeds/adapter_read.rs	expiries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	extract_columnar_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	extract_event_expiry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	family_range_from	shell	begins a family range at the later of two keys
-rust/crates/database/src/feeds/adapter_read.rs	family_subject_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	family_subject_rows	shell	binding_start selects the resume or seek boundary before admits_place and read_subject_candidates constrain the read at the owner cut
 rust/crates/database/src/feeds/adapter_read.rs	fast_path_plan_receipt	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	filter_all_referenced_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	filter_columnar_prefix	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
