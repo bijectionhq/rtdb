@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/time.rs"],
+      "require": {
+        "certification keeps the exact cutoff and digest": "pub fn new\\(before: Timestamp, certificate_sha256: \\[u8; 32\\]\\) -> Result<Self> \\{\\s*Self::certified\\(before, certificate_sha256, uncertified_cutoff\\)\\s*\\}",
+        "cutoff refusal carries the cutoff code": "fn uncertified_cutoff\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::TIMED_LOG_CUTOFF, \"[^\"]*\"\\)\\s*\\}",
+        "the default interval spans all representable times": "pub const ALL: Self = Self \\{ lower: Timestamp::MIN, upper: Timestamp::MAX \\};[\\s\\S]*?impl Default for Interval \\{ fn default\\(\\) -> Self \\{ Self::ALL \\} \\}",
+        "ordered construction receives lower then upper and the range refusal": "pub fn new\\(lower: Timestamp, upper: Timestamp\\) -> Result<Self> \\{ Self::ordered\\(lower, upper, reversed_range\\) \\}",
+        "range refusal carries the interval code": "fn reversed_range\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INVALID_TEMPORAL_RANGE, \"[^\"]*\"\\)\\s*\\}",
+        "microsecond conversion preserves both endpoints": "pub fn from_micros\\(lower: i64, upper: i64\\) -> Result<Self> \\{ Self::new\\(Timestamp\\(lower\\), Timestamp\\(upper\\)\\) \\}",
+        "a singleton uses the successor and propagates overflow": "pub fn at\\(at: Timestamp\\) -> Result<Self> \\{\\s*match at\\.next\\(\\) \\{\\s*Ok\\(end\\) => Self::new\\(at, end\\),\\s*Err\\(refusal\\) => Err\\(refusal\\),\\s*\\}\\s*\\}",
+        "only the inclusive upper endpoint advances": "pub fn between\\(lower: Timestamp, inclusive_upper: Timestamp\\) -> Result<Self> \\{\\s*Self::new\\(lower, inclusive_upper\\.following_or_last\\(\\)\\)\\s*\\}",
+        "deserialization takes both endpoints through admission": "fn try_from\\(parts: IntervalParts\\) -> Result<Self> \\{ Self::new\\(parts\\.lower, parts\\.upper\\) \\}",
+        "transaction version sees the original optional transaction": "pub fn transaction_version\\(self\\) -> Version \\{\\s*#\\[allow\\(clippy::manual_map, reason = \"[^\"]*\"\\)\\]\\s*let transaction = match self\\.position \\{ Some\\(at\\) => Some\\(at\\.transaction\\.0\\), None => None \\};\\s*Version\\(event_order::transaction_version\\(transaction\\)\\)\\s*\\}",
+        "event origins pass the commit ordinal and source to the encoder": "pub fn at\\(commit: \\[u8; 16\\], ordinal: u64, source: Version\\) -> Self \\{\\s*Self\\(origin_bytes::encode\\(commit, ordinal, source\\.0\\)\\)\\s*\\}"
+      }
+    }
+  ]
+}

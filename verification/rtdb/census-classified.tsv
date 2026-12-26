@@ -33778,15 +33778,15 @@ rust/crates/value/src/temporal_text.rs	try_from	shell	Reads or renders temporal 
 rust/crates/value/src/temporal_text.rs	unit	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/value/src/temporal_text.rs	write_fraction	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/value/src/temporal_text.rs	write_iso_duration	shell	Reads or renders temporal fields around temporal_text_step
-rust/crates/value/src/time.rs	at	shell	Delegates to the timestamp successor or origin encoding and propagates errors.
-rust/crates/value/src/time.rs	between	shell	Delegates inclusive conversion to following_or_last and range validation to new.
-rust/crates/value/src/time.rs	default	shell	Returns the all-time range.
-rust/crates/value/src/time.rs	from_micros	shell	Wraps both microsecond endpoints for interval construction.
-rust/crates/value/src/time.rs	new	shell	Delegates to certified or ordered with the typed refusal constructor.
-rust/crates/value/src/time.rs	reversed_range	shell	Constructs the typed range refusal.
-rust/crates/value/src/time.rs	transaction_version	shell	Projects the optional transaction for event_order::transaction_version.
-rust/crates/value/src/time.rs	try_from	shell	Forwards the stored endpoints to interval construction.
-rust/crates/value/src/time.rs	uncertified_cutoff	shell	Constructs the typed cutoff refusal.
+rust/crates/value/src/time.rs	at	shell	temporal-adapters checks that the caller delegates to the timestamp successor or origin encoding and propagates errors.
+rust/crates/value/src/time.rs	between	shell	temporal-adapters checks that the caller delegates inclusive conversion to following_or_last and range validation to new.
+rust/crates/value/src/time.rs	default	shell	temporal-adapters checks that the caller returns the all-time range.
+rust/crates/value/src/time.rs	from_micros	shell	temporal-adapters checks that the caller wraps both microsecond endpoints for interval construction.
+rust/crates/value/src/time.rs	new	shell	temporal-adapters checks that the caller delegates to certified or ordered with the typed refusal constructor.
+rust/crates/value/src/time.rs	reversed_range	shell	temporal-adapters checks that the caller constructs the typed range refusal.
+rust/crates/value/src/time.rs	transaction_version	shell	temporal-adapters checks that the caller projects the optional transaction for event_order::transaction_version.
+rust/crates/value/src/time.rs	try_from	shell	temporal-adapters checks that the caller forwards the stored endpoints to interval construction.
+rust/crates/value/src/time.rs	uncertified_cutoff	shell	temporal-adapters checks that the caller constructs the typed cutoff refusal.
 rust/crates/value/src/tzdb.rs	byte	shell	reads a single byte and translates the error
 rust/crates/value/src/tzdb.rs	checked_local_transition	shell	translates local_allowed into the decoder error
 rust/crates/value/src/tzdb.rs	checked_offset	shell	translates offset_allowed into the decoder error

@@ -11362,6 +11362,7 @@ verification/rtdb/shells/suspension.json	-	shell	keep	r-w6-tenure	only suspendin
 verification/rtdb/shells/synced-answers.json	-	shell	keep	r-w1-core	the filesystem store tells what a directory shows only after its sync [rtdb-store-fs]	design	active
 verification/rtdb/shells/system-xact.json	-	shell	keep	r-shard-xact	only the shard runtime moves escrowed bounds, alone in its submission under its own receipt scope (SHARD-v2 R59) [rtdb-tx, rtdb-typed, rtdb-adapter-api]	design	active
 verification/rtdb/shells/telemetry-network.json	-	shell	keep	eg-w8-access	OTLP traces and metrics use their exact configured endpoints [rtdb-outbound]	design	active
+verification/rtdb/shells/temporal-adapters.json	-	shell	keep	r-w1-core	Temporal bounds preserve typed refusals, ordered endpoints and the original source position	design	active
 verification/rtdb/shells/tenure-fences.json	-	shell	keep	r-shard-xact	the pool seals only a positively absent observed writer epoch (R84 Appendix F R1) [rtdb-cell, rtdb-tx, rtdb-typed, rtdb-adapter-server, rtdb-fold-persisted, rtdb-database, rtdb-log, rtdb-writer]	design	active
 verification/rtdb/shells/terminal-at-slot-after-same-epoch-takeover.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/terminal-cut-time.json	-	shell	keep	eg-multi-route	a terminal timestamp is available only at the observed physical position [rtdb-cell, rtdb-writer]	design	active
