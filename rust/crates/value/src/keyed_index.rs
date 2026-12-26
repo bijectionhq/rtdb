@@ -12,8 +12,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use crate::keyed::{Contained, Shown, only};
-use crate::{id::Iid, keyed::{Grouped, Members, Rows}};
+use crate::keyed::{Contained, Shown, only, owned};
+use crate::{id::Iid, keyed::{Grouped, Members, Rows, map_probe, map_replace}};
 use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
@@ -173,6 +173,16 @@ verus! {
         asked.contains_key(key) && asked[key] <= at && asked[key] <= now
     }
 
+    /// The history read of this row includes the instant `through`.
+    pub open spec fn requested(asked: Map<Iid, i64>, key: Iid, through: i64) -> bool {
+        asked.contains_key(key) && asked[key] <= through
+    }
+
+    /// The write touches this row and either an event or the commit reaches the cutoff.
+    pub open spec fn reaches(rows: Seq<(Iid, i64)>, key: Iid, through: i64, now: i64) -> bool {
+        exists|i: int| 0 <= i < rows.len() && (#[trigger] rows[i]).0 == key && (rows[i].1 <= through || now <= through)
+    }
+
     /// The start comes from a write of this row or the commit itself, and the row was written.
     pub open spec fn supplied(rows: Seq<(Iid, i64)>, key: Iid, from: i64, now: i64) -> bool {
         exists|i: int| 0 <= i < rows.len() && (#[trigger] rows[i]).0 == key && (from == now || from == rows[i].1)
@@ -184,6 +194,7 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures
         btree_map_inv(final(asked)),
+        forall|key: Iid, through: i64| #[trigger] requested(final(asked)@, key, through) <==> reaches(rows@, key, through, now),
         forall|i: int| 0 <= i < rows@.len() ==> asked_by(final(asked)@, (#[trigger] rows@[i]).0, rows@[i].1, now),
         forall|key: Iid| #[trigger] final(asked)@.contains_key(key) ==> supplied(rows@, key, final(asked)@[key], now),
 ))]
@@ -218,15 +229,35 @@ pub fn least_times(asked: &mut BTreeMap<Iid, i64>, rows: &[(Iid, i64)], now: i64
                 assert(next[i] == prefix[i]);
             }
         }
-        let from = match starts.get(&key) {
+        let found = map_probe(&starts, &key);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost previous = owned(found); }
+        let from = match found {
             Some(from) => *from,
             None => now,
         };
-        starts.insert(key, if time < from { time } else { from });
+        let _replaced = map_replace(&mut starts, key, if time < from { time } else { from });
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(_replaced == previous); }
         at += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(rows@.take(at as int) =~= rows@); }
+    proof! {
+        assert(rows@.take(at as int) =~= rows@);
+        assert forall|key: Iid, through: i64| #[trigger] requested(starts@, key, through) <==> reaches(rows@, key, through, now) by {
+            if requested(starts@, key, through) {
+                assert(supplied(rows@, key, starts@[key], now));
+                let i = choose|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).0 == key
+                    && (starts@[key] == now || starts@[key] == rows@[i].1);
+                assert(rows@[i].1 <= through || now <= through);
+            }
+            if reaches(rows@, key, through, now) {
+                let i = choose|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).0 == key
+                    && (rows@[i].1 <= through || now <= through);
+                assert(asked_by(starts@, key, rows@[i].1, now));
+            }
+        }
+    }
     *asked = starts;
 }
 
@@ -262,6 +293,22 @@ mod tests {
         assert_eq!(asked, expected);
         least_times(&mut asked, &[], 50);
         assert!(asked.is_empty());
+    }
+
+    #[test]
+    fn history_reaches_the_cutoff_exactly_when_an_event_or_the_commit_does() {
+        let (one, two, absent) = (Iid([1; 16]), Iid([2; 16]), Iid([3; 16]));
+        let rows = [(one, 5), (one, -3), (two, i64::MAX), (one, -3)];
+        let mut asked = BTreeMap::from([(absent, i64::MIN)]);
+        for now in [i64::MIN, -3, 0, i64::MAX] {
+            least_times(&mut asked, &rows, now);
+            for key in [one, two, absent] {
+                for through in [i64::MIN, -4, -3, -1, 0, 5, i64::MAX] {
+                    let needed = rows.iter().any(|&(row, time)| row == key && (time <= through || now <= through));
+                    assert_eq!(asked.get(&key).is_some_and(|&from| from <= through), needed);
+                }
+            }
+        }
     }
 
     #[test]

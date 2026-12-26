@@ -3,7 +3,7 @@
 use crate::{
     id::Iid,
     keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe},
-    keyed_index::{Noted, _VERUS_VERIFIED_relist, asked_by, least_times, listed, no_empty_list, notes, relist, renote, supplied},
+    keyed_index::{Noted, _VERUS_VERIFIED_relist, asked_by, least_times, listed, no_empty_list, notes, reaches, relist, renote, requested, supplied},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
@@ -55,6 +55,40 @@ fn repeated_events_ask_for_the_same_history(
             assert(second@.contains_key(key));
         }
         assert(first@ =~= second@);
+    }
+}
+
+/// Moving the commit earlier adds exactly the written rows at and after the new commit.
+/// Below it, both requests depend only on the row's own events.
+fn history_at_an_earlier_commit(
+    rows: &[(Iid, i64)], early: i64, late: i64, key: Iid, through: i64,
+    first: &mut BTreeMap<Iid, i64>, second: &mut BTreeMap<Iid, i64>,
+)
+    requires early <= late,
+    ensures requested(final(first)@, key, through) <==>
+        (requested(final(second)@, key, through) || (early <= through && final(second)@.contains_key(key))),
+{
+    least_times(first, rows, early);
+    least_times(second, rows, late);
+    proof {
+        assert(requested(first@, key, through) == reaches(rows@, key, through, early));
+        assert(requested(second@, key, through) == reaches(rows@, key, through, late));
+        if requested(first@, key, through) {
+            let i = choose|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).0 == key
+                && (rows@[i].1 <= through || early <= through);
+            assert(asked_by(second@, key, rows@[i].1, late));
+        }
+        if requested(second@, key, through) {
+            let i = choose|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).0 == key
+                && (rows@[i].1 <= through || late <= through);
+            assert(asked_by(first@, key, rows@[i].1, early));
+        }
+        if early <= through && second@.contains_key(key) {
+            assert(supplied(rows@, key, second@[key], late));
+            let i = choose|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).0 == key
+                && (second@[key] == late || second@[key] == rows@[i].1);
+            assert(asked_by(first@, key, rows@[i].1, early));
+        }
     }
 }
 

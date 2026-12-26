@@ -24,6 +24,9 @@
     "proof::keyed_index::renote": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
+    "proof::keyed::map_probe": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::map_replace": "rust/crates/value/src/keyed.rs",
+    "proof::laws::history_at_an_earlier_commit": "verification/verus/keyed_index/laws.rs",
     "proof::keyed_index::least_times": "rust/crates/value/src/keyed_index.rs",
     "proof::laws::adding_events_never_shortens_history": "verification/verus/keyed_index/laws.rs",
     "proof::laws::repeated_events_ask_for_the_same_history": "verification/verus/keyed_index/laws.rs",
@@ -393,6 +396,57 @@
         }
       ]
     },
+    "a_repeat_forgets_its_previous_start": {
+      "defect": "The reader treats a prior timestamp as missing when it chooses a new start for the same row.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "        let found = map_probe(&starts, &key);",
+          "replace": "        let found: Option<&i64> = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "least_times",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cutoff_excludes_a_row_starting_there": {
+      "defect": "A read forgets the row at its first requested instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "asked.contains_key(key) && asked[key] <= through",
+          "replace": "asked.contains_key(key) && asked[key] < through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "least_times",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_earlier_commit_invents_absent_rows": {
+      "defect": "Every key appears from the earlier commit onwards, even if the write never touched it.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "(early <= through && final(second)@.contains_key(key))",
+          "replace": "(early <= through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "history_at_an_earlier_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_future_row_enters_the_current_prefix": {
       "defect": "The reader seeds the next row before it has consumed any event of that row.",
       "mutate": [
@@ -449,8 +503,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/keyed_index.rs",
-          "find": "starts.insert(key, if time < from { time } else { from });",
-          "replace": "let _ = from;\n        starts.insert(key, time);"
+          "find": "map_replace(&mut starts, key, if time < from { time } else { from });",
+          "replace": "map_replace(&mut starts, key, time);"
         }
       ],
       "expect": [
@@ -466,8 +520,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/keyed_index.rs",
-          "find": "starts.insert(key, if time < from { time } else { from });",
-          "replace": "if time < from { starts.insert(key, time); }"
+          "find": "map_replace(&mut starts, key, if time < from { time } else { from });",
+          "replace": "if time < from { map_replace(&mut starts, key, time) } else { match found { Some(value) => Some(*value), None => None } };"
         }
       ],
       "expect": [
@@ -483,8 +537,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/keyed_index.rs",
-          "find": "starts.insert(key, if time < from { time } else { from });",
-          "replace": "starts.insert(key, if time < from { i64::MIN } else { from });"
+          "find": "map_replace(&mut starts, key, if time < from { time } else { from });",
+          "replace": "map_replace(&mut starts, key, if time < from { i64::MIN } else { from });"
         }
       ],
       "expect": [
