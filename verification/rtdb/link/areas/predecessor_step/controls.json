@@ -5,5 +5,12 @@
     "find": "after < expires && (through matches",
     "replace": "after <= expires && (through matches",
     "theorem": "link_ends_in_spec"
+  },
+  {
+    "name": "a_shared_clock_proves_an_unplaced_edit_was_seen",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "if clock <= time { EditAt::Untold }",
+    "replace": "if clock < time { EditAt::Untold }",
+    "theorem": "link_edit_at_spec"
   }
 ]

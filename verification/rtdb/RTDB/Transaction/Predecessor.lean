@@ -19,4 +19,26 @@ theorem adjacent_windows_never_count_twice {basis middle expiry : Int} {last : O
   intro later
   exact (Int.not_lt_of_ge (seen.2 middle rfl)) later.1
 
+inductive Edit where
+  | before
+  | told (position : Nat)
+  | ahead
+  | untold
+
+def locate (atPos : Option Nat) (time : Int) (basis : Nat) (clock : Int) (latest : Nat) : Edit :=
+  match atPos with
+  | none => if clock ≤ time then .untold else .before
+  | some pos => if latest < pos then .ahead else if pos ≤ basis then .before else .told pos
+
+theorem a_later_edit_is_reported_or_refused {pos basis latest : Nat} (time clock : Int)
+    (later : basis < pos) :
+    locate (some pos) time basis clock latest = .told pos ∨
+    locate (some pos) time basis clock latest = .ahead := by
+  by_cases future : latest < pos <;> simp [locate, future, Nat.not_le_of_lt later]
+
+theorem an_unplaced_later_edit_cannot_pass {pos basis latest : Nat} {time clock : Int}
+    (ordered : basis < pos → clock ≤ time) (later : basis < pos) :
+    locate none time basis clock latest = .untold := by
+  simp [locate, ordered later]
+
 end RTDB.Transaction.Predecessor

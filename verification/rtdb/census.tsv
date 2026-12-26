@@ -3818,7 +3818,7 @@ rust/crates/tx/src/transact/adapter_resolve/page_step.rs	rust/crates/tx	kernel+t
 rust/crates/tx/src/transact/adapter_resolve/part_room.rs	rust/crates/tx	kernel+test	10	5	3	0	0	0	0	0	2	0	8	0	erase_part
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	rust/crates/tx	kernel+test	97	0	0	16	0	0	0	78	1	2	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs	rust/crates/tx	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w10_wte_steps
-rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs	rust/crates/tx	kernel+test	19	9	1	0	0	0	0	0	6	3	10	0	predecessor_step
+rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs	rust/crates/tx	kernel+test	19	8	2	0	0	0	0	0	6	3	10	0	predecessor_step
 rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs	rust/crates/tx	kernel+test	19	14	0	0	0	0	0	0	5	0	14	0	read_pieces
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	rust/crates/tx	kernel	7	0	0	0	0	6	0	1	0	0	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	rust/crates/tx	kernel+test	40	0	0	0	0	4	0	27	9	0	0	0	-

@@ -79,6 +79,7 @@ pub fn ends_in(expires: i64, after: i64, through: Option<i64>) -> bool {
 /// Where an edit of a row lies, for a guard that read the row at a basis.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: predecessor_step
 pub enum EditAt {
     /// At or before the basis, so the guard has seen it.
     Before,
@@ -90,10 +91,30 @@ pub enum EditAt {
     Untold,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.locate
+pub open spec fn edit_at_spec(at: Option<u64>, time: i64, since: u64, clock: i64, latest: u64) -> EditAt {
+    match at {
+        None => if clock <= time { EditAt::Untold } else { EditAt::Before },
+        Some(position) => if latest < position {
+            EditAt::Ahead
+        } else if position <= since {
+            EditAt::Before
+        } else {
+            EditAt::Told(position)
+        },
+    }
+}
+
+}
+
 /// Where the edit written at `at` and `time` lies, for a guard with the basis `since`, whose time is `clock`, that is judged at
 /// `latest`. Without a position only a time before the basis tells, since several versions may share one time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == edit_at_spec(at, time, since, clock, latest),
         at matches Some(known) ==> match out {
             EditAt::Before => known <= since && known <= latest,
             EditAt::Told(told) => told == known && since < known && known <= latest,
