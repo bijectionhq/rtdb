@@ -18,6 +18,23 @@
     "proof::laws::a_deleted_hint_leads_to_nothing": "verification/verus/demand_run/laws.rs"
   },
   "controls": {
+    "plan_hides_pending_segments": {
+      "defect": "The plan reports an idle row even when a pending segment was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Done(Ok(false))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_hint_that_is_gone_counts_as_kept": {
       "defect": "The fence of the law is told that there is no hint.",
       "mutate": [

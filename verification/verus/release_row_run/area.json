@@ -20,6 +20,23 @@
     "proof::laws::a_silent_keeper_keeps_the_row": "verification/verus/release_row_run/laws.rs"
   },
   "controls": {
+    "plan_clears_an_unwritten_row": {
+      "defect": "The plan reports a cleared release row before the write lands.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Done(Ok(true))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_written_delete_counts_as_lost": {
       "defect": "The delete of the law was written.",
       "mutate": [

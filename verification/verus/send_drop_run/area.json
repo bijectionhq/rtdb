@@ -20,6 +20,23 @@
     "proof::laws::a_key_goes_after_the_debt_is_stored": "verification/verus/send_drop_run/laws.rs"
   },
   "controls": {
+    "plan_confirms_unsettled_drop": {
+      "defect": "The plan confirms a key drop before its settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Done(Ok(Sent::Dropped))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "another_sender_is_told_as_settled": {
       "defect": "The reconciliation of the law finds the row settled.",
       "mutate": [

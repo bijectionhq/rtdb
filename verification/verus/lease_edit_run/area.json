@@ -19,6 +19,23 @@
     "proof::laws::a_row_that_moved_is_read_again": "verification/verus/lease_edit_run/laws.rs"
   },
   "controls": {
+    "plan_acknowledges_unstored_lease": {
+      "defect": "The plan reports success before the lease row stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Done(Ok(()))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_row_that_moved_counts_as_stored": {
       "defect": "The row of the law was stored.",
       "mutate": [
