@@ -1078,8 +1078,8 @@ rust/crates/adapter-server/src/cell/heads/route/footprint.rs	seal_retained	shell
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	told_bound	shell	gives each bound its wire form and reason
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	counter_archive	shell	opens the owner archive through the installed sealed reader and maps the storage error
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	incomplete	shell	constructs the typed IncompleteHistory refusal for an unreadable wake cursor or binding
-rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	wake_page	shell	unpacks the scope and reads the home tenure due time only on the visit selected by reach_step::visits_home
-rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	watch_wakes	shell	reads admitted scopes and owner archives, forwarding reader, pool, visit budget, writer and recovery clipping to reach_step
+rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	wake_page	shell	unpacks the scope and reads the home tenure due time only on the visit selected by owner_counters_step::visits_home
+rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	watch_wakes	shell	reads admitted scopes and owner archives, forwarding reader, pool, visit budget, writer and recovery clipping to owner_counters_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	admit	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	admit_authority	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	admit_held_witness	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step

@@ -1,9 +1,32 @@
 //! Composition of the production steps at admission, delivery and recovery boundaries.
 
 use crate::{histories_step, ingress_step, physical_step, revocations_step, spans_step};
+use crate::owner_counters_step as counters;
 use vstd::prelude::*;
 
 verus! {
+
+/// Writer observation and feed delivery agree even when the writer disappears at epoch zero.
+fn a_writer_change_invalidates_both_observation_and_wake(epoch: u64, current: Option<u64>) {
+    let serving = counters::counter_writer(current, epoch);
+    assert(!serving == revocations_step::changed(Some(epoch), current));
+}
+
+fn a_clipped_page_and_a_failed_read_both_require_recovery(wakes: Vec<u32>, next: u32) {
+    let ghost original = wakes@;
+    let partial = counters::counter_projection::<u32, u8>(Ok((wakes, Some(next))));
+    let failed = counters::counter_projection::<u32, u8>(Err(1));
+    assert(partial.0@ == original && partial.1);
+    assert(failed.0@.len() == 0 && failed.1);
+    let complete = counters::counter_projection::<u32, u8>(Ok((partial.0, None)));
+    assert(!complete.1 && complete.0@ == original);
+}
+
+fn a_home_wake_survives_projection(scope: u64, at: i64) {
+    let fields = counters::wake_fields(scope, 0, Some(at));
+    let missing = counters::wake_fields(scope, 0, None);
+    assert(fields == Some((Some(scope), Some(0u32), at)) && missing is None);
+}
 
 proof fn the_first_decoded_root_establishes_a_nonempty_set(roots: Seq<u64>, root: u64)
     ensures ingress_step::can_build(roots.push(root).len() as int),

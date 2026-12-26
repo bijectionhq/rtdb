@@ -64,6 +64,8 @@ pub use footprint::FloorsSealer;
 mod route_feed;
 mod row_deadlines;
 mod owner_counters;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owner_counters_step;
 mod seal_history;
 mod sealed_changes;
 mod owner_feed;

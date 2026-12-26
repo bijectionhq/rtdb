@@ -58,14 +58,16 @@
     "proof::physical_step::owes_incident": "rust/crates/reclaim/src/physical_step.rs",
     "proof::physical_step::proven_late": "rust/crates/reclaim/src/physical_step.rs",
     "proof::physical_step::incident": "rust/crates/reclaim/src/physical_step.rs",
-    "proof::owner_counters_step::supported": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
-    "proof::owner_counters_step::may_watch": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
-    "proof::owner_counters_step::visit": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
-    "proof::owner_counters_step::admitted": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
-    "proof::owner_counters_step::same_writer": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
-    "proof::owner_counters_step::clipped": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
-    "proof::owner_counters_step::watch_result": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::counter_installed": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::counter_reader": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::visits_home": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::counter_reach": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::counter_writer": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::counter_resume": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::wake_budget": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::owner_counters_step::counter_projection": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
     "proof::owner_counters_step::wake_fields": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+    "proof::laws::a_home_wake_survives_projection": "verification/verus/w24_c11_steps/laws.rs",
     "proof::laws::the_first_decoded_root_establishes_a_nonempty_set": "verification/verus/w24_c11_steps/laws.rs",
     "proof::laws::parking_invalidates_a_bound_reader": "verification/verus/w24_c11_steps/laws.rs",
     "proof::laws::a_writer_change_invalidates_both_observation_and_wake": "verification/verus/w24_c11_steps/laws.rs",
@@ -76,6 +78,16 @@
     "proof::laws::a_clipped_page_and_a_failed_read_both_require_recovery": "verification/verus/w24_c11_steps/laws.rs"
   },
   "controls": {
+    "home_wake_loses_owner": {
+      "defect": "The home wake omits the owner, losing the distinction between absent and zero.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs","find":"Some(at) => Some((Some(scope), Some(owner), at)),\n        None => None,","replace":"Some(at) => Some((Some(scope), None, at)),\n        None => None,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs","function":"wake_fields","category":"postcondition not satisfied"}]
+    },
+    "clipped_wakes_lose_recovery": {
+      "defect": "A partial read still returns the wakes but silently clears the recovery obligation.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs","find":"out.0 == wakes && out.1 == (next is Some)","replace":"out.0 == wakes"}],
+      "expect": [{"file":"verification/verus/w24_c11_steps/laws.rs","function":"a_clipped_page_and_a_failed_read_both_require_recovery","category":"assertion failed"}]
+    },
     "w24_c11_ingress_decoded": {
       "defect": "Blames the trust store for malformed PEM.",
       "mutate": [

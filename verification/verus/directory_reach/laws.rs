@@ -6,8 +6,8 @@ verus! {
 
 /// A recovery page cannot pass for a caller who could not receive the live projection.
 pub(crate) fn same_counter_reader(capability: bool, unrestricted: bool, same_pool: bool) {
-    let live = crate::reach_step::counter_reader(capability, unrestricted);
-    let page = crate::reach_step::counter_reach(capability, unrestricted, same_pool);
+    let live = crate::owner_counters_step::counter_reader(capability, unrestricted);
+    let page = crate::owner_counters_step::counter_reach(capability, unrestricted, same_pool);
     assert(page == (live && same_pool));
 }
 
@@ -15,8 +15,8 @@ pub(crate) fn same_counter_reader(capability: bool, unrestricted: bool, same_poo
 pub(crate) fn same_counter_writer(
     current: Option<u64>, named: u64, cursor: u64, incarnation: [u8; 24], after: u32,
 ) {
-    let live = crate::reach_step::counter_writer(current, named);
-    let resumed = crate::reach_step::counter_resume(Some(incarnation), incarnation, cursor, named, after);
+    let live = crate::owner_counters_step::counter_writer(current, named);
+    let resumed = crate::owner_counters_step::counter_resume(Some(incarnation), incarnation, cursor, named, after);
     assert(live && resumed is Some ==> current == Some(cursor));
 }
 
@@ -24,10 +24,10 @@ pub(crate) fn same_counter_writer(
 pub(crate) fn counter_position(
     stated: Option<[u8; 24]>, current: [u8; 24], writer: u64, serving: u64, after: u32, visits: usize,
 ) {
-    let result = crate::reach_step::counter_resume(stated, current, writer, serving, after);
+    let result = crate::owner_counters_step::counter_resume(stated, current, writer, serving, after);
     if let Some(owner) = result {
         assert(stated == Some(current) && writer == serving && owner == after);
-        let first = crate::reach_step::visits_home(Some(owner), visits);
+        let first = crate::owner_counters_step::visits_home(Some(owner), visits);
         assert(!first);
     } else {
         assert(stated != Some(current) || writer != serving);
@@ -36,9 +36,9 @@ pub(crate) fn counter_position(
 
 /// Every uncut feed visit can emit a home wake without exceeding the page.
 pub(crate) fn wake_room(index: usize, used: usize, visits: usize) {
-    let budget = crate::reach_step::wake_budget(index, used, visits);
+    let budget = crate::owner_counters_step::wake_budget(index, used, visits);
     if let Some(limit) = budget {
-        let first = crate::reach_step::visits_home(None, limit);
+        let first = crate::owner_counters_step::visits_home(None, limit);
         assert(first && index < 8 && used + 1 <= 128 && limit <= visits);
     }
 }

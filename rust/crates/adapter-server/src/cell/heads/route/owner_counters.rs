@@ -6,9 +6,9 @@ use rtdb_typed::owner_counter::Tenure;
 use rtdb_value::labels::ReaderScope;
 
 use super::*;
-use super::reach_step::{
+use super::owner_counters_step::{
     counter_installed, counter_projection, counter_reach, counter_reader, counter_resume, counter_writer,
-    visits_home, wake_budget,
+    visits_home, wake_budget, wake_fields,
 };
 
 const VISITS: usize = 32;
@@ -181,8 +181,9 @@ async fn wake_page(
     if visits_home(after, limit) {
         let owner = rtdb_value::coord::HOME_OWNER;
         let tenure = Tenure { database, owner, epoch: binding.writer_epoch };
-        if let Some(due) = archive.home().state().meta.owner_counter_due(tenure) {
-            wakes.push(proto::OwnerCounterWake { scope: Some(scope), owner: Some(owner), due_at_micros: due });
+        let due = archive.home().state().meta.owner_counter_due(tenure);
+        if let Some((scope, owner, due_at_micros)) = wake_fields(scope, owner, due) {
+            wakes.push(proto::OwnerCounterWake { scope, owner, due_at_micros });
         }
     }
     Ok((wakes, None))

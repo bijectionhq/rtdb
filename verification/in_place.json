@@ -3007,19 +3007,20 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::subscription::subscription_step::seal_shows": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::subscription::subscription_step::successor": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::cell_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
-        "rtdb_adapter_server::cell::heads::route::reach_step::counter_installed": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
-        "rtdb_adapter_server::cell::heads::route::reach_step::counter_projection": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
-        "rtdb_adapter_server::cell::heads::route::reach_step::counter_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
-        "rtdb_adapter_server::cell::heads::route::reach_step::counter_reader": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
-        "rtdb_adapter_server::cell::heads::route::reach_step::counter_resume": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
-        "rtdb_adapter_server::cell::heads::route::reach_step::counter_writer": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_installed": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+        "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_projection": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+        "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_reach": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+        "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_reader": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+        "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_resume": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+        "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_writer": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::in_pool": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::pool_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::same_owner": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::seat_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::stands_without_epoch": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
-        "rtdb_adapter_server::cell::heads::route::reach_step::visits_home": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
-        "rtdb_adapter_server::cell::heads::route::reach_step::wake_budget": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "rtdb_adapter_server::cell::heads::route::owner_counters_step::visits_home": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+        "rtdb_adapter_server::cell::heads::route::owner_counters_step::wake_budget": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+        "rtdb_adapter_server::cell::heads::route::owner_counters_step::wake_fields": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::cursor_binding": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::cursor_fields": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::event_database": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
@@ -3680,6 +3681,12 @@
           "find": "    (position, None)\n}",
           "replace": "    (position, Some(0))\n}"
         },
+        "home_wake_loses_owner": {
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::wake_fields",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
+          "find": "Some(at) => Some((Some(scope), Some(owner), at)),\n        None => None,",
+          "replace": "Some(at) => Some((Some(scope), None, at)),\n        None => None,"
+        },
         "history_invents_genesis": {
           "function": "rtdb_adapter_server::cell::heads::route::page_step::unsealable_anchor",
           "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
@@ -3909,44 +3916,44 @@
           "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
         },
         "counter_failed_projection": {
-          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_projection",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_projection",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "Err(_) => (Vec::new(), true),",
           "replace": "Err(_) => (Vec::new(), false),"
         },
         "counter_foreign_incarnation": {
-          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_resume",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_resume",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "if same && writer == serving { Some(after) }",
           "replace": "if writer == serving { Some(after) }"
         },
         "counter_foreign_pool": {
-          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_reach",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_reach",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "same_pool && counter_reader(capability, unrestricted)",
           "replace": "counter_reader(capability, unrestricted)"
         },
         "counter_missing_reader": {
-          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_installed",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_installed",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "reads_seals && watches_pool",
           "replace": "watches_pool"
         },
         "counter_moved_writer": {
-          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_writer",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_writer",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "Some(epoch) => epoch == named,\n        None => false,",
           "replace": "Some(epoch) => epoch == named,\n        None => named == 0,"
         },
         "counter_old_epoch": {
-          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_resume",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_resume",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "if same && writer == serving { Some(after) }",
           "replace": "if same { Some(after) }"
         },
         "counter_repeats_home": {
-          "function": "rtdb_adapter_server::cell::heads::route::reach_step::visits_home",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::visits_home",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "after.is_none() && limit != 0",
           "replace": "limit != 0"
         },
@@ -3957,14 +3964,14 @@
           "replace": "name != 0 && measurement(present, moment)"
         },
         "counter_restricted_reader": {
-          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_reader",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_reader",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "    capability && unrestricted\n",
           "replace": "    capability\n"
         },
         "counter_visit_overflow": {
-          "function": "rtdb_adapter_server::cell::heads::route::reach_step::wake_budget",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::wake_budget",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "Some(if visits < remaining { visits } else { remaining })",
           "replace": "Some(visits)"
         },
