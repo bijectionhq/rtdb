@@ -8,10 +8,28 @@
   ],
   "required_functions": {
     "proof::keyed::change_one": "rust/crates/value/src/keyed.rs",
+    "proof::laws::standard_map_frame": "verification/verus/one_table/laws.rs",
     "proof::laws::absent_is_not_duplicate": "verification/verus/one_table/laws.rs",
     "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
   },
   "controls": {
+    "an_occupied_key_appears_absent": {
+      "defect": "The logical view drops a key even after an insertion.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "if self@.contains_key(key) { Some(self@[key]) } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "standard_map_frame",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_duplicate_is_reported_for_a_new_table": {
       "defect": "A successful insertion is reported as a duplicate.",
       "mutate": [

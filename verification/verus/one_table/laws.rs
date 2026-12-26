@@ -1,9 +1,31 @@
 // What a reader of another table concludes from a definition.
 
-use crate::keyed::{Tables, change_one};
+use crate::keyed::{Shown, Tables, change_one, only};
+use std::collections::BTreeMap;
 use vstd::prelude::*;
 
 verus! {
+
+/// Exactly the point update in the standard map view satisfies the table frame.
+pub proof fn standard_map_frame<K: Ord, V>(before: BTreeMap<K, V>, after: BTreeMap<K, V>, key: K, made: V)
+    ensures only(before, after, key, made) <==> after@ == before@.insert(key, made),
+{
+    if only(before, after, key, made) {
+        assert(after@ =~= before@.insert(key, made)) by {
+            assert forall|k: K| #[trigger] after@.dom().contains(k) == before@.insert(key, made).dom().contains(k) by {
+                assert(after.held(k) == if k == key { Some(made) } else { before.held(k) });
+            }
+            assert(after@.dom() =~= before@.insert(key, made).dom());
+            assert forall|k: K| after@.contains_key(k) implies #[trigger] after@[k] == before@.insert(key, made)[k] by {
+                assert(after.held(k) == if k == key { Some(made) } else { before.held(k) });
+            }
+        }
+    }
+    if after@ == before@.insert(key, made) {
+        assert(after.held(key) == Some(made));
+        assert forall|k: K| #[trigger] after.held(k) == if k == key { Some(made) } else { before.held(k) } by {}
+    }
+}
 
 /// Whether it is taken or refused, a change of the entry of `table` leaves the entry of `other`.
 pub fn a_change_leaves_every_other_table<K: Copy, L, E, M: Tables<K, L>, Change: FnOnce(Option<&L>) -> Result<L, E>>(

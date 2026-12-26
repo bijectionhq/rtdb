@@ -5,7 +5,8 @@
 //! [`change_one`] and [`alter`] change one entry. The Verus area `one_table` proves these two, and other areas prove functions of
 //! their own over the same traits.
 //!
-//! No proof reads a map itself. That `imbl::OrdMap` and `std::collections::BTreeMap` do what the traits say is a premise, and
+//! The standard map's logical entries come from its vstd view.
+//! That the concrete map operations meet these traits is still a premise, and
 //! the tests of this file compare each operation with a plain list. In a proof two keys are one key or they are two. A map takes
 //! them for one when their order ties, so a key type needs an order under which a name ties with itself alone (`lawful_keys`,
 //! `byte_order_keys`).
@@ -34,6 +35,12 @@ impl<K> Ordered for K {}
 verus! {
     pub trait Shown<K, V> {
         spec fn held(&self, key: K) -> Option<V>;
+    }
+
+    impl<K: Ord, V> Shown<K, V> for std::collections::BTreeMap<K, V> {
+        open spec fn held(&self, key: K) -> Option<V> {
+            if self@.contains_key(key) { Some(self@[key]) } else { None }
+        }
     }
 
     pub trait Contained<T> {
@@ -191,11 +198,6 @@ mod believed {
 
     #[cfg(all(verus_keep_ghost, feature = "verus"))]
     vstd::prelude::verus! {
-        #[verifier::external]
-        impl<K, V> super::Shown<K, V> for BTreeMap<K, V> {
-            open spec fn held(&self, _key: K) -> Option<V> { None }
-        }
-
         #[verifier::external]
         impl<S, K, V> super::Shown<K, V> for imbl::OrdMap<S, V> {
             open spec fn held(&self, _key: K) -> Option<V> { None }
