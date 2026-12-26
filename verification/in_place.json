@@ -18598,6 +18598,8 @@
         "rtdb_fold_core::temporal::event_step::admit_at": "rust/crates/fold-core/src/temporal/event_step.rs",
         "rtdb_fold_core::temporal::event_step::admit_genesis": "rust/crates/fold-core/src/temporal/event_step.rs",
         "rtdb_fold_core::temporal::event_step::applies": "rust/crates/fold-core/src/temporal/event_step.rs",
+        "rtdb_fold_core::temporal::event_step::coordinates": "rust/crates/fold-core/src/temporal/event_step.rs",
+        "rtdb_fold_core::temporal::event_step::genesis": "rust/crates/fold-core/src/temporal/event_step.rs",
         "rtdb_fold_core::temporal::event_step::position_visible": "rust/crates/fold-core/src/temporal/event_step.rs",
         "rtdb_fold_core::temporal::event_step::recency_step": "rust/crates/fold-core/src/temporal/event_step.rs",
         "rtdb_fold_core::temporal::label_project::project": "rust/crates/fold-core/src/temporal/label_project.rs",
@@ -18656,6 +18658,18 @@
           "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
           "find": " && asked <= most }",
           "replace": " }"
+        },
+        "genesis_uses_the_admission_head_as_cut": {
+          "function": "rtdb_fold_core::temporal::event_step::coordinates",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "Horizon::Genesis { seen: head } => (None, head),",
+          "replace": "Horizon::Genesis { seen: head } => (head, head),"
+        },
+        "genesis_accepts_the_open_endpoint": {
+          "function": "rtdb_fold_core::temporal::event_step::genesis",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "Some(i64::MAX) => None,",
+          "replace": "Some(i64::MIN) => None,"
         },
         "a_cap_passes_the_cut": {
           "function": "rtdb_fold_core::temporal::basis_step::limit",

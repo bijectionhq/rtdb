@@ -27,23 +27,20 @@ impl Basis {
 
     /// Selects the empty prefix and retains any applied batch visible at admission.
     pub fn at_genesis(seen: Option<Timestamp>) -> Result<Self> {
-        if seen == Some(Timestamp::MAX) {
+        let Some(horizon) = event_step::genesis(seen.map(|head| head.0)) else {
             return Err(Anomaly::from_code(
                 crate::errors::INVALID_TEMPORAL_BASIS,
                 "The admission head must be an addressable batch time",
             ));
-        }
+        };
         Ok(Self {
-            horizon: Horizon::Genesis { seen: seen.map(|head| head.0) },
+            horizon,
             cap: Timestamp::MIN,
         })
     }
 
     pub fn cut(self) -> Option<Timestamp> {
-        match self.horizon {
-            Horizon::Genesis { .. } => None,
-            Horizon::Applied { cut, .. } => Some(Timestamp(cut)),
-        }
+        event_step::coordinates(self.horizon).0.map(Timestamp)
     }
 
     /// Inclusive SQL limit. A cap cannot give an untimed prefix a data time.
@@ -52,10 +49,7 @@ impl Basis {
     }
 
     pub fn seen(self) -> Option<Timestamp> {
-        match self.horizon {
-            Horizon::Genesis { seen } => seen.map(Timestamp),
-            Horizon::Applied { seen, .. } => Some(Timestamp(seen)),
-        }
+        event_step::coordinates(self.horizon).1.map(Timestamp)
     }
 
     pub fn cap(self) -> Timestamp {
@@ -175,6 +169,11 @@ mod tests {
         let unseen = Basis::at_genesis(None).unwrap();
         let prior = Basis::at_genesis(Some(first)).unwrap();
         let applied = Basis::new(first, first, first.next().unwrap()).unwrap();
+        assert!(Basis::at_genesis(Some(Timestamp::MAX)).is_err());
+        assert_eq!(unseen.seen(), None);
+        assert_eq!(prior.seen(), Some(first));
+        assert_eq!(prior.system_limit(Some(first)), None);
+        assert_eq!(applied.seen(), Some(first));
         assert_eq!(prior.cut(), None);
         assert_eq!(applied.cut(), Some(first));
         assert_eq!(unseen.admit(first, true, false), Admission::Skip);

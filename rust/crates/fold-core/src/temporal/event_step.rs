@@ -105,6 +105,32 @@ pub(super) enum Horizon {
     Applied { cut: i64, seen: i64 },
 }
 
+/// The open endpoint cannot be a captured admission head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> seen != Some(i64::MAX),
+    out matches Some(h) ==> h == (Horizon::Genesis { seen }),
+))]
+pub(super) fn genesis(seen: Option<i64>) -> Option<Horizon> {
+    match seen {
+        Some(i64::MAX) => None,
+        _ => Some(Horizon::Genesis { seen }),
+    }
+}
+
+/// Genesis retains the admission head for erasures without acquiring a data cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match horizon {
+        Horizon::Genesis { seen } => (None, seen),
+        Horizon::Applied { cut, seen } => (Some(cut), Some(seen)),
+    }),
+))]
+pub(super) fn coordinates(horizon: Horizon) -> (Option<i64>, Option<i64>) {
+    match horizon {
+        Horizon::Genesis { seen: head } => (None, head),
+        Horizon::Applied { cut, seen } => (Some(cut), Some(seen)),
+    }
+}
+
 /// Dispatch on the captured horizon itself. Genesis has no ordinary history,
 /// even if the admission head is the first representable timestamp.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
