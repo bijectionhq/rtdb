@@ -1,5 +1,5 @@
 {
-  "summary": "Relation projects the written input arcs of its operator. Their occurrence counts strictly decrease along each edge. Pushing them preserves pending siblings and puts the first child on top, so the stack walk visits the entire relation in order.",
+  "summary": "Relation projects the written input arcs of its operator. Their occurrence counts strictly decrease along each edge. Pushing them preserves pending siblings and puts the first child on top, so the stack walk visits the entire relation in order. A join borrows probe statistics from a scan only through filters, projections, extensions and renames.",
   "caller_sources": [
     "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/relation.rs",
@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::relation_node::probe_scan": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
     "proof::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
     "proof::relation_node::Relation::edge_decreases": "rust/crates/plan/src/relation/relation_node.rs",
@@ -20,6 +21,16 @@
     "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs"
   },
   "controls": {
+    "probe_loses_scan": {
+      "defect": "A scan cannot supply its own IID and Bloom statistics.",
+      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "RelationNode::Scan(scan) => return Some(scan),", "replace": "RelationNode::Scan(_) => return None,"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "probe_scan", "category": "postcondition not satisfied"}]
+    },
+    "probe_stops_at_extend": {
+      "defect": "An extension hides its input scan from the probe.",
+      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "| RelationNode::Extend { input, .. } => &**input,", "replace": "=> &**input,"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "probe_scan", "category": "postcondition not satisfied"}]
+    },
     "repeat_operator_inputs": {
       "defect": "Pushing a relation twice repeats every one of its subtrees.",
       "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "self.node.push_edges(pending);", "replace": "self.node.push_edges(pending); self.node.push_edges(pending);"}],

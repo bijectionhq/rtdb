@@ -64811,6 +64811,7 @@
         "rtdb_plan::names_once::stays_missing": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
+        "rtdb_plan::relation::relation_node::probe_scan": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::Relation::edge_decreases": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::Relation::falls": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation/relation_node.rs",
@@ -65570,6 +65571,18 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "if null { return UuidCell::NoUuid; }",
           "replace": "if null && cast { return UuidCell::NoUuid; }"
+        },
+        "plan_probe_loses_scan": {
+          "function": "rtdb_plan::relation::relation_node::probe_scan",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "RelationNode::Scan(scan) => return Some(scan),",
+          "replace": "RelationNode::Scan(_) => return None,"
+        },
+        "plan_probe_stops_at_extend": {
+          "function": "rtdb_plan::relation::relation_node::probe_scan",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "| RelationNode::Extend { input, .. } => &**input,",
+          "replace": "=> &**input,"
         },
         "plan_repeat_operator_inputs": {
           "function": "rtdb_plan::relation::relation_node::Relation::push_inputs",

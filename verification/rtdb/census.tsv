@@ -3336,9 +3336,9 @@ rust/crates/plan/src/patch_step.rs	rust/crates/plan	kernel	5	3	0	0	0	0	0	0	0	2	3
 rust/crates/plan/src/physical.rs	rust/crates/plan	kernel+test	25	0	0	3	0	6	1	9	2	4	0	0	-
 rust/crates/plan/src/physical_step.rs	rust/crates/plan	kernel+test	23	12	0	0	0	0	0	0	6	5	12	0	number_bound;w19_c16_steps;w20_c05_steps
 rust/crates/plan/src/plan_shape.rs	rust/crates/plan	kernel	7	2	0	0	0	0	0	0	0	5	2	0	apply_shapes;rule_shapes;test_places
-rust/crates/plan/src/pushdown.rs	rust/crates/plan	kernel+test	9	0	0	0	0	2	0	4	3	0	0	0	-
+rust/crates/plan/src/pushdown.rs	rust/crates/plan	kernel+test	8	0	0	0	0	1	0	4	3	0	0	0	-
 rust/crates/plan/src/relation.rs	rust/crates/plan	kernel	106	0	0	7	0	0	0	91	0	8	0	0	-
-rust/crates/plan/src/relation/relation_node.rs	rust/crates/plan	kernel	4	3	0	0	0	0	0	0	0	1	3	0	node_walk
+rust/crates/plan/src/relation/relation_node.rs	rust/crates/plan	kernel	5	4	0	0	0	0	0	0	0	1	4	0	node_walk
 rust/crates/plan/src/relation_step.rs	rust/crates/plan	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w10_plsx_steps
 rust/crates/plan/src/rewrite.rs	rust/crates/plan	kernel+test	7	0	0	0	0	1	0	4	2	0	0	0	-
 rust/crates/plan/src/row_estimate.rs	rust/crates/plan	kernel	5	5	0	0	0	0	0	0	0	0	5	0	row_estimate
@@ -3364,7 +3364,7 @@ rust/crates/plan/tests/aggregate_forms.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	
 rust/crates/plan/tests/between.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/plan/tests/binding.rs	rust/crates/plan	test	25	0	0	0	0	0	0	0	25	0	0	0	-
 rust/crates/plan/tests/bitwise.rs	rust/crates/plan	test	2	0	0	0	0	0	0	0	2	0	0	0	-
-rust/crates/plan/tests/cross_join.rs	rust/crates/plan	test	3	0	0	0	0	0	0	0	3	0	0	0	-
+rust/crates/plan/tests/cross_join.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/plan/tests/decorrelate.rs	rust/crates/plan	test	68	0	0	0	0	0	0	0	68	0	0	0	-
 rust/crates/plan/tests/explain.rs	rust/crates/plan	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/plan/tests/generic_admission.rs	rust/crates/plan	test	2	0	0	0	0	0	0	0	2	0	0	0	-

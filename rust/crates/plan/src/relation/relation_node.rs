@@ -119,6 +119,18 @@ impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
         }
     }
 
+    /// Only filters and column projections preserve a single unmerged probe source.
+    pub closed spec fn probe_source(&self) -> Option<S>
+        decreases *self,
+    {
+        match self.node {
+            RelationNode::Scan(scan) => Some(scan),
+            RelationNode::Filter { input, .. } | RelationNode::Project { input, .. }
+            | RelationNode::Rename { input, .. } | RelationNode::Extend { input, .. } => input.probe_source(),
+            _ => None,
+        }
+    }
+
     proof fn edge_decreases(&self, at: int)
         requires 0 <= at < self.node.inputs().len(),
         ensures self.node.inputs()[at].weight() < self.weight(),
@@ -209,5 +221,28 @@ impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L> crate::node_walk::Inputs
 {
     fn push_inputs<'a>(&'a self, pending: &mut Vec<&'a Self>) {
         self.node.push_edges(pending);
+    }
+}
+
+/// The scan whose database and IID statistics apply to this probe, if it has one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> relation.probe_source() is None,
+    out matches Some(scan) ==> relation.probe_source() == Some(*scan),
+))]
+pub fn probe_scan<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>(
+    relation: &Relation<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>,
+) -> Option<&S> {
+    let mut cursor = relation;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant cursor.probe_source() == relation.probe_source(),
+        decreases cursor.weight(),
+    ))]
+    loop {
+        cursor = match &cursor.node {
+            RelationNode::Scan(scan) => return Some(scan),
+            RelationNode::Filter { input, .. } | RelationNode::Project { input, .. }
+            | RelationNode::Rename { input, .. } | RelationNode::Extend { input, .. } => &**input,
+            _ => return None,
+        };
     }
 }

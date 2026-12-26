@@ -1,6 +1,6 @@
 use rtdb_value::error::Result;
 
-use crate::{BinaryOp, ColumnId, Expr, Field, NamedExpr, PhysicalOperator, Relation, RelationNode, Scan, Schema};
+use crate::{BinaryOp, ColumnId, Expr, Field, NamedExpr, PhysicalOperator, Schema};
 use crate::{
     backfill::passes_rows,
     filter_carry::{Carry, Operator, build_operand, carry, hands_down, key_slots, source_column},
@@ -56,17 +56,7 @@ pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize, output: &
     FilterCarry { carry, output, computed }
 }
 
-/// The one scan whose rows the probe side passes on unmerged, if it is one.
-pub fn probe_scan(mut relation: &Relation) -> Option<&Scan> {
-    loop {
-        relation = match relation.node() {
-            RelationNode::Scan(scan) => return Some(scan),
-            RelationNode::Filter { input, .. } | RelationNode::Project { input, .. }
-            | RelationNode::Rename { input, .. } | RelationNode::Extend { input, .. } => input,
-            _ => return None,
-        };
-    }
-}
+pub use crate::relation::relation_node::probe_scan;
 
 pub fn join_key_bound(expr: &Expr) -> usize {
     key_slots(match expr {

@@ -43,3 +43,31 @@ fn cross_join_accepts_only_the_conditionless_operator_form() {
     }
     assert!(Relation::new(Schema::default(),RelationNode::Join { left,right,kind: JoinKind::Cross,condition: None }).is_ok());
 }
+
+#[test]
+fn a_probe_reaches_its_scan_through_projections_but_stops_at_limits_and_joins() {
+    use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter, pushdown::probe_scan};
+    use rtdb_value::{id::TableRef, ordered::StructFields};
+
+    let base = Arc::new(Relation::scan(Scan {
+        table: TableBinding::new(
+            QualifiedTable { database: "archive".into(), table: TableRef::new("public", "records") },
+            None, StructFields::new(),
+        ),
+        columns: vec![], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+        clamp_valid_time: false, access: Default::default(), predicates: vec![],
+        nullness: Default::default(), includes_expired: false,
+    }).unwrap());
+    let filtered = Arc::new(base.clone().filter(Expr::Literal(Value::Bool(true))).unwrap());
+    let extended = Arc::new(filtered.extend(vec![]).unwrap());
+    let projected = Arc::new(extended.project(vec![]).unwrap());
+    let renamed = Arc::new(Relation::new(Schema::default(), RelationNode::Rename {
+        input: projected, prefix: "r".into(), expressions: vec![],
+    }).unwrap());
+    let RelationNode::Scan(scan) = base.node() else { panic!() };
+    assert!(std::ptr::eq(probe_scan(&renamed).unwrap(), scan));
+    let limited = renamed.clone().limit(None, Some(Expr::Literal(Value::I64(1)))).unwrap();
+    assert!(probe_scan(&limited).is_none());
+    let join = Relation::join(renamed, base, JoinKind::Cross, None).unwrap();
+    assert!(probe_scan(&join).is_none());
+}

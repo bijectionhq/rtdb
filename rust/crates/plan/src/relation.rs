@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod relation_node;
+pub(crate) mod relation_node;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TemporalFilter {
