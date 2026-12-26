@@ -1267,7 +1267,7 @@ fn decode_and_cache_point_directory(
 ) -> Result<Arc<PointDirectory>> {
     let decoded_lease = bytes.decoded_lease().cloned();
     let cache_limit = storage.budget().decoded_cache().max_bytes();
-    let cache_bytes = bound.max(1).saturating_add(std::mem::size_of::<ResidentPointDirectory>());
+    let cache_bytes = reader_step::metadata_charge_bytes(bound, 1, std::mem::size_of::<ResidentPointDirectory>());
     if reader_step::point_cache_admitted(cache_limit, cache_bytes, meta_digest.is_some(), decoded_lease.is_some())
         && let Some((digest, decoded_lease)) = meta_digest.zip(decoded_lease)
     {
@@ -1580,7 +1580,9 @@ impl MembershipReader {
         let (chunks, tail) = lease.as_slice().as_chunks::<16>();
         if !tail.is_empty() { return; }
         let owned: Arc<[[u8; 16]]> = Arc::from(chunks);
-        let size_bytes = owned.len().saturating_mul(16).max(1).saturating_add(std::mem::size_of::<ResidentMembershipBlock>());
+        let size_bytes = reader_step::metadata_charge_bytes(
+            owned.len().saturating_mul(16), 1, std::mem::size_of::<ResidentMembershipBlock>(),
+        );
         drop(lease);
         decoded_lease.publish(storage, &self.key, || {
             let resident = Arc::new(ResidentMembershipBlock {
@@ -2780,7 +2782,7 @@ fn publish_keyed_metadata(
     decoded_lease: rtdb_unit_store::cache::DecodedLease,
 ) {
     let cache_limit = storage.budget().decoded_cache().max_bytes();
-    let cache_bytes = charge_bytes.max(1).saturating_add(std::mem::size_of::<ResidentKeyedMetadata>());
+    let cache_bytes = reader_step::metadata_charge_bytes(charge_bytes, 1, std::mem::size_of::<ResidentKeyedMetadata>());
     if cache_bytes > cache_limit { return; }
     let fp = metadata_cache_fingerprint(&digest, length);
     decoded_lease.publish(storage, meta_key, || {

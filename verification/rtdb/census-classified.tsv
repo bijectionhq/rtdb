@@ -8961,6 +8961,7 @@ rust/crates/fold-core/src/temporal/repr/coverage.rs	visit	shell	advances calcula
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new	shell	initializes the resolver when single_cell admits both axes
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new_with_basis	shell	checks the cap and installs the supplied basis in a new resolver
 rust/crates/fold-persisted/src/catalog/decision.rs	from	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog/decision.rs	into_table	shell	returns the table decision or translates the catalog refusal variant into its typed anomaly
 rust/crates/fold-persisted/src/catalog/pages.rs	absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	admitted	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	changes_to	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
@@ -9044,12 +9045,16 @@ rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	update_leaf	shell	c
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	write	shell	writes the fresh pages of a tree, children first
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	write_snapshot	shell	puts each page of a snapshot
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	canonical	shell	refuses the bytes that `is_encoding` refuses
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode	shell	deserializes with bincode and delegates byte acceptance to canonical
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_table	shell	reads the page, refuses what is left behind it, and hands the rest to `require_directory` and `canonical`; open callees: require_directory (catalog/pages.rs)
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_page	shell	gives back what `delta_bytes`, `decode` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_top	shell	gives back what `delta_bytes`, `decode_top_at` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	draw	shell	fills the salt from the entropy port and delegates validation to require
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode_table	shell	gives back what `encoded`, `encode` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	encoded	shell	unwraps the catalog page serializer result
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	of	shell	2 functions of this name, each: puts each value in the field that names it; every field is written and none has a default
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	read	shell	invokes the fixed-width bincode decoder bounded by the remaining slice and maps its error
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	require	shell	refuses the one salt that says that there is none
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	missing_admission	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	required_extension	shell	puts one fixed error code and its text together; its caller has already refused
@@ -9136,6 +9141,7 @@ rust/crates/fold-persisted/src/catalog/pages/root.rs	with_head_image_with	shell	
 rust/crates/fold-persisted/src/catalog/pages/root.rs	with_published	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	with_shifted_fresh_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	write_delta	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	name	shell	formats each section as its fixed metric label
 rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	adopted	shell	takes_page and differs of sketch_images_step.rs decide; reads the page and replaces the entry
 rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	adopts	shell	awaits_root of sketch_images_step.rs decides for each entry
 rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	adopts_sketches	shell	gives back what `adopts` answers for its own arguments and fields
@@ -16424,7 +16430,17 @@ rust/crates/log/src/given_up.rs	by_loss	shell	the certificate's verify decides
 rust/crates/log/src/held_votes.rs	keep_votes	shell	passes the store of the votes to before_fence; open callees: before_fence (this file), store_votes (this file)
 rust/crates/log/src/keeper/read_only.rs	get	shell	passes the call to the inner port
 rust/crates/log/src/keeper/read_only.rs	get_if_changed	shell	passes the call to the inner port
+rust/crates/log/src/keeper/read_only.rs	key	shell	forwards the identity digest from the wrapped port
+rust/crates/log/src/keeper/read_only.rs	node	shell	forwards the node id from the wrapped port
+rust/crates/log/src/keeper/read_only.rs	put_if	shell	returns a denied put future without contacting the store
+rust/crates/log/src/keeper/read_only.rs	refused	shell	boxes the fixed out-of-scope reply
 rust/crates/log/src/keeper/read_only.rs	sign	shell	passes the call to the inner port
+rust/crates/log/src/recovery_history.rs	already_shipped	shell	reads the object and translates the ship_step verdict to the caller's result
+rust/crates/log/src/recovery_history.rs	bucket_name	shell	forwards the bucket name
+rust/crates/log/src/recovery_history.rs	new	shell	wraps the bucket with an empty versioning check cell
+rust/crates/log/src/recovery_history.rs	read	shell	gets the object and maps a retired verdict to ErasedUnderView
+rust/crates/log/src/recovery_history.rs	stands	shell	projects presence, emptiness and equality for ship_step
+rust/crates/log/src/recovery_history.rs	unavailable	shell	attaches the object key and register error to the remote error
 rust/crates/log/src/parked_root.rs	compared	shell	admits_end decides whether the end is named; open callees: admits_end (log/src/segment_log/consumed.rs)
 rust/crates/log/src/parked_root.rs	kept_end	shell	KeptEnd::of decides over the decoded checkpoint; open callees: of (this file)
 rust/crates/log/src/refusal.rs	basis_refused	shell	names the refusal of a basis, and keeps that of another policy
@@ -17051,6 +17067,13 @@ rust/crates/log/src/unread.rs	stored_nowhere	shell	drives the verified plan of n
 rust/crates/log/src/unread.rs	uncovered_extent	shell	drives the verified plan of extent_read::begin over the record of keepers
 rust/crates/log/src/unread.rs	walk_uncovered	shell	reads the head and drives the verified plan of walk::begin
 rust/crates/log/src/version_ceiling.rs	raise_version_ceiling	shell	passes the call to raise_version_ceiling_over; SealSends::conclude decides what an error says; open callees: raise_version_ceiling_over (this file)
+rust/crates/log/src/wall_gap.rs	begin	shell	reads the injected wall clock in microseconds
+rust/crates/log/src/wall_gap.rs	beyond_reach	shell	loads the rejected round counter
+rust/crates/log/src/wall_gap.rs	clock_behind	shell	loads the slow clock counter
+rust/crates/log/src/wall_gap.rs	new	shell	installs the wall port and initializes counters and unread samples
+rust/crates/log/src/wall_gap.rs	reaches	shell	reads the last round and passes elapsed bounds to witness_step::in_reach
+rust/crates/log/src/wall_gap.rs	told	shell	selects diagnostic wording for the first or a later round
+rust/crates/log/src/wall_gap.rs	vouched	shell	reads the last round and passes elapsed bounds to witness_step::vouched
 rust/crates/maintenance/src/compact/cold_tier.rs	publish_cold_manifest_offload	shell	offload_to_cold_manifest decides; then the manifest is put; open callees: offload_to_cold_manifest (catalog/src/trie_catalog.rs)
 rust/crates/maintenance/src/compact/cold_tier.rs	with_max_patch_ratio_bps	shell	validate decides; open callees: validate (this file)
 rust/crates/maintenance/src/compact/cold_tier.rs	with_target_cold_file_bytes	shell	validate decides; open callees: validate (this file)
