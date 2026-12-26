@@ -25,7 +25,7 @@ impl Seats {
     /// an error says what failed. Nothing that the request says makes this answer `Ok` with a due left out: only this
     /// pool's records do, and one that is missing is an error.
     pub async fn arm_asked_dues(&self, from: &Pool, asked: &AskedDues) -> Result<()> {
-        if asked.works.is_empty() || asked.works.len() > WORKS_PER_REQUEST || from == &self.pool {
+        if !asked_dues_step::remote_request(from == &self.pool, asked.works.len(), WORKS_PER_REQUEST) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The request for dues is malformed"));
         }
         let asker = match self.asker(from, asked).await {
@@ -104,15 +104,13 @@ impl Seats {
         Ok(asked_dues_step::same_founder(first.as_u128(), second.as_u128()))
     }
 
-    /// Whether `member` is a relative of `issuer`, or ended and was disposed of, so that its family is no longer known. The
-    /// review of such a one finds nothing left and records that.
-    async fn reviewable(&self, member: Db, issuer: Db) -> Result<bool> {
-        let evidence = if self.has_birth(member).await? {
+    /// An uncovered member can have a known family, or only a head left after disposal.
+    async fn review_evidence(&self, member: Db, issuer: Db) -> Result<asked_dues_step::Review> {
+        Ok(if self.has_birth(member).await? {
             asked_dues_step::Review::Family(self.same_family(member, issuer).await?)
         } else {
             asked_dues_step::Review::WithoutBirth(self.observe(member).await?.map(|observed| matches!(observed.head.value, Head::End { .. })))
-        };
-        Ok(asked_dues_step::reviewable(evidence))
+        })
     }
 
     /// Whether `from` prepared the fork `database` and gave it to another pool. The route of such a fork begins in the pool
@@ -159,7 +157,12 @@ impl Seats {
         };
         if let AskedFollowUp::DestroyFrames { member } = purpose && member != database.0 {
             let evidence = EraseProgressRecords::new(opener.store().as_ref(), opener.domain_name()).evidence(issuer.0, position).await?;
-            if !evidence.covered.contains_key(&member) && !self.reviewable(Db(member), database).await? { return Err(unknown()); }
+            let review = if evidence.covered.contains_key(&member) {
+                asked_dues_step::Review::Covered
+            } else {
+                self.review_evidence(Db(member), database).await?
+            };
+            if !asked_dues_step::reviewable(review) { return Err(unknown()); }
         }
         let due = match purpose {
             AskedFollowUp::ReviewArchive | AskedFollowUp::RouterRetirement => Timestamp(0),
@@ -167,5 +170,28 @@ impl Seats {
             AskedFollowUp::DestroyFrames { member } => rtdb_erasure::frame_review_due(&entry, member),
         };
         DatabaseDue::follow_up(&self.pool, &purpose.owed(database, &self.cell, position, due), self.node.as_str()).map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WORKS_PER_REQUEST, asked_dues_step::{Review, remote_request, reviewable}};
+
+    #[test]
+    fn only_a_nonempty_bounded_request_from_another_pool_can_ask() {
+        assert!(remote_request(false, WORKS_PER_REQUEST, WORKS_PER_REQUEST));
+        assert!(!remote_request(true, 1, WORKS_PER_REQUEST));
+        assert!(!remote_request(false, 0, WORKS_PER_REQUEST));
+        assert!(!remote_request(false, WORKS_PER_REQUEST + 1, WORKS_PER_REQUEST));
+    }
+
+    #[test]
+    fn an_uncovered_member_needs_kinship_or_a_terminal_head_after_disposal() {
+        assert!(reviewable(Review::Covered));
+        assert!(reviewable(Review::Family(true)));
+        assert!(!reviewable(Review::Family(false)));
+        assert!(reviewable(Review::WithoutBirth(Some(true))));
+        assert!(!reviewable(Review::WithoutBirth(Some(false))));
+        assert!(!reviewable(Review::WithoutBirth(None)));
     }
 }

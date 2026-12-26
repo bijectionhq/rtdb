@@ -48,6 +48,24 @@ proof fn replacing_a_reading_keeps_the_slot_visited<T>(first: T, second: T)
 {
 }
 
+proof fn remote_work_is_bounded_even_at_the_edges(works: usize, limit: usize)
+    ensures
+        !asked_dues_step::remote_request_spec(true, works, limit),
+        !asked_dues_step::remote_request_spec(false, 0, limit),
+        !asked_dues_step::remote_request_spec(false, works, 0),
+        (limit > 0) ==> asked_dues_step::remote_request_spec(false, limit, limit),
+{
+}
+
+proof fn only_covered_work_can_skip_an_unresolved_review()
+    ensures
+        asked_dues_step::may_review(asked_dues_step::Review::Covered),
+        !asked_dues_step::may_review(asked_dues_step::Review::Family(false)),
+        !asked_dues_step::may_review(asked_dues_step::Review::WithoutBirth(None)),
+        !asked_dues_step::may_review(asked_dues_step::Review::WithoutBirth(Some(false))),
+{
+}
+
 proof fn disposal_requires_a_local_terminal_observation(own: bool, terminal: bool, birth: bool)
     requires asked_dues_step::gone(if asked_dues_step::ended(own, terminal) { Some(birth) } else { None }),
     ensures own && terminal && !birth,

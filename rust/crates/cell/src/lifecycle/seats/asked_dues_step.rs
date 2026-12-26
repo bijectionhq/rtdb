@@ -6,29 +6,55 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum FamilyCheck { Reject, Inspect }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: asked_dues
 pub(crate) enum Review {
+    Covered,
     Family(bool),
     WithoutBirth(Option<bool>),
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: asked_dues = RTDB.Erase.AskedDues.remoteRequest
+pub(crate) open spec fn remote_request_spec(own_pool: bool, works: usize, limit: usize) -> bool {
+    !own_pool && 0 < works && works <= limit
+}
+
+// lean-link: asked_dues = RTDB.Erase.AskedDues.localEnd
 pub(crate) open spec fn ended(own: bool, terminal: bool) -> bool {
     own && terminal
 }
 
+// lean-link: asked_dues = RTDB.Erase.AskedDues.disposed
 pub(crate) open spec fn gone(birth_after_local_end: Option<bool>) -> bool {
-    birth_after_local_end == Some(false)
-}
-
-pub(crate) open spec fn may_review(evidence: Review) -> bool {
-    match evidence {
-        Review::Family(same) => same,
-        Review::WithoutBirth(head) => head == Some(true),
+    match birth_after_local_end {
+        Some(present) => !present,
+        None => false,
     }
 }
+
+// lean-link: asked_dues = RTDB.Erase.AskedDues.mayReview
+pub(crate) open spec fn may_review(evidence: Review) -> bool {
+    match evidence {
+        Review::Covered => true,
+        Review::Family(same) => same,
+        Review::WithoutBirth(head) => match head {
+            Some(terminal) => terminal,
+            None => false,
+        },
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == remote_request_spec(own_pool, works, limit),
+))]
+pub(crate) fn remote_request(own_pool: bool, works: usize, limit: usize) -> bool {
+    !(works == 0 || works > limit || own_pool)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -80,6 +106,7 @@ pub(crate) fn reviewable(evidence: Review) -> bool {
     match evidence {
         Review::Family(same) => same,
         Review::WithoutBirth(head) => matches!(head, Some(true)),
+        Review::Covered => true,
     }
 }
 

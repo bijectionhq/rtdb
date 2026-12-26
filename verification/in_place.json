@@ -8680,6 +8680,7 @@
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::family_check": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::local_end": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::relative": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+        "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::remote_request": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::reviewable": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::same_founder": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
         "rtdb_cell::peer::idle_owner::idle_owner_step::session_failure": "rust/crates/cell/src/peer/idle_owner_step.rs"
@@ -12309,6 +12310,12 @@
           "find": "    attaching || attached\n",
           "replace": "    attached\n"
         },
+        "w21_c15_asked_dues_covered": {
+          "function": "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::reviewable",
+          "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+          "find": "        Review::Covered => true,\n    }\n}",
+          "replace": "        Review::Covered => false,\n    }\n}"
+        },
         "w21_c15_asked_dues_departure": {
           "function": "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::departure",
           "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
@@ -12338,6 +12345,12 @@
           "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
           "find": "    asker != database\n",
           "replace": "    asker == database\n"
+        },
+        "w21_c15_asked_dues_remote_request": {
+          "function": "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::remote_request",
+          "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+          "find": "    !(works == 0 || works > limit || own_pool)",
+          "replace": "    !(works == 0 || works > limit)"
         },
         "w21_c15_asked_dues_reviewable": {
           "function": "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::reviewable",

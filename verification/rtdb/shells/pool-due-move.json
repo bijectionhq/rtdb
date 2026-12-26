@@ -119,6 +119,8 @@
       ],
       "require": {
         "every refusal before the right is proved is the same one": "let asker = match self\\.asker\\(from, asked\\)\\.await \\{\\s*Ok\\(asker\\) if may_ask\\(asker\\) => asker,\\s*Ok\\(asker\\) => \\{[\\s\\S]*?return Err\\(crate::peer::unauthenticated\\(\\)\\);\\s*\\}\\s*Err\\(error\\) => \\{[\\s\\S]*?return Err\\(crate::peer::unauthenticated\\(\\)\\);\\s*\\}\\s*\\};\\s*if self\\.disposed\\(asked\\.database\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}",
+        "the asking pool and full request size are checked before the record reads": "if !asked_dues_step::remote_request\\(from == &self\\.pool, asked\\.works\\.len\\(\\), WORKS_PER_REQUEST\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::DUE_KEY,[^;]*;\\s*\\}\\s*let asker = match self\\.asker\\(from, asked\\)\\.await",
+        "another member needs coverage or a review of its own birth and head": "if let AskedFollowUp::DestroyFrames \\{ member \\} = purpose && member != database\\.0 \\{\\s*let evidence = EraseProgressRecords::new\\(opener\\.store\\(\\)\\.as_ref\\(\\), opener\\.domain_name\\(\\)\\)\\.evidence\\(issuer\\.0, position\\)\\.await\\?;\\s*let review = if evidence\\.covered\\.contains_key\\(&member\\) \\{\\s*asked_dues_step::Review::Covered\\s*\\} else \\{\\s*self\\.review_evidence\\(Db\\(member\\), database\\)\\.await\\?\\s*\\};\\s*if !asked_dues_step::reviewable\\(review\\) \\{ return Err\\(unknown\\(\\)\\); \\}",
         "a follow-up without a written ledger entry is an error and not a finished one": "LedgerSays::Unshown => return Err\\(unknown\\(\\)\\),\\s*LedgerSays::Retired => return Ok\\(None\\),"
       }
     },

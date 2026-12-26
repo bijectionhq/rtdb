@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_pool_can_ask_itself",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "    !own_pool && 0 < works && works <= limit",
+    "replace": "    0 < works && works <= limit",
+    "theorem": "link_remote_request_spec"
+  },
+  {
+    "name": "any_terminal_head_is_local",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "    own && terminal",
+    "replace": "    terminal",
+    "theorem": "link_ended"
+  },
+  {
+    "name": "a_skipped_birth_check_counts_as_disposal",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "        Some(present) => !present,\n        None => false,",
+    "replace": "        Some(present) => !present,\n        None => true,",
+    "theorem": "link_gone"
+  },
+  {
+    "name": "a_live_head_accepts_frame_review_without_a_birth",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "            Some(terminal) => terminal,",
+    "replace": "            Some(terminal) => !terminal,",
+    "theorem": "link_may_review"
+  }
+]

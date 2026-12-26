@@ -141,6 +141,50 @@ theorem an_unread_record_taken_for_nothing_drops_the_due :
 
 /-! ## Who may ask -/
 
+def remoteRequest (ownPool : Bool) (works limit : Nat) : Bool :=
+  !ownPool && decide (0 < works) && decide (works ≤ limit)
+
+theorem completed_remote_work_is_bounded (ownPool entitled here : Bool) (works limit : Nat)
+    (owed : Nat → Owed) (q : Queue) (work fresh : Nat)
+    (done : (serve (remoteRequest ownPool works limit && entitled) here owed q work fresh).done = true) :
+    ownPool = false ∧ 0 < works ∧ works ≤ limit := by
+  cases request : remoteRequest ownPool works limit with
+  | false => simp [serve, request] at done
+  | true => simpa [remoteRequest, and_assoc] using request
+
+def localEnd (own terminal : Bool) : Bool := own && terminal
+
+def disposed (birthAfterLocalEnd : Option Bool) : Bool := birthAfterLocalEnd == some false
+
+theorem disposal_needs_a_local_end_and_a_missing_birth (own terminal birth : Bool) :
+    disposed (if localEnd own terminal then some birth else none) = true ↔
+      own = true ∧ terminal = true ∧ birth = false := by
+  cases own <;> cases terminal <;> cases birth <;> decide
+
+/-- The record used to judge another member's frame review after a written erase. -/
+inductive Review where
+  | covered
+  | family (same : Bool)
+  | withoutBirth (terminal : Option Bool)
+
+def mayReview : Review → Bool
+  | .covered => true
+  | .family same => same
+  | .withoutBirth terminal => terminal == some true
+
+theorem an_unjustified_frame_review_is_never_acknowledged (evidence : Review)
+    (q : Queue) (work time fresh : Nat)
+    (done : (serve true true (fun _ => if mayReview evidence then .due time else .unknown)
+      q work fresh).done = true) :
+    evidence = .covered ∨ evidence = .family true ∨ evidence = .withoutBirth (some true) := by
+  cases evidence with
+  | covered => exact Or.inl rfl
+  | family same => cases same <;> simp [serve, mayReview] at done ⊢
+  | withoutBirth terminal =>
+    cases terminal with
+    | none => simp [serve, mayReview] at done
+    | some ended => cases ended <;> simp [serve, mayReview] at done ⊢
+
 /-- What the records of the asked pool say. A certificate names the pool that asks. -/
 structure Records where
   /-- The route of the database left this pool, or this pool gave the fork to another one that attached it. -/
