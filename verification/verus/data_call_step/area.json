@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-server/src/ingress.rs",
     "rust/crates/adapter-server/src/data/service.rs",
+    "rust/crates/adapter-server/src/data/service/family.rs",
     "rust/crates/adapter-server/src/data/service/fences.rs",
     "rust/crates/adapter-server/src/data/service/globals.rs",
     "rust/crates/adapter-server/src/data/service/owner_counters.rs"
@@ -13,6 +14,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::call_step::family_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::routed_member_keeps_its_delivery": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::direct_family_read_has_no_relay": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::carried": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::leaves": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::has": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -35,6 +39,32 @@
     "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
+    "family_root_substitution": {
+      "defect": "A routed member page takes the root's witness instead of the member's.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "(true, Some(c), Some(d)) => FamilyWitness::Member(c, d),",
+        "replace": "(true, Some(c), Some(_)) => FamilyWitness::Root(c),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "function": "family_witness",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "family_direct_relay": {
+      "defect": "A direct answer exposes the member's relay witness.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "(true, Some(c), Some(d)) => FamilyWitness::Member(c, d),",
+        "replace": "(_, Some(c), Some(d)) => FamilyWitness::Member(c, d),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "function": "family_witness",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_client_brings_a_certificate": {
       "defect": "A client that is no peer sends a certificate of the writer and is believed.",
       "mutate": [

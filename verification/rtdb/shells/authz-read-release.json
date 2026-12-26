@@ -381,6 +381,15 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/data/service/family.rs"
+      ],
+      "require": {
+        "both unary family replies spend the delivery under the advertised cutoff": "(?s)async fn family_member_page\\(.*?handoff_member\\(page, &egress\\)\\s*\\}\\s*pub\\(in crate::data::service\\) async fn descendant_binding_probe\\(.*?handoff_member\\(page, &egress\\)\\s*\\}.*?fn handoff_member<R>\\([^{}]+\\{\\s*let cutoff = page\\.delivery\\.cutoff\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*let witness = page\\.delivery\\.relay_witness\\(&cutoff\\)\\?;\\s*let mut response = Response::new\\(page\\.reply\\);\\s*set_relay_witness\\(response\\.metadata_mut\\(\\), &witness\\)\\?;\\s*page\\.delivery\\.handoff\\(egress, Some\\(cutoff\\)\\)\\?;\\s*Ok\\(response\\)\\s*\\}",
+        "family reads recheck the account and hand off the selected delivery before yielding": "(?s)family_witness\\(admitted\\.routed_delivery\\(\\), page\\.cutoff\\.as_ref\\(\\), page\\.delivery\\.as_ref\\(\\)\\) \\{\\s*FamilyWitness::Member\\(cutoff, delivery\\) => Some\\(delivery\\.relay_witness\\(cutoff\\)\\?\\),.*?service\\.check_account\\(&admitted, RefusalEffect::NotApplied\\)\\.await\\?;\\s*if let Some\\(delivery\\) = page\\.delivery \\{\\s*delivery\\.handoff\\(&egress, page\\.cutoff\\)\\?;\\s*\\}\\s*yield page\\.reply;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/ingress/family.rs"
       ],
       "require": {

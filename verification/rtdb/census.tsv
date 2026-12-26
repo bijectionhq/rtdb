@@ -188,9 +188,9 @@ rust/crates/adapter-server/src/data/adapter/publication.rs	rust/crates/adapter-s
 rust/crates/adapter-server/src/data/adapter_step.rs	rust/crates/adapter-server	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w8_acs_steps
 rust/crates/adapter-server/src/data/publication_step.rs	rust/crates/adapter-server	kernel+test	12	6	0	0	0	0	0	0	5	1	6	0	publication_writer
 rust/crates/adapter-server/src/data/service.rs	rust/crates/adapter-server	kernel+test	258	0	0	1	0	6	2	154	91	4	0	0	-
-rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-server	kernel+test	24	11	0	0	0	0	0	0	5	8	11	0	data_call_step
+rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-server	kernel+test	27	12	0	0	0	0	0	0	6	9	12	0	data_call_step
 rust/crates/adapter-server/src/data/service/directory.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
-rust/crates/adapter-server/src/data/service/family.rs	rust/crates/adapter-server	kernel	6	0	0	0	0	5	1	0	0	0	0	0	-
+rust/crates/adapter-server/src/data/service/family.rs	rust/crates/adapter-server	kernel	7	0	0	0	0	4	1	2	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/family_subjects.rs	rust/crates/adapter-server	kernel+test	39	0	0	0	0	3	0	30	4	2	0	0	-
 rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	rust/crates/adapter-server	kernel+test	10	0	0	0	0	3	0	2	4	1	0	0	-
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	rust/crates/adapter-server	kernel+test	12	0	0	0	0	7	0	1	4	0	0	0	-
@@ -209,8 +209,8 @@ rust/crates/adapter-server/src/data/service/service_step.rs	rust/crates/adapter-
 rust/crates/adapter-server/src/data/service/unary.rs	rust/crates/adapter-server	kernel	10	0	0	0	0	3	0	6	0	1	0	0	-
 rust/crates/adapter-server/src/data/writer_step.rs	rust/crates/adapter-server	kernel+test	11	5	0	0	0	0	0	0	2	4	5	0	writer_access
 rust/crates/adapter-server/src/dispatch.rs	rust/crates/adapter-server	kernel	11	0	0	1	0	0	1	9	0	0	0	0	-
-rust/crates/adapter-server/src/ingress.rs	rust/crates/adapter-server	kernel+test	25	0	0	0	0	5	1	12	7	0	0	0	-
-rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kernel+test	15	0	0	0	0	6	0	7	2	0	0	0	-
+rust/crates/adapter-server/src/ingress.rs	rust/crates/adapter-server	kernel+test	25	0	0	0	0	4	1	13	7	0	0	0	-
+rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kernel+test	15	0	0	0	0	5	0	8	2	0	0	0	-
 rust/crates/adapter-server/src/lib.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-server	kernel	14	0	0	2	0	4	0	6	0	2	0	0	-
 rust/crates/adapter-server/src/protocol/charge.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-

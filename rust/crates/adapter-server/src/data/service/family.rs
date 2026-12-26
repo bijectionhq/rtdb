@@ -5,7 +5,8 @@ use tokio::sync::mpsc;
 use super::*;
 use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
 use rtdb_domain::names::PoolName;
-use super::family_subjects::{MAX_TIME, Selection, incomplete, protected};
+use super::call_step::{FamilyWitness, family_witness};
+use super::family_subjects::{MAX_TIME, MemberPage, Selection, incomplete, protected};
 use proto::{family_scan_command::Command, family_scan_step::Step};
 
 pub(in crate::data) struct FamilyRelay {
@@ -137,16 +138,14 @@ impl DataService {
         deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let page = FamilySubjects::read(self.family_subjects(), &admitted, metadata, body, report, relay, deadline).await?;
-        let wire_witness = match page.cutoff.as_ref().filter(|_| admitted.routed_delivery()) {
-            Some(cutoff) => Some(match &page.delivery {
-                Some(delivery) => delivery.relay_witness(cutoff)?,
-                None => {
-                    let root = self.0.catalog.serving_database(page.reply.database_id.as_ref().try_into().map_err(|_| incomplete())?)
-                        .ok_or_else(relay_read_deadline)?;
-                    origin_witness(root.placed(), cutoff).await?
-                }
-            }),
-            None => None,
+        let wire_witness = match family_witness(admitted.routed_delivery(), page.cutoff.as_ref(), page.delivery.as_ref()) {
+            FamilyWitness::Member(cutoff, delivery) => Some(delivery.relay_witness(cutoff)?),
+            FamilyWitness::Root(cutoff) => {
+                let root = self.0.catalog.serving_database(page.reply.database_id.as_ref().try_into().map_err(|_| incomplete())?)
+                    .ok_or_else(relay_read_deadline)?;
+                Some(origin_witness(root.placed(), cutoff).await?)
+            }
+            FamilyWitness::Omit => None,
         };
         let service = self.clone();
         let mut response = Response::new(Box::pin(async_stream::try_stream! {
@@ -192,12 +191,7 @@ impl DataService {
                 request.into_inner(), &selection, origin, None, peer.cancellation(),
             )).await.ok_or_else(incomplete)??
         };
-        let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
-        let witness = page.delivery.relay_witness(&cutoff)?;
-        let mut response = Response::new(page.reply);
-        set_relay_witness(response.metadata_mut(), &witness)?;
-        page.delivery.handoff(&egress, Some(cutoff))?;
-        Ok(response)
+        handoff_member(page, &egress)
     }
 
     pub(in crate::data::service) async fn descendant_binding_probe(
@@ -227,11 +221,16 @@ impl DataService {
                 },
             ).await.ok_or_else(incomplete)??
         };
-        let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
-        let witness = page.delivery.relay_witness(&cutoff)?;
-        let mut response = Response::new(page.reply);
-        set_relay_witness(response.metadata_mut(), &witness)?;
-        page.delivery.handoff(&egress, Some(cutoff))?;
-        Ok(response)
+        handoff_member(page, &egress)
     }
+}
+
+/// Both member RPCs spend the release under the exact cutoff used for the outgoing witness.
+fn handoff_member<R>(page: MemberPage<R>, egress: &StreamEgress) -> Result<Response<R>, Status> {
+    let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
+    let witness = page.delivery.relay_witness(&cutoff)?;
+    let mut response = Response::new(page.reply);
+    set_relay_witness(response.metadata_mut(), &witness)?;
+    page.delivery.handoff(egress, Some(cutoff))?;
+    Ok(response)
 }

@@ -4,6 +4,18 @@ use crate::call_step::{carried, enters_scoped, leaves, page_witness, reads_parke
 
 verus! {
 
+/// A member's own delivery and cutoff stay together on the way back to ingress.
+pub(crate) fn routed_member_keeps_its_delivery<C, D>(cutoff: C, delivery: D) {
+    let out = crate::call_step::family_witness(true, Some(cutoff), Some(delivery));
+    assert(out == crate::call_step::FamilyWitness::Member(cutoff, delivery));
+}
+
+/// A direct reader receives no relay metadata even when the member supplied it.
+pub(crate) fn direct_family_read_has_no_relay<C, D>(cutoff: Option<C>, delivery: Option<D>) {
+    let out = crate::call_step::family_witness(false, cutoff, delivery);
+    assert(out is Omit);
+}
+
 /// A client that is no peer of the pool has no certificate that is believed.
 pub(crate) fn only_a_peer_certifies(certificates: Values, covers: Values, takes: bool, asks_cover: bool) {
     let out = carried(false, certificates, covers, takes, asks_cover);

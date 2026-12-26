@@ -2531,6 +2531,7 @@
         "rtdb_adapter_server::data::publication_step::terminal_update": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::service::call_step::carried": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::enters_scoped": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "rtdb_adapter_server::data::service::call_step::family_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::has": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::lane_named": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::leaves": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -3023,6 +3024,18 @@
           "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
           "find": "if reads { ToCapability::Served } else { ToCapability::NeedsRead }",
           "replace": "ToCapability::Served"
+        },
+        "family_root_substitution": {
+          "function": "rtdb_adapter_server::data::service::call_step::family_witness",
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "(true, Some(c), Some(d)) => FamilyWitness::Member(c, d),",
+          "replace": "(true, Some(c), Some(_)) => FamilyWitness::Root(c),"
+        },
+        "family_direct_relay": {
+          "function": "rtdb_adapter_server::data::service::call_step::family_witness",
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "(true, Some(c), Some(d)) => FamilyWitness::Member(c, d),",
+          "replace": "(_, Some(c), Some(d)) => FamilyWitness::Member(c, d),"
         },
         "a_client_brings_a_certificate": {
           "function": "rtdb_adapter_server::data::service::call_step::carried",

@@ -1517,6 +1517,8 @@ rust/crates/adapter-server/src/data/service/directory.rs	pending_row_dues	shell	
 rust/crates/adapter-server/src/data/service/directory.rs	pending_row_dues_reply	shell	translates page, restore and refusal outcomes to protobuf variants
 rust/crates/adapter-server/src/data/service/directory.rs	reaction_debt	shell	delegates read authorization, budget, decoding and observation before releasing the reply
 rust/crates/adapter-server/src/data/service/directory.rs	restorable_floors	shell	delegates rights, decoding and inventory admission while retaining the backend release
+rust/crates/adapter-server/src/data/service/family.rs	family_subject_read	shell	uses family_witness to select the relay metadata and rechecks the account before handing off and yielding the page
+rust/crates/adapter-server/src/data/service/family.rs	handoff_member	shell	sets the witness from the delivery cutoff and spends that same delivery and cutoff on stream egress
 rust/crates/adapter-server/src/data/service/family_subjects.rs	asked_member	shell	stands decides under which authority the member is read
 rust/crates/adapter-server/src/data/service/family_subjects.rs	authorized_member	shell	OwnerGrant::check decides before the target is asked for; skew_micros bounds the skew
 rust/crates/adapter-server/src/data/service/family_subjects.rs	capability	shell	gives the capability of either authority
@@ -1575,6 +1577,7 @@ rust/crates/adapter-server/src/ingress.rs	admit_answer	shell	adapts response hea
 rust/crates/adapter-server/src/ingress.rs	admit_route	shell	applies authorizing_pool and relay_requirement to the target metadata and passes the selected pool to the client certificate validator
 rust/crates/adapter-server/src/ingress.rs	connect	shell	opens the authenticated HTTP/2 channel with the ingress dialer and binds the relay member and close guard
 rust/crates/adapter-server/src/ingress.rs	for_worker	shell	clones the shared ingress dependencies with an empty worker channel map
+rust/crates/adapter-server/src/ingress.rs	forward_globals	shell	forwards the subscription and streams through relayed_globals with the answering peer and the original clock sample
 rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::handed_on decides and WriteState::effect tells it
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
 rust/crates/adapter-server/src/ingress.rs	lost_call	shell	maps the loss verdict to a deadline or transport status carrying the handed-off effect
@@ -1589,6 +1592,7 @@ rust/crates/adapter-server/src/ingress/family.rs	forward_member_answer	shell	rea
 rust/crates/adapter-server/src/ingress/family.rs	negotiated	shell	maps the exchange verdict of relay_absent to unsupported or preserves the status
 rust/crates/adapter-server/src/ingress/family.rs	relay_absent	shell	projects tonic code and detail length into ingress_step::relay_absent
 rust/crates/adapter-server/src/ingress/family.rs	require_client_member	shell	projects delegation and route presence into client_member and maps refusal
+rust/crates/adapter-server/src/ingress/family.rs	set_witness	shell	strips the incoming header and writes the checked witness only when witness_headers selected reporting
 rust/crates/adapter-server/src/ingress/family.rs	unavailable	shell	encodes the incomplete family exchange anomaly as a not-applied status
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/change_feed.rs	change_feed_bytes_refusal	shell	encodes the change feed budget dimension as an overloaded refusal
