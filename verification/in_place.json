@@ -74788,8 +74788,8 @@
         "replay_accepts_foreign_definition": {
           "function": "rtdb_query_operators::batch_shape::replay_binding",
           "file": "rust/crates/query-operators/src/batch_shape.rs",
-          "find": "if same_plan { Ok(binding) } else { Err(mismatch) }",
-          "replace": "Ok(binding)"
+          "find": "    if same_plan { Ok(binding) } else { Err(mismatch) }\n}",
+          "replace": "    Ok(binding)\n}"
         },
         "replay_reuses_previous_charge": {
           "function": "rtdb_query_operators::batch_shape::route_page",

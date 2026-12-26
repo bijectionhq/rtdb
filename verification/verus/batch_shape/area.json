@@ -88,7 +88,7 @@
     },
     "replay_accepts_foreign_definition": {
       "defect": "The nearest matching name replays a different relation.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"if same_plan { Ok(binding) } else { Err(mismatch) }","replace":"Ok(binding)"}],
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"    if same_plan { Ok(binding) } else { Err(mismatch) }\n}","replace":"    Ok(binding)\n}"}],
       "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"replay_binding","category":"postcondition not satisfied"}]
     },
     "replay_reuses_previous_charge": {
