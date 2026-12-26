@@ -146,20 +146,18 @@ impl HeldDesk<'_> {
                 self.entered = Some(EnteredSeat { hold, seat, writer_epoch });
                 Ok(AskingNews::Entered)
             }
-            None if usage == Usage::Parking => Ok(AskingNews::Parking),
-            None if withdrawn => Ok(AskingNews::Withdrawn),
-            None => Err(not_held()),
+            None => AskingNews::unentered(usage == Usage::Parking, withdrawn).ok_or_else(not_held),
         }
     }
 
     async fn check(&self) -> Result<AskingNews> {
         let (node, db) = (self.node, Db(self.db_id.uuid()));
         let Some(EnteredSeat { seat, writer_epoch, .. }) = &self.entered else { return Err(not_held()) };
-        let Some(observed) = node.seats.observe(db).await? else { return Ok(AskingNews::Stale) };
+        let Some(observed) = node.seats.observe(db).await? else { return Ok(AskingNews::checked_head(None)) };
         let seats_serves = node.seats.serves(db, &observed, seat, *writer_epoch).await?.is_some();
         let (same_seat, epoch_matches) = node.holding_seat_match(self.db_id, seat, *writer_epoch);
         let serves = residency_step::held_seat_serves(seats_serves, occupancy(seat).holds(*writer_epoch), same_seat, epoch_matches);
-        Ok(if serves { AskingNews::Serves } else { AskingNews::Stale })
+        Ok(AskingNews::checked_head(Some(serves)))
     }
 
     /// Waits while the seat parks. A concurrent wake can seat the Cold successor after the idle park.

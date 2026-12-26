@@ -8,14 +8,12 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use rtdb_effects::actor::exclusive::ExclusiveLaw;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Asking {
     /// Looks at what this node holds, and enters it if it serves.
     Entering,
@@ -34,6 +32,7 @@ pub(crate) enum Asking {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum AskingNews {
     Entered,
     Parking,
@@ -49,6 +48,7 @@ pub(crate) enum AskingNews {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum AskingAct {
     Enter,
     Check,
@@ -57,17 +57,36 @@ pub(crate) enum AskingAct {
     Follow,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-verus! {
-    impl ExclusiveLaw for Asking {
-        /// Every state is one that a request can be in.
-        open spec fn holds(&self) -> bool { true }
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AskingNews {
+    /// A park must finish before the request can follow a withdrawal.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == if parking { Some(Self::Parking) }
+            else if withdrawn { Some(Self::Withdrawn) } else { None },
+    ))]
+    pub(crate) fn unentered(parking: bool, withdrawn: bool) -> Option<Self> {
+        match (parking, withdrawn) {
+            (true, _) => Some(Self::Parking),
+            (false, true) => Some(Self::Withdrawn),
+            (false, false) => None,
+        }
+    }
+
+    /// A successful read with no head is stale. An error settles the request in the driver.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == if serves == Some(true) { Self::Serves } else { Self::Stale },
+    ))]
+    pub(crate) fn checked_head(serves: Option<bool>) -> Self {
+        match serves {
+            Some(true) => Self::Serves,
+            Some(false) | None => Self::Stale,
+        }
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Asking {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             // Only a head that names the tenure of the entered seat accepts.
             out is Accepted ==> self is Accepted || self is Checking && news is Serves,
@@ -77,6 +96,9 @@ impl Asking {
             self is Checking && news is Stale ==> out is Releasing,
             // Each look at the head follows an entry of its own.
             out is Checking ==> self is Checking || self is Entering && news is Entered,
+            self is Entering && news is Entered ==> out is Checking,
+            self is Entering && news is Parking ==> out is AwaitingPark,
+            self is Entering && news is Withdrawn ==> out is Following,
             self is Releasing && news is LookAgain ==> out is Entering,
             self is AwaitingPark && news is LookAgain ==> out is Entering,
             self is Accepted ==> out is Accepted,
@@ -97,31 +119,26 @@ impl Asking {
             (state, _) => state,
         }
     }
-}
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl ExclusiveCore for Asking {
-    /// The request hears nothing but its own acts.
-    type Source = ();
-    type Message = AskingNews;
-    type Act = AskingAct;
-
-    fn step(self, message: AskingNews) -> Self {
-        self.turn(message)
-    }
-
-    fn posture(&self) -> Posture<AskingAct> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == Some(AskingAct::Enter) <==> self is Entering,
+            out == Some(AskingAct::Check) <==> self is Checking,
+            out == Some(AskingAct::Release) <==> self is Releasing,
+            out == Some(AskingAct::AwaitPark) <==> self is AwaitingPark,
+            out == Some(AskingAct::Follow) <==> self is Following,
+            out is None <==> self is Accepted || self is Elsewhere,
+    ))]
+    pub(crate) fn next_act(self) -> Option<AskingAct> {
         match self {
-            Self::Entering => Posture::Acting(AskingAct::Enter),
-            Self::Checking => Posture::Acting(AskingAct::Check),
-            Self::Releasing => Posture::Acting(AskingAct::Release),
-            Self::AwaitingPark => Posture::Acting(AskingAct::AwaitPark),
-            Self::Following => Posture::Acting(AskingAct::Follow),
-            Self::Accepted | Self::Elsewhere => Posture::Ended,
+            Self::Entering => Some(AskingAct::Enter),
+            Self::Checking => Some(AskingAct::Check),
+            Self::Releasing => Some(AskingAct::Release),
+            Self::AwaitingPark => Some(AskingAct::AwaitPark),
+            Self::Following => Some(AskingAct::Follow),
+            Self::Accepted | Self::Elsewhere => None,
         }
     }
-
-    fn rank(&self, _: ()) -> Option<u8> { None }
 }
 
 #[cfg(test)]
@@ -129,6 +146,29 @@ mod tests {
     use super::*;
 
     fn after(news: &[AskingNews]) -> Asking { news.iter().fold(Asking::Entering, |state, news| state.turn(*news)) }
+
+    #[test]
+    fn a_park_precedes_following_a_withdrawn_writer() {
+        assert_eq!(AskingNews::unentered(true, true), Some(AskingNews::Parking));
+        assert_eq!(AskingNews::unentered(false, true), Some(AskingNews::Withdrawn));
+        assert_eq!(AskingNews::unentered(false, false), None);
+        assert_eq!(after(&[AskingNews::Parking]).next_act(), Some(AskingAct::AwaitPark));
+        assert_eq!(after(&[AskingNews::Withdrawn]).next_act(), Some(AskingAct::Follow));
+    }
+
+    #[test]
+    fn a_missing_or_stale_head_requires_release_before_reentry() {
+        let entered = Asking::Entering.turn(AskingNews::Entered);
+        assert_eq!(entered.next_act(), Some(AskingAct::Check));
+        for observed in [None, Some(false)] {
+            let stale = entered.turn(AskingNews::checked_head(observed));
+            assert_eq!(stale.next_act(), Some(AskingAct::Release));
+            assert_eq!(stale.turn(AskingNews::LookAgain).next_act(), Some(AskingAct::Enter));
+        }
+        let accepted = entered.turn(AskingNews::checked_head(Some(true)));
+        assert_eq!(accepted, Asking::Accepted);
+        assert_eq!(accepted.next_act(), None);
+    }
 
     #[test]
     fn a_stale_seat_is_released_and_the_request_looks_again() {

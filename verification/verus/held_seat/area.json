@@ -1,5 +1,5 @@
 {
-  "summary": "A request for a database whose writer this node holds. Only a head that names the tenure of the seat the request entered accepts it, a seat is released only after the head was seen to have left it, and each check of the head follows an entry of its own. `rank` and `posture` have no contract here. That every wait ends is not proved: the park wait and the release are bound by the request's budget.",
+  "summary": "A request checks the head after entering its seat. Acceptance requires the observed head, occupancy, same seat and exact epoch. A missing or stale head selects release, and a park precedes following a withdrawal. The exclusive driver maps each selected action into its posture and has no outside sources. The request budget bounds the park and release waits. Their termination is outside the proof.",
   "caller_sources": [
     "rust/crates/cell/src/agent/residency.rs",
     "rust/crates/effects/src/actor.rs"
@@ -9,10 +9,68 @@
   ],
   "required_functions": {
     "proof::held_step::Asking::turn": "rust/crates/cell/src/residency/held_step.rs",
+    "proof::held_step::Asking::next_act": "rust/crates/cell/src/residency/held_step.rs",
+    "proof::held_step::AskingNews::unentered": "rust/crates/cell/src/residency/held_step.rs",
+    "proof::held_step::AskingNews::checked_head": "rust/crates/cell/src/residency/held_step.rs",
+    "proof::residency_step::held_seat_serves": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::laws::a_park_must_finish_before_a_withdrawal_is_followed": "verification/verus/held_seat/laws.rs",
+    "proof::laws::a_request_checks_the_observed_head_and_the_current_holding": "verification/verus/held_seat/laws.rs",
     "proof::laws::a_released_seat_never_answers": "verification/verus/held_seat/laws.rs",
     "proof::laws::an_answer_is_final": "verification/verus/held_seat/laws.rs"
   },
   "controls": {
+    "cell_parking_follows_withdrawal": {
+      "defect": "A request follows a withdrawn writer before the park ends.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/residency/held_step.rs",
+        "find": "(true, _) => Some(Self::Parking),",
+        "replace": "(true, _) => Some(Self::Withdrawn),"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/residency/held_step.rs",
+        "function": "unentered",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_missing_head_serves": {
+      "defect": "A missing head confirms the seat's authority.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/residency/held_step.rs",
+        "find": "Some(false) | None => Self::Stale,",
+        "replace": "Some(false) => Self::Stale, None => Self::Serves,"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/residency/held_step.rs",
+        "function": "checked_head",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_stale_seat_skips_release": {
+      "defect": "The driver reenters a stale seat without releasing it first.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/residency/held_step.rs",
+        "find": "Self::Releasing => Some(AskingAct::Release),",
+        "replace": "Self::Releasing => Some(AskingAct::Enter),"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/residency/held_step.rs",
+        "function": "next_act",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_held_seat_ignores_epoch": {
+      "defect": "A seat still serves after another tenure takes its place.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/agent/residency_step.rs",
+        "find": "    seats_serves && occupancy_holds && same_seat && epoch_matches\n}",
+        "replace": "    seats_serves && occupancy_holds && same_seat\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/agent/residency_step.rs",
+        "function": "held_seat_serves",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "an_answer_is_not_settled": {
       "defect": "A seat that has its answer goes on asking.",
       "mutate": [

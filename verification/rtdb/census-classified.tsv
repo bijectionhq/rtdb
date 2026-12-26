@@ -4123,14 +4123,14 @@ rust/crates/cell/src/agent/residency.rs	arm_maintenance_due	shell	thin residency
 rust/crates/cell/src/agent/residency.rs	attach_holding	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	await_park	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	carry_out	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	check	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	check	shell	passes head and holding observations through held_seat_serves and maps a missing head through checked_head
 rust/crates/cell/src/agent/residency.rs	chores_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	cover_failures	shell	one atomic load; open callees: load (this file)
 rust/crates/cell/src/agent/residency.rs	cover_rolled	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	departed_wake	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	drop	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	effective_idle_park	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	enter	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	enter	shell	holds the entered seat or asks unentered which action follows an unavailable entry
 rust/crates/cell/src/agent/residency.rs	entropy	shell	gives back the entropy of the key home
 rust/crates/cell/src/agent/residency.rs	evict_idle_for_pressure	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	evict_one_idle_victim	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5753,6 +5753,8 @@ rust/crates/cell/src/residency.rs	tighten_idle_deadlines	shell	thin wrapper dele
 rust/crates/cell/src/residency.rs	transient_erase	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 1 <= 8)
 rust/crates/cell/src/residency.rs	unread_since	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/residency.rs	wants_root	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 2 <= 8)
+rust/crates/cell/src/residency/held_driver.rs	posture	shell	translates the action selected by next_act into the exclusive driver's posture
+rust/crates/cell/src/residency/held_driver.rs	rank	shell	the request subscribes to no outside sources
 rust/crates/cell/src/seat.rs	advance_idle_owner_time	shell	passes the call to the writer; open callees: advance_idle_owner_time (cell/src/head_access.rs)
 rust/crates/cell/src/seat.rs	advance_receipt_witness	shell	passes the call to the writer
 rust/crates/cell/src/seat.rs	end	shell	stops the tasks and then ends the writer; open callees: stop_tasks (database/src/lib.rs)

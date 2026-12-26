@@ -6742,8 +6742,7 @@
         "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
         "rust/crates/cell/src/lifecycle/seats/roll_run.rs",
         "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
-        "rust/crates/cell/src/lifecycle/tenure.rs",
-        "rust/crates/cell/src/residency/held_step.rs"
+        "rust/crates/cell/src/lifecycle/tenure.rs"
       ],
       "required": {
         "rtdb_cell::agent::admission::slots_step::memory_left": "rust/crates/cell/src/agent/admission/slots_step.rs",
@@ -7309,6 +7308,10 @@
         "rtdb_cell::residency::admission_step::refused_wake": "rust/crates/cell/src/residency/admission_step.rs",
         "rtdb_cell::residency::admission_step::turn": "rust/crates/cell/src/residency/admission_step.rs",
         "rtdb_cell::residency::entry_step::judge_entry": "rust/crates/cell/src/residency/entry_step.rs",
+        "rtdb_cell::residency::held_step::Asking::next_act": "rust/crates/cell/src/residency/held_step.rs",
+        "rtdb_cell::residency::held_step::Asking::turn": "rust/crates/cell/src/residency/held_step.rs",
+        "rtdb_cell::residency::held_step::AskingNews::checked_head": "rust/crates/cell/src/residency/held_step.rs",
+        "rtdb_cell::residency::held_step::AskingNews::unentered": "rust/crates/cell/src/residency/held_step.rs",
         "rtdb_cell::residency::left_step::is_left": "rust/crates/cell/src/residency/left_step.rs",
         "rtdb_cell::residency::residency_step::clamp_capacity_limit": "rust/crates/cell/src/residency/residency_step.rs",
         "rtdb_cell::residency::residency_step::deadline_pulls_forward": "rust/crates/cell/src/residency/residency_step.rs",
@@ -7859,6 +7862,48 @@
           "file": "rust/crates/cell/src/agent/residency_step.rs",
           "find": "    } else if early_window {\n        ExpireStageOutcome::RetrySoon\n    } else {\n        ExpireStageOutcome::Refused\n    }",
           "replace": "    } else {\n        ExpireStageOutcome::Refused\n    }"
+        },
+        "an_unchecked_seat_accepts": {
+          "function": "rtdb_cell::residency::held_step::Asking::turn",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Entering, AskingNews::Entered) => Self::Checking,",
+          "replace": "(Self::Entering, AskingNews::Entered) => Self::Accepted,"
+        },
+        "a_stale_seat_accepts": {
+          "function": "rtdb_cell::residency::held_step::Asking::turn",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Checking, AskingNews::Stale) => Self::Releasing,",
+          "replace": "(Self::Checking, AskingNews::Stale) => Self::Accepted,"
+        },
+        "a_parking_seat_is_released": {
+          "function": "rtdb_cell::residency::held_step::Asking::turn",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Entering, AskingNews::Parking) => Self::AwaitingPark,",
+          "replace": "(Self::Entering, AskingNews::Parking) => Self::Releasing,"
+        },
+        "cell_parking_follows_withdrawal": {
+          "function": "rtdb_cell::residency::held_step::AskingNews::unentered",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(true, _) => Some(Self::Parking),",
+          "replace": "(true, _) => Some(Self::Withdrawn),"
+        },
+        "cell_missing_head_serves": {
+          "function": "rtdb_cell::residency::held_step::AskingNews::checked_head",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "Some(false) | None => Self::Stale,",
+          "replace": "Some(false) => Self::Stale, None => Self::Serves,"
+        },
+        "cell_stale_seat_skips_release": {
+          "function": "rtdb_cell::residency::held_step::Asking::next_act",
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "Self::Releasing => Some(AskingAct::Release),",
+          "replace": "Self::Releasing => Some(AskingAct::Enter),"
+        },
+        "cell_held_seat_ignores_epoch": {
+          "function": "rtdb_cell::agent::residency_step::held_seat_serves",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    seats_serves && occupancy_holds && same_seat && epoch_matches\n}",
+          "replace": "    seats_serves && occupancy_holds && same_seat\n}"
         },
         "residency_held_seat_serves_ignores_occupancy": {
           "function": "rtdb_cell::agent::residency_step::held_seat_serves",

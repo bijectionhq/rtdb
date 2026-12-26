@@ -591,7 +591,7 @@ rust/crates/cell/src/agent/pass_step.rs	rust/crates/cell	kernel	9	4	0	0	0	0	0	0	
 rust/crates/cell/src/agent/pool_acts.rs	rust/crates/cell	kernel	12	0	0	0	0	9	0	2	0	1	0	0	-
 rust/crates/cell/src/agent/queue_step.rs	rust/crates/cell	kernel+test	16	13	0	0	0	0	0	0	3	0	13	0	admission_queue
 rust/crates/cell/src/agent/residency.rs	rust/crates/cell	kernel+test	125	0	0	12	0	2	3	96	11	1	0	0	-
-rust/crates/cell/src/agent/residency_step.rs	rust/crates/cell	kernel	25	19	0	0	0	0	0	0	0	6	19	0	w7_db_cell_sql_steps
+rust/crates/cell/src/agent/residency_step.rs	rust/crates/cell	kernel	25	19	0	0	0	0	0	0	0	6	19	0	held_seat;w7_db_cell_sql_steps
 rust/crates/cell/src/agent/wait_step.rs	rust/crates/cell	kernel	7	7	0	0	0	0	0	0	0	0	7	0	key_waits
 rust/crates/cell/src/analytical_pool.rs	rust/crates/cell	kernel+test	29	0	0	2	0	0	0	22	4	1	0	0	-
 rust/crates/cell/src/analytical_pool/analytical_pool_step.rs	rust/crates/cell	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w18_c05_steps
@@ -846,7 +846,8 @@ rust/crates/cell/src/pool_reads/still_head.rs	rust/crates/cell	kernel+test	3	1	0
 rust/crates/cell/src/residency.rs	rust/crates/cell	kernel+test	61	0	0	5	0	0	0	51	2	3	0	0	-
 rust/crates/cell/src/residency/admission_step.rs	rust/crates/cell	kernel	11	4	0	0	0	0	0	0	0	7	4	0	admission_queue;admission_step
 rust/crates/cell/src/residency/entry_step.rs	rust/crates/cell	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
-rust/crates/cell/src/residency/held_step.rs	rust/crates/cell	kernel+test	10	1	0	1	0	2	0	0	3	3	1	0	held_seat
+rust/crates/cell/src/residency/held_driver.rs	rust/crates/cell	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
+rust/crates/cell/src/residency/held_step.rs	rust/crates/cell	kernel+test	12	4	0	0	0	0	0	0	5	3	4	0	held_seat
 rust/crates/cell/src/residency/left_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	given_back
 rust/crates/cell/src/residency/residency_step.rs	rust/crates/cell	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w11_cchb_steps
 rust/crates/cell/src/residency/visit_step.rs	rust/crates/cell	kernel+test	10	6	0	0	0	0	0	0	3	1	6	0	visit_step
