@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a_missing_frontier_passes_the_whole_ledger",
+    "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "find": "spec fn passed(position: u64, through: Option<u64>) -> bool {\n    match through { Some(through) => position <= through, None => false }",
+    "replace": "spec fn passed(position: u64, through: Option<u64>) -> bool {\n    match through { Some(through) => position <= through, None => true }",
+    "theorem": "link_passed"
+  },
+  {
+    "name": "a_missing_settlement_counts_every_member",
+    "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "find": "match counted { None => true, Some(listed) => !listed }",
+    "replace": "match counted { None => false, Some(listed) => !listed }",
+    "theorem": "link_is_late_spec"
+  },
+  {
+    "name": "a_missing_walk_proves_the_birth",
+    "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "find": "!(!clean && !walked)",
+    "replace": "!(!clean && walked)",
+    "theorem": "link_is_proven_spec"
+  },
+  {
+    "name": "the_review_ignores_the_witnessing_erase",
+    "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "find": "match proven { Some(witness) => witness, None => position }",
+    "replace": "match proven { Some(_) => position, None => position }",
+    "theorem": "link_read_beside_spec"
+  },
+  {
+    "name": "a_stopped_review_is_reported_as_settled",
+    "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "find": "spec fn told<T>(held: Option<T>, reviewed: bool) -> Told<T> {\n    match held {\n        Some(at) => Told::Waits(at),",
+    "replace": "spec fn told<T>(held: Option<T>, reviewed: bool) -> Told<T> {\n    match held {\n        Some(_) => Told::Settled,",
+    "theorem": "link_told"
+  }
+]

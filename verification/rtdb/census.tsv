@@ -1377,7 +1377,7 @@ rust/crates/erasure/src/passes/collection/disposed_log.rs	rust/crates/erasure	ke
 rust/crates/erasure/src/passes/collection/end_run.rs	rust/crates/erasure	kernel	7	3	0	0	0	0	0	0	0	4	2	0	swap_or_mark
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	rust/crates/erasure	kernel	7	0	0	0	0	1	0	5	0	1	0	0	-
 rust/crates/erasure/src/passes/collection/erase_retirement/members.rs	rust/crates/erasure	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	retired_members
-rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs	rust/crates/erasure	kernel+test	9	6	0	0	0	0	0	0	2	1	6	0	w25_c06_steps
+rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs	rust/crates/erasure	kernel+test	10	1	5	0	0	0	0	0	3	1	6	0	w25_c06_steps
 rust/crates/erasure/src/passes/collection/family_points.rs	rust/crates/erasure	kernel	6	0	0	0	0	1	0	5	0	0	0	0	-
 rust/crates/erasure/src/passes/collection/family_points_step.rs	rust/crates/erasure	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c19_steps
 rust/crates/erasure/src/passes/collection/history_floor.rs	rust/crates/erasure	kernel+test	20	0	0	2	0	4	0	10	3	1	0	0	-
