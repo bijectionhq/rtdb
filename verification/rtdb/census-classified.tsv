@@ -24211,6 +24211,7 @@ rust/crates/query-operators/src/keys/batch.rs	validate_positions	shell	thin batc
 rust/crates/query-operators/src/keys/batch.rs	visit	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	with_hash	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/equality.rs	at	shell	the member at a place of each kind of collection
+rust/crates/query-operators/src/keys/equality.rs	child	shell	Forwards the walk's position to the collection lookup or pair_at and reports a missing child through the existing shape error.
 rust/crates/query-operators/src/keys/equality.rs	entry_has_uri	shell	looks for a URI in a key and its value
 rust/crates/query-operators/src/keys/equality.rs	fnv	shell	hashes a value from the first state of FNV-1a
 rust/crates/query-operators/src/keys/equality.rs	group	shell	the hash of a join under the purpose of a group

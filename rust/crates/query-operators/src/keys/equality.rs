@@ -183,12 +183,8 @@ impl<'a> Keyed<'a> {
     fn child(&self, at: usize) -> Result<Keyed<'_>> {
         match self {
             Self::Value(value) => Keyed::at(value.as_ref(), at),
-            Self::Entry(key, value) => Some(Keyed::Value(Cow::Borrowed(if equality_step::is_first(at) { *key } else { *value }))),
-            Self::Field(name, value) => Some(if equality_step::is_first(at) {
-                Keyed::Name(name)
-            } else {
-                Keyed::Value(Cow::Borrowed(*value))
-            }),
+            Self::Entry(key, value) => Some(Keyed::Value(Cow::Borrowed(equality_step::pair_at(at, *key, *value)))),
+            Self::Field(name, value) => Some(equality_step::pair_at(at, Keyed::Name(name), Keyed::Value(Cow::Borrowed(*value)))),
             Self::Name(_) => None,
         }.ok_or_else(|| crate::broken("A key has fewer members than its declared shape"))
     }
@@ -351,6 +347,12 @@ mod join_hash_tests {
         let field = fold_member(fnv("key"), list);
         for hashing in [KeyHash::join("UTC"), KeyHash::group("UTC")] {
             assert_eq!(hashing.value(&value).unwrap(), combine_equality_hash(0, field));
+            let forward = (Value::Bool(true), Value::Bool(false));
+            let reverse = (Value::Bool(false), Value::Bool(true));
+            let both = add_member(combine_equality_hash(0, entry), combine_equality_hash(0, fold_member(19, 17)));
+            for entries in [vec![forward.clone(), reverse.clone()], vec![reverse, forward]] {
+                assert_eq!(hashing.value(&Value::Map { entries, sorted: false }).unwrap(), both);
+            }
         }
     }
 

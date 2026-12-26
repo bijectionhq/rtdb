@@ -139,6 +139,14 @@ pub(crate) fn is_first(at: usize) -> bool {
     at == 0
 }
 
+/// A map entry and a record field fold their key or name before their value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if at == 0 { first } else { second },
+))]
+pub(crate) fn pair_at<T>(at: usize, first: T, second: T) -> T {
+    if is_first(at) { first } else { second }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

@@ -207,6 +207,40 @@ theorem summed_of_tied {same : α → α → Bool} {member : α → Nat} (word :
     total (xs.map member) % word = total (ys.map member) % word := by
   rw [unordered_of_tied coherent left right together]
 
+/-! ## Entries of maps and fields of records -/
+
+section
+variable {κ υ : Type}
+
+def sameEntry (key : κ → κ → Bool) (value : υ → υ → Bool) (x y : κ × υ) : Bool :=
+  key x.1 y.1 && value x.2 y.2
+
+/-- Verus `pair_in_order` gives the two children to `fold_member` in order.
+The enclosing sum mixes the completed entry once. -/
+def entryHash (key : κ → Nat) (value : υ → Nat) (mix : Nat → Nat) (entry : κ × υ) : Nat :=
+  mix ((key entry.1 * 31 + value entry.2) % 4294967296)
+
+/-- Keys and values may use different equalities, as names and values do in a record.
+Only the order of whole entries can change between storage and comparison. -/
+theorem entry_sum_of_tied {keyEq : κ → κ → Bool} {valueEq : υ → υ → Bool}
+    {key : κ → Nat} {value : υ → Nat} (mix : Nat → Nat)
+    (keys : ∀ a b, keyEq a b = true → key a = key b)
+    (values : ∀ a b, valueEq a b = true → value a = value b)
+    {xs ys sx sy : List (κ × υ)} (left : List.Perm xs sx) (right : List.Perm ys sy)
+    (together : tied (sameEntry keyEq valueEq) sx sy = true) :
+    total (xs.map (entryHash key value mix)) % 4294967296 =
+      total (ys.map (entryHash key value mix)) % 4294967296 := by
+  refine summed_of_tied (same := sameEntry keyEq valueEq) (member := entryHash key value mix)
+    4294967296 ?_ left right together
+  intro x y h
+  simp only [sameEntry, Bool.and_eq_true] at h
+  simp only [entryHash, keys x.1 y.1 h.1, values x.2 y.2 h.2]
+
+theorem swapping_the_children_changes_an_entry :
+    entryHash id id id (17, 19) ≠ entryHash id id id (19, 17) := by decide
+
+end
+
 /-! ## Dates and times -/
 
 /-- A date or a local time as it was written, or an instant. A date is the reading of its midnight. -/

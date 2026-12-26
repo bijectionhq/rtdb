@@ -106,6 +106,16 @@ proof fn moments_merge_in_any_order(one: u128, other: u128, third: u128)
 {
 }
 
+/// The entry walk exposes both members and reads the key or field name before the value.
+fn pair_in_order<T: Copy>(first: T, second: T) -> (out: (usize, T, T))
+    ensures out == (2usize, first, second),
+{
+    let count = equality_step::member_count(equality_step::Holds::Pair);
+    let head = equality_step::pair_at(0, first, second);
+    let tail = equality_step::pair_at(1, first, second);
+    (count, head, tail)
+}
+
 /// A time that its zone skips never shares its hash with the instant that it resolves to.
 proof fn a_skipped_time_has_a_hash_of_its_own(placed: u32)
     ensures placed ^ 0x5a1f_93d7u32 != placed,

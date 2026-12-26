@@ -3512,8 +3512,8 @@ rust/crates/query-operators/src/join_storage.rs	rust/crates/query-operators	kern
 rust/crates/query-operators/src/key_kind.rs	rust/crates/query-operators	kernel	3	2	0	0	0	0	0	0	0	1	2	0	key_kind
 rust/crates/query-operators/src/keys/batch.rs	rust/crates/query-operators	kernel+test	150	0	0	5	0	0	1	94	45	5	0	0	-
 rust/crates/query-operators/src/keys/batch/list_node.rs	rust/crates/query-operators	kernel+test	7	3	0	2	0	0	0	0	1	1	3	0	flat_key
-rust/crates/query-operators/src/keys/equality.rs	rust/crates/query-operators	kernel+test	37	0	0	4	0	2	0	17	13	1	0	0	-
-rust/crates/query-operators/src/keys/equality/equality_step.rs	rust/crates/query-operators	kernel+test	12	10	0	0	0	0	0	0	1	1	10	0	w17_c05_steps
+rust/crates/query-operators/src/keys/equality.rs	rust/crates/query-operators	kernel+test	37	0	0	4	0	1	0	18	13	1	0	0	-
+rust/crates/query-operators/src/keys/equality/equality_step.rs	rust/crates/query-operators	kernel+test	13	11	0	0	0	0	0	0	1	1	11	0	w17_c05_steps
 rust/crates/query-operators/src/keys/member_hash.rs	rust/crates/query-operators	kernel	2	2	0	0	0	0	0	0	0	0	2	0	member_hash
 rust/crates/query-operators/src/keys/mod.rs	rust/crates/query-operators	kernel	4	0	0	0	0	0	0	4	0	0	0	0	-
 rust/crates/query-operators/src/keys/number_word.rs	rust/crates/query-operators	kernel	3	2	1	0	0	0	0	0	0	0	3	0	equal_keys
@@ -4513,8 +4513,8 @@ rust/crates/typed/src/changes/scoped_number.rs	rust/crates/typed	kernel	1	1	0	0	
 rust/crates/typed/src/changes/told.rs	rust/crates/typed	kernel	6	1	3	0	0	0	0	0	0	2	4	0	feed_delivery;range_change
 rust/crates/typed/src/changes/transition.rs	rust/crates/typed	kernel+test	13	0	0	0	0	0	0	9	4	0	0	0	-
 rust/crates/typed/src/changes/transition_step.rs	rust/crates/typed	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w24_c19_steps
-rust/crates/typed/src/changes/window_step.rs	rust/crates/typed	kernel	10	9	0	0	0	0	0	0	0	1	9	0	row_envelopes;visible_slices
 rust/crates/typed/src/changes/whole.rs	rust/crates/typed	kernel+test	14	0	0	1	0	5	0	4	4	0	0	0	-
+rust/crates/typed/src/changes/window_step.rs	rust/crates/typed	kernel	10	9	0	0	0	0	0	0	0	1	9	0	row_envelopes;visible_slices
 rust/crates/typed/src/changes/writer_cursor.rs	rust/crates/typed	kernel	8	7	0	0	0	0	0	0	0	1	7	0	feed_delivery;page_chain
 rust/crates/typed/src/client_write.rs	rust/crates/typed	kernel+test	17	0	0	2	0	1	0	10	4	0	0	0	-
 rust/crates/typed/src/client_write/gate.rs	rust/crates/typed	kernel	10	5	0	0	0	0	0	0	0	5	5	0	client_write;w22_c16_steps;write_licence

@@ -48,6 +48,7 @@ pub fn list<'a, T>(reader: &'a T, start: usize, end: usize) -> ListNode<'a, T> {
     ListNode::List(reader, start, end)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a, T> ListNode<'a, T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.tree().members.len(),

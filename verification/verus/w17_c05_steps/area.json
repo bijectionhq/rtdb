@@ -83,6 +83,8 @@
     "proof::equality_step::skipped_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::member_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::is_first": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+    "proof::equality_step::pair_at": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+    "proof::laws::pair_in_order": "verification/verus/w17_c05_steps/laws.rs",
     "proof::laws::two_splits_count_as_one": "verification/verus/w17_c05_steps/laws.rs",
     "proof::laws::the_next_page_starts_where_the_last_ended": "verification/verus/w17_c05_steps/laws.rs",
     "proof::laws::a_longer_book_never_measures_less": "verification/verus/w17_c05_steps/laws.rs",
@@ -1127,6 +1129,40 @@
         {
           "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
           "function": "member_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c05_equality_pair_at": {
+      "defect": "Read the key or name twice, ignoring the paired value.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "find": "if is_first(at) { first } else { second }",
+          "replace": "if is_first(at) { first } else { first }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "function": "pair_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c05_swapped_entry": {
+      "defect": "Hash the two children in reverse order.",
+      "mutate": [
+        {
+          "file": "verification/verus/w17_c05_steps/laws.rs",
+          "find": "    (count, head, tail)",
+          "replace": "    (count, tail, head)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w17_c05_steps/laws.rs",
+          "function": "pair_in_order",
           "category": "postcondition not satisfied"
         }
       ]

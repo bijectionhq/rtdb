@@ -74923,6 +74923,7 @@
         "rtdb_query_operators::keys::equality::equality_step::combine_cell_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::is_first": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::member_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+        "rtdb_query_operators::keys::equality::equality_step::pair_at": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::scramble": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::skipped_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::stir": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
@@ -77817,6 +77818,12 @@
           "find": "pub(crate) fn member_count(holds: Holds) -> usize {\n    match holds {\n        Holds::Pair => 2,\n",
           "replace": "pub(crate) fn member_count(holds: Holds) -> usize {\n    match holds {\n        Holds::Pair => 1,\n",
           "defect": "Leaves the value of an entry out of its hash."
+        },
+        "w17_c05_equality_pair_at": {
+          "function": "rtdb_query_operators::keys::equality::equality_step::pair_at",
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "find": "if is_first(at) { first } else { second }",
+          "replace": "if is_first(at) { first } else { first }"
         },
         "w17_c05_equality_scramble": {
           "function": "rtdb_query_operators::keys::equality::equality_step::scramble",
