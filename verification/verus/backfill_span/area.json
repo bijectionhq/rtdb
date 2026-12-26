@@ -10,7 +10,10 @@
     "proof::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
     "proof::backfill_span::versions_stand_as_their_bytes": "rust/crates/plan/src/backfill_span.rs",
     "proof::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
-    "proof::laws::a_written_basis_shows_the_backfill_of_its_version": "verification/verus/backfill_span/laws.rs"
+    "proof::laws::a_written_basis_shows_the_backfill_of_its_version": "verification/verus/backfill_span/laws.rs",
+    "proof::backfill_span::reachable_drop": "rust/crates/plan/src/backfill_span.rs",
+    "proof::backfill_span::missing_means_backfill": "rust/crates/plan/src/backfill_span.rs",
+    "proof::backfill_span::may_lack_column": "rust/crates/plan/src/backfill_span.rs"
   },
   "controls": {
     "a_row_of_a_dropped_table_is_filled": {
@@ -61,6 +64,57 @@
           "file": "verification/verus/backfill_span/laws.rs",
           "function": "a_written_basis_shows_the_backfill_of_its_version",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "plan_reachable_drop": {
+      "defect": "Treats zero as a real drop on historical reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "if before == 0 || default_time",
+          "replace": "if default_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "function": "reachable_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_missing_means_backfill": {
+      "defect": "Fills missing cells in a dropped table.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "required && dropped.is_none()",
+          "replace": "required"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "function": "missing_means_backfill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_may_lack_column": {
+      "defect": "Makes system columns nullable across drops.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "dropped.is_some() && !system",
+          "replace": "dropped.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "function": "may_lack_column",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -39138,6 +39138,9 @@
         "rtdb_plan::apply_shapes::lifts_over": "rust/crates/plan/src/apply_shapes.rs",
         "rtdb_plan::apply_shapes::mark_joined": "rust/crates/plan/src/apply_shapes.rs",
         "rtdb_plan::apply_shapes::marked": "rust/crates/plan/src/apply_shapes.rs",
+        "rtdb_plan::backfill_span::may_lack_column": "rust/crates/plan/src/backfill_span.rs",
+        "rtdb_plan::backfill_span::missing_means_backfill": "rust/crates/plan/src/backfill_span.rs",
+        "rtdb_plan::backfill_span::reachable_drop": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::versions_stand_as_their_bytes": "rust/crates/plan/src/backfill_span.rs",
@@ -39367,6 +39370,24 @@
         "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs"
       },
       "controls": {
+        "plan_may_lack_column": {
+          "function": "rtdb_plan::backfill_span::may_lack_column",
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "dropped.is_some() && !system",
+          "replace": "dropped.is_some()"
+        },
+        "plan_missing_means_backfill": {
+          "function": "rtdb_plan::backfill_span::missing_means_backfill",
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "required && dropped.is_none()",
+          "replace": "required"
+        },
+        "plan_reachable_drop": {
+          "function": "rtdb_plan::backfill_span::reachable_drop",
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "if before == 0 || default_time",
+          "replace": "if default_time"
+        },
         "plan_scan_rows": {
           "function": "rtdb_plan::bound_reach::scan_rows",
           "file": "rust/crates/plan/src/bound_reach.rs",

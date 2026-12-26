@@ -119,3 +119,28 @@ impl BackfillSpan {
         out
     }
 }
+
+/// Only a historical read can see an earlier table. Zero records no drop.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (before > 0 && !default_time),
+    out is Some ==> out->0 == before,
+))]
+pub fn reachable_drop(before: u64, default_time: bool) -> Option<u64> {
+    if before == 0 || default_time { None } else { Some(before) }
+}
+
+/// A missing cell identifies a pre-definition row only for a required column of the current table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (required && dropped is None),
+))]
+pub fn missing_means_backfill(required: bool, dropped: Option<u64>) -> bool {
+    required && dropped.is_none()
+}
+
+/// Earlier tables may lack user columns that the current definition requires.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (dropped is Some && !system),
+))]
+pub fn may_lack_column(dropped: Option<u64>, system: bool) -> bool {
+    dropped.is_some() && !system
+}

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::{SystemColumn, relation_types::Backfill};
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
-use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION}, tests_beneath::{Beneath, beneath}, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
+use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION, may_lack_column, missing_means_backfill, reachable_drop}, tests_beneath::{Beneath, beneath}, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
 
 /// One backfilled column as a table's binding holds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,7 +42,7 @@ impl BackfilledColumn {
     /// Where the scan can reach rows of a table dropped at `dropped`, those show what they store.
     fn shown(&self, stored: Expr, written: &Field, dropped: Option<u64>) -> Result<Expr> {
         let value = Expr::Literal(self.backfill.value.clone());
-        if dropped.is_none() && self.backfill.required { return Ok(Expr::Coalesce(vec![stored, value])); }
+        if missing_means_backfill(self.backfill.required, dropped) { return Ok(Expr::Coalesce(vec![stored, value])); }
         let span = BackfillSpan { dropped, added: self.backfill.added };
         Ok(Expr::Case { branches: vec![(within(written.expression(), span.bytes())?, value)], otherwise: Box::new(stored) })
     }
@@ -166,11 +166,6 @@ impl TableBinding {
 
     pub fn dropped(&self) -> &DroppedTable { &self.dropped }
 
-    /// The version of the drop whose earlier rows a scan at `system_time` can reach.
-    fn reaches_dropped(&self, system_time: &TemporalFilter) -> Option<u64> {
-        (self.dropped.before > 0 && *system_time != TemporalFilter::Default).then_some(self.dropped.before)
-    }
-
     /// Whether a plan made for `other` reads this table as it was made to.
     pub fn reads_as(&self, other: &Self) -> bool {
         self.oid == other.oid && self.columns == other.columns && self.backfilled == other.backfilled && self.dropped == other.dropped
@@ -182,7 +177,8 @@ impl TableBinding {
     /// of a table that was dropped, which can lack a cell that this one requires.
     pub fn shown_column_type(&self, name: &str, system_time: &TemporalFilter) -> LogicalType {
         let shown = self.backfilled.get(name).map_or_else(|| self.scan_column_type(name), BackfilledColumn::shown_type);
-        if self.reaches_dropped(system_time).is_some() && SystemColumn::from_name(name).is_none() { shown.maybe() } else { shown }
+        let dropped = reachable_drop(self.dropped.before, *system_time == TemporalFilter::Default);
+        if may_lack_column(dropped, SystemColumn::from_name(name).is_some()) { shown.maybe() } else { shown }
     }
 
     /// The type of the stored cells of `name`, where it has a backfill.
@@ -213,7 +209,7 @@ impl Relation {
                 column
             }
         };
-        let dropped = scan.table.reaches_dropped(&scan.system_time);
+        let dropped = reachable_drop(scan.table.dropped.before, scan.system_time == TemporalFilter::Default);
         let mut expressions = Vec::with_capacity(shown.len());
         for output in shown {
             let expr = match scan.table.backfilled.get(&output.name) {
@@ -297,6 +293,18 @@ mod tests {
                 assert_eq!(table.shown_column_type(name, &system_time).nullable(), nullable, "{name} {before} {system_time:?}");
             }
             assert_eq!(table.shown_column_type("_system_from", &system_time), table.scan_column_type("_system_from"));
+        }
+    }
+
+    #[test]
+    fn only_a_reachable_drop_disables_the_required_column_shortcut() {
+        for (before, current, expected) in [(0, false, None), (1, true, None), (u64::MAX, false, Some(u64::MAX))] {
+            let drop = reachable_drop(before, current);
+            assert_eq!(drop, expected);
+            assert_eq!(missing_means_backfill(true, drop), expected.is_none());
+            assert!(!missing_means_backfill(false, drop));
+            assert_eq!(may_lack_column(drop, false), expected.is_some());
+            assert!(!may_lack_column(drop, true));
         }
     }
 
