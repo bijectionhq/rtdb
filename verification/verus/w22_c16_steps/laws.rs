@@ -1,5 +1,6 @@
 //! Composition laws for the production decisions mounted here.
 
+use crate::{client_write_step, cold_archive_step, domain_media_step, gate, planner_step, set_step};
 use vstd::prelude::*;
 
 verus! {
@@ -10,7 +11,6 @@ proof fn binding_a_put_removes_hold_authority()
         !client_write_step::permitted(gate::Owner::Hold, client_write_step::put_action(true)),
 {
 }
-
 
 proof fn a_branch_extends_to_a_legal_depth(depth: usize)
     requires planner_step::expandable(depth),

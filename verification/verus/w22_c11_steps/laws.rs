@@ -1,10 +1,9 @@
 //! Consequences of composing the decisions made by the production callers.
 
+use crate::{deadlines_step, erase_seal_step, pool_feed_step, root_step, sources_step};
 use vstd::prelude::*;
 
 verus! {
-
-
 
 proof fn a_filtered_or_retimed_image_is_refused(source: bool, binding: bool, basis: bool,
     time: i64, certified: i64, filtered: bool)
