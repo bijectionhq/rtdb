@@ -1,0 +1,70 @@
+{
+  "summary": "Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]",
+  "caller_sources": [
+    "rust/crates/text/src/score/epoch.rs",
+    "rust/crates/text/src/score/stability.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::CountBand::contains": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::valid_counts": "rust/crates/text/src/score/counts.rs"
+  },
+  "controls": {
+    "wrong_around": {
+      "defect": "A small count loses its minimum radius.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if quotient < 1 { 1 }",
+          "replace": "if quotient < 1 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "function": "around",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_contains": {
+      "defect": "A count at the upper endpoint forces a refresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "value <= self.max }",
+          "replace": "value < self.max }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_valid_counts": {
+      "defect": "A term in every document is rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "frequency > documents",
+          "replace": "frequency >= documents"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "function": "valid_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::counts::{CountBand, valid_counts};
 use super::weights::{contribution, idf};
 
 /// By how much, relative to itself, a computed logarithm is widened. `libm::log` errs by less than one unit in the last
@@ -28,8 +29,7 @@ pub struct TextStatistics {
 
 impl TextStatistics {
     fn valid(&self) -> bool {
-        self.documents >= 0 && self.length >= 0
-            && self.frequencies.iter().all(|&frequency| (0..=self.documents).contains(&frequency))
+        valid_counts(self.documents, self.length, &self.frequencies)
     }
 
     pub fn average(&self) -> f64 {
@@ -52,18 +52,6 @@ impl TextStatistics {
 pub struct TextCandidate {
     pub length: u32,
     pub frequencies: Vec<(usize, u32)>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct CountBand { min: i128, max: i128 }
-
-impl CountBand {
-    pub(super) fn around(value: i128, divisor: i128) -> Self {
-        let radius = (value / divisor).max(1);
-        Self { min: value.saturating_sub(radius).max(0), max: value.saturating_add(radius) }
-    }
-
-    pub(super) fn contains(self, value: i128) -> bool { (self.min..=self.max).contains(&value) }
 }
 
 /// A recentered box on document count, average length and each query term's frequency.
@@ -169,6 +157,21 @@ impl TextBounds {
 mod tests {
     use super::*;
     use crate::score::Scorer;
+
+    #[test]
+    fn signed_counts_and_closed_band_endpoints() {
+        assert!(valid_counts(2, 0, &[0, 2]));
+        assert!(!valid_counts(2, 0, &[0, 3]));
+        assert!(!valid_counts(2, 0, &[-1]));
+        assert!(!valid_counts(-1, 0, &[]));
+        assert!(!valid_counts(0, -1, &[]));
+        let band = CountBand::around(128, 64);
+        assert!(band.contains(126) && band.contains(130));
+        assert!(!band.contains(125) && !band.contains(131));
+        assert!(CountBand::around(i128::MAX, 64).contains(i128::MAX));
+        assert!(!CountBand::around(i128::MIN, 64).contains(0));
+        assert_eq!(CountBand::around(0, 64), CountBand { min: 0, max: 1 });
+    }
 
     #[test]
     fn every_corpus_in_the_box_scores_strictly_inside_the_bounds() {

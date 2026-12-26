@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use crate::query::Query;
 use self::{stability::TextStatistics, weights::Weights};
 
+#[allow(clippy::indexing_slicing, reason = "The frequency scan checks the slice bound before each read.")]
+mod counts;
 pub mod epoch;
 pub mod stability;
 pub mod weights;

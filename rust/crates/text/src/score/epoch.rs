@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::stability::CountBand;
+use super::counts::CountBand;
 
 /// Radius on each axis of the published corpus, with a minimum radius of one.
 pub const STATISTICS_DIVISOR: i128 = 64;
