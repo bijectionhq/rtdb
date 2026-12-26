@@ -96,8 +96,23 @@
       ],
       "require": {
         "D5 admits only matching cut and dependency openings": "let version = observed\\(sent\\(evidence\\), cut\\)\\.map_err\\(flawed\\)\\?;\\s*if !edep_step::opened\\(opening\\) \\{\\s*return Err\\(invalid\\(\"The custody dependency disagrees with its cut opening\"\\)\\);\\s*\\}\\s*Ok\\(edep_step::seen\\(version\\)\\)",
+        "D5 only a nonempty page entirely of family subjects may omit its cut": "fn page_position\\(page: &wire::ReadPage\\) -> Result<u64> \\{\\s*let spans = edep_step::spans_databases\\(\\s*page\\.answers\\.len\\(\\),\\s*page\\.answers\\.iter\\(\\)\\.all\\(\\|answer\\| matches!\\(answer\\.answer, Some\\(wire::answer::Answer::FamilySubjects\\(_\\)\\)\\)\\),\\s*\\);\\s*looked_to\\(named\\(page\\.cut\\.as_ref\\(\\)\\)\\?, spans\\)\\.map_err\\(flawed\\)\\s*\\}",
+        "D5 a change page takes its opening from the unique certificate carrier": "let owner = self\\.owner_complete_through\\.as_ref\\(\\);\\s*let certificate = edep_opening_step::certificate_of\\(\\s*self\\.certificate\\.as_ref\\(\\), owner\\.map\\(\\|progress\\| progress\\.certificate\\.as_ref\\(\\)\\),\\s*\\)\\.map_err\\(\\|_\\| invalid\\(\"[^\"]*\"\\)\\)\\?;\\s*let opening = certificate\\.map\\(Opening::of\\)\\.transpose\\(\\)\\?;",
+        "D5 a change page and named owner open at their respective cuts before choosing the newest": "let opening = certificate\\.map\\(Opening::of\\)\\.transpose\\(\\)\\?;\\s*let page = admit\\(self\\.edep_evidence\\.as_ref\\(\\), opening, position\\(self\\.through\\.as_ref\\(\\)\\)\\?\\)\\?;\\s*let Some\\(owner\\) = owner else \\{ return Ok\\(page\\) \\};\\s*if owner\\.owner\\.is_none\\(\\) \\{ return Err\\(invalid\\(\"[^\"]*\"\\)\\); \\}\\s*let progress = admit\\(owner\\.edep_evidence\\.as_ref\\(\\), opening, owner\\.version\\)\\?;\\s*edep_step::newest\\(page, progress\\)\\.map_err\\(\\|_\\| invalid\\(\"[^\"]*\"\\)\\)\\s*\\}",
+        "D5 a refusal admits its own observation and every named registry owner": "let observation = admit_refused\\(self\\.edep_evidence\\.as_ref\\(\\), None\\)\\?;\\s*for owner in &self\\.registry_owners \\{\\s*owner\\.told_owner\\(\\)\\?;\\s*owner\\.admitted_edep\\(\\)\\?;\\s*\\}\\s*Ok\\(observation\\)\\s*\\}",
+        "D5 only an absent refusal observation bypasses admission": "let Some\\(cut\\) = edep_step::refusal_cut\\(evidence\\.is_some\\(\\)\\) else \\{ return Ok\\(None\\) \\};\\s*admit\\(evidence, opening, cut\\)\\s*\\}",
+        "D5 all four observation flaws retain the certificate refusal kind": "fn flawed\\(flaw: Flaw\\) -> Anomaly \\{\\s*invalid\\(match flaw \\{\\s*Flaw::NotSent => \"[^\"]*\",\\s*Flaw::Unnamed => \"[^\"]*\",\\s*Flaw::LookedShort => \"[^\"]*\",\\s*Flaw::NoCut => \"[^\"]*\",\\s*\\}\\)\\s*\\}[\\s\\S]*?fn invalid\\(message: &str\\) -> Anomaly \\{\\s*Anomaly::from_code\\(CERTIFICATE_INVALID, message\\)\\s*\\}",
+        "D5 registry evidence requires an owner and uses its placed opening": "impl wire::refusal::RegistryOwnerEvidence \\{[^{}]*pub fn told_owner\\(&self\\) -> Result<u32> \\{ self\\.owner\\.ok_or_else\\(\\|\\| invalid\\(\"[^\"]*\"\\)\\) \\}[^{}]*pub fn admitted_edep\\(&self\\) -> Result<Option<\\(Opening, u64\\)>> \\{\\s*admit_refused\\(self\\.edep_evidence\\.as_ref\\(\\), Some\\(Opening::CriticalPlaced\\)\\)\\s*\\}",
         "D5 a page is admitted at its own cut, with every footprint": "let admitted = admit\\(page\\.edep_evidence\\.as_ref\\(\\), opening, page_position\\(page\\)\\?\\)\\?;\\s*check_footprints\\(page\\)\\.map_err\\(invalid\\)\\?;\\s*Ok\\(admitted\\)",
         "D5 encoding requires a wire opening and preserves zero and the negative horizon": "if !edep_step::has_wire_form\\(opening\\) \\{ return Err\\(unsupported_extension\\(\\)\\); \\}\\s*let observation = match edep_opening_step::stated\\(dependency, looked\\) \\{\\s*Observed::Base\\(version\\) => Observation::Base\\(version\\),\\s*Observed::NoneThrough\\(position\\) => Observation::NoneThrough\\(position\\),\\s*\\};\\s*Ok\\(Some\\(EdepEvidence \\{ observation: Some\\(observation\\) \\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/analytical-client/src/refusal.rs"
+      ],
+      "require": {
+        "D5 PrimaryRows validates refusal evidence and each owner before interpreting the reason": "if !refusal_step::read_dependency\\(sent\\(refusal\\.edep_evidence\\.as_ref\\(\\)\\)\\)\\s*\\|\\| refusal\\.registry_owners\\.iter\\(\\)\\.any\\(\\|owner\\| !refusal_step::single_log_owner\\(owner\\.owner\\.is_some\\(\\), owner\\.edep_evidence\\.is_some\\(\\)\\)\\)\\s*\\{\\s*return Self::Protocol\\(\"[^\"]*\"\\);\\s*\\}\\s*let Some\\(reason\\) = refusal\\.reason else"
       }
     },
     {

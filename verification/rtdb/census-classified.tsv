@@ -107,7 +107,10 @@ rust/crates/adapter-api/src/evidence/edep.rs	admit_page	shell	applies admit at p
 rust/crates/adapter-api/src/evidence/edep.rs	admit_refused	shell	admit opens evidence only at the cut returned by refusal_cut
 rust/crates/adapter-api/src/evidence/edep.rs	encode	shell	applies has_wire_form and maps the stated version or negative horizon to its matching protobuf arm
 rust/crates/adapter-api/src/evidence/edep.rs	encode_refused	shell	forwards the version to encode only when refusal_cut returns a cut
+rust/crates/adapter-api/src/evidence/edep.rs	flawed	shell	renders each custody flaw as a diagnostic under the same certificate refusal
+rust/crates/adapter-api/src/evidence/edep.rs	invalid	shell	attaches the supplied diagnostic to CERTIFICATE_INVALID through Anomaly::from_code
 rust/crates/adapter-api/src/evidence/edep.rs	named	shell	projects the position of each supplied cut after told_cut admits it
+rust/crates/adapter-api/src/evidence/edep.rs	page_position	shell	projects answer count and family-subject tags into spans_databases and forwards the named cut to looked_to
 rust/crates/adapter-api/src/evidence/edep.rs	position	shell	asks looked_to for the position of a non-spanning reply and maps its typed refusal
 rust/crates/adapter-api/src/evidence/floors.rs	admit_retained	shell	decodes the database cut with own_cut and projects collection progress to collected_below
 rust/crates/adapter-api/src/evidence/floors.rs	decode_cbor	shell	gives the fields of read_statement their names
