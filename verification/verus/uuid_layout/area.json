@@ -1,0 +1,26 @@
+{
+  "summary": "Version four UUIDs keep every payload bit from either entropy source.",
+  "caller_sources": ["rust/crates/effects/src/entropy.rs"],
+  "flags": ["--edition", "2024", "--no-external-by-default"],
+  "required_functions": {
+    "proof::layout::uuid_v4": "rust/crates/effects/src/entropy/layout.rs",
+    "proof::stamps_only_the_reserved_bits": "verification/verus/uuid_layout/proof.rs"
+  },
+  "controls": {
+    "the_wrong_version_is_stamped": {
+      "defect": "The version nibble names version five.",
+      "mutate": [{"file": "rust/crates/effects/src/entropy/layout.rs", "find": "| 0x40;", "replace": "| 0x50;"}],
+      "expect": [{"file": "rust/crates/effects/src/entropy/layout.rs", "function": "uuid_v4", "category": "postcondition not satisfied"}]
+    },
+    "a_variant_payload_bit_is_lost": {
+      "defect": "A third bit of the variant byte is cleared.",
+      "mutate": [{"file": "rust/crates/effects/src/entropy/layout.rs", "find": "bytes[8] & 0x3f", "replace": "bytes[8] & 0x1f"}],
+      "expect": [{"file": "rust/crates/effects/src/entropy/layout.rs", "function": "uuid_v4", "category": "postcondition not satisfied"}]
+    },
+    "another_octet_changes": {
+      "defect": "The last byte of the draw is discarded.",
+      "mutate": [{"file": "rust/crates/effects/src/entropy/layout.rs", "find": "    bytes\n}", "replace": "    bytes[15] = 0;\n    bytes\n}"}],
+      "expect": [{"file": "rust/crates/effects/src/entropy/layout.rs", "function": "uuid_v4", "category": "postcondition not satisfied"}]
+    }
+  }
+}

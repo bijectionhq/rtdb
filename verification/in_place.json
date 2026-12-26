@@ -21344,7 +21344,6 @@
     },
     "rust/crates/effects": {
       "in_part": [
-        "rust/crates/effects/src/entropy.rs",
         "rust/crates/effects/src/plaintext_hold.rs"
       ],
       "left_out": {
@@ -21371,7 +21370,7 @@
         "rtdb_effects::deterministic_step::saturating_add_u32": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::site_filter_matches": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::window_active_at": "rust/crates/effects/src/deterministic_step.rs",
-        "rtdb_effects::entropy::uuid_v4": "rust/crates/effects/src/entropy.rs",
+        "rtdb_effects::entropy::layout::uuid_v4": "rust/crates/effects/src/entropy/layout.rs",
         "rtdb_effects::guidance_step::afl_bucket": "rust/crates/effects/src/guidance_step.rs",
         "rtdb_effects::guidance_step::clamp_deduper_capacity": "rust/crates/effects/src/guidance_step.rs",
         "rtdb_effects::guidance_step::clamp_max_visits": "rust/crates/effects/src/guidance_step.rs",
@@ -21427,14 +21426,14 @@
           "replace": "PassNews::Due) => (Self::Passing { again: false }, false)"
         },
         "a_uuid_drops_one_random_bit": {
-          "function": "rtdb_effects::entropy::uuid_v4",
-          "file": "rust/crates/effects/src/entropy.rs",
+          "function": "rtdb_effects::entropy::layout::uuid_v4",
+          "file": "rust/crates/effects/src/entropy/layout.rs",
           "find": "bytes[8] = (bytes[8] & 0x3f) | 0x80;",
           "replace": "bytes[8] = (bytes[8] & 0x1f) | 0x80;"
         },
         "a_uuid_overwrites_an_unrelated_octet": {
-          "function": "rtdb_effects::entropy::uuid_v4",
-          "file": "rust/crates/effects/src/entropy.rs",
+          "function": "rtdb_effects::entropy::layout::uuid_v4",
+          "file": "rust/crates/effects/src/entropy/layout.rs",
           "find": "bytes[6] = (bytes[6] & 0x0f) | 0x40;",
           "replace": "bytes[6] = (bytes[6] & 0x0f) | 0x40; bytes[7] = 0;"
         },

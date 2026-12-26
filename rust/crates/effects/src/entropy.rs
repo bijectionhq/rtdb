@@ -3,8 +3,10 @@
 //! itself is `bijection_effects::Entropy`.
 
 use bijection_effects::Entropy as _;
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use self::layout::uuid_v4;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod layout;
 
 /// Returns `true` when executing inside a [`crate::deterministic::DeterministicEffects::block_on`]
 /// thread scope.
@@ -48,14 +50,21 @@ pub fn uuid_from(entropy: &dyn bijection_effects::Entropy) -> Result<[u8; 16], b
     Ok(uuid_v4(bytes))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out@[6] == (input@[6] & 0x0fu8) | 0x40u8,
-    out@[8] == (input@[8] & 0x3fu8) | 0x80u8,
-    forall|i: int| 0 <= i < 16 && i != 6 && i != 8 ==> #[trigger] out@[i] == input@[i],
-))]
-fn uuid_v4(input: [u8; 16]) -> [u8; 16] {
-    let mut bytes = input;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    bytes
+#[cfg(test)]
+mod tests {
+    use super::uuid_v4;
+
+    #[test]
+    fn version_and_variant_leave_all_payload_bits_intact() {
+        for byte in 0..=u8::MAX {
+            let input = [byte; 16];
+            let output = uuid_v4(input);
+            assert_eq!(output[6] >> 4, 4);
+            assert_eq!(output[8] >> 6, 2);
+            let mut payload = output;
+            payload[6] = (output[6] & 15) | (byte & 0xf0);
+            payload[8] = (output[8] & 63) | (byte & 0xc0);
+            assert_eq!(payload, input);
+        }
+    }
 }
