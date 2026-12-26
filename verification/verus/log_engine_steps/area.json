@@ -47,10 +47,8 @@
     "proof::head_step::move_lineage_bounds": "rust/crates/log/src/head_step.rs",
     "proof::head_step::control_rejection": "rust/crates/log/src/head_step.rs",
     "proof::head_step::admit_resume_decision": "rust/crates/log/src/head_step.rs",
-    "proof::head_step::ambiguous_control_conflict": "rust/crates/log/src/head_step.rs",
     "proof::head_step::expose_matches_expected": "rust/crates/log/src/head_step.rs",
     "proof::head_step::private_seal_keeps_identity": "rust/crates/log/src/head_step.rs",
-    "proof::head_step::park_receipt_matches_hot": "rust/crates/log/src/head_step.rs",
     "proof::head_step::publish_birth_eligible": "rust/crates/log/src/head_step.rs",
     "proof::head_step::combine_policy_fits": "rust/crates/log/src/head_step.rs",
     "proof::head_step::read_slot_receipt": "rust/crates/log/src/head_step.rs",
@@ -240,11 +238,6 @@
       "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": "} else if same_pool && is_cold && is_hot_wake && annex_matches {\n        ResumeAdmit::Prepare", "replace": "} else if same_pool && is_cold && is_hot_wake {\n        ResumeAdmit::Prepare"}],
       "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "admit_resume_decision", "category": "postcondition not satisfied"}]
     },
-    "ambiguous_control_conflict_ignores_version": {
-      "defect": "Ambiguous control conflict ignores version match.",
-      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    last_seal_differs && version_matches\n}", "replace": ") -> bool {\n    last_seal_differs\n}"}],
-      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "ambiguous_control_conflict", "category": "postcondition not satisfied"}]
-    },
     "expose_matches_expected_ignores_annex": {
       "defect": "Restore exposure ignores annex equality.",
       "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    owns_pending && same_retry && same_version && same_pool && same_head && same_annex\n}", "replace": ") -> bool {\n    owns_pending && same_retry && same_version && same_pool && same_head\n}"}],
@@ -254,11 +247,6 @@
       "defect": "Private seal allows feed key to change.",
       "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    same_db && same_feed_key\n}", "replace": ") -> bool {\n    same_db\n}"}],
       "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "private_seal_keeps_identity", "category": "postcondition not satisfied"}]
-    },
-    "park_receipt_accepts_cold": {
-      "defect": "Park-on-receipt accepts a non-Hot head.",
-      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    version_matches && is_hot\n}", "replace": ") -> bool {\n    version_matches\n}"}],
-      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "park_receipt_matches_hot", "category": "postcondition not satisfied"}]
     },
     "publish_birth_rejects_forked": {
       "defect": "Publish birth rejects forked birth proofs.",

@@ -144,15 +144,6 @@ pub fn admit_resume_decision(
     }
 }
 
-/// Checks whether an ambiguous control commit matches the expected seal lineage.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> last_seal_differs && version_matches,
-))]
-pub fn ambiguous_control_conflict(last_seal_differs: bool, version_matches: bool) -> bool {
-    last_seal_differs && version_matches
-}
-
 /// Whether `expose_restore` owns the pending mark and matches the caller's expected working head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -176,15 +167,6 @@ pub fn expose_matches_expected(
 ))]
 pub fn private_seal_keeps_identity(same_db: bool, same_feed_key: bool) -> bool {
     same_db && same_feed_key
-}
-
-/// Whether a park-on-receipt read found the expected Hot head version.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> version_matches && is_hot,
-))]
-pub fn park_receipt_matches_hot(version_matches: bool, is_hot: bool) -> bool {
-    version_matches && is_hot
 }
 
 /// Whether a birth proof is eligible for publication into the head register.
