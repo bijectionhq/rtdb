@@ -103,6 +103,15 @@ impl Room {
             old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
             pays(*old(held), kind, old(self).spec_entries() as int) ==> pays(*final(held), kind, final(self).spec_entries() as int),
             out is Ok ==> final(self).spec_entries() >= entries,
+            entries <= old(self).spec_entries() ==> {
+                &&& out is Ok
+                &&& final(self).spec_entries() == old(self).spec_entries()
+                &&& final(held).spec_bytes() == old(held).spec_bytes()
+            },
+            out is Ok && entries > old(self).spec_entries() ==> {
+                forall|n: int| 0 <= n <= final(self).spec_entries() ==>
+                    final(held).spec_bytes() >= (#[trigger] kind.bound(n)) + beside
+            },
             out is Err ==> final(self).spec_entries() == old(self).spec_entries() && final(held).spec_bytes() == old(held).spec_bytes(),
     ))]
     pub(crate) fn make<R, A: Account<R>>(
@@ -141,7 +150,10 @@ impl Room {
 
 /// The capacity that a full container asks for: twice what it has, at least `fewest` and at least `needed`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out >= needed, out >= fewest, needed <= held ==> out >= held,
+    out >= needed, out >= fewest, out >= held,
+    held * 2 <= usize::MAX ==> out >= held * 2,
+    out == needed || out == fewest ||
+        (out == if held * 2 <= usize::MAX { held * 2 } else { held as int }),
 ))]
 pub(crate) fn grown(held: usize, needed: usize, fewest: usize) -> usize {
     let more = match held.checked_mul(2) { Some(more) => more, None => held };

@@ -40,6 +40,57 @@
     "proof::laws::a_claim_goes_back_once": "verification/verus/memory_reservation/laws.rs"
   },
   "controls": {
+    "growth_omits_the_old_buffer": {
+      "defect": "A container pays for its new entries while the old buffer is still live and uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "claim.bytes.checked_add(beside)",
+          "replace": "claim.bytes.checked_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "function": "make",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "growth_never_doubles": {
+      "defect": "A full container grows one place at a time even when twice the capacity fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "Some(more) => more, None => held",
+          "replace": "Some(_) => held, None => held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "growth_overflow_demands_every_place": {
+      "defect": "An overflowing double requests the largest possible allocation even when fewer entries are needed.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "Some(more) => more, None => held",
+          "replace": "Some(more) => more, None => usize::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_taken_byte_is_not_held": {
       "defect": "A reservation that takes more forgets that it did, so the bytes never come back.",
       "mutate": [
