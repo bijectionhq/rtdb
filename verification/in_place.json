@@ -75119,6 +75119,7 @@
         "rtdb_reclaim_ledger::held_answers::ended::redeem": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
         "rtdb_reclaim_ledger::receipt_seals::address::at_position": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::receipt_seals::address::at_version": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+        "rtdb_reclaim_ledger::receipt_seals::address::publication_slot": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::projection": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
@@ -75504,6 +75505,18 @@
           "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
           "find": "fields.marker_position.0 == at.0",
           "replace": "fields.marker_version.0 == at.0"
+        },
+        "restore_publication_in_foreign_database": {
+          "function": "rtdb_reclaim_ledger::receipt_seals::address::publication_slot",
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "if target != owner { return None; }",
+          "replace": "if target == owner { return None; }"
+        },
+        "restore_publication_uses_logical_version": {
+          "function": "rtdb_reclaim_ledger::receipt_seals::address::publication_slot",
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "Some(fields.marker_position.0)",
+          "replace": "Some(fields.marker_version.0)"
         },
         "restore_version_uses_log_position": {
           "function": "rtdb_reclaim_ledger::receipt_seals::address::at_version",

@@ -79,11 +79,9 @@ pub async fn record_restore_opening(
     sealing: &UnitStore, domain: &str, database: Uuid, restore: &SealedRestore, facts: &dyn FrameFacts,
 ) -> Result<()> {
     let db = &restore.sealed.genesis.db;
-    if database != rtdb_log::log_address::database(db) {
-        return Err(rtdb_log::seal_pack::malformed());
-    }
+    let at = address::publication_slot(database.as_u128(), db.db.0, &restore.opening.fields)
+        .map(Lsn).ok_or_else(rtdb_log::seal_pack::malformed)?;
     let encoded = restore.encode(facts)?;
-    let at = restore.marker_position();
     let version = restore.marker_version();
     keep(sealing, restore_opening_key(domain, database, at)?, encoded.into()).await?;
     keep(sealing, restore_version_key(domain, database, version)?, [RESTORE_VERSION, &image(&stored::RestorePointer { at: at.0 })].concat().into()).await
@@ -95,12 +93,15 @@ pub async fn keep_restore_opening(
     sealing: &UnitStore, domain: &str, database: Uuid, restore: SealedRestore, facts: &dyn FrameFacts,
     replication: Replication,
 ) -> Result<SealedRestore> {
-    let (db, at) = (restore.sealed.genesis.db.clone(), restore.marker_position());
+    let db = restore.sealed.genesis.db.clone();
+    let at = address::publication_slot(database.as_u128(), db.db.0, &restore.opening.fields)
+        .map(Lsn).ok_or_else(rtdb_log::seal_pack::malformed)?;
     let name = rtdb_unit_store::unit_name::UnitName::new(restore_opening_key(domain, database, at)?)?;
     let restore = match sealing.put_unit(&name, &rtdb_layout::FIXED, restore.encode(facts)?.into()).await {
         Ok(_) => restore,
         Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
             restore_opening(sealing, domain, &db, at, facts, replication).await?
+                .filter(|kept| kept.opening == restore.opening)
                 .ok_or_else(rtdb_log::seal_pack::malformed)?
         }
         Err(error) => return Err(error.into()),

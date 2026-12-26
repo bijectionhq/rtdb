@@ -24,6 +24,19 @@ Lean was not run on this file.
 
 namespace RTDB.System.OrderedRestore
 
+/-- The first write and a retry reserve only the physical position of the signed database. -/
+def publicationSlot (target owner slot : Nat) : Option Nat :=
+  if owner = target then some slot else none
+
+theorem publication_exact {target owner slot atSlot : Nat} :
+    publicationSlot target owner slot = some atSlot ↔ target = owner ∧ slot = atSlot := by
+  by_cases same : owner = target
+  · subst owner
+    simp [publicationSlot]
+  · simp [publicationSlot, same, Ne.symm same]
+
+#print axioms publication_exact
+
 open RTDB.Read.VisibleWindow (Version show_)
 open RTDB.Read.KeyLog (recordLog)
 open CommittedRead (judge)

@@ -144,6 +144,7 @@
     "proof::width::lower_bound": "verification/verus/restore_spans/width.rs",
     "proof::restore_address::at_position": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
     "proof::restore_address::at_version": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+    "proof::restore_address::publication_slot": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
     "proof::opening::indexed": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
     "proof::opening::prefix": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
     "proof::opening::reopen": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
@@ -324,6 +325,23 @@
     "proof::deadline::before_reserve": "rust/crates/value/src/lapse/deadline.rs"
   },
   "controls": {
+    "foreign_opening_reserves_a_slot": {
+      "defect": "A first write claims a restore slot under a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "if target != owner { return None; }",
+          "replace": "if target == owner { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "function": "publication_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "opening_of_another_database": {
       "defect": "The requested position admits the signed opening of a different database.",
       "mutate": [

@@ -8,6 +8,26 @@ use rtdb_value::coord::Version;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: restore_order = RTDB.System.OrderedRestore.publicationSlot
+pub open spec fn publication_slot_spec(target: u128, owner: u128, slot: u64) -> Option<u64> {
+    if target == owner { Some(slot) } else { None }
+}
+
+}
+
+/// Only the owner of the signed record can reserve its physical slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == publication_slot_spec(target, owner, fields.marker_position.0),
+    out matches Some(at) ==> target == owner && at == fields.marker_position.0,
+))]
+pub(super) fn publication_slot(target: u128, owner: u128, fields: &RestoredControlFields) -> Option<u64> {
+    if target != owner { return None; }
+    Some(fields.marker_position.0)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (same_database && fields.marker_position == at),
 ))]
@@ -37,6 +57,9 @@ mod tests {
             restore_time_micros: Some(75),
         };
         assert!(at_position(true, Lsn(27), &fields));
+        let owner = (1_u128 << 100) | 9;
+        assert_eq!(publication_slot(owner, owner, &fields), Some(27));
+        assert_eq!(publication_slot(9, owner, &fields), None);
         assert!(!at_position(false, Lsn(27), &fields));
         assert!(!at_position(true, Lsn(11), &fields));
         assert!(at_version(Version(11), &fields));

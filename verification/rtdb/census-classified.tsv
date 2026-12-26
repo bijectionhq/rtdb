@@ -25416,6 +25416,9 @@ rust/crates/reclaim-ledger/src/held_answers.rs	reserve	shell	passes the call to 
 rust/crates/reclaim-ledger/src/held_answers.rs	stored_size	shell	ended::read_size decides for an object that is there; an absent one is an invalid witness
 rust/crates/reclaim-ledger/src/held_answers.rs	witness_usable	shell	ended::lease_times gives the times; the Logkeeper lease judges them
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; open callees: put_unit (unit-store/src/unit_store.rs)
+rust/crates/reclaim-ledger/src/receipt_seals.rs	keep_restore_opening	shell	Claims the authorized slot and on conflict reloads the same signed opening before recording its version, propagating all other errors
+rust/crates/reclaim-ledger/src/receipt_seals.rs	owns	shell	Projects scoped_path::name under the database prefix and fails closed on malformed paths
+rust/crates/reclaim-ledger/src/receipt_seals.rs	record_restore_opening	shell	Checks publication_slot before storing the encoded opening and only then its version pointer
 rust/crates/reclaim-ledger/src/receipt_seals.rs	prefix	shell	constructs the database scoped adapter seal directory
 rust/crates/reclaim-ledger/src/receipt_seals.rs	read	shell	reads one object; a missing one is None; open callees: read_object (unit-store/src/unit_store.rs)
 rust/crates/reclaim-ledger/src/receipt_seals.rs	record_restore	shell	keeps the receipt under its key
