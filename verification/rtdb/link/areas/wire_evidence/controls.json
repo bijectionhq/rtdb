@@ -28,6 +28,20 @@
     "theorem": "link_exact_seal_required"
   },
   {
+    "name": "covering_seal_can_replace_exact",
+    "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+    "find": "SealForm::Covering => !wants_exact,\n        SealForm::Exact(bytes)",
+    "replace": "SealForm::Covering => true,\n        SealForm::Exact(bytes)",
+    "theorem": "link_seal_kind_admitted"
+  },
+  {
+    "name": "accept_an_elided_exact_genesis",
+    "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+    "find": "SealForm::Exact(bytes) => wants_exact && bytes > 0,",
+    "replace": "SealForm::Exact(bytes) => wants_exact,",
+    "theorem": "link_seal_kind_admitted"
+  },
+  {
     "name": "an_incomplete_strict_page_keeps_streaming",
     "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "find": "out == (complete || strict_scan)",

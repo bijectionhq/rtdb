@@ -274,8 +274,8 @@ rust/crates/adapter-server/src/protocol/epochs.rs	rust/crates/adapter-server	ker
 rust/crates/adapter-server/src/protocol/errors.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/fences.rs	rust/crates/adapter-server	kernel+test	10	0	0	1	0	0	0	5	4	0	0	0	-
 rust/crates/adapter-server/src/protocol/fences_step.rs	rust/crates/adapter-server	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c12_steps
-rust/crates/adapter-server/src/protocol/fields.rs	rust/crates/adapter-server	kernel+test	35	0	0	1	0	0	0	32	2	0	0	0	-
-rust/crates/adapter-server/src/protocol/fields/fields_step.rs	rust/crates/adapter-server	kernel+test	15	12	0	0	0	0	0	0	1	2	12	0	w15_c08_steps
+rust/crates/adapter-server/src/protocol/fields.rs	rust/crates/adapter-server	kernel+test	36	0	0	1	0	0	0	32	3	0	0	0	-
+rust/crates/adapter-server/src/protocol/fields/fields_step.rs	rust/crates/adapter-server	kernel+test	17	12	1	0	0	0	0	0	1	3	13	0	w15_c08_steps
 rust/crates/adapter-server/src/protocol/fields/shape_step.rs	rust/crates/adapter-server	kernel	5	4	0	0	0	0	0	0	0	1	4	0	field_shape
 rust/crates/adapter-server/src/protocol/interests.rs	rust/crates/adapter-server	kernel+test	89	0	0	11	0	0	0	50	26	2	0	0	-
 rust/crates/adapter-server/src/protocol/interests/admission_step.rs	rust/crates/adapter-server	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	feed_admission

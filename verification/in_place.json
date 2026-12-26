@@ -4558,6 +4558,7 @@
         "rtdb_adapter_server::protocol::fields::fields_step::anchored": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::born_at": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::both_named": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+        "rtdb_adapter_server::protocol::fields::fields_step::seal_kind_admitted": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::certificate_alone": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::event_disclosed": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::feed_name": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
@@ -7772,6 +7773,18 @@
           "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
           "find": "    outer != 0 && inner != 0\n",
           "replace": "    outer != 0\n"
+        },
+        "exact_seal_elides_genesis": {
+          "function": "rtdb_adapter_server::protocol::fields::fields_step::seal_kind_admitted",
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "find": "wants_exact && genesis != 0",
+          "replace": "wants_exact"
+        },
+        "absent_seal_satisfies_exact": {
+          "function": "rtdb_adapter_server::protocol::fields::fields_step::seal_kind_admitted",
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "find": "SealForm::Absent | SealForm::Covering => !wants_exact,",
+          "replace": "SealForm::Absent => true, SealForm::Covering => !wants_exact,"
         },
         "w15_c08_fields_certificate_alone": {
           "function": "rtdb_adapter_server::protocol::fields::fields_step::certificate_alone",

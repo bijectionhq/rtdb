@@ -139,11 +139,18 @@ pub fn sealed_at(
 /// The seal kind a reply carries is the one its verb promises. An exact seal is never absent, never covering, and always
 /// inlines its genesis, so a receipt verifies with nothing else.
 pub fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::SealKind) -> Result<(), Status> {
-    let valid = match asked {
-        proto::SealKind::Exact => sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact && !sealed.genesis.is_empty()),
-        proto::SealKind::Covering => sealed.is_none_or(|sealed| sealed.kind() == proto::SealKind::Covering),
+    let wants_exact = match asked {
+        proto::SealKind::Exact => true,
+        proto::SealKind::Covering => false,
     };
-    match valid {
+    let form = match sealed {
+        None => step::SealForm::Absent,
+        Some(seal) => match seal.kind() {
+            proto::SealKind::Exact => step::SealForm::Exact(seal.genesis.len()),
+            proto::SealKind::Covering => step::SealForm::Covering,
+        },
+    };
+    match step::seal_kind_admitted(wants_exact, form) {
         true => Ok(()),
         false => Err(internal("adapter seal evidence is not of the kind asked for")),
     }
@@ -344,6 +351,20 @@ pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_covering_ask_allows_absence_and_exact_requires_inline_genesis() {
+        use proto::SealKind::{Covering, Exact};
+        assert!(seal_kind(None, Covering).is_ok());
+        assert!(seal_kind(None, Exact).is_err());
+        for kind in [Covering, Exact] {
+            for genesis in [bytes::Bytes::new(), bytes::Bytes::from_static(b"genesis")] {
+                let evidence = proto::SealEvidence { kind: kind as i32, genesis, ..Default::default() };
+                assert_eq!(seal_kind(Some(&evidence), Exact).is_ok(), kind == Exact && !evidence.genesis.is_empty());
+                assert_eq!(seal_kind(Some(&evidence), Covering).is_ok(), kind == Covering);
+            }
+        }
+    }
 
     #[test]
     fn erased_address_rejects_each_component_of_row_material() {

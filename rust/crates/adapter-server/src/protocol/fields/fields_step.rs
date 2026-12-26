@@ -75,6 +75,31 @@ pub(super) fn both_named(outer: usize, inner: usize) -> bool {
     outer != 0 && inner != 0
 }
 
+/// Only an exact seal needs its own genesis bytes to satisfy the kind check.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: wire_evidence
+pub enum SealForm {
+    Absent,
+    Covering,
+    Exact(usize),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match form {
+        SealForm::Absent => !wants_exact,
+        SealForm::Covering => !wants_exact,
+        SealForm::Exact(bytes) => wants_exact && bytes > 0,
+    },
+))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.sealPermitted
+pub(super) fn seal_kind_admitted(wants_exact: bool, form: SealForm) -> bool {
+    match form {
+        SealForm::Absent | SealForm::Covering => !wants_exact,
+        SealForm::Exact(genesis) => wants_exact && genesis != 0,
+    }
+}
+
 /// Whether a certificate may stand without an anchor: only above genesis, and with no other evidence beside it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (certified && !sealed && !framed && position != Some(0u64)),

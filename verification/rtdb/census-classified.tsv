@@ -2164,7 +2164,7 @@ rust/crates/adapter-server/src/protocol/fields.rs	reserved_uuid	shell	refuses th
 rust/crates/adapter-server/src/protocol/fields.rs	retry_identity	shell	passes the call on with its own arguments; open callees: retry_key_from_wire (adapter-api/src/typed/submit.rs)
 rust/crates/adapter-server/src/protocol/fields.rs	retry_key	shell	fields_step::retry_key_sized decides
 rust/crates/adapter-server/src/protocol/fields.rs	seal_covers	shell	decodes and verifies the seal, whose own span holds or reaches the cut
-rust/crates/adapter-server/src/protocol/fields.rs	seal_kind	shell	compares the kind of the seal with the asked one
+rust/crates/adapter-server/src/protocol/fields.rs	seal_kind	shell	Projects the requested kind and the offered seal with its inline genesis length to seal_kind_admitted.
 rust/crates/adapter-server/src/protocol/fields.rs	sealed	shell	passes over evidence that is not there
 rust/crates/adapter-server/src/protocol/fields.rs	sealed_at	shell	opens the frame at the cut, or judges the seal alone where no frame is given
 rust/crates/adapter-server/src/protocol/fields.rs	serving_scope_reply	shell	fields_step::both_named decides

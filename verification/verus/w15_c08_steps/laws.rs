@@ -52,6 +52,16 @@ proof fn an_ended_lease_serves_nobody(admitted: bool)
 {
 }
 
+/// Covering evidence cannot satisfy an exact ask, even if the caller accepts an absent covering seal.
+fn disjoint_seal_kinds(form: fields_step::SealForm) {
+    let exact = fields_step::seal_kind_admitted(true, form);
+    let covering = fields_step::seal_kind_admitted(false, form);
+    assert(!(exact && covering));
+    assert(exact ==> form is Exact);
+    assert(!covering <==> form is Exact);
+    assert((!exact && !covering) <==> form == fields_step::SealForm::Exact(0));
+}
+
 /// An erased address is identified by table and receipt alone in either projection.
 fn erased_disclosure(
     place: usize, id: usize, before: bool, ids_only: bool, of_table: bool,

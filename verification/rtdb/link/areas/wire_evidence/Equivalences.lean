@@ -110,6 +110,25 @@ theorem link_exact_seal_required (asked : Bool) (position : Option Nat) (strictS
     exact_seal_required asked position strictScan ↔ exactSealRequired asked position strictScan := by
   cases strictScan <;> simp [exact_seal_required, exactSealRequired, and_assoc]
 
+def sealOfferOf : SealForm → SealOffer
+  | .Absent => .absent
+  | .Covering => .covering
+  | .Exact bytes => .batch bytes
+
+theorem link_seal_kind_admitted (wantsExact : Bool) (form : SealForm) :
+    seal_kind_admitted wantsExact form ↔ sealPermitted wantsExact (sealOfferOf form) := by
+  cases form <;> cases wantsExact <;> simp [seal_kind_admitted, sealPermitted, sealOfferOf]
+
+theorem ordinary_cut_has_inline_genesis {position : Nat} {form : SealForm} (positive : position ≠ 0)
+    (checked : exact_seal_required true (some position) false → seal_kind_admitted true form) :
+    (∃ n, sealOfferOf form = .batch n ∧ 0 < n) ∧ ¬ seal_kind_admitted false form := by
+  simp only [link_exact_seal_required, link_seal_kind_admitted] at checked
+  rw [link_seal_kind_admitted]
+  exact requested_batch positive checked
+
+#print axioms link_seal_kind_admitted
+#print axioms ordinary_cut_has_inline_genesis
+
 theorem link_read_stream_should_stop (complete strictScan : Bool) :
     read_stream_should_stop complete strictScan ↔ terminalRead complete strictScan := by
   simp [read_stream_should_stop, terminalRead]

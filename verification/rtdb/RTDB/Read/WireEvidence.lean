@@ -77,6 +77,23 @@ def scanWindow (strictScan hasWindow : Bool) : Prop :=
 def exactSealRequired (asked : Bool) (position : Option Nat) (strictScan : Bool) : Prop :=
   asked = true ∧ position ≠ some 0 ∧ strictScan = false
 
+inductive SealOffer where
+  | absent
+  | covering
+  | batch (genesisBytes : Nat)
+
+/-- This checks the carrier. The caller separately verifies the batch and its span. -/
+def sealPermitted (wantsExact : Bool) (offer : SealOffer) : Prop :=
+  match offer with
+  | .absent | .covering => wantsExact = false
+  | .batch bytes => wantsExact = true ∧ 0 < bytes
+
+theorem requested_batch {position : Nat} {offer : SealOffer} (positive : position ≠ 0)
+    (checked : exactSealRequired true (some position) false → sealPermitted true offer) :
+    (∃ n, offer = .batch n ∧ 0 < n) ∧ ¬ sealPermitted false offer := by
+  have admitted := checked (by simp [exactSealRequired, positive])
+  cases offer <;> simp_all [sealPermitted]
+
 def terminalRead (complete strictScan : Bool) : Prop :=
   complete = true ∨ strictScan = true
 
