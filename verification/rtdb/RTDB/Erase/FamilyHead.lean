@@ -27,6 +27,31 @@ The link area `retired_floor` binds `Expired` and `retire` to the retirement flo
 -/
 namespace RTDB.Erase.FamilyHead
 
+/-- At the issuer mark itself the winning revision already owns the position. -/
+def eraseReached (mark position : Nat) : Prop := position ≤ mark
+
+inductive SealUse where
+  | closed
+  | original
+  | freshTarget
+  deriving DecidableEq
+
+def appliedErase : Bool → Bool → SealUse
+  | true, true => .original
+  | true, false => .freshTarget
+  | false, _ => .closed
+
+def noSuccessorWork (sources : Nat) (owed : Bool) : Prop :=
+  sources = 0 ∧ owed = false
+
+theorem seal_replay_requires_both_identities (effect group : Bool) :
+    appliedErase effect group = .original ↔ effect = true ∧ group = true := by
+  cases effect <;> cases group <;> simp [appliedErase]
+
+theorem rebuilt_sources_still_need_registration (sources : Nat) (present : 0 < sources) :
+    appliedErase true false = .freshTarget ∧ ¬ noSuccessorWork sources false :=
+  ⟨rfl, fun noWork => (Nat.ne_of_gt present) noWork.1⟩
+
 /-! ## One witness journal -/
 
 inductive Op

@@ -6,8 +6,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: retired_floor
+pub(super) enum Applied { Closed, Replay, Rebuild }
+
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: retired_floor = RTDB.Erase.FamilyHead.appliedErase
+pub(super) open spec fn applied_erase_spec(effect: bool, group: bool) -> Applied {
+    if !effect { Applied::Closed } else if group { Applied::Replay } else { Applied::Rebuild }
+}
+
 pub open spec fn positioned(database: u128, position: u64) -> bool {
     position != 0 && database != 0
 }
@@ -20,9 +31,29 @@ pub open spec fn accepts_group(owner: bool, range: bool, finite: bool) -> bool {
     finite && range && owner
 }
 
+// lean-link: retired_floor = RTDB.Erase.FamilyHead.noSuccessorWork
 pub open spec fn at_target(sources: usize, owed: bool) -> bool {
     !owed && sources == 0
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (position <= mark),
+))]
+// lean-link: retired_floor = RTDB.Erase.FamilyHead.eraseReached
+pub(super) fn erase_reached(mark: u64, position: u64) -> bool {
+    mark >= position
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == applied_erase_spec(effect, group),
+))]
+pub(super) fn judge_applied(effect: bool, group: bool) -> Applied {
+    match (effect, group) {
+        (false, _) => Applied::Closed,
+        (true, true) => Applied::Replay,
+        (true, false) => Applied::Rebuild,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

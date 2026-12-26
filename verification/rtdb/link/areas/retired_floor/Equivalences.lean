@@ -62,4 +62,25 @@ theorem link_expiry_after_retirement (lower witness expiry : Nat) (floor : Optio
 #print axioms link_judge_target_spec
 #print axioms link_risen
 
+def sealUse : Applied → SealUse
+  | .Closed => .closed
+  | .Replay => .original
+  | .Rebuild => .freshTarget
+
+theorem link_applied_erase_spec (effect group : Bool) :
+    sealUse (applied_erase_spec effect group) = appliedErase effect group := by
+  cases effect <;> cases group <;> simp [sealUse, applied_erase_spec, appliedErase]
+
+theorem link_erase_reached (mark position : Nat) :
+    erase_reached mark position ↔ eraseReached mark position := by
+  simp [erase_reached, eraseReached]
+
+theorem link_at_target (sources : Nat) (owed : Bool) :
+    at_target sources owed ↔ noSuccessorWork sources owed := by
+  cases owed <;> simp [at_target, noSuccessorWork]
+
+#print axioms link_applied_erase_spec
+#print axioms link_erase_reached
+#print axioms link_at_target
+
 end RTDB.Link.retired_floor

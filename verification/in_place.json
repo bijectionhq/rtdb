@@ -62650,6 +62650,8 @@
         "rtdb_keys::database_secret::database_secret_step::wrapping_parts": "rust/crates/keys/src/database_secret_step.rs",
         "rtdb_keys::database_secret::secret_run::SecretRun::step": "rust/crates/keys/src/database_secret/secret_run.rs",
         "rtdb_keys::database_secret::secret_run::begin": "rust/crates/keys/src/database_secret/secret_run.rs",
+        "rtdb_keys::family_head::erase_seal::erase_seal_step::erase_reached": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+        "rtdb_keys::family_head::erase_seal::erase_seal_step::judge_applied": "rust/crates/keys/src/family_head/erase_seal_step.rs",
         "rtdb_keys::family_head::erase_seal::erase_seal_step::erase_tag": "rust/crates/keys/src/family_head/erase_seal_step.rs",
         "rtdb_keys::family_head::erase_seal::erase_seal_step::named_position": "rust/crates/keys/src/family_head/erase_seal_step.rs",
         "rtdb_keys::family_head::erase_seal::erase_seal_step::nonempty_range": "rust/crates/keys/src/family_head/erase_seal_step.rs",
@@ -64370,6 +64372,24 @@
           "file": "rust/crates/keys/src/service_step.rs",
           "find": "{ one == other }",
           "replace": "{ one <= other }"
+        },
+        "w22_c11_erase_seal_exact_mark": {
+          "function": "rtdb_keys::family_head::erase_seal::erase_seal_step::erase_reached",
+          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "find": "    mark >= position",
+          "replace": "    mark > position"
+        },
+        "w22_c11_erase_seal_wrong_effect": {
+          "function": "rtdb_keys::family_head::erase_seal::erase_seal_step::judge_applied",
+          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "find": "(false, _) => Applied::Closed,",
+          "replace": "(false, _) => Applied::Replay,"
+        },
+        "w22_c11_erase_seal_rebuilt_group": {
+          "function": "rtdb_keys::family_head::erase_seal::erase_seal_step::judge_applied",
+          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "find": "(true, false) => Applied::Rebuild,",
+          "replace": "(true, false) => Applied::Replay,"
         },
         "w22_c11_erase_seal_erase_tag": {
           "function": "rtdb_keys::family_head::erase_seal::erase_seal_step::erase_tag",

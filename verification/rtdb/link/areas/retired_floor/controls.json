@@ -1,5 +1,33 @@
 [
   {
+    "name": "another_erase_at_the_position_can_replay",
+    "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "find": "if !effect { Applied::Closed }",
+    "replace": "if !effect { Applied::Replay }",
+    "theorem": "link_applied_erase_spec"
+  },
+  {
+    "name": "a_rebuilt_group_gets_the_applied_seal",
+    "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "find": "else { Applied::Rebuild }",
+    "replace": "else { Applied::Replay }",
+    "theorem": "link_applied_erase_spec"
+  },
+  {
+    "name": "an_erase_at_the_mark_can_run_again",
+    "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "find": "out == (position <= mark)",
+    "replace": "out == (position < mark)",
+    "theorem": "link_erase_reached"
+  },
+  {
+    "name": "a_rebuilt_group_drops_source_registrations",
+    "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "find": "!owed && sources == 0",
+    "replace": "!owed",
+    "theorem": "link_at_target"
+  },
+  {
     "name": "a_sentinel_is_a_keeper_reading",
     "file": "rust/crates/keys/src/family_head/retired_floor.rs",
     "find": "if real(time) { RetirementEvidence::Ready(limit, time) }",

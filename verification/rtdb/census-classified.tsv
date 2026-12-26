@@ -19444,10 +19444,12 @@ rust/crates/keys/src/family_head/erase_retirement.rs	check	shell	Projects select
 rust/crates/keys/src/family_head/erase_seal.rs	activation_for_test	shell	constructs the test activation token
 rust/crates/keys/src/family_head/erase_seal.rs	check_target	shell	passes the target witness, floor, deadline and closure to judge_target and translates its four outcomes
 rust/crates/keys/src/family_head/erase_seal.rs	commit_erase_seal	shell	translates the committed or superseded witness outcome
-rust/crates/keys/src/family_head/erase_seal.rs	committed_erase	shell	checks the effect at the first header reaching the position
 rust/crates/keys/src/family_head/erase_seal.rs	committed_seal	shell	binds the group to the committed revision and predecessor
 rust/crates/keys/src/family_head/erase_seal.rs	encode_erase	shell	checks unit coverage before encoding the erase effect
+rust/crates/keys/src/family_head/erase_seal.rs	erase_basis	shell	reads the first reaching revision for an occupied position and applies judge_applied to its exact effect and group under family-erase-seal
+rust/crates/keys/src/family_head/erase_seal.rs	prepare_erase_seal	shell	dispatches the replay, rebuilt or pending basis and stages only owed closures and named source work under family-erase-seal
 rust/crates/keys/src/family_head/erase_seal.rs	require	shell	returns the fixed activation refusal guarded by family-erase-seal
+rust/crates/keys/src/family_head/erase_seal.rs	seal_operation	shell	frames the full group and both ordered counts, each source proof, erase_tag and optional position and effect under family-erase-seal
 rust/crates/keys/src/family_head/erase_seal.rs	validate_group	shell	projects group coordinates and source membership into admission checks
 rust/crates/keys/src/family_head/recovery.rs	activation_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	admit_restore	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement

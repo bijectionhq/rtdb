@@ -58,6 +58,8 @@
     "proof::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
     "proof::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
     "proof::contributions::Contributions::combined": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::erase_seal_step::erase_reached": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::judge_applied": "rust/crates/keys/src/family_head/erase_seal_step.rs",
     "proof::erase_seal_step::named_position": "rust/crates/keys/src/family_head/erase_seal_step.rs",
     "proof::erase_seal_step::nonempty_range": "rust/crates/keys/src/family_head/erase_seal_step.rs",
     "proof::erase_seal_step::valid_group": "rust/crates/keys/src/family_head/erase_seal_step.rs",
@@ -95,6 +97,57 @@
     "proof::laws::segment_order_cannot_change_the_row_count": "verification/verus/w22_c11_steps/laws.rs"
   },
   "controls": {
+    "w22_c11_erase_seal_exact_mark": {
+      "defect": "An erase exactly at the mark can be applied twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "find": "    mark >= position",
+          "replace": "    mark > position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "function": "erase_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c11_erase_seal_wrong_effect": {
+      "defect": "An unrelated effect can replay an occupied position.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "find": "(false, _) => Applied::Closed,",
+          "replace": "(false, _) => Applied::Replay,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "function": "judge_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c11_erase_seal_rebuilt_group": {
+      "defect": "A rebuilt group reuses the old seal without judging its own target.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "find": "(true, false) => Applied::Rebuild,",
+          "replace": "(true, false) => Applied::Replay,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "function": "judge_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_retraction_discards_every_contributor": {
       "defect": "Retracting one row discards the canonical leaf even when other rows still contribute it.",
       "mutate": [{"file":"verification/verus/w22_c11_steps/laws.rs","find":"held = before.retracted();","replace":"held = None;"}],

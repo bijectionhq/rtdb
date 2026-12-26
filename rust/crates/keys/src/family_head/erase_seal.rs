@@ -183,6 +183,12 @@ fn encode_erase(group: &AppendGroup, erase: FamilyErase) -> std::result::Result<
     Ok((erase, bytes))
 }
 
+enum EraseBasis {
+    Pending(Option<FamilyErase>),
+    Rebuilt(StandingErase),
+    Replay(FamilyHeader),
+}
+
 impl FamilyHeads {
     /// Judges `group` at the family's committed head and prepares the revision that applies its `erase` and registers its
     /// `sources`.
@@ -202,25 +208,19 @@ impl FamilyHeads {
         let operation = seal_operation(&group, &sources, erase.as_ref().map(|(erase, bytes)| (erase.position, bytes.as_slice())));
         let (home, head) = self.founded(family).await.map_err(SealRefusal::AuthorityUnavailable)?;
         let previous = self.committed_state(&head).await.map_err(SealRefusal::AuthorityUnavailable)?;
-        let standing = match &erase {
-            Some((erase, bytes)) if previous.issuer_mark(issuer).position >= erase.position.0 => {
-                let applied = self.committed_erase(&home, &head, issuer, erase.position, bytes).await?;
-                if applied.operation() == operation {
-                    return Ok(SealPreparation::Sealed(committed_seal(&applied, group)?));
-                }
-                Some(StandingErase { issuer, position: erase.position, applied: applied.identity() })
-            }
-            _ => None,
+        let (standing, owed) = match self.erase_basis(&home, &head, &previous, issuer, operation, erase).await? {
+            EraseBasis::Replay(applied) => return Ok(SealPreparation::Sealed(committed_seal(&applied, group)?)),
+            EraseBasis::Rebuilt(standing) => (Some(standing), None),
+            EraseBasis::Pending(erase) => (None, erase),
         };
         let target = material.open_target(&head, &group, standing.as_ref()).await?;
         check_target(group.admit_before, target)?;
-        let owed = erase.filter(|_| standing.is_none());
         let judged_here = |group| SealPreparation::Sealed(EraseSeal {
             family: family.clone(), group, point: SealPoint::Target { observed: head.identity() },
         });
         if erase_seal_step::target_suffices(sources.len(), owed.is_some()) { return Ok(judged_here(group)); }
 
-        let closures = owed.map(|(erase, _)| FamilyClosure::erase(previous.issuer_mark(issuer), erase.position.0, &erase.effect))
+        let closures = owed.map(|erase| FamilyClosure::erase(previous.issuer_mark(issuer), erase.position.0, &erase.effect))
             .transpose().map_err(SealRefusal::AuthorityUnavailable)?.into_iter().collect();
         let mut next = FamilyState::successor(&previous, closures, Vec::new()).map_err(SealRefusal::AuthorityUnavailable)?;
         if erase_seal_step::register_sources(sources.len()) {
@@ -244,13 +244,24 @@ impl FamilyHeads {
         }
     }
 
-    /// The revision that applied the erase of `issuer` at `position` with exactly this `effect`. Another effect there is
-    /// another erase, which closed the position.
-    async fn committed_erase(
-        &self, home: &FamilyHead, tip: &FamilyHeader, issuer: uuid::Uuid, position: Version, effect: &[u8],
-    ) -> std::result::Result<FamilyHeader, SealRefusal> {
+    /// Only the first revision reaching this position can establish the original erase and its append group.
+    async fn erase_basis(
+        &self, home: &FamilyHead, tip: &FamilyHeader, previous: &FamilyState, issuer: uuid::Uuid,
+        operation: [u8; 32], erase: Option<(FamilyErase, Vec<u8>)>,
+    ) -> std::result::Result<EraseBasis, SealRefusal> {
+        use erase_seal_step::Applied;
+
+        let Some((erase, effect)) = erase else { return Ok(EraseBasis::Pending(None)) };
+        let position = erase.position;
+        if !erase_seal_step::erase_reached(previous.issuer_mark(issuer).position, position.0) {
+            return Ok(EraseBasis::Pending(Some(erase)));
+        }
         let (header, state) = self.first_reaching(home, tip, issuer, position.0).await.map_err(SealRefusal::AuthorityUnavailable)?;
-        if state.applied(issuer, position.0, effect) { Ok(header) } else { Err(SealRefusal::Closed) }
+        match erase_seal_step::judge_applied(state.applied(issuer, position.0, &effect), header.operation() == operation) {
+            Applied::Closed => Err(SealRefusal::Closed),
+            Applied::Replay => Ok(EraseBasis::Replay(header)),
+            Applied::Rebuild => Ok(EraseBasis::Rebuilt(StandingErase { issuer, position, applied: header.identity() })),
+        }
     }
 }
 
@@ -275,6 +286,22 @@ fn check_target(admit_before: Timestamp, target: TargetEvidence) -> std::result:
         Target::Closed => Err(SealRefusal::Closed),
         Target::Admit => Ok(()),
     }
+}
+
+#[test]
+fn only_the_exact_applied_group_reuses_an_erase_seal() {
+    use erase_seal_step::{Applied, erase_reached, judge_applied, target_suffices};
+
+    assert!(!erase_reached(6, 7));
+    assert!(erase_reached(7, 7));
+    assert!(erase_reached(8, 7));
+    assert_eq!(judge_applied(false, true), Applied::Closed);
+    assert_eq!(judge_applied(false, false), Applied::Closed);
+    assert_eq!(judge_applied(true, false), Applied::Rebuild);
+    assert_eq!(judge_applied(true, true), Applied::Replay);
+    assert!(target_suffices(0, false));
+    assert!(!target_suffices(0, true));
+    assert!(!target_suffices(1, false));
 }
 
 #[test]

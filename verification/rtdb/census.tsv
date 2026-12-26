@@ -2841,8 +2841,8 @@ rust/crates/keys/src/database_secret/secret_run.rs	rust/crates/keys	kernel	5	2	0
 rust/crates/keys/src/database_secret_step.rs	rust/crates/keys	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c11_steps
 rust/crates/keys/src/family_head.rs	rust/crates/keys	kernel	21	0	0	7	0	0	0	13	0	1	0	0	-
 rust/crates/keys/src/family_head/erase_retirement.rs	rust/crates/keys	kernel+test	10	0	0	2	0	0	0	1	4	3	0	0	-
-rust/crates/keys/src/family_head/erase_seal.rs	rust/crates/keys	kernel+test	19	0	0	4	0	2	0	8	1	4	0	0	-
-rust/crates/keys/src/family_head/erase_seal_step.rs	rust/crates/keys	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c11_steps
+rust/crates/keys/src/family_head/erase_seal.rs	rust/crates/keys	kernel+test	21	0	0	4	0	0	0	10	2	5	0	0	-
+rust/crates/keys/src/family_head/erase_seal_step.rs	rust/crates/keys	kernel	11	7	3	0	0	0	0	0	0	1	10	0	w22_c11_steps
 rust/crates/keys/src/family_head/recovery.rs	rust/crates/keys	kernel	70	0	0	15	0	0	1	49	0	5	0	0	-
 rust/crates/keys/src/family_head/recovery/bucket_step.rs	rust/crates/keys	kernel	10	8	0	0	0	0	0	0	0	2	8	0	recovery_bucket
 rust/crates/keys/src/family_head/recovery/buckets.rs	rust/crates/keys	kernel+test	22	0	0	3	0	0	0	9	10	0	0	0	-
