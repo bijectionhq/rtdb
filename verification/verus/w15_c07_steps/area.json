@@ -500,7 +500,7 @@
         {
           "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
           "find": "first == at && index < skip,",
-          "replace": "first == at && index + 1 < skip,"
+          "replace": "first == at && skip > 0 && index < skip - 1,"
         }
       ],
       "expect": [

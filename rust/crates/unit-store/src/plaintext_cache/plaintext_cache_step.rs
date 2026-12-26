@@ -34,7 +34,11 @@ pub open spec fn left(limit: u64, retained: u64) -> int { if retained <= limit {
 /// One page more than the whole pages below `least` is itself a number of whole pages.
 pub proof fn next_page_is_whole(least: int, page: int)
     requires 0 <= least, 0 < page,
-    ensures (least - least % page) % page == 0, (least - least % page + page) % page == 0, 0 <= least % page < page,
+    ensures
+        (least - least % page) % page == 0,
+        (least - least % page + page) % page == 0,
+        0 <= least % page < page,
+        least % page <= least,
 {
     lemma_mod_pos_bound(least, page);
     lemma_fundamental_div_mod(least, page);
@@ -43,6 +47,8 @@ pub proof fn next_page_is_whole(least: int, page: int)
     lemma_mod_multiples_basic(below + 1, page);
     assert(below * page == least - least % page) by (nonlinear_arith)
         requires least == page * (least / page) + least % page, below == least / page;
+    assert(below >= 0 && below * page >= 0) by (nonlinear_arith)
+        requires least == page * below + least % page, 0 <= least, 0 < page, 0 <= least % page < page;
     assert((below + 1) * page == below * page + page) by (nonlinear_arith);
 }
 

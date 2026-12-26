@@ -24,7 +24,7 @@ pub(crate) open spec fn bounded(estimate: u64, live_rows: u64) -> u64 {
 
 /// The ten thousandths of a table that one of `distinct` keys has, between one and all of them.
 pub(crate) open spec fn share(distinct: int) -> int {
-    let even = 10_000 / distinct;
+    let even = 10_000int / distinct;
     if even < 1 { 1 } else if even > 10_000 { 10_000 } else { even }
 }
 }

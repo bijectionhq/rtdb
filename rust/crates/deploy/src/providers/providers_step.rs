@@ -7,6 +7,7 @@
 use vstd::prelude::*;
 
 /// The longest time between two looks at a certificate, in microseconds. The wall clock can be set in between.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const LOOK_MICROS: i64 = 60_000_000;
 
 /// Who opens a storage domain.
