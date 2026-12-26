@@ -165,8 +165,7 @@ impl SealHistory {
             }
         };
         let mut result = Vec::new();
-        while at < through && result.len() < max {
-            let count = max - result.len();
+        while let Some(count) = page_step::remaining(at.0, through.0, result.len(), max) {
             let kept = archive.seals_after(at, through, count).await?;
             let next = if kept.is_empty() {
                 let read = Self::live_seals(log, at, count).await?;
@@ -184,8 +183,10 @@ impl SealHistory {
                 let signed = batch(seal.witness())?;
                 let linked = match &after {
                     Some(after) => links(log, after, seal.witness())?,
-                    None => genesis.as_ref() == Some(&seal.witness().genesis)
-                        && signed.previous == chain_base(seal.witness().genesis.id()),
+                    None => page_step::opens(
+                        genesis.as_ref() == Some(&seal.witness().genesis),
+                        signed.previous == chain_base(seal.witness().genesis.id()),
+                    ),
                 };
                 at = Lsn(follows(at.0, linked, signed.previous_last.0, signed.last.0).ok_or(HistoryError::Discontinuous)?);
                 after = Some(seal.witness().clone());
@@ -313,7 +314,9 @@ fn batch(witness: &WriterSeal) -> Result<&BatchSeal, HistoryError> {
 }
 
 fn links(log: &DatabaseLog, prior: &WriterSeal, next: &WriterSeal) -> Result<bool, HistoryError> {
-    if !next.genesis.db.same_database(&log.db) || !next.genesis.well_formed() || prior.genesis.feed_key != next.genesis.feed_key {
+    if !page_step::same_history(
+        next.genesis.db.same_database(&log.db), next.genesis.well_formed(), prior.genesis.feed_key == next.genesis.feed_key,
+    ) {
         return Ok(false);
     }
     let before = batch(prior)?;

@@ -9941,6 +9941,9 @@
         "rtdb_cell_records::records::witness_step::resume_covers": "rust/crates/cell-records/src/records/witness_step.rs",
         "rtdb_cell_records::records::witness_step::suspension_holds": "rust/crates/cell-records/src/records/witness_step.rs",
         "rtdb_cell_records::registers_step::registers_next": "rust/crates/cell-records/src/registers_step.rs",
+        "rtdb_cell_records::seal_history::page_step::same_history": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::opens": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::remaining": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::begin": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::ends": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::follows": "rust/crates/cell-records/src/seal_history/page_step.rs",
@@ -10044,6 +10047,24 @@
           "file": "rust/crates/cell-records/src/fences/step.rs",
           "find": "(Failure::Unanswered, Asked::Write) => Told::AsItIs,",
           "replace": "(Failure::Unanswered, Asked::Write) => Told::Unavailable,"
+        },
+        "history_reads_beyond_cut": {
+          "function": "rtdb_cell_records::seal_history::page_step::remaining",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if at >= through || used >= limit",
+          "replace": "if at > through || used >= limit"
+        },
+        "history_ignores_initial_chain": {
+          "function": "rtdb_cell_records::seal_history::page_step::opens",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    same_segment && starts_chain",
+          "replace": "    same_segment"
+        },
+        "history_changes_feed": {
+          "function": "rtdb_cell_records::seal_history::page_step::same_history",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    same_database && well_formed && same_feed",
+          "replace": "    same_database && well_formed"
         },
         "a_marker_that_no_restore_wrote_is_taken": {
           "function": "rtdb_cell_records::seal_history::page_step::begin",

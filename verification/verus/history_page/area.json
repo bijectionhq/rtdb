@@ -16,7 +16,10 @@
     "proof::page_step::ends": "rust/crates/cell-records/src/seal_history/page_step.rs",
     "proof::laws::nothing_is_left_out": "verification/verus/history_page/laws.rs",
     "proof::laws::the_end_is_always_asked": "verification/verus/history_page/laws.rs",
-    "proof::laws::a_marker_below_the_floor_is_taken": "verification/verus/history_page/laws.rs"
+    "proof::laws::a_marker_below_the_floor_is_taken": "verification/verus/history_page/laws.rs",
+    "proof::page_step::remaining": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::page_step::opens": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::page_step::same_history": "rust/crates/cell-records/src/seal_history/page_step.rs"
   },
   "controls": {
     "a_marker_that_no_restore_wrote_is_taken": {
@@ -134,6 +137,57 @@
         {
           "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
           "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_reads_beyond_cut": {
+      "defect": "A page requests another batch at its inclusive end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if at >= through || used >= limit",
+          "replace": "if at > through || used >= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_ignores_initial_chain": {
+      "defect": "A first seal from the right segment starts a different chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    same_segment && starts_chain",
+          "replace": "    same_segment"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_changes_feed": {
+      "defect": "A segment from a different feed continues the history.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    same_database && well_formed && same_feed",
+          "replace": "    same_database && well_formed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "same_history",
           "category": "postcondition not satisfied"
         }
       ]

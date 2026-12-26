@@ -78,3 +78,28 @@ pub(super) fn ends(by_genesis: bool, at: u64, through: u64) -> Ends {
     };
     Ends { first, last }
 }
+
+/// Number of seals to request from either store before the page or its range is exhausted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> at < through && used < limit,
+    out matches Some(count) ==> count > 0 && used + count == limit,
+))]
+pub(super) fn remaining(at: u64, through: u64, used: usize, limit: usize) -> Option<usize> {
+    if at >= through || used >= limit { None } else { Some(limit - used) }
+}
+
+/// The first seal opens the named genesis only if both its identity and initial chain agree.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_segment && starts_chain,
+))]
+pub(super) fn opens(same_segment: bool, starts_chain: bool) -> bool {
+    same_segment && starts_chain
+}
+
+/// A new segment may take over only within the same database and feed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_database && well_formed && same_feed,
+))]
+pub(super) fn same_history(same_database: bool, well_formed: bool, same_feed: bool) -> bool {
+    same_database && well_formed && same_feed
+}
