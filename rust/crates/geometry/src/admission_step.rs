@@ -64,6 +64,34 @@ pub(crate) fn work_clamp_limit(requested: usize, max_limit: usize) -> usize {
     if requested < max_limit { requested } else { max_limit }
 }
 
+/// The input and output bounds for simplifying a sequence of runs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (points <= 10_000 && runs <= 10_000 && 2 <= limit <= 10_000),
+))]
+pub(crate) fn trajectory_allowance(points: usize, runs: usize, limit: usize) -> bool {
+    points <= 10_000 && runs <= 10_000 && limit >= 2 && limit <= 10_000
+}
+
+/// Interior points can only use slots left after all endpoints have been reserved.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> endpoints > limit,
+        out matches Some(slots) ==> slots + endpoints == limit,
+))]
+pub(crate) fn interior_slots(endpoints: usize, limit: usize) -> Option<usize> {
+    if endpoints > limit { None } else { Some(limit - endpoints) }
+}
+
+/// In descending order, the first point beyond the available slots sets the new tolerance.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> above <= slots,
+        out matches Some(rank) ==> rank == slots && rank < above,
+))]
+pub(crate) fn tolerance_rank(above: usize, slots: usize) -> Option<usize> {
+    if above > slots { Some(slots) } else { None }
+}
+
 /// Whether a declaration of `(same_space, self_large)` is subsumed by `(other_large)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (same_space && (!self_large || other_large)),

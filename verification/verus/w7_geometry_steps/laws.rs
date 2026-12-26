@@ -1,10 +1,27 @@
 use crate::admission_step::{
-    Kind, declaration_within, kind_depth, kind_member_code, wkb_max_bytes, work_release, work_take,
+    Kind, declaration_within, interior_slots, kind_depth, kind_member_code, tolerance_rank,
+    wkb_max_bytes, work_release, work_take,
 };
 use crate::arc_step::{ortho_axis_slot, ring_edges_adjacent, ring_next_vertex, shift_clamp};
 use vstd::prelude::*;
 
 verus! {
+
+/// A higher tolerance is needed exactly when the kept count would exceed the allowance.
+/// Its rank is a valid index in the sorted interior points, even when no slots remain.
+fn trajectory_cutoff_fits(endpoints: usize, above: usize, interior: usize, limit: usize)
+    requires endpoints <= limit, above <= interior,
+{
+    let slots = interior_slots(endpoints, limit);
+    assert(slots is Some);
+    match tolerance_rank(above, slots.unwrap()) {
+        Some(rank) => {
+            assert(endpoints + above > limit);
+            assert(rank < interior && endpoints + rank == limit);
+        },
+        None => assert(endpoints + above <= limit),
+    }
+}
 
 /// Taking and immediately releasing the same byte count returns allocation to its prior value.
 fn take_then_release_conserves_bytes(used: usize, observed: usize, amount: usize, limit: usize)

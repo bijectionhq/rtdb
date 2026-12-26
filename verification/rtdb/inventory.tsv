@@ -3119,6 +3119,7 @@ rust/crates/geometry/src/topology/relation_step.rs	w12_aigabw_steps	verus	keep	r
 rust/crates/geometry/src/topology/sectors.rs	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
 rust/crates/geometry/src/topology/topology_step.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	design	active
 rust/crates/geometry/src/trajectory/simplify.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
+rust/crates/geometry/src/trajectory/simplify.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	inferred	active
 rust/crates/geometry/src/wkb.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	inferred	active
 rust/crates/geometry/src/wkb_step.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	design	active
 rust/crates/grpc/src/egress.rs	whole_stream	verus	keep	r-w11-adapter	Caller of whole_stream: When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	inferred	active

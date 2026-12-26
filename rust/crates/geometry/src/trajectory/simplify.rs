@@ -7,6 +7,7 @@ use serde::{
 };
 
 use crate::{
+    admission_step,
     arcs,
     predicates::{
         distance_slack,
@@ -106,9 +107,7 @@ pub fn simplify(
     work: &mut GeometryWork,
 ) -> Result<Simplification, GeometryRefusal> {
     let count = runs.iter().map(Vec::len).sum::<usize>();
-    if count > 10000
-        || runs.len() > 10000
-        || !(2..=10000).contains(&max_points)
+    if !admission_step::trajectory_allowance(count, runs.len(), max_points)
         || !tolerance_m.is_finite()
         || !(0.0..=100000.0).contains(&tolerance_m)
     {
@@ -126,9 +125,8 @@ pub fn simplify(
             .saturating_add(runs.len().saturating_mul(64)),
     )?;
     let required = runs.iter().map(|run| run.len().min(2)).sum::<usize>();
-    if required > max_points {
-        return Err(crate::invalid("Trajectory run endpoints exceed max_points"));
-    }
+    let slots = admission_step::interior_slots(required, max_points)
+        .ok_or_else(|| crate::invalid("Trajectory run endpoints exceed max_points"))?;
     let values = runs
         .iter()
         .map(|run| significance(run, tolerance_m, work))
@@ -145,14 +143,13 @@ pub fn simplify(
             .saturating_mul(interior.len().max(2).ilog2() as usize + 1),
     )?;
     interior.sort_by(|a, b| b.total_cmp(a));
-    let tolerance_m =
-        if required + interior.iter().filter(|v| **v > tolerance_m).count() > max_points {
-            *interior.get(max_points - required).ok_or_else(|| {
-                crate::invalid("Invalid trajectory simplification allowance or tolerance")
-            })?
-        } else {
-            tolerance_m
-        };
+    let above = interior.iter().filter(|v| **v > tolerance_m).count();
+    let tolerance_m = match admission_step::tolerance_rank(above, slots) {
+        Some(rank) => *interior.get(rank).ok_or_else(|| {
+            crate::invalid("Invalid trajectory simplification allowance or tolerance")
+        })?,
+        None => tolerance_m,
+    };
     let kept = values
         .into_iter()
         .map(|run| {
@@ -168,6 +165,18 @@ pub fn simplify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_singleton_reserves_one_slot_and_an_exact_fit_keeps_the_tolerance() -> anyhow::Result<()> {
+        let runs = vec![vec![], vec![[0.0, 0.0]], vec![[0.0, 0.0], [1.0, 1.0], [2.0, 0.0]]];
+        let exact = simplify(&runs, 1.0, 4, &mut GeometryWork::default())?;
+        assert_eq!(exact.kept, vec![vec![], vec![0], vec![0, 1, 2]]);
+        assert_eq!(exact.tolerance_m, 1.0);
+        let reduced = simplify(&runs, 1.0, 3, &mut GeometryWork::default())?;
+        assert_eq!(reduced.kept, vec![vec![], vec![0], vec![0, 2]]);
+        assert!(simplify(&runs, 1.0, 2, &mut GeometryWork::default()).is_err());
+        Ok(())
+    }
 
     #[test]
     fn simplification_preserves_source_indices_and_refuses_without_a_proof() -> anyhow::Result<()> {

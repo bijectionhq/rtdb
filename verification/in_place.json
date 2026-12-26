@@ -26886,6 +26886,7 @@
         "rtdb_geometry::admission_step::collection_step": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::declaration_within": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::ground_line_collapses": "rust/crates/geometry/src/admission_step.rs",
+        "rtdb_geometry::admission_step::interior_slots": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::json_char_escaped_len": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::json_number_body_len": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::kind_depth": "rust/crates/geometry/src/admission_step.rs",
@@ -26894,6 +26895,8 @@
         "rtdb_geometry::admission_step::object_members_ok": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::position_arity": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::tier_bound_limit": "rust/crates/geometry/src/admission_step.rs",
+        "rtdb_geometry::admission_step::tolerance_rank": "rust/crates/geometry/src/admission_step.rs",
+        "rtdb_geometry::admission_step::trajectory_allowance": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::wkb_max_bytes": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::work_clamp_limit": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::work_peak": "rust/crates/geometry/src/admission_step.rs",
@@ -27405,6 +27408,18 @@
           "find": "!at_most(a, GREATEST)",
           "replace": "!at_most(a, a)"
         },
+        "cutoff_beyond_candidates": {
+          "function": "rtdb_geometry::admission_step::tolerance_rank",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if above > slots { Some(slots) }",
+          "replace": "if above > slots { Some(above) }"
+        },
+        "endpoints_not_reserved": {
+          "function": "rtdb_geometry::admission_step::interior_slots",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "Some(limit - endpoints)",
+          "replace": "Some(limit)"
+        },
         "ring_edges_adjacent_forgets_wrap": {
           "function": "rtdb_geometry::arcs::arc_step::ring_edges_adjacent",
           "file": "rust/crates/geometry/src/arcs/arc_step.rs",
@@ -27422,6 +27437,12 @@
           "file": "rust/crates/geometry/src/arcs/seam.rs",
           "find": "{ at_most(POLE, p[1]) || at_most(p[1], self.south) }",
           "replace": "{ at_most(POLE, p[1]) }"
+        },
+        "too_many_runs_admitted": {
+          "function": "rtdb_geometry::admission_step::trajectory_allowance",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "runs <= 10_000 && limit >= 2",
+          "replace": "limit >= 2"
         },
         "w12_planar_step_cut_sheet_mode_swaps_east_west": {
           "function": "rtdb_geometry::planar_step::cut_sheet_mode",
