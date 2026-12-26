@@ -128,7 +128,7 @@ impl BatchCursor for BatchDistinct {
         let mut state = std::mem::replace(&mut self.state, DistinctState::Done);
         loop {
             self.context.check_cancelled()?;
-            match state {
+            let (batch, selection) = match state {
                 DistinctState::Streaming { mut input, mut seen } => {
                     let Some(batch) = poll_nested_batch(input.as_mut()).await? else { return Ok(None); };
                     let Some(estimate) = crate::batch_shape::estimate_distinct(seen.len(), batch.len) else {
@@ -139,22 +139,15 @@ impl BatchCursor for BatchDistinct {
                         && crate::batch_shape::spill_distinct(
                             seen.len(), self.layout.cost(&batch, self.context.memory())?, self.memory_limit,
                         );
-                    let selection = if forced { None } else {
-                        match self.select(&mut seen, &batch) {
-                            Ok(selection) => Some(selection),
-                            Err(error) if error.is_memory_exhausted() => None,
-                            Err(error) => return Err(error),
-                        }
-                    };
-                    if let Some(selection) = selection {
-                        state = DistinctState::Streaming { input, seen };
-                        if !selection.is_empty() {
-                            self.state = state;
-                            return batch.select_predicate(&selection, self.context.memory()).map(Some);
-                        }
-                    } else {
+                    let selection = batches_step::stream_distinct(forced, || {
+                        self.select(&mut seen, &batch).map_err(|error| (error.is_memory_exhausted(), error))
+                    })?;
+                    let Some(selection) = selection else {
                         state = self.partition(seen, batch, input).await?;
-                    }
+                        continue;
+                    };
+                    state = DistinctState::Streaming { input, seen };
+                    (batch, selection)
                 }
                 DistinctState::Partitioned { mut partitions, current } => {
                     let (mut input, mut seen) = match current {
@@ -174,12 +167,13 @@ impl BatchCursor for BatchDistinct {
                     };
                     let selection = self.select(&mut seen, &batch)?;
                     state = DistinctState::Partitioned { partitions, current: Some((input, seen)) };
-                    if !selection.is_empty() {
-                        self.state = state;
-                        return batch.select_predicate(&selection, self.context.memory()).map(Some);
-                    }
+                    (batch, selection)
                 }
                 DistinctState::Done => return Ok(None),
+            };
+            if !selection.is_empty() {
+                self.state = state;
+                return batch.select_predicate(&selection, self.context.memory()).map(Some);
             }
         }
     }

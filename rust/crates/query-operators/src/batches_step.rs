@@ -119,6 +119,37 @@ pub(crate) fn spill_required(batch: usize, keys: usize, limit: usize) -> bool {
     limit < usize::MAX && (batch > limit || keys > limit - batch)
 }
 
+/// A forced spill must leave the index untouched. Otherwise only a memory refusal permits replay.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !forced ==> call_requires(select, ()),
+    ensures
+        forced ==> out == Ok::<Option<T>, E>(None),
+        out matches Ok(Some(page)) ==> !forced && call_ensures(select, (), Ok::<T, (bool, E)>(page)),
+        out matches Err(error) ==> !forced && call_ensures(select, (), Err::<T, (bool, E)>((false, error))),
+        out matches Ok(None) ==> forced || exists|error: E|
+            #[trigger] call_ensures(select, (), Err::<T, (bool, E)>((true, error))),
+))]
+pub(crate) fn stream_distinct<T, E, F: FnOnce() -> Result<T, (bool, E)>>(
+    forced: bool, select: F,
+) -> Result<Option<T>, E> {
+    if forced { return Ok(None); }
+    match select() {
+        Ok(page) => Ok(Some(page)),
+        Err((true, _)) => Ok(None),
+        Err((false, error)) => Err(error),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn forced_spill_skips_selection_and_only_memory_failure_allows_replay() {
+    let skipped: Result<Option<u8>, u8> = stream_distinct(true, || panic!());
+    assert_eq!(skipped, Ok(None));
+    assert_eq!(stream_distinct(false, || Ok::<_, (bool, u8)>(17)), Ok(Some(17)));
+    assert_eq!(stream_distinct(false, || Err::<u8, _>((true, 18))), Ok(None));
+    assert_eq!(stream_distinct(false, || Err::<u8, _>((false, 19))), Err(19));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == limit / 2,
 ))]

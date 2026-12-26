@@ -75053,6 +75053,7 @@
         "rtdb_query_operators::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::unnest_run": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batches_step::stream_distinct": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::set_selection": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::set_progress": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::unnest_input": "rust/crates/query-operators/src/batches_step.rs",
@@ -78647,6 +78648,12 @@
           "file": "rust/crates/query-operators/src/scalar_key_step.rs",
           "find": "    signed8 as i64\n",
           "replace": "    0\n"
+        },
+        "distinct_replays_unrelated_refusal": {
+          "function": "rtdb_query_operators::batches_step::stream_distinct",
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, error)) => Ok(None),"
         },
         "set_all_drops_repeats": {
           "function": "rtdb_query_operators::batches_step::set_selection",

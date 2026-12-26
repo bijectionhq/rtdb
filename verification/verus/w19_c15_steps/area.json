@@ -28,6 +28,7 @@
     "proof::write_step::next_offset": "rust/crates/format/src/parquet/write_step.rs",
     "proof::write_step::flush_due": "rust/crates/format/src/parquet/write_step.rs",
     "proof::write_step::remaining_rows": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::batches_step::stream_distinct": "rust/crates/query-operators/src/batches_step.rs",
     "proof::batches_step::set_selection": "rust/crates/query-operators/src/batches_step.rs",
     "proof::batches_step::set_progress": "rust/crates/query-operators/src/batches_step.rs",
     "proof::batches_step::unnest_input": "rust/crates/query-operators/src/batches_step.rs",
@@ -89,6 +90,11 @@
     "proof::laws::an_issuer_is_reported_at_most_once": "verification/verus/w19_c15_steps/laws.rs"
   },
   "controls": {
+    "distinct_replays_unrelated_refusal": {
+      "defect": "A non-memory refusal triggers a spill instead of returning the original error.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"Err((false, error)) => Err(error),","replace":"Err((false, error)) => Ok(None),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"stream_distinct","category":"postcondition not satisfied"}]
+    },
     "set_all_drops_repeats": {
       "defect": "The ALL path visits only the first copy and leaves the build side unconsumed.",
       "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"if all { every(state, true) } else { first(state, false) }","replace":"if all { first(state, false) } else { every(state, true) }"}],
