@@ -15627,6 +15627,8 @@ fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root
     ] {
         let mut branch = parent.fork_with_birth([id; 16], cut, [1; 32], share).unwrap();
         assert_eq!(branch.first_frame_position(), Some(22));
+        assert_eq!(branch.comparison_base(cut), 21);
+        assert_eq!(branch.comparison_base(22), 22);
         assert_eq!(branch.inherited_restore().is_some(), matches!(id, 3 | 5));
         assert!(matches!(branch.basis_selection(22), Selection::Admitted));
         for position in [11, 15, 19] {

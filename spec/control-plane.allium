@@ -2397,6 +2397,8 @@ rule AttachPublishesAReservedFork {
     -- An Attach of a child that its fork retry key did not fork is refused as one of an unknown child, whatever the grant covers: ForkReservationMissing, or ReceiptExpired for a key at or below the watermark of the pool that was asked.
     -- On Attach, ForkReservationMissing does not end the fork: the caller's own Fork under the same key can still prepare the child. Its effect is MAY_HAVE_APPLIED for an unknown child and for somebody else's alike, so it does not tell which one it is.
     -- Registered members create forks and kept copies only through the family directory.
+    -- The local list reports a sealed parent open exactly while its terminal hold admits a new fork.
+    -- A standalone freeze never admits a fork, even while the parent remains readable.
     -- A local family persists the preparation instant with its hidden birth and rebuilds the ordered timer index on reopen.
     -- One maintenance visit takes a due hidden birth under the same exclusive turn as Attach.
     -- A lower bound at the preparation deadline ends the reservation even if the caller never retries.

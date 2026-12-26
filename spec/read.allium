@@ -2115,6 +2115,7 @@ entity IndexedSealedChangesWindow {
     -- The indexed read certifies that property again before opening registry history.
     -- The hosted and embedded windows compare the same ordered, scoped, erasure-masked membership projections at every complete cut, for at most 64 further positions per window.
     -- From an inherited cut the next comparison visits the first local frame above the parent root.
+    -- The comparison window counts from that root, while the cursor and any empty prefix remain at the inherited cut.
     -- A numeric page limit inside that gap advances to the first local frame, while a caller cannot supply a cursor or exact upper bound in the gap.
     -- Each selector contributes its admitted ordered member stream before destinations are deduplicated across the union.
     -- Explicit valid-time selections stay fixed, and an omitted valid instant uses the system time of each exact cut.

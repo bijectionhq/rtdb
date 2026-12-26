@@ -1495,7 +1495,7 @@ impl MemoryDatabase {
                 "Detach the single-writer snapshot before adding a family member"));
         }
         if let Some(seal) = family.seal_record(DatabaseId(self.id)) {
-            if !seal.forkable(now) { return Err(Anomaly::gone("The terminal hold has ended")); }
+            if !now.is_some_and(|clock| seal.forkable(clock)) { return Err(Anomaly::gone("The terminal hold has ended")); }
             if at > seal.cut.basis.position() { return Err(basis_ahead()); }
         }
         let mut state = self.inherited_state(family, retained, share)?;

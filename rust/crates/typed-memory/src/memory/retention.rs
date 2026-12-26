@@ -204,9 +204,17 @@ struct EmbeddedRegistryHistory<'a> {
     budget: super::source::Budget,
 }
 
+impl MemoryDatabase {
+    /// Origin for counting registry comparisons after an admitted cursor.
+    /// The reserved parent root is a counting origin only, never a new cursor.
+    pub fn comparison_base(&self, after: u64) -> u64 {
+        if after == self.birth.cut { self.birth.root } else { after }
+    }
+}
+
 impl RegistryHistory for EmbeddedRegistryHistory<'_> {
     fn comparison_base(&self, after: u64) -> u64 {
-        if after == self.database.birth.cut { self.database.birth.root } else { after }
+        self.database.comparison_base(after)
     }
 
     async fn capture(&mut self, position: u64) -> Result<RegistrySnapshot> {

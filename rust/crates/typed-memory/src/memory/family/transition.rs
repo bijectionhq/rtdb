@@ -99,8 +99,10 @@ impl Terminal {
         self.readable(now) && position <= self.cut.basis.position()
     }
 
-    pub(in crate::memory) fn forkable(&self, now: Option<Timestamp>) -> bool {
-        self.retention().zip(now).is_some_and(|(hold, clock)| hold.held(clock))
+    /// Listing, cut admission and reservation use the same half-open hold.
+    /// A standalone freeze remains readable but cannot grow the family.
+    pub fn forkable(&self, now: Timestamp) -> bool {
+        self.retention().is_some_and(|hold| hold.held(now))
     }
 
     pub(in crate::memory) fn store(&self) -> StoredTerminal {
@@ -201,7 +203,7 @@ impl MemoryDatabase {
         use family_step::ForkAccess;
         use rtdb_history::basis::Selection;
         let terminal = self.terminal();
-        let held = terminal.as_ref().is_some_and(|seal| seal.forkable(Some(now)));
+        let held = terminal.as_ref().is_some_and(|seal| seal.forkable(now));
         match family_step::fork_access(at, terminal.map(|seal| seal.cut.basis.position()), held) {
             ForkAccess::HoldEnded => ForkCut::HoldEnded,
             ForkAccess::PastSeal => ForkCut::PastSeal,

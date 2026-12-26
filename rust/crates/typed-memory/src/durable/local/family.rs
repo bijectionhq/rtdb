@@ -629,6 +629,7 @@ mod tests {
             let seal = parent.terminal().unwrap();
             assert_eq!(seal.successor(), Some(successor));
             assert_eq!(seal.retention(), Some(hold));
+            assert!(seal.forkable(Timestamp(29)));
             assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::Open);
             assert!(state.fork(root, 0, copy(5), ForkShare::Branch(None)).is_err());
             state.prepare_fork(root, 0, copy(5), ForkShare::Branch(None), lower(29))?;
@@ -641,6 +642,7 @@ mod tests {
             let parent = state.member(root).unwrap();
             assert_eq!(parent.fork_cut(0, Timestamp(30)), ForkCut::HoldEnded);
             assert!(!parent.terminal().unwrap().readable(Timestamp(30)));
+            assert!(!parent.terminal().unwrap().forkable(Timestamp(30)));
             assert!(state.prepare_fork(root, 0, copy(6), ForkShare::Branch(None), lower(30)).is_err());
             assert!(state.member([5; 16]).is_some());
             assert!(state.next_reservation().is_none());
