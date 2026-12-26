@@ -536,21 +536,17 @@ fn round_shortest_decimal(value: f64, scale: i128) -> f64 {
 }
 
 fn round_scaled(value: f64, scale: i128) -> f64 {
-    // Below this the product is less than a sixteenth away from the scaled decimal.
-    const NEAR: f64 = (1u64 << 48) as f64;
-    // From here on the place is finer than the spacing of doubles at the value.
-    const FINER: f64 = (1u64 << 55) as f64;
-
     let RoundScalePlan::Scaled { exp1, exp2, non_positive, within_near_scale } = arithmetic_step::round_scale_plan(scale) else {
         return value * 0.0;
     };
     let factor = 10f64.powi(exp1);
     // No double holds a power of ten past 10^308.
     let scaled = value * factor * 10f64.powi(exp2);
-    if arithmetic_step::round_takes_direct_path(non_positive, within_near_scale, scaled.abs() < NEAR) {
+    let magnitude = scaled.abs().to_bits();
+    if arithmetic_step::round_takes_direct_path(non_positive, within_near_scale, magnitude) {
         return scaled.round() / factor;
     }
-    if arithmetic_step::round_returns_unchanged(value == 0.0, scaled.is_finite(), scaled.abs() >= FINER) {
+    if arithmetic_step::round_returns_unchanged(value == 0.0, magnitude) {
         return value;
     }
     round_shortest_decimal(value, scale)
@@ -559,6 +555,28 @@ fn round_scaled(value: f64, scale: i128) -> f64 {
 /// `value` rounded to `scale` places, a half away from zero. A NaN and an infinity stay as they are.
 fn round_places(value: f64, scale: i128) -> f64 {
     if value.is_finite() { round_scaled(value, scale) } else { value }
+}
+
+#[cfg(test)]
+#[test]
+fn rounding_splits_large_scales_and_observes_binary64_cutoffs() {
+    for (scale, tail) in [(308, 0), (309, 1), (615, 307), (616, 308), (i128::MAX, 308)] {
+        let RoundScalePlan::Scaled { exp1, exp2, .. } = arithmetic_step::round_scale_plan(scale) else {
+            panic!("positive scale must have a factor");
+        };
+        assert_eq!((exp1, exp2), (308, tail));
+    }
+    let near = ((1u64 << 48) as f64).to_bits();
+    let finer = ((1u64 << 55) as f64).to_bits();
+    assert!(arithmetic_step::round_takes_direct_path(false, true, near - 1));
+    assert!(!arithmetic_step::round_takes_direct_path(false, true, near));
+    assert!(!arithmetic_step::round_returns_unchanged(false, finer - 1));
+    for bits in [finer, f64::INFINITY.to_bits(), f64::NAN.to_bits()] {
+        assert!(arithmetic_step::round_returns_unchanged(false, bits));
+    }
+    assert_eq!(round_places(-1.0, i128::MIN).to_bits(), (-0.0f64).to_bits());
+    assert_eq!(round_places(-f64::MAX, i128::MAX), -f64::MAX);
+    assert_eq!(round_places(1.25, 1), 1.3);
 }
 
 /// `ROUND` of SQL: a DOUBLE rounded to a whole number takes a half to the even one, and a null scale gives null for every value.

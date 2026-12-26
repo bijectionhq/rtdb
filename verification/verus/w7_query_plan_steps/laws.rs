@@ -106,8 +106,14 @@ fn arithmetic_rounding_and_calendar_bounds_hold(bits: u16, scale: i128, ticks: i
     assert(zero_arity is Invalid);
     match plan {
         arithmetic_step::RoundScalePlan::UnderflowZero => { assert(scale < -308); }
-        arithmetic_step::RoundScalePlan::Scaled { exp1, exp2, .. } => {
+        arithmetic_step::RoundScalePlan::Scaled { exp1, exp2, non_positive, within_near_scale } => {
             assert(-308i32 <= exp1 && exp1 <= 308i32 && 0i32 <= exp2 && exp2 <= 308i32);
+            assert(exp1 as int + exp2 as int == if scale <= 616 { scale as int } else { 616 });
+            let near = arithmetic_step::round_takes_direct_path(non_positive, within_near_scale, 0x42f0_0000_0000_0000);
+            let below = arithmetic_step::round_takes_direct_path(non_positive, within_near_scale, 0x42ef_ffff_ffff_ffff);
+            assert(near == (scale <= 0));
+            assert(below == (scale <= 22));
+            assert((near || below) ==> exp2 == 0);
         }
     }
 }

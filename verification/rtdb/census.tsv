@@ -2940,7 +2940,7 @@ rust/crates/lang/src/env.rs	rust/crates/lang	kernel	15	0	0	13	0	0	0	2	0	0	0	0	-
 rust/crates/lang/src/env/version.rs	rust/crates/lang	kernel+test	6	0	0	0	0	0	0	4	2	0	0	0	-
 rust/crates/lang/src/env_step.rs	rust/crates/lang	kernel+test	11	10	0	0	0	0	0	0	1	0	10	0	w25_c17_steps
 rust/crates/lang/src/errors.rs	rust/crates/lang	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
-rust/crates/lang/src/functions/arithmetic.rs	rust/crates/lang	kernel+test	108	0	0	2	0	0	0	100	6	0	0	0	-
+rust/crates/lang/src/functions/arithmetic.rs	rust/crates/lang	kernel+test	109	0	0	2	0	0	0	100	7	0	0	0	-
 rust/crates/lang/src/functions/bitwise.rs	rust/crates/lang	kernel	12	0	0	1	0	0	0	11	0	0	0	0	-
 rust/crates/lang/src/functions/collection.rs	rust/crates/lang	kernel	53	0	0	2	0	0	0	51	0	0	0	0	-
 rust/crates/lang/src/functions/comparison.rs	rust/crates/lang	kernel	60	0	0	3	0	0	0	57	0	0	0	0	-

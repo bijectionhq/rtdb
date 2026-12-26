@@ -143,6 +143,7 @@ pub(crate) fn half_float_sign_bits(bits: u16, abs: bool) -> u16 {
         && within_near_scale == (scale <= ROUND_NEAR_MAX_SCALE)
         && (scale <= 308 ==> (exp1 as i128 == scale && exp2 == 0))
         && (scale > 308 ==> exp1 == 308)
+        && (exp1 as int + exp2 as int == if scale <= 616 { scale as int } else { 616 })
     ),
 ))]
 pub(crate) fn round_scale_plan(scale: i128) -> RoundScalePlan {
@@ -260,25 +261,35 @@ pub(crate) fn arity_one_or_two(arg_count: usize) -> ArityOneOrTwo {
 }
 
 /// Whether `round_scaled` can take the direct `scaled.round() / factor` fast path.
+/// Below 2^48 the product is less than a sixteenth away from the scaled decimal.
+/// The encoding of a binary64 magnitude orders finite values before infinity and NaNs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (non_positive || (within_near_scale && scaled_abs_lt_near)),
+    out <==> (non_positive || (within_near_scale && magnitude < 0x42f0_0000_0000_0000u64)),
 ))]
 pub(crate) fn round_takes_direct_path(
     non_positive: bool,
     within_near_scale: bool,
-    scaled_abs_lt_near: bool,
+    magnitude: u64,
 ) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((1071u64 << 52u64) == 0x42f0_0000_0000_0000u64) by (bit_vector);
+    }
+    let scaled_abs_lt_near = magnitude < ((1023u64 + 48) << 52u64);
     non_positive || (within_near_scale && scaled_abs_lt_near)
 }
 
 /// Whether `round_scaled` returns `value` unchanged (zero, non-finite scaled, or finer than double spacing).
+/// At 2^55 the requested place is already finer than the spacing of doubles at the value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (value_is_zero || !scaled_is_finite || scaled_abs_ge_finer),
+    out <==> (value_is_zero || magnitude >= 0x4360_0000_0000_0000u64),
 ))]
-pub(crate) fn round_returns_unchanged(
-    value_is_zero: bool,
-    scaled_is_finite: bool,
-    scaled_abs_ge_finer: bool,
-) -> bool {
+pub(crate) fn round_returns_unchanged(value_is_zero: bool, magnitude: u64) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((1078u64 << 52u64) == 0x4360_0000_0000_0000u64) by (bit_vector);
+    }
+    let scaled_is_finite = magnitude < 0x7ff0_0000_0000_0000u64;
+    let scaled_abs_ge_finer = scaled_is_finite && magnitude >= ((1023u64 + 55) << 52u64);
     value_is_zero || !scaled_is_finite || scaled_abs_ge_finer
 }

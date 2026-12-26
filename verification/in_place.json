@@ -64602,6 +64602,24 @@
           "find": "    non_positive || (within_near_scale && scaled_abs_lt_near)\n}",
           "replace": "    non_positive || within_near_scale\n}"
         },
+        "arith_round_finer_excludes_boundary": {
+          "function": "rtdb_lang::arithmetic_step::round_returns_unchanged",
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "find": "magnitude >= ((1023u64 + 55) << 52u64)",
+          "replace": "magnitude > ((1023u64 + 55) << 52u64)"
+        },
+        "arith_round_near_includes_boundary": {
+          "function": "rtdb_lang::arithmetic_step::round_takes_direct_path",
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "find": "magnitude < ((1023u64 + 48) << 52u64)",
+          "replace": "magnitude <= ((1023u64 + 48) << 52u64)"
+        },
+        "arith_round_scale_loses_tail": {
+          "function": "rtdb_lang::arithmetic_step::round_scale_plan",
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "find": "            rem as i32\n",
+          "replace": "            (rem - 1) as i32\n"
+        },
         "arith_round_scale_plan_drops_underflow": {
           "function": "rtdb_lang::arithmetic_step::round_scale_plan",
           "file": "rust/crates/lang/src/arithmetic_step.rs",

@@ -976,6 +976,57 @@
         }
       ]
     },
+    "arith_round_scale_loses_tail": {
+      "defect": "The second factor loses one decimal place between scales 309 and 616 while staying within bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "find": "            rem as i32\n",
+          "replace": "            (rem - 1) as i32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "function": "round_scale_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arith_round_near_includes_boundary": {
+      "defect": "A product exactly at two to the forty-eighth power is rounded directly at positive near scales.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "find": "magnitude < ((1023u64 + 48) << 52u64)",
+          "replace": "magnitude <= ((1023u64 + 48) << 52u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "function": "round_takes_direct_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arith_round_finer_excludes_boundary": {
+      "defect": "Rounding discards the unchanged path at the first magnitude whose requested place is finer than the spacing.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "find": "magnitude >= ((1023u64 + 55) << 52u64)",
+          "replace": "magnitude > ((1023u64 + 55) << 52u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "function": "round_returns_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "arith_round_decimal_diff_allows_equal": {
       "defect": "Decimal rounding diff returns Some(0) when places == scale.",
       "mutate": [
