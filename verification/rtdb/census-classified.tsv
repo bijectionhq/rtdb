@@ -8066,6 +8066,7 @@ rust/crates/erasure/src/passes/collection/disposal_evidence.rs	wait	shell	names 
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	waits	shell	keeps the wait beside the verdict and answers unknown
 rust/crates/erasure/src/passes/collection/disposed_log.rs	retire	shell	settles the drops, the terminal segments and the releases, in that order; open callees: retire_terminal_segments (reclaim-ledger/src/collection.rs), settle_database_releases (reclaim-ledger/src/collection/keeper_release.rs)
 rust/crates/erasure/src/passes/collection/history_floor.rs	collection_catalog	shell	installs the catalog of the published root; open callees: page_cache (erasure/src/storage.rs)
+rust/crates/erasure/src/passes/collection/last_word.rs	set_aside	shell	propagates errors outside stays_unread and reports the unread ledger before returning Wait
 rust/crates/erasure/src/passes/collection/late_erase.rs	point_needs	shell	Reads the names for each withdrawable root and stops on withdrawal::may_need, propagating read failures
 rust/crates/erasure/src/passes/collection/late_erase.rs	unkept	shell	Enumerates registered root identities in retirement order after withdrawal::withdrawable filters newest and kept roots
 rust/crates/erasure/src/passes/collection/late_erase.rs	withdraw_points	shell	Withdraws standing recovery claims in unkept order and propagates failure before any collection
@@ -8153,7 +8154,9 @@ rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_files	shell	the verified
 rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_in	shell	is_read of the verified unnamed_step decides for each table and file; open callees: unnamed_rows (this file)
 rust/crates/erasure/src/passes/erasure/audit.rs	unread	shell	gathers the unread rows of each file from a field
 rust/crates/erasure/src/passes/erasure/audit.rs	value_bearing	shell	bears_value of the verified content_step decides
+rust/crates/erasure/src/passes/erasure/census_names.rs	judged	shell	constructs a LiveRows view with source masks and table generations and passes it to the supplied judge
 rust/crates/erasure/src/passes/erasure/census_names.rs	subjects_of	shell	Reads each requested ledger position in order and propagates errors without turning missing input into an empty set
+rust/crates/erasure/src/passes/erasure/census_names.rs	without_live_row	shell	collects counter and group names selected by retains_name from optional row and place sightings
 rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)
 rust/crates/erasure/src/passes/erasure/content.rs	pages	shell	passes the call to erased_pages_of; open callees: erased_pages_of (fold-persisted/src/persisted/page_reader.rs)
 rust/crates/erasure/src/passes/erasure/fold.rs	at	shell	gives back the links that the map holds for a leaf
@@ -20570,9 +20573,15 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_claims	shell	loads
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_empty_loss	shell	reads a tagged loss and persists nothing_left after is_of validates the loss
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	custody_question	shell	reads completion and both marks before the loss record, then projects sealed_empty
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decide_loss_holds	shell	LossHolds::decide decides; its record is written, or its refusal passed on; open callees: decide (this file), replace_loss_holds (this file)
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decided	shell	projects the recorded stage to loss_step::decided for custody release
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_holds	shell	takes the record of tagged_loss_holds
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_leaves_objects	shell	checks staged payload custody before applying the recorded loss retention rule to each group of claims
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_remains	shell	reads custody for a declared loss and closes claims only when remains returns a free loss
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_waits	shell	loads the record for a declared loss and forwards the optional recorded stage to loss_step::loss_waits
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	overdue	shell	projects only the waiting timestamp and passes the alert interval to loss_step::overdue
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded_loss	shell	reads the stored loss and maps a failed is_of check to malformed retirement
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	replace_loss_holds	shell	skips identical records and maps unsuccessful tagged replacement to busy
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	settled	shell	projects the recorded stage to loss_step::settled
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	tagged_loss_holds	shell	one tagged read; LossHolds::decode decides what the bytes hold; open callees: decode (this file)
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	claim_staged_payload	shell	one put of the payload; require_open_claims then reads the mark of a disposal; open callees: require_open_claims (unit-store/src/publication/claims.rs)
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	forget_staged_payload	shell	deletes the one record that its arguments name; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
@@ -24338,6 +24347,10 @@ rust/crates/tx/src/transact/entry.rs	settled_entry	shell	thin transaction-entry 
 rust/crates/tx/src/transact/entry.rs	submit_digest	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	trust_only_entry	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	writes_edep	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
+rust/crates/tx/src/transact/fences.rs	for_predecessor	shell	retains the owner gate only on same_incarnation and otherwise constructs an unenrolled gate for the predecessor
+rust/crates/tx/src/transact/fences.rs	incarnation_key	shell	projects all sixteen database bytes and the marker for same_incarnation
+rust/crates/tx/src/transact/fences.rs	judge	shell	forwards the current floors, incarnation, enrollment and claims to judge_fence_claims
+rust/crates/tx/src/transact/fences.rs	require_incarnation	shell	maps a failed same_incarnation comparison to IncarnationChanged when an expectation is present
 rust/crates/tx/src/transact/outcome.rs	adapter_bytes	shell	preserves the adapter arm and freezes its generated protobuf bytes
 rust/crates/tx/src/transact/outcome.rs	adapter_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	adopt_frame	shell	decodes one message and refuses it by a typed anomaly
@@ -29700,6 +29713,12 @@ rust/crates/writer/src/pipeline/fork.rs	shared_birth	shell	birth_window checks t
 rust/crates/writer/src/pipeline/fork.rs	still_applies	shell	holds_stand decides; compares each frozen fact with the present one
 rust/crates/writer/src/pipeline/fork.rs	unrooted	shell	builds one fixed refusal
 rust/crates/writer/src/pipeline/fork/census.rs	new	shell	builds the value from its own arguments
+rust/crates/writer/src/pipeline/fresh.rs	certify_leased_read_index	shell	admits the scope and forwards a confirmed lease to read_index_at, preserving absence
+rust/crates/writer/src/pipeline/fresh.rs	certify_read_index	shell	admits the scope, confirms the cut and passes both witnesses to read_index_at
+rust/crates/writer/src/pipeline/fresh.rs	confirmed_head	shell	captures the confirmed prefix and requires a current erasure reading before returning its mark
+rust/crates/writer/src/pipeline/fresh.rs	confirmed_prefix	shell	requires the current prefix and refuses when ReadThrough::held_by rejects its database or applied head
+rust/crates/writer/src/pipeline/fresh.rs	read_index_at	shell	rechecks append authority and the confirmed prefix before resolving the position through the stream
+rust/crates/writer/src/pipeline/fresh.rs	reader_confirmation	shell	passes ready and retained heads separately to confirm_reader with the round and database
 rust/crates/writer/src/pipeline/grant.rs	in_scope	shell	adds the scope to a refusal; open callees: with_context (value/src/error.rs)
 rust/crates/writer/src/pipeline/grant.rs	retired_suspension	shell	builds one refusal
 rust/crates/writer/src/pipeline/log_pressure.rs	log_crowded	shell	reads the current keeper response from the seat when present

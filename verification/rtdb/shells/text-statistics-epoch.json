@@ -255,7 +255,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "text erase replay checks the section admission and the erase cut before folding": "(?s)let has_erase = .*?if let Some\\(evidence\\) = tx\\.text_erase\\(\\) \\{.*?if !has_erase\\s*\\|\\| evidence\\.cut\\(\\) != receipt\\.timed_cut\\(\\)\\s*\\|\\| !before\\.meta\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\s*\\.any\\(\\|\\(family, id\\)\\| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID\\)\\s*\\|\\| evidence\\.tables\\(\\)\\.any\\(\\|table\\| !tables\\.contains\\(table\\)\\)"
+        "text erase replay checks the section admission and the erase cut before folding": "(?s)let has_erase = .*?if\\s+let\\s+Some\\(evidence\\)\\s+=\\s+tx\\.text_erase\\(\\)\\s+\\{\\s+use\\s+rtdb_fold_persisted::sections::TextEraseCorrections;\\s+use\\s+rtdb_value::schema::Schema;\\s+let\\s+tables:\\s+BTreeSet<_>\\s+=\\s+tx\\.effects\\.iter\\(\\)\\.filter\\(\\|effect\\|\\s+effect\\.is_erase\\(\\)\\)\\s+\\.filter_map\\(Effect::written_table\\)\\.collect\\(\\);\\s+if\\s+!record_shape::text_erase_allowed\\(\\s+has_erase,\\s+evidence\\.cut\\(\\)\\s+==\\s+receipt\\.timed_cut\\(\\),\\s+before\\.meta\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\s+\\.any\\(\\|\\(family,\\s+id\\)\\|\\s+family\\s+==\\s+TextEraseCorrections::NAME\\s+\\&\\&\\s+id\\s+==\\s+TextEraseCorrections::ID\\),\\s+evidence\\.tables\\(\\)\\.all\\(\\|table\\|\\s+tables\\.contains\\(table\\)\\),\\s+\\)\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);\\s+\\}\\s+\\}"
       }
     },
     {

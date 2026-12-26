@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "a record applies only the addresses of its own version and database (SHARD-v2 R61)": "addresses\\.version\\(\\)\\.0\\s+!=\\s+position\\s+\\|\\|\\s+addresses\\.database\\(\\)\\s+!=\\s+receipt\\.basis\\.database_id\\(\\)"
+        "a record applies only the addresses of its own version and database (SHARD-v2 R61)": "if\\s+tx\\.row_addresses\\(\\)\\.is_some_and\\(\\|addresses\\|\\s+\\{\\s+!record_shape::addresses_match\\(\\s+position,\\s+addresses\\.version\\(\\)\\.0,\\s+u128::from_be_bytes\\(receipt\\.basis\\.database_id\\(\\)\\),\\s+u128::from_be_bytes\\(addresses\\.database\\(\\)\\),\\s+\\)\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);\\s+\\}"
       }
     },
     {
