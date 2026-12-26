@@ -58,6 +58,23 @@ def takesTurn (rewind keep : Bool) : Prop := rewind = true ∨ keep = true
 def pendingResume (sameContext : Bool) (issued head : Nat) (inRange : Bool) : Prop :=
   sameContext = true ∧ issued ≤ head ∧ inRange = true
 
+def pendingEvidence (position : Option Nat) (inherited terminal restores hasDues : Bool) : Prop :=
+  match position with
+  | none => inherited = false ∧ terminal = false ∧ restores = false
+  | some 0 => inherited = false ∧ hasDues = false
+  | some (Nat.succ _) => True
+
+/-- A hidden cut discloses no progress.
+An empty cut can carry restore progress but no dues or ancestral writer. -/
+theorem pending_evidence_boundaries (inherited terminal restores hasDues : Bool) (pos : Nat) :
+    (pendingEvidence none inherited terminal restores hasDues →
+      inherited = false ∧ terminal = false ∧ restores = false) ∧
+    (pendingEvidence (some 0) inherited terminal restores hasDues →
+      inherited = false ∧ hasDues = false) ∧
+    pendingEvidence (some 0) false terminal true false ∧
+    pendingEvidence (some (pos + 1)) inherited terminal restores hasDues := by
+  exact ⟨fun h => h, fun h => h, ⟨rfl, rfl⟩, trivial⟩
+
 def pendingHead (captured current : Nat) (sameTerminal : Bool) : Prop :=
   captured = current ∧ sameTerminal = true
 

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_hidden_cut_discloses_restores",
+    "file": "rust/crates/typed/src/pending/pending_step.rs",
+    "find": "position == None && !inherited && !terminal && !restores",
+    "replace": "position == None && !inherited && !terminal",
+    "theorem": "link_permitted_cut"
+  },
+  {
+    "name": "an_empty_cut_carries_dues",
+    "file": "rust/crates/typed/src/pending/pending_step.rs",
+    "find": "position == Some(0) && !inherited && !has_dues",
+    "replace": "position == Some(0) && !inherited",
+    "theorem": "link_permitted_cut"
+  },
+  {
     "name": "publication_does_not_discharge_the_snapshot_target",
     "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "find": "target == None || (target == Some(at) && !published)",

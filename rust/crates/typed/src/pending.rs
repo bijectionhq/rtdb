@@ -8,37 +8,20 @@ use crate::submit::reaction::ReactionAddress;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pending_step;
 
-/// Evidence for the disclosed data cut. Restore progress can precede its
-/// next data frame. An ancestor's versions never select a local seal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PendingCut<T> {
-    Restricted,
-    Empty(T),
-    Inherited(T),
-    Exact(T),
-}
+pub use pending_step::PendingCut;
 
 impl<T> PendingCut<T> {
-    pub fn through(self) -> Option<T> {
-        match self {
-            Self::Restricted => None,
-            Self::Empty(cut) | Self::Inherited(cut) | Self::Exact(cut) => Some(cut),
-        }
-    }
-
     /// The caller authenticates the birth or frame after determining which
     /// evidence is permitted. A restricted page cannot disclose progress.
     pub fn classify(
         cut: Option<T>, version: impl FnOnce(&T) -> u64, inherited: bool,
         terminal: bool, restores: bool, has_dues: bool,
     ) -> Option<Self> {
-        let Some(cut) = cut else {
-            return (!inherited && !terminal && !restores).then_some(Self::Restricted);
-        };
-        if version(&cut) == 0 {
-            return (!inherited && !has_dues).then_some(Self::Empty(cut));
-        }
-        Some(if inherited { Self::Inherited(cut) } else { Self::Exact(cut) })
+        let observed = cut.map(|cut| {
+            let position = version(&cut);
+            (cut, position)
+        });
+        pending_step::open_cut(observed, inherited, terminal, restores, has_dues)
     }
 }
 
@@ -85,6 +68,7 @@ fn pending_opening_never_invents_a_local_writer_or_exposes_hidden_progress() {
         PendingCut::classify(position, |p: &u64| *p, inherited, terminal, restores, dues)
     };
     assert_eq!(classify(None, false, false, false, true), Some(PendingCut::Restricted));
+    assert_eq!(classify(None, true, false, false, false), None);
     assert_eq!(classify(None, false, true, false, false), None);
     assert_eq!(classify(None, false, false, true, false), None);
     assert_eq!(classify(Some(0), false, false, true, false), Some(PendingCut::Empty(0)));
@@ -92,4 +76,14 @@ fn pending_opening_never_invents_a_local_writer_or_exposes_hidden_progress() {
     assert_eq!(classify(Some(0), true, false, false, false), None);
     assert_eq!(classify(Some(4), true, false, true, true), Some(PendingCut::Inherited(4)));
     assert_eq!(classify(Some(5), false, true, true, true), Some(PendingCut::Exact(5)));
+}
+
+#[test]
+fn pending_cut_projects_the_original_evidence_without_reopening_it() {
+    let restricted = PendingCut::<String>::classify(None, |_| panic!(), false, false, false, true).unwrap();
+    assert_eq!(restricted.through(), None);
+    for (position, inherited) in [(0, false), (1, true), (1, false)] {
+        let cut = PendingCut::classify(Some(String::from("frame")), |_| position, inherited, false, true, false).unwrap();
+        assert_eq!(cut.through().as_deref(), Some("frame"));
+    }
 }

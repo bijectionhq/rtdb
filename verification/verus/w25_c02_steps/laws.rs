@@ -56,6 +56,19 @@ fn a_written_revision_reads_back<D>(digest: D, version: u64) -> (opened: Result<
     retirement::read_policy(bytes, at)
 }
 
+fn inherited_evidence_preserves_the_original_cut<T>(cut: T, at: u64, terminal: bool, restores: bool, dues: bool)
+    -> (out: Option<T>)
+    requires at > 0,
+    ensures out == Some(cut),
+{
+    let evidence = pending::open_cut(Some((cut, at)), true, terminal, restores, dues);
+    assert(evidence == Some(pending::PendingCut::Inherited(cut)));
+    match evidence {
+        Some(opened) => opened.through(),
+        None => None,
+    }
+}
+
 /// A scope of one owner takes Home only where that owner is Home.
 proof fn one_owner_never_stands_for_another(owner: u32, home: u32)
     requires owner != home,

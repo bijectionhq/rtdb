@@ -32,10 +32,28 @@
     "proof::laws::a_written_revision_reads_back": "verification/verus/w25_c02_steps/laws.rs",
     "proof::pending_step::admits_owner": "rust/crates/typed/src/pending/pending_step.rs",
     "proof::pending_step::admits_place": "rust/crates/typed/src/pending/pending_step.rs",
+    "proof::pending_step::open_cut": "rust/crates/typed/src/pending/pending_step.rs",
+    "proof::pending_step::PendingCut::through": "rust/crates/typed/src/pending/pending_step.rs",
+    "proof::laws::inherited_evidence_preserves_the_original_cut": "verification/verus/w25_c02_steps/laws.rs",
     "proof::pending_step::reaction_slot": "rust/crates/typed/src/pending/pending_step.rs",
     "proof::revocation_carry_step::tries_again_first": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs"
   },
   "controls": {
+    "a_local_seal_replaces_inherited_evidence": {
+      "defect": "A positive inherited position is authenticated as a local frame.",
+      "mutate": [{"file": "rust/crates/typed/src/pending/pending_step.rs", "find": "Some(PendingCut::Inherited(cut))", "replace": "Some(PendingCut::Exact(cut))"}],
+      "expect": [{"file": "rust/crates/typed/src/pending/pending_step.rs", "function": "open_cut", "category": "postcondition not satisfied"}]
+    },
+    "the_cut_projection_drops_inherited_evidence": {
+      "defect": "An inherited frame loses the original cut.",
+      "mutate": [{"file": "rust/crates/typed/src/pending/pending_step.rs", "find": "Self::Empty(cut) | Self::Inherited(cut) | Self::Exact(cut) => Some(cut)", "replace": "Self::Inherited(_) => None, Self::Empty(cut) | Self::Exact(cut) => Some(cut)"}],
+      "expect": [{"file": "rust/crates/typed/src/pending/pending_step.rs", "function": "through", "category": "postcondition not satisfied"}]
+    },
+    "the_opening_law_loses_ancestry": {
+      "defect": "The caller labels an ancestral frame as local.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "pending::open_cut(Some((cut, at)), true, terminal, restores, dues)", "replace": "pending::open_cut(Some((cut, at)), false, terminal, restores, dues)"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "inherited_evidence_preserves_the_original_cut", "category": "assertion failed"}]
+    },
     "retirements_overwrite_old_sources": {
       "defect": "The second source at a cursor replaces the first.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs", "find": "    previous.is_none()\n}", "replace": "    true\n}"}],
