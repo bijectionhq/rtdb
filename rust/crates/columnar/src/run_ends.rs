@@ -112,8 +112,9 @@ impl RunEnds {
     }
 
     /// The exclusive end of each run.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|joins: Seq<bool>| #[trigger] self.holds(joins) ==>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.rows() > 0 ==> out@.len() > 0 && out@[out@.len() - 1] == self.rows(),
+        forall|joins: Seq<bool>| #[trigger] self.holds(joins) ==>
             out.len() == opened(joins, joins.len() as int) && separates(out@, joins),
     ))]
     pub fn ends(self) -> Vec<usize> {
@@ -124,6 +125,9 @@ impl RunEnds {
         if rows > 0 { ends.push(rows); }
         #[cfg(verus_keep_ghost)]
         proof! {
+            if rows > 0 {
+                assert(ends@.len() > 0 && ends@[ends@.len() - 1] == rows);
+            }
             assert forall|joins: Seq<bool>| #[trigger] held.holds(joins) implies
                 ends.len() == opened(joins, joins.len() as int) && separates(ends@, joins) by {
                 assert forall|row: int, run: int| #![trigger run_of(joins, row), ends@[run]]
@@ -141,6 +145,16 @@ impl RunEnds {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repeated_tail_still_ends_at_the_logical_length() {
+        let mut runs = RunEnds::new();
+        assert!(runs.row(false));
+        assert!(runs.row(false));
+        assert!(!runs.row(true));
+        assert!(!runs.row(true));
+        assert_eq!(runs.ends(), [1, 4]);
+    }
 
     #[test]
     fn the_first_end_past_a_row_is_its_runs() {

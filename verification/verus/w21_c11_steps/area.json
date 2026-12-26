@@ -26,15 +26,15 @@
     "proof::authority_step::fenced": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::same_head": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::still_current": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::iid_step::iid_width": "rust/crates/columnar/src/iid_step.rs",
-    "proof::iid_step::valid_values": "rust/crates/columnar/src/iid_step.rs",
-    "proof::iid_step::empty": "rust/crates/columnar/src/iid_step.rs",
-    "proof::iid_step::in_bounds": "rust/crates/columnar/src/iid_step.rs",
-    "proof::iid_step::exclusive_end": "rust/crates/columnar/src/iid_step.rs",
-    "proof::iid_step::closes_run": "rust/crates/columnar/src/iid_step.rs",
-    "proof::iid_step::end_i16": "rust/crates/columnar/src/iid_step.rs",
-    "proof::iid_step::end_i32": "rust/crates/columnar/src/iid_step.rs",
-    "proof::iid_step::end_i64": "rust/crates/columnar/src/iid_step.rs",
+    "proof::read_rules::iid_width": "rust/crates/columnar/src/read_rules.rs",
+    "proof::read_rules::iid_values": "rust/crates/columnar/src/read_rules.rs",
+    "proof::values_step::row_out_of_bounds": "rust/crates/columnar/src/values_step.rs",
+    "proof::run_ends::RunEnds::new": "rust/crates/columnar/src/run_ends.rs",
+    "proof::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
+    "proof::run_ends::RunEnds::ends": "rust/crates/columnar/src/run_ends.rs",
+    "proof::values_funded_step::run_end16": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::run_end32": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::run_end64": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::database_secret_step::derivation_parts": "rust/crates/keys/src/database_secret_step.rs",
     "proof::database_secret_step::wrapping_parts": "rust/crates/keys/src/database_secret_step.rs",
     "proof::database_secret_step::public_name": "rust/crates/keys/src/database_secret_step.rs",
@@ -70,6 +70,7 @@
     "proof::domain_step::stated_ledger": "rust/crates/host/src/config/domain_step.rs",
     "proof::laws::a_region_is_selected_exactly_when_represented": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::a_run_end_is_readable_only_before_the_final_run": "verification/verus/w21_c11_steps/laws.rs",
+    "proof::laws::iid_storage_and_logical_emptiness": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::a_refusal_survives_read_back": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::the_winning_key_survives_read_back": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::physical_filters_commute": "verification/verus/w21_c11_steps/laws.rs",
@@ -78,6 +79,24 @@
     "proof::laws::the_default_ledger_also_fits_as_a_stated_budget": "verification/verus/w21_c11_steps/laws.rs"
   },
   "controls": {
+    "an_oversized_iid_is_admitted": {
+      "defect": "The declared identifier width permits extra bytes.",
+      "mutate": [{
+        "file": "rust/crates/columnar/src/read_rules.rs",
+        "find": "{ width == 16 }",
+        "replace": "{ width >= 16 }"
+      }],
+      "expect": [{"file": "rust/crates/columnar/src/read_rules.rs", "function": "iid_width", "category": "postcondition not satisfied"}]
+    },
+    "iid_final_end_is_inclusive": {
+      "defect": "An identifier lookup accepts the first row beyond the final run.",
+      "mutate": [{
+        "file": "verification/verus/w21_c11_steps/laws.rs",
+        "find": "if let Some(end) = small { assert(!outside == (row < end)); }",
+        "replace": "if let Some(end) = small { assert(!outside == (row <= end)); }"
+      }],
+      "expect": [{"file": "verification/verus/w21_c11_steps/laws.rs", "function": "a_run_end_is_readable_only_before_the_final_run", "category": "assertion failed"}]
+    },
     "recovery_witness_local_key": {
       "defect": "A first-region lookup returns the other region's generation.",
       "mutate": [

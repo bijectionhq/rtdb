@@ -6753,6 +6753,7 @@ rust/crates/columnar/src/iid.rs	iid	shell	widens a row number and calls the same
 rust/crates/columnar/src/iid.rs	iid_data_type	shell	wraps the fixed sixteen-byte field in the requested run-end layout using to_field
 rust/crates/columnar/src/iid.rs	is_empty	shell	reports whether the underlying Arrow length is zero
 rust/crates/columnar/src/iid.rs	len	shell	forwards the logical Arrow length of each layout
+rust/crates/columnar/src/iid.rs	new	shell	Dispatches the declared Arrow representation to its matching downcast and checks each physical array through validate_values.
 rust/crates/columnar/src/iid.rs	pack_runs	shell	maps run_end16, run_end32 or run_end64 over every end before constructing the corresponding Arrow RunArray
 rust/crates/columnar/src/iid.rs	run_overflow	shell	constructs the fixed run-end overflow anomaly
 rust/crates/columnar/src/iid.rs	validate_values	shell	iid_values decides the physical width and null count from Arrow

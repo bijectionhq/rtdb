@@ -17,7 +17,7 @@ impl<'a> IidView<'a> {
     /// Accepts non-null fixed-size binary(16) values in plain or signed run-end layouts.
     pub fn new(array: &'a dyn Array) -> Result<Self> {
         match array.data_type() {
-            DataType::FixedSizeBinary(16) => {
+            DataType::FixedSizeBinary(width) if crate::read_rules::iid_width(*width) => {
                 let values = downcast::<FixedSizeBinaryArray>(array)?;
                 validate_values(values)?;
                 Ok(Self::Plain(values))

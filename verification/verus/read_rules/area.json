@@ -10,6 +10,7 @@
   "required_functions": {
     "proof::read_rules::reading": "rust/crates/columnar/src/read_rules.rs",
     "proof::read_rules::iid_values": "rust/crates/columnar/src/read_rules.rs",
+    "proof::read_rules::iid_width": "rust/crates/columnar/src/read_rules.rs",
     "proof::read_rules::is_bottom": "rust/crates/columnar/src/read_rules.rs",
     "proof::read_rules::reads_as": "rust/crates/columnar/src/read_rules.rs",
     "proof::laws::a_period_is_never_passed_over": "verification/verus/read_rules/laws.rs"
@@ -20,8 +21,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/read_rules.rs",
-          "find": "    width == 16 && nulls == 0",
-          "replace": "    width == 16"
+          "find": "    iid_width(width) && nulls == 0",
+          "replace": "    iid_width(width)"
         }
       ],
       "expect": [

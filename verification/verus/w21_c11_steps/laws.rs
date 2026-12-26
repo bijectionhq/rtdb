@@ -2,10 +2,37 @@
 
 use crate::{
     authority_step, columnar_step, database_secret_step, domain_step, partner_node_step,
+    read_rules, run_ends::RunEnds, values_funded_step, values_step,
 };
 use vstd::prelude::*;
 
 verus! {
+
+fn iid_storage_and_logical_emptiness(width: i32, nulls: usize, rows: usize) {
+    let plain = read_rules::iid_width(width);
+    let present = read_rules::iid_values(width, nulls);
+    assert(present == (plain && nulls == 0));
+    let empty = values_step::row_out_of_bounds(0, rows);
+    assert(empty == (rows == 0));
+}
+
+/// A stored final end admits exactly the logical rows, for every signed width that fits.
+fn a_run_end_is_readable_only_before_the_final_run(runs: RunEnds, rows: usize, row: usize)
+    requires runs.rows() == rows, rows > 0,
+{
+    let ends = runs.ends();
+    let last = ends[ends.len() - 1];
+    let outside = values_step::row_out_of_bounds(row, rows);
+    let small = values_funded_step::run_end16(last);
+    let medium = values_funded_step::run_end32(last);
+    let large = values_funded_step::run_end64(last);
+    assert((small is Some) == (rows <= i16::MAX));
+    assert((medium is Some) == (rows <= i32::MAX));
+    assert((large is Some) == (rows <= i64::MAX));
+    if let Some(end) = small { assert(!outside == (row < end)); }
+    if let Some(end) = medium { assert(!outside == (row < end)); }
+    if let Some(end) = large { assert(!outside == (row < end)); }
+}
 
 fn a_region_is_selected_exactly_when_represented(
     region: &[u8], left: (&[u8], (u128, u64)), right: (&[u8], (u128, u64)),

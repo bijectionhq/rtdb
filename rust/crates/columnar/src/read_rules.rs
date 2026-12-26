@@ -30,10 +30,13 @@ pub fn reading(renamed: bool, unsure: bool, periods: bool) -> Reading {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (null && !nullable && !under_struct)))]
 pub fn is_bottom(null: bool, nullable: bool, under_struct: bool) -> bool { null && !nullable && !under_struct }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (width == 16)))]
+pub fn iid_width(width: i32) -> bool { width == 16 }
+
 /// Every physical IID, including a run value, supplies sixteen bytes and is present.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (width == 16 && nulls == 0)))]
 pub fn iid_values(width: i32, nulls: usize) -> bool {
-    width == 16 && nulls == 0
+    iid_width(width) && nulls == 0
 }
 
 /// What a sequence is read as.
@@ -63,6 +66,9 @@ mod tests {
 
     #[test]
     fn iid_values_keep_their_full_width_and_reject_nulls() {
+        assert!(iid_width(16));
+        assert!(!iid_width(15));
+        assert!(!iid_width(17));
         assert!(iid_values(16, 0));
         assert!(!iid_values(16, 1));
         assert!(!iid_values(15, 0));
