@@ -13,7 +13,7 @@
     "proof::bits::combined": "rust/crates/lang/src/bits.rs",
     "proof::bits::complemented": "rust/crates/lang/src/bits.rs",
     "proof::bits::shifted": "rust/crates/lang/src/bits.rs",
-    "proof::bits::random_significand": "rust/crates/lang/src/bits.rs",
+    "proof::bits::random_fraction": "rust/crates/lang/src/bits.rs",
     "proof::bits::uuid_v4_octets": "rust/crates/lang/src/bits.rs"
   },
   "controls": {
@@ -158,17 +158,22 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/bits.rs",
-          "find": "    bits >> 11\n}",
-          "replace": "    bits >> 12\n}"
+          "find": "(bits >> 11, 0x20_0000_0000_0000u64)",
+          "replace": "(bits >> 12, 0x20_0000_0000_0000u64)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/lang/src/bits.rs",
-          "function": "random_significand",
+          "function": "random_fraction",
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "bits_random_closed_endpoint": {
+      "defect": "The largest 53-bit numerator is divided by itself and returns one.",
+      "mutate": [{"file":"rust/crates/lang/src/bits.rs","find":"(bits >> 11, 0x20_0000_0000_0000u64)","replace":"(bits >> 11, 0x1f_ffff_ffff_ffffu64)"}],
+      "expect": [{"file":"rust/crates/lang/src/bits.rs","function":"random_fraction","category":"postcondition not satisfied"}]
     },
     "uuid_v4_octets_loses_bits": {
       "defect": "Clear a payload bit while setting the variant.",

@@ -20,7 +20,8 @@ use crate::volatility::Volatility;
 
 fn eval_random(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let bits = crate::context::entropy(ctx)?.draw_u64().map_err(rtdb_effects::entropy_failed)?;
-    let unit = (crate::bits::random_significand(bits) as f64) * (1.0 / ((1u64 << 53) as f64));
+    let (numerator, denominator) = crate::bits::random_fraction(bits);
+    let unit = (numerator as f64) * (1.0 / denominator as f64);
     Ok(Value::F64(unit))
 }
 

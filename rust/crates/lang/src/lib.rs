@@ -309,6 +309,9 @@ mod tests {
         let v1 = ov.kernel.eval_row(&[], &result_type, &ctx).unwrap();
         let v2 = ov.kernel.eval_row(&[], &result_type, &ctx).unwrap();
         assert_ne!(v1, v2);
+        for value in [v1, v2] {
+            assert!(matches!(value, Value::F64(draw) if (0.0..1.0).contains(&draw)));
+        }
     }
 
     /// (Unrun.)

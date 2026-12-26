@@ -60192,7 +60192,7 @@
         "rtdb_lang::bits::bit_pair": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::combined": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::complemented": "rust/crates/lang/src/bits.rs",
-        "rtdb_lang::bits::random_significand": "rust/crates/lang/src/bits.rs",
+        "rtdb_lang::bits::random_fraction": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::shift_count": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::shifted": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::uuid_v4_octets": "rust/crates/lang/src/bits.rs",
@@ -60853,10 +60853,16 @@
           "replace": "=> BitPair::Integers(b, a),"
         },
         "bits_random_significand": {
-          "function": "rtdb_lang::bits::random_significand",
+          "function": "rtdb_lang::bits::random_fraction",
           "file": "rust/crates/lang/src/bits.rs",
-          "find": "    bits >> 11\n}",
-          "replace": "    bits >> 12\n}"
+          "find": "(bits >> 11, 0x20_0000_0000_0000u64)",
+          "replace": "(bits >> 12, 0x20_0000_0000_0000u64)"
+        },
+        "bits_random_closed_endpoint": {
+          "function": "rtdb_lang::bits::random_fraction",
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "(bits >> 11, 0x20_0000_0000_0000u64)",
+          "replace": "(bits >> 11, 0x1f_ffff_ffff_ffffu64)"
         },
         "bits_shift_missing_left": {
           "function": "rtdb_lang::bits::shift_count",

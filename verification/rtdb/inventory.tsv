@@ -4845,7 +4845,7 @@ rust/crates/lang/src/arithmetic_step.rs	w7_query_plan_steps	verus	keep	r-w1-core
 rust/crates/lang/src/arrow_kernel.rs	lang_kernel	verus	keep	r-w4-query	Native kernels preserve missing constants and NULL arrays and downcast only unannotated arrays (lang_kernel).	design	active
 rust/crates/lang/src/arrow_kernel.rs	w23_c14_steps	verus	keep	r-w1-core	W23-C14: Cache replay, numeric sum admission, key-watch retention, grouped counts, Arrow inputs and list pages. (w23_c14_steps)	inferred	active
 rust/crates/lang/src/arrow_kernel_step.rs	w23_c14_steps	verus	keep	r-w1-core	W23-C14: Cache replay, numeric sum admission, key-watch retention, grouped counts, Arrow inputs and list pages. (w23_c14_steps)	design	active
-rust/crates/lang/src/bits.rs	bits	verus	keep	r-w4-query	Missing operands suppress type and count errors before width-preserving bit operations (bits)	design	active
+rust/crates/lang/src/bits.rs	bits	verus	keep	r-w4-query	Missing operands suppress type and count errors before width-preserving bit operations. Random fractions retain the high 53 bits over a strictly greater fixed denominator.	design	active
 rust/crates/lang/src/calendar_fields.rs	calendar_fields	verus	keep	r-w4-query	EXTRACT and DATE_TRUNC recognize the same field names and subsecond plurals. The selected field reads the calendar and clock (calendar_fields).	design	active
 rust/crates/lang/src/call_id.rs	sql_calls	verus	keep	r-w4-query	The SQL binder receives the scalar, aggregate, window or table identity returned by the shared catalog (sql_calls).	design	active
 rust/crates/lang/src/cast.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
@@ -4922,7 +4922,7 @@ rust/crates/lang/src/functions/temporal.rs	bin_start	verus	keep	r-w4-query	The b
 rust/crates/lang/src/functions/temporal.rs	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
 rust/crates/lang/src/functions/temporal.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
 rust/crates/lang/src/functions/temporal.rs	w11_ttqel_steps	verus	keep	r-w1-core	W11-TTQEL: pure Verus decision steps and state machines for query-operators (mark, sort/batches), lang (functions/string, functions/temporal), typed (changes, query/ranked), eval (run/column), and typed-memory (memory/predecessor) (w11_ttqel_steps)	inferred	active
-rust/crates/lang/src/functions/volatile_effects.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
+rust/crates/lang/src/functions/volatile_effects.rs	bits	verus	keep	r-w4-query	Map each entropy draw to the exact fraction from random_fraction and install the UUID version and variant using uuid_v4_octets.	design	active
 rust/crates/lang/src/integer_result.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 rust/crates/lang/src/integer_result.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active

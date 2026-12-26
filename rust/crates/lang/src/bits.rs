@@ -126,17 +126,18 @@ pub open spec fn brought(left: bool, value: i64, by: i64, at: i64) -> bool {
 
 }
 
-/// The high 53 bits of a draw are an exact binary64 significand.
+/// The high 53 bits form an exact binary64 numerator over a fixed power of two.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out < 0x20_0000_0000_0000u64,
-    out == bits >> 11,
+    out.0 == bits >> 11,
+    out.1 == 0x20_0000_0000_0000u64,
+    out.0 < out.1,
 ))]
-pub(crate) fn random_significand(bits: u64) -> u64 {
+pub(crate) fn random_fraction(bits: u64) -> (u64, u64) {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert((bits >> 11u64) < 0x20_0000_0000_0000u64) by (bit_vector);
     }
-    bits >> 11
+    (bits >> 11, 0x20_0000_0000_0000u64)
 }
 
 /// Stamp the UUID version and variant while preserving all ten payload bits in these octets.
@@ -158,9 +159,10 @@ pub(crate) fn uuid_v4_octets(sixth: u8, eighth: u8) -> (u8, u8) {
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn entropy_keeps_all_payload_bits() {
-    assert_eq!(random_significand(u64::MAX), (1u64 << 53) - 1);
-    assert_eq!(random_significand(2047), 0);
-    assert_eq!(random_significand(2048), 1);
+    let scale = 1u64 << 53;
+    assert_eq!(random_fraction(u64::MAX), (scale - 1, scale));
+    assert_eq!(random_fraction(2047), (0, scale));
+    assert_eq!(random_fraction(2048), (1, scale));
     assert_eq!(uuid_v4_octets(0, 0), (0x40, 0x80));
     assert_eq!(uuid_v4_octets(255, 255), (0x4f, 0xbf));
 }
