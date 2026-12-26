@@ -35,6 +35,41 @@ theorem hidden_winner_projects_to_absence (allows : Label → Bool) (label : Lab
     projectWinner allows (.put label version) = none := by
   simp [projectWinner, project, hidden]
 
+/-- A read scope precedes the choice of a table. -/
+inductive ReadScope where
+  | publicOnly
+  | unrestricted
+  | scoped
+
+inductive TableSight where
+  | all
+  | none
+  | labels
+
+def scopeFor : ReadScope → Bool → TableSight
+  | _, false => .all
+  | .unrestricted, true => .all
+  | .publicOnly, true => .none
+  | .scoped, true => .labels
+
+/-- A missing or empty label has `named = false` even if it is in the caller's set. -/
+def allowsLabel : TableSight → Bool → Bool → Bool
+  | .all, _, _ => true
+  | .none, _, _ => false
+  | .labels, named, held => named && held
+
+theorem protected_winner_requires_label (reader : ReadScope) (restricted : reader ≠ .unrestricted)
+    (named held : Bool) (hidden : (named && held) = false) (version : Version) :
+    projectWinner (fun pair : Bool × Bool => allowsLabel (scopeFor reader true) pair.1 pair.2)
+      (.put (named, held) version) = none := by
+  apply hidden_winner_projects_to_absence
+  cases reader with
+  | publicOnly => rfl
+  | unrestricted => exact (restricted rfl).elim
+  | scoped => exact hidden
+
+#print axioms protected_winner_requires_label
+
 theorem hidden_payload_noninterference (allows : Label → Bool)
     (preceding remaining : List (Winner Label Version)) (leftLabel rightLabel : Label)
     (left right : Version) (leftHidden : allows leftLabel = false)

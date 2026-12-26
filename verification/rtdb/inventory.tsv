@@ -7545,7 +7545,9 @@ rust/crates/value/src/keyed_step.rs	w19_c03_steps	verus	keep	r-w1-core	W19-C03: 
 rust/crates/value/src/labels.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
 rust/crates/value/src/labels.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
 rust/crates/value/src/labels/clearance.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+rust/crates/value/src/labels/labels_step.rs	decision_clearance	verus	keep	r-w1-core	Only a nonempty label can admit a row to a scoped reader	design	active
 rust/crates/value/src/labels/labels_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
+rust/crates/value/src/labels/sight.rs	decision_clearance	verus	keep	r-w1-core	RTDB.Read.Visibility.scopeFor and allowsLabel (link label_projection), and narrowing reveals no row	design	active
 rust/crates/value/src/lapse.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/lapse.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/value/src/lapse.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	inferred	active
