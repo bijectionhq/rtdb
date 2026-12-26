@@ -32302,7 +32302,6 @@ rust/crates/typed-memory/src/memory/family.rs	ordered_time	shell	Looks up the ro
 rust/crates/typed-memory/src/memory/family.rs	read_body	shell	Restores the derived cursor header and forwards only the remaining bytes to the bounded member position decoder.
 rust/crates/typed-memory/src/memory/family.rs	retain_until	shell	Projects the duration in nanoseconds and maps terminal_hold to a timestamp or its precise tier or range refusal.
 rust/crates/typed-memory/src/memory/family.rs	retire	shell	Moves the live slot to the retired directory and removes its roster entry only after next_revision admits the root's new revision.
-rust/crates/typed-memory/src/memory/family.rs	retired_count	shell	Counts the occupied retirement slots.
 rust/crates/typed-memory/src/memory/family.rs	retired_member	shell	Tests the presence of a retired root.
 rust/crates/typed-memory/src/memory/family.rs	retired_root	shell	Reads the lineage of a retired member.
 rust/crates/typed-memory/src/memory/family.rs	retired_unborn	shell	Looks up the reserved slot without a birth.
@@ -32339,7 +32338,6 @@ rust/crates/typed-memory/src/memory/family/transaction.rs	opens	shell	maps the a
 rust/crates/typed-memory/src/memory/family/transaction.rs	participant	shell	looks the member up; transaction_step::names_member and check_member decide
 rust/crates/typed-memory/src/memory/family/transaction.rs	progress	shell	transaction_step::settled_any and advanced decide; settles, then collects each history that the ledger names
 rust/crates/typed-memory/src/memory/family/transaction.rs	resolve	shell	has_pending_settlement decides whether finish runs
-rust/crates/typed-memory/src/memory/family/transition.rs	agrees	shell	Projects both big-endian member identifiers, positions and optional readings into same_family_cut.
 rust/crates/typed-memory/src/memory/family/transition.rs	check_child	shell	Maps the directory's fresh_member refusal to the reused member anomaly.
 rust/crates/typed-memory/src/memory/family/transition.rs	check_member	shell	Requires a live member and maps holds_head over the current directory entry to the family head refusal.
 rust/crates/typed-memory/src/memory/family/transition.rs	control	shell	Reserves the turn before calling the member and dispatches the returned identity and head through after_control.
@@ -32359,7 +32357,6 @@ rust/crates/typed-memory/src/memory/family/transition.rs	terminal_cut	shell	Read
 rust/crates/typed-memory/src/memory/family/transition.rs	undone_by	shell	Scans newest first for the restore whose open interval contains the requested position according to undoes.
 rust/crates/typed-memory/src/memory/feeds.rs	admit_change_page	shell	Binds the database and retained timed cut to the native page after page::native or checks the marker with restore_here.
 rust/crates/typed-memory/src/memory/feeds.rs	bind_ranges	shell	Keys admitted ranges by registration and start, updating only after extend_range accepts their ends.
-rust/crates/typed-memory/src/memory/feeds.rs	release_ranges	shell	Rebuilds each named range with coverage capped by intersect_source at the delivery stop.
 rust/crates/typed-memory/src/memory/pending.rs	binding	shell	hashes the selection, reader and erase mask that a watermark is sealed for
 rust/crates/typed-memory/src/memory/pending.rs	check_range	shell	names the refusal of a range; pending_step::range_admitted decides
 rust/crates/typed-memory/src/memory/pending.rs	due_visible	shell	asks for the authority of a reaction slot or of its row
@@ -32941,7 +32938,6 @@ rust/crates/typed/src/changes.rs	visible_history_len	shell	thin changes wrapper 
 rust/crates/typed/src/changes.rs	window_closure	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed/src/changes.rs	window_edges	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed/src/changes.rs	with	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed/src/changes/assembly.rs	after_event	shell	Borrows the exclusive cursor of the current unfinished tail.
 rust/crates/typed/src/changes/assembly.rs	retained	shell	Projects the held tail's work or the default empty charge.
 rust/crates/typed/src/changes/declared_key.rs	bind	shell	looks up the declared column and clones the binding returned by declared_key_step
 rust/crates/typed/src/changes/declared_key.rs	changed	shell	constructs the typed key-change anomaly with table and column context
@@ -33552,12 +33548,8 @@ rust/crates/typed/src/judge/bounds.rs	versions	shell	thin bounds judge wrapper d
 rust/crates/typed/src/judge/bounds.rs	write_totals	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	write_touch	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	writes	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
-rust/crates/typed/src/judge/replaced.rs	label	shell	selects the place or stated label according to the table
-rust/crates/typed/src/judge/replaced.rs	may_edit	shell	visits the checked prefix and refuses the first unwritable version taken
-rust/crates/typed/src/judge/replaced.rs	takes	shell	applies the live or delete overlap rule to the version
 rust/crates/typed/src/judge/stage_rights.rs	is_admitted	shell	Routes each change through the lazy label gates and the stored version judge.
 rust/crates/typed/src/judge/stage_rights.rs	of	shell	Projects mutation fields into the unit write selected by the Stage gate.
-rust/crates/typed/src/judge/stage_rights.rs	of_add	shell	Projects a counter creation into the unit write selected by the Stage gate.
 rust/crates/typed/src/judge/stage_rights.rs	standing_row	shell	Finds the first valid live row at the supplied time.
 rust/crates/typed/src/lib.rs	checkpoint_bytes	shell	serializes the recorded state with the checkpoint codec
 rust/crates/typed/src/lib.rs	decode	shell	passes checkpoint bytes to the catalog decoder
@@ -33696,9 +33688,6 @@ rust/crates/typed/src/maintained/fused_top_k.rs	validate_partner_buckets	shell	t
 rust/crates/typed/src/maintained/fused_top_k.rs	verify_one_partner_prior	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed/src/maintained/fused_top_k.rs	verify_partner_prior_images	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed/src/maintained/fused_top_k.rs	visit_resident_rows	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
-rust/crates/typed/src/maintained/joined_buckets.rs	bucket_page	shell	Supplies bucket lookup and prefix callbacks to the ranked page builder
-rust/crates/typed/src/maintained/joined_buckets.rs	first_partners	shell	Walks the ordered bucket up to the verified prefix bound and reports any remaining partners
-rust/crates/typed/src/maintained/joined_buckets.rs	has_partner	shell	Uses the proved walk correspondence to read partner presence from bucket size
 rust/crates/typed/src/maintained/number_sum.rs	extra_bytes	shell	Projects the retained byte count from the active accumulator.
 rust/crates/typed/src/maintained/number_sum.rs	linear	shell	Moves out the linear state or restores the decimal state on an incompatible measure.
 rust/crates/typed/src/maintained/number_sum.rs	room_for	shell	Dispatches by measure and accumulator, using the admission and growth steps before querying decimal storage.
@@ -34141,8 +34130,6 @@ rust/crates/typed/src/owner_counter.rs	terms	shell	Projects a counter outcome to
 rust/crates/typed/src/owner_counter.rs	valid	shell	Passes key, add or settlement fields and the configured width limit to counter admission.
 rust/crates/typed/src/owner_counter.rs	waits_within_bound	shell	Projects outcome terms and the current delay ceiling into wait_allowed.
 rust/crates/typed/src/page_note.rs	note	shell	Applies the page boundary to group ranges, leaf ranges or ordered runs and builds the recorded footprint.
-rust/crates/typed/src/pending.rs	admits_coordinate	shell	Projects KeyHashRange::contains into the optional coordinate verdict consumed by admits_place.
-rust/crates/typed/src/pending.rs	admits_home	shell	Passes the requested owner and HOME_OWNER to admits_owner.
 rust/crates/typed/src/pending.rs	classify	shell	Projects the position of a present cut exactly once and delegates the cut and evidence flags to open_cut.
 rust/crates/typed/src/pending.rs	paging_context	shell	Hashes the read fingerprint of the reader and the erasures under one domain prefix.
 rust/crates/typed/src/pending.rs	reaction	shell	Reads what the row and the reader are and follows reaction_slot.
