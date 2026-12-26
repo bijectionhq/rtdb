@@ -1,9 +1,26 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
 use vstd::prelude::*;
 use crate::{anomaly_step, arguments_step, backfill_span, backfill_step, collector_step, handle_step, place_census_step};
 
 verus! {
+
+fn a_final_request_needs_an_unrecorded_writer_verdict(
+    unread: bool, repeat: Option<i32>, other: i32, recorded: bool, nothing: bool, unapplied: bool,
+) {
+    let at_head = crate::verdict_step::final_request(unread, repeat, other);
+    let final_reply = crate::verdict_step::judged(at_head, recorded, nothing, unapplied);
+    let projected = crate::verdict_step::project(nothing, false, recorded, !unapplied);
+    assert(final_reply <==> (unapplied && !nothing && !recorded && !unread
+        && (repeat is None || repeat == Some(other))));
+    assert(!(projected && final_reply));
+    assert(recorded ==> !projected && !final_reply);
+}
+
+fn a_founder_raise_at_the_last_revision_can_only_replay(requested: u64, reply: u64, bound: Option<u64>) {
+    let accepted = crate::founder_step::answers_raise(u64::MAX, requested, reply, bound);
+    assert(accepted <==> (reply == u64::MAX && bound == Some(requested)));
+}
 
 fn reachable_drops_need_a_guard(before: u64, default_time: bool, required: bool) {
     let dropped = backfill_span::reachable_drop(before, default_time);

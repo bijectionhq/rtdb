@@ -307,8 +307,8 @@ rust/crates/adapter-api/src/evidence/retired_wire.rs	malformed_reply	shell	maps 
 rust/crates/adapter-api/src/evidence/retired_wire.rs	new	shell	wraps a new Prost codec
 rust/crates/adapter-api/src/evidence/retired_wire.rs	schema	shell	looks up the message descriptor and maps absence to a tonic status
 rust/crates/adapter-api/src/evidence/retired_wire.rs	unread	shell	encodes the request or uncertain response selected by unread_effect_unknown
-rust/crates/adapter-api/src/founder.rs	decode	shell	Decodes the Control reply against the requested founder, level and revision.
-rust/crates/adapter-api/src/founder.rs	encode	shell	Encodes a typed founder operation with its original stamped key.
+rust/crates/adapter-api/src/founder.rs	decode	shell	Checks the Control reply identity and delegates the returned level and revision to answers_raise.
+rust/crates/adapter-api/src/founder.rs	encode	shell	Encodes the original founder operation after valid_key checks the entire stamped nonce.
 rust/crates/adapter-api/src/founder.rs	founder	shell	Reads the requested founder in either operation.
 rust/crates/adapter-api/src/lib.rs	counted	shell	states what `entries` answers
 rust/crates/adapter-api/src/lib.rs	entries	shell	folds the length of each list by `with_list`

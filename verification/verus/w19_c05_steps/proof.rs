@@ -21,6 +21,10 @@ mod arguments_step;
 mod handle_step;
 #[path = "../../../rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs"]
 mod anomaly_step;
+#[path = "../../../rust/crates/adapter-api/src/founder/step.rs"]
+mod founder_step;
+#[path = "../../../rust/crates/adapter-api/src/status/verdict/step.rs"]
+mod verdict_step;
 #[path = "../../../rust/crates/erasure/src/passes/collector/collector_step.rs"]
 mod collector_step;
 

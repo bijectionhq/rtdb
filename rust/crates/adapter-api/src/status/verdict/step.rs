@@ -16,3 +16,15 @@ pub(super) fn judged(at_head: bool, recorded: bool, nothing: bool, unapplied: bo
 pub(super) fn project(covered: bool, relative: bool, recorded: bool, open_effect: bool) -> bool {
     open_effect && !recorded && !relative && covered
 }
+
+/// An unknown repeat code leaves the key open, as does a field the server did not read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!unread && (repeat is None || repeat == Some(other_values))),
+))]
+pub(super) fn final_request(unread: bool, repeat: Option<i32>, other_values: i32) -> bool {
+    if unread { return false; }
+    match repeat {
+        None => true,
+        Some(tag) => tag == other_values,
+    }
+}

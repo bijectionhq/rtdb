@@ -24,7 +24,7 @@ rust/crates/acceptance/tests/family_conformance.rs	rust/crates/acceptance	test	1
 rust/crates/acceptance/tests/wire.rs	rust/crates/acceptance	test	20	0	0	0	0	0	0	0	20	0	0	0	-
 rust/crates/adapter-api/build.rs	rust/crates/adapter-api	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/adapter-api/src/carried.rs	rust/crates/adapter-api	kernel	38	38	0	0	0	0	0	0	0	0	38	0	told
-rust/crates/adapter-api/src/client.rs	rust/crates/adapter-api	kernel+test	19	0	0	0	0	0	0	13	6	0	0	0	-
+rust/crates/adapter-api/src/client.rs	rust/crates/adapter-api	kernel+test	20	0	0	0	0	0	0	14	6	0	0	0	-
 rust/crates/adapter-api/src/disposal.rs	rust/crates/adapter-api	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
 rust/crates/adapter-api/src/evidence/answer.rs	rust/crates/adapter-api	kernel+test	28	0	0	1	0	0	0	23	3	1	0	0	-
 rust/crates/adapter-api/src/evidence/answer/answer_step.rs	rust/crates/adapter-api	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w18_c08_steps
@@ -47,6 +47,7 @@ rust/crates/adapter-api/src/evidence/edep/edep_step.rs	rust/crates/adapter-api	k
 rust/crates/adapter-api/src/evidence/floors.rs	rust/crates/adapter-api	kernel+test	41	0	0	0	0	0	0	30	11	0	0	0	-
 rust/crates/adapter-api/src/evidence/floors/admission_step.rs	rust/crates/adapter-api	kernel+test	18	13	0	0	0	0	0	0	5	0	13	0	answer_fit;w18_c10_steps;w19_c02_steps
 rust/crates/adapter-api/src/evidence/floors/floors_step.rs	rust/crates/adapter-api	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w17_c07_steps
+rust/crates/adapter-api/src/evidence/fork_discard.rs	rust/crates/adapter-api	kernel+test	4	0	0	0	0	0	0	2	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/member_read.rs	rust/crates/adapter-api	kernel+test	13	0	0	1	0	0	0	10	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/member_read_step.rs	rust/crates/adapter-api	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c19_steps
 rust/crates/adapter-api/src/evidence/mod.rs	rust/crates/adapter-api	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
@@ -70,6 +71,8 @@ rust/crates/adapter-api/src/evidence/request/request_step.rs	rust/crates/adapter
 rust/crates/adapter-api/src/evidence/retired_wire.rs	rust/crates/adapter-api	kernel+test	34	0	0	1	0	0	0	12	21	0	0	0	-
 rust/crates/adapter-api/src/evidence/retired_wire_step.rs	rust/crates/adapter-api	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w17_c05_steps;w19_c12_steps
 rust/crates/adapter-api/src/evidence/seal_step.rs	rust/crates/adapter-api	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w21_c18_steps;w22_c09_steps
+rust/crates/adapter-api/src/founder.rs	rust/crates/adapter-api	kernel+test	6	0	0	0	0	0	0	3	1	2	0	0	-
+rust/crates/adapter-api/src/founder/step.rs	rust/crates/adapter-api	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w19_c05_steps
 rust/crates/adapter-api/src/lib.rs	rust/crates/adapter-api	kernel+test	23	0	0	2	0	0	0	19	1	1	0	0	-
 rust/crates/adapter-api/src/message_step.rs	rust/crates/adapter-api	kernel	5	4	1	0	0	0	0	0	0	0	5	0	w17_c05_steps
 rust/crates/adapter-api/src/pool_relay.rs	rust/crates/adapter-api	kernel+test	6	0	0	0	0	0	0	4	2	0	0	0	-
@@ -78,6 +81,8 @@ rust/crates/adapter-api/src/pool_relay_step.rs	rust/crates/adapter-api	kernel	8	
 rust/crates/adapter-api/src/status.rs	rust/crates/adapter-api	kernel+test	7	0	0	0	0	1	0	5	1	0	0	0	-
 rust/crates/adapter-api/src/status/anomaly.rs	rust/crates/adapter-api	kernel+test	43	0	0	1	0	3	0	21	18	0	0	0	-
 rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs	rust/crates/adapter-api	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c05_steps
+rust/crates/adapter-api/src/status/verdict.rs	rust/crates/adapter-api	kernel+test	10	0	0	0	0	0	0	5	4	1	0	0	-
+rust/crates/adapter-api/src/status/verdict/step.rs	rust/crates/adapter-api	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w19_c05_steps
 rust/crates/adapter-api/src/typed.rs	rust/crates/adapter-api	kernel+test	135	0	0	2	0	0	0	118	12	3	0	0	-
 rust/crates/adapter-api/src/typed/answer.rs	rust/crates/adapter-api	kernel+test	48	0	0	0	0	2	0	42	4	0	0	0	-
 rust/crates/adapter-api/src/typed/answer_step.rs	rust/crates/adapter-api	kernel	16	16	0	0	0	0	0	0	0	0	16	0	w14_c01_steps

@@ -12,8 +12,11 @@ mod step;
 pub fn judged_by_writer(reply: &Refusal) -> bool {
     let at_head = match &reply.reason {
         Some(Reason::Fenced(fenced)) => fenced.fence.is_some(),
-        Some(Reason::InvalidRequest(request)) => request.unread.is_none() && request.remedy.as_ref()
-            .is_none_or(|remedy| remedy.repeat == data_wire::refusal::remedy::Repeat::WithOtherValues as i32),
+        Some(Reason::InvalidRequest(request)) => step::final_request(
+            request.unread.is_some(),
+            request.remedy.as_ref().map(|remedy| remedy.repeat),
+            data_wire::refusal::remedy::Repeat::WithOtherValues as i32,
+        ),
         Some(
             // The key, or the publication it names.
             Reason::KeyConflict(_) | Reason::RetryBirthRebound(_) | Reason::PublicationMoved(_)

@@ -209,6 +209,8 @@
         "rtdb_adapter_api::evidence::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::evidence::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::evidence::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+        "rtdb_adapter_api::founder::step::answers_raise": "rust/crates/adapter-api/src/founder/step.rs",
+        "rtdb_adapter_api::founder::step::valid_key": "rust/crates/adapter-api/src/founder/step.rs",
         "rtdb_adapter_api::message_step::conditions": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::effect_tag": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
@@ -235,6 +237,9 @@
         "rtdb_adapter_api::status::anomaly::anomaly_step::restore_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::root_versions": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+        "rtdb_adapter_api::status::verdict::step::final_request": "rust/crates/adapter-api/src/status/verdict/step.rs",
+        "rtdb_adapter_api::status::verdict::step::judged": "rust/crates/adapter-api/src/status/verdict/step.rs",
+        "rtdb_adapter_api::status::verdict::step::project": "rust/crates/adapter-api/src/status/verdict/step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::components_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::contributor_cursor": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::contributor_fields": "rust/crates/adapter-api/src/typed/answer_step.rs",
@@ -2460,6 +2465,41 @@
           "find": "    if left.len() != right.len() {\n        return false;",
           "replace": "    if left.len() != right.len() {\n        return true;",
           "defect": "Takes texts of two lengths for the same."
+        },
+        "w19_c05_founder_raise": {
+          "function": "rtdb_adapter_api::founder::step::answers_raise",
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "find": "value == requested && (revision",
+          "replace": "value != requested && (revision",
+          "defect": "Accept a reply with the wrong raised bound."
+        },
+        "w19_c05_founder_stamp": {
+          "function": "rtdb_adapter_api::founder::step::valid_key",
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "find": "if key[0] >= 128",
+          "replace": "if key[0] >= 127",
+          "defect": "Refuse a nonnegative founder timestamp with its top seven bits set."
+        },
+        "w19_c05_verdict_judged": {
+          "function": "rtdb_adapter_api::status::verdict::step::judged",
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "find": "unapplied && !nothing && !recorded && at_head",
+          "replace": "unapplied && !nothing && at_head",
+          "defect": "Treat a recorded reply as an unsigned writer verdict."
+        },
+        "w19_c05_verdict_project": {
+          "function": "rtdb_adapter_api::status::verdict::step::project",
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "find": "open_effect && !recorded && !relative && covered",
+          "replace": "open_effect && !recorded && covered",
+          "defect": "Allow an uncertain retry history to settle this exchange."
+        },
+        "w19_c05_verdict_unread": {
+          "function": "rtdb_adapter_api::status::verdict::step::final_request",
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "find": "if unread { return false; }",
+          "replace": "if unread { return true; }",
+          "defect": "Close a key even though a field was unread."
         },
         "w19_c09_edep_empty_page": {
           "function": "rtdb_adapter_api::evidence::edep::edep_step::spans_databases",

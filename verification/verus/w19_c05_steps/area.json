@@ -1,6 +1,8 @@
 {
   "summary": "Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/status/verdict.rs",
+    "rust/crates/adapter-api/src/founder.rs",
     "rust/crates/plan/src/backfill.rs",
     "rust/crates/columnar/src/arguments.rs",
     "rust/crates/columnar/src/batch_step.rs",
@@ -17,6 +19,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::founder_step::valid_key": "rust/crates/adapter-api/src/founder/step.rs",
+    "proof::founder_step::answers_raise": "rust/crates/adapter-api/src/founder/step.rs",
+    "proof::verdict_step::judged": "rust/crates/adapter-api/src/status/verdict/step.rs",
+    "proof::verdict_step::project": "rust/crates/adapter-api/src/status/verdict/step.rs",
+    "proof::verdict_step::final_request": "rust/crates/adapter-api/src/status/verdict/step.rs",
+    "proof::laws::a_final_request_needs_an_unrecorded_writer_verdict": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::a_founder_raise_at_the_last_revision_can_only_replay": "verification/verus/w19_c05_steps/laws.rs",
     "proof::backfill_span::missing_means_backfill": "rust/crates/plan/src/backfill_span.rs",
     "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
     "proof::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
@@ -92,6 +101,91 @@
     "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
   },
   "controls": {
+    "w19_c05_founder_stamp": {
+      "defect": "Refuse a nonnegative founder timestamp with its top seven bits set.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "find": "if key[0] >= 128",
+          "replace": "if key[0] >= 127"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "function": "valid_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_founder_raise": {
+      "defect": "Accept a reply with the wrong raised bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "find": "value == requested && (revision",
+          "replace": "value != requested && (revision"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "function": "answers_raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_verdict_judged": {
+      "defect": "Treat a recorded reply as an unsigned writer verdict.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "find": "unapplied && !nothing && !recorded && at_head",
+          "replace": "unapplied && !nothing && at_head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_verdict_project": {
+      "defect": "Allow an uncertain retry history to settle this exchange.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "find": "open_effect && !recorded && !relative && covered",
+          "replace": "open_effect && !recorded && covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "function": "project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_verdict_unread": {
+      "defect": "Close a key even though a field was unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "find": "if unread { return false; }",
+          "replace": "if unread { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "function": "final_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "backfill_disjoins_lower_bound": {
       "defect": "The lower version check can pass without checking the upper version.",
       "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "Junction::Or => !lower,", "replace": "Junction::Or => true,"}],

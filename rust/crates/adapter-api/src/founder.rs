@@ -3,6 +3,9 @@
 
 use std::num::NonZeroU64;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod step;
+
 use serde::{Deserialize, Serialize};
 use tonic::Status;
 use uuid::Uuid;
@@ -47,8 +50,7 @@ impl FounderRequest {
             return Err(invalid_request_status("Missing founder identity"));
         }
         if let Self::RaiseStaleWorkBound { retry_key, .. } = self {
-            let (stamp, nonce) = retry_key.split_at(8);
-            if stamp.first().is_none_or(|first| first & 0x80 != 0) || nonce.iter().all(|byte| *byte == 0) {
+            if !step::valid_key(retry_key) {
                 return Err(invalid_request_status("Invalid founder retry key"));
             }
         }
@@ -64,11 +66,39 @@ impl FounderRequest {
         }
         if let Self::RaiseStaleWorkBound { expected_revision, bound_micros: requested, .. } = *self {
             // An unchanged bound keeps its revision. An increase advances exactly once.
-            if bound_micros != Some(requested) || (revision != expected_revision
-                && expected_revision.get().checked_add(1) != Some(revision.get())) {
+            if !step::answers_raise(expected_revision.get(), requested.get(), revision.get(), bound_micros.map(NonZeroU64::get)) {
                 return Err(Status::data_loss("Control answered a different founder raise"));
             }
         }
         Ok(FounderBound { founder, revision, bound_micros })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_nonce_after_the_stamp_counts_and_the_revision_cannot_wrap() {
+        let founder = Uuid::from_u128(42);
+        let order = |retry_key| FounderRequest::RaiseStaleWorkBound {
+            founder, expected_revision: NonZeroU64::MAX, bound_micros: NonZeroU64::MIN, retry_key,
+        };
+        let mut key = [0; 32];
+        key[7] = 1;
+        assert!(order(key).encode().is_err());
+        key[31] = 1;
+        assert!(order(key).encode().is_ok());
+        key[0] = 128;
+        assert!(order(key).encode().is_err());
+        key[0] = 127;
+        let reply = |revision, bound| AdminReply {
+            json: serde_json::to_vec(&serde_json::json!({
+                "outcome": "stale_work_bound", "founder": founder, "revision": revision, "bound_micros": bound
+            })).unwrap(),
+        };
+        assert!(order(key).decode(reply(u64::MAX, 1)).is_ok());
+        assert!(order(key).decode(reply(1, 1)).is_err());
+        assert!(order(key).decode(reply(u64::MAX, 2)).is_err());
     }
 }
