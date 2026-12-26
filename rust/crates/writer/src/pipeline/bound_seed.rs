@@ -14,7 +14,7 @@ use rtdb_format::event::StoredEvent;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TypedRange}};
 
 use super::{
-    Role, WriterCore, bound_reclaim::{after, walk_step::{self, Walked, may_walk, reads_on, resume, walked}}, expiry::{CLOCK_RETRY, STUCK_RETRY, never_fits},
+    Role, WriterCore, bound_reclaim::walk_step::{self, Walked, after, may_walk, reads_on, resume, walked}, expiry::{CLOCK_RETRY, STUCK_RETRY, never_fits},
     writer::fewer_rows,
 };
 

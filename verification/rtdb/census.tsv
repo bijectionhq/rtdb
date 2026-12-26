@@ -5243,8 +5243,8 @@ rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs	rust/crates/writer
 rust/crates/writer/src/pipeline/admission.rs	rust/crates/writer	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
 rust/crates/writer/src/pipeline/backup.rs	rust/crates/writer	kernel	8	0	0	0	0	3	0	5	0	0	0	0	-
 rust/crates/writer/src/pipeline/backup_step.rs	rust/crates/writer	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w22_c04_steps
-rust/crates/writer/src/pipeline/bound_reclaim.rs	rust/crates/writer	kernel	10	0	0	0	0	4	0	6	0	0	0	0	-
-rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs	rust/crates/writer	kernel+test	15	4	5	0	0	0	0	0	5	1	9	0	bound_walk
+rust/crates/writer/src/pipeline/bound_reclaim.rs	rust/crates/writer	kernel	9	0	0	0	0	2	0	7	0	0	0	0	-
+rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs	rust/crates/writer	kernel+test	19	6	5	0	0	0	0	0	6	2	11	0	bound_walk
 rust/crates/writer/src/pipeline/bound_seed.rs	rust/crates/writer	kernel	11	0	0	0	0	4	0	7	0	0	0	0	-
 rust/crates/writer/src/pipeline/bound_seed_step.rs	rust/crates/writer	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w21_c17_steps
 rust/crates/writer/src/pipeline/cut_evidence.rs	rust/crates/writer	kernel	77	0	0	3	0	8	0	63	0	3	0	0	-

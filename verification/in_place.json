@@ -105979,6 +105979,8 @@
         "rtdb_writer::pipeline::backup::backup_step::last_position": "rust/crates/writer/src/pipeline/backup_step.rs",
         "rtdb_writer::pipeline::backup::backup_step::names_batch": "rust/crates/writer/src/pipeline/backup_step.rs",
         "rtdb_writer::pipeline::backup::backup_step::renews": "rust/crates/writer/src/pipeline/backup_step.rs",
+        "rtdb_writer::pipeline::bound_reclaim::walk_step::after": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+        "rtdb_writer::pipeline::bound_reclaim::walk_step::settle": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
         "rtdb_writer::pipeline::bound_reclaim::walk_step::must_read": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
         "rtdb_writer::pipeline::bound_reclaim::walk_step::writes_marker": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
         "rtdb_writer::pipeline::bound_reclaim::walk_step::armed_walk": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
@@ -109405,6 +109407,18 @@
           "file": "rust/crates/writer/src/record_protection_step.rs",
           "find": "(hex_digit(byte / 16), hex_digit(byte % 16))",
           "replace": "(hex_digit(byte % 16), hex_digit(byte / 16))"
+        },
+        "bound_walk_skips_extensions": {
+          "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::after",
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "next.push(0);",
+          "replace": "next.push(1);"
+        },
+        "bound_walk_discards_pending_ledger": {
+          "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::settle",
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "let next = if complete { None } else { Some(proposed) };",
+          "replace": "let next = if complete { Some(proposed) } else { None };"
         },
         "bound_walk_follower": {
           "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::may_walk",

@@ -15,6 +15,19 @@ fn a_flushed_marker_reopens_the_walk(resident: bool) {
     assert(written && allowed_now && read_table && !first);
 }
 
+/// A full page of tombstones advances past the exact last key without appending.
+fn tombstones_preserve_the_next_key(last: &[u8]) {
+    let next = after(last);
+    let result = settle(Page::<u64>::Empty, false, next);
+    assert(result matches Ok((Some(key), false)) && key@ == last@.push(0u8));
+}
+
+/// A rejection cannot remove the cursor, even when the end row was in the proposed page.
+fn a_rejection_preserves_the_failure(complete: bool, cursor: u64, reason: u64) {
+    let result = settle(Page::Rejected(reason), complete, cursor);
+    assert(result == Err(reason));
+}
+
 /// No full page exhausts the last ledger, and its remaining slot is unavailable to another ledger.
 fn a_full_page_preserves_the_generation(read: usize, limit: usize, ledger: usize, ledgers: usize, last: u64)
     requires ledger < ledgers,

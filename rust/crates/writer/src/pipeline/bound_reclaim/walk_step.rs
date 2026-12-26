@@ -64,6 +64,42 @@ pub(crate) fn must_read(resident: bool, flushed: bool) -> bool {
     resident || flushed
 }
 
+/// The first possible key strictly beyond a complete stored key, including a tombstone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == key@.push(0u8)))]
+pub(crate) fn after(key: &[u8]) -> Vec<u8> {
+    let mut next = Vec::with_capacity(key.len().saturating_add(1));
+    next.extend_from_slice(key);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(next@ =~= key@); }
+    next.push(0);
+    next
+}
+
+/// What happened to the rows selected for one page, including its end marker if complete.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Page<E> {
+    Empty,
+    Applied,
+    Validated,
+    Rejected(E),
+}
+
+/// Publish the proposed cursor only after the page is decided.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        page matches Page::Rejected(error) ==> out == Err(error),
+        !(page is Rejected) ==> out == Ok((if complete { None } else { Some(proposed) }, page is Applied)),
+))]
+pub(super) fn settle<W, E>(page: Page<E>, complete: bool, proposed: W) -> Result<(Option<W>, bool), E> {
+    let appended = match page {
+        Page::Empty | Page::Validated => false,
+        Page::Applied => true,
+        Page::Rejected(error) => return Err(error),
+    };
+    let next = if complete { None } else { Some(proposed) };
+    Ok((next, appended))
+}
+
 /// Only an armed walk on a writer asks for admission.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> allowed(armed, writer)))]
 pub(crate) fn may_walk(armed: bool, writer: bool) -> bool {
@@ -135,6 +171,19 @@ mod tests {
         assert!(!writes_marker(None));
         assert!(!writes_marker(Some(false)));
         assert!(writes_marker(Some(true)));
+    }
+
+    #[test]
+    fn a_failed_page_cannot_publish_its_proposed_cursor() {
+        let next = after(&[0xff, 0]);
+        assert_eq!(next, [0xff, 0, 0]);
+        for complete in [false, true] {
+            let cursor = (!complete).then_some(next.clone());
+            assert_eq!(settle(Page::Rejected(7), complete, next.clone()), Err(7));
+            assert_eq!(settle(Page::<u8>::Applied, complete, next.clone()), Ok((cursor.clone(), true)));
+            assert_eq!(settle(Page::<u8>::Validated, complete, next.clone()), Ok((cursor, false)));
+        }
+        assert_eq!(settle(Page::<u8>::Empty, false, 5), Ok((Some(5), false)));
     }
 
     #[test]

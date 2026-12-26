@@ -14,7 +14,7 @@ use super::{Role, WriterCore, expiry::CLOCK_RETRY};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod walk_step;
-use walk_step::{Walked, may_walk, reads_on, resume, walked};
+use walk_step::{Page, Walked, after, may_walk, reads_on, resume, walked};
 
 /// Where the writer's walk over the ended generations stands. It is not durable: an opened writer walks from the start.
 #[derive(Default)]
@@ -68,8 +68,6 @@ impl BoundReclaim {
     pub(super) fn restart(&mut self) { *self = Self::default(); self.arm(); }
 }
 
-pub(super) fn after(key: &[u8]) -> Vec<u8> { [key, &[0]].concat() }
-
 impl WriterCore {
     pub(in crate::pipeline) fn bound_reclaim_delay(&self) -> Option<Duration> {
         if !may_walk(self.bound_reclaim.armed, matches!(self.role(), Role::Writer(_))) || self.require_admitted(RequestKind::Write).is_err() {
@@ -108,15 +106,18 @@ impl WriterCore {
         }
         let complete = walk_step::remove_end(walk.table, ledgers.len());
         if complete { rows.push(LedgerRow { table: bound::bound_ends_table().table, key: walk.end.clone() }); }
-        let appended = if rows.is_empty() { false } else {
+        let page = if rows.is_empty() { Page::Empty } else {
             let basis = self.applied_head()?.cut().basis.position();
             match self.order_bound_reclaim(rows).await?.adapter {
-                Some(Evidence::Applied { .. }) => true,
-                Some(Evidence::Validated { .. }) => false,
-                other => return Err(Anomaly::from_code(crate::errors::BOUND_RECLAIM, format!("Bound reclamation at {basis} answered {other:?}"))),
+                Some(Evidence::Applied { .. }) => Page::Applied,
+                Some(Evidence::Validated { .. }) => Page::Validated,
+                other @ (None | Some(Evidence::Refused(_) | Evidence::Unrecorded(_))) => Page::Rejected((basis, other)),
             }
         };
-        self.bound_reclaim.walk = (!complete).then_some(walk);
+        let (next, appended) = walk_step::settle(page, complete, walk).map_err(|(basis, other)| {
+            Anomaly::from_code(crate::errors::BOUND_RECLAIM, format!("Bound reclamation at {basis} answered {other:?}"))
+        })?;
+        self.bound_reclaim.walk = next;
         Ok(appended)
     }
 

@@ -123,6 +123,21 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
 
+    def test_no_reclamation_cursor_is_installed_before_settlement(self):
+        self.check_rejected_replacements(
+            "bound-walk", "the four ledgers retain their places including the home block",
+            "u64::from(HOME_OWNER).to_be_bytes().to_vec()", ("BOUND_PLACE.to_vec()",),
+        )
+        for original, mutant in (
+            ("Page::Rejected((basis, other))", "Page::Validated"),
+            ("Page::Validated,", "Page::Applied,"),
+            ("walk_step::settle(page, complete, walk)", "walk_step::settle(page, true, walk)"),
+            ("self.bound_reclaim.walk = next;", "self.bound_reclaim.walk = None;"),
+        ):
+            self.check_rejected_replacements(
+                "bound-walk", "only settlement installs the proposed ledger cursor", original, (mutant,),
+            )
+
     def test_evicted_ledger_is_not_an_empty_ledger(self):
         for original, mutant in (
             ("head.catalog().flushed(&table).is_some()", "false"),

@@ -35392,6 +35392,7 @@ rust/crates/writer/src/pipeline/bound_reclaim.rs	bound_reclaim_delay	shell	may_w
 rust/crates/writer/src/pipeline/bound_reclaim.rs	defer_bound_reclaim	shell	stores the retry instant on the monotonic clock under automatic-expiry
 rust/crates/writer/src/pipeline/bound_reclaim.rs	ends_bound	shell	projects Put effects against the end table for writes_marker
 rust/crates/writer/src/pipeline/bound_reclaim.rs	ledger_keys	shell	loads the table required by must_read and propagates residency and expiry_keys errors at the applied cut
+rust/crates/writer/src/pipeline/bound_reclaim.rs	ledgers	shell	assembles the four table descriptors at their fixed places, including Home for the blocks, under bound-walk
 rust/crates/writer/src/pipeline/bound_reclaim.rs	restart	shell	resets the cursor and retry time before arming a fresh walk
 rust/crates/writer/src/pipeline/bound_seed.rs	arm	shell	installs the armed walk and clears the retry clock
 rust/crates/writer/src/pipeline/bound_seed.rs	begins_seed	shell	reads each effect and asks writes_marker whether to arm the walk
