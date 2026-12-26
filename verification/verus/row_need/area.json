@@ -9,10 +9,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::row_need::count_source": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::counts_presence": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::stored_payload": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::presence_serves": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::presence_source": "rust/crates/plan/src/row_need.rs",
+    "proof::row_need::scan_field": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::scan_presence": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::beneath_selection": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::drops_order": "rust/crates/plan/src/row_need.rs",
@@ -20,6 +22,16 @@
     "proof::row_need::bounds_fuse": "rust/crates/plan/src/row_need.rs"
   },
   "controls": {
+    "user_metadata_is_a_stored_payload": {
+      "defect": "A projected metadata column is replaced with nullable booleans.",
+      "mutate": [{"file":"rust/crates/plan/src/row_need.rs","find":"name == \"user_metadata\")","replace":"false)"}],
+      "expect": [{"file":"rust/crates/plan/src/row_need.rs","function":"scan_field","category":"postcondition not satisfied"}]
+    },
+    "distinct_supplies_a_presence_source": {
+      "defect": "A direct argument bypasses the exclusion of COUNT DISTINCT.",
+      "mutate": [{"file":"rust/crates/plan/src/row_need.rs","find":"presence_source(counts_presence(is_count, distinct), direct)","replace":"presence_source(is_count, direct)"}],
+      "expect": [{"file":"rust/crates/plan/src/row_need.rs","function":"count_source","category":"postcondition not satisfied"}]
+    },
     "an_unrequested_copy_reads_presence": {
       "defect": "A direct column read as a value is included among the presence requests.",
       "mutate": [{

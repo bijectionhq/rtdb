@@ -69777,11 +69777,13 @@
         "rtdb_plan::row_estimate::smaller_estimate": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_need::beneath_selection": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::bounds_fuse": "rust/crates/plan/src/row_need.rs",
+        "rtdb_plan::row_need::count_source": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::counts_presence": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::drops_limit": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::drops_order": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::presence_serves": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::presence_source": "rust/crates/plan/src/row_need.rs",
+        "rtdb_plan::row_need::scan_field": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::scan_presence": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::stored_payload": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::rule_shapes::bound_below_projection": "rust/crates/plan/src/rule_shapes.rs",
@@ -70378,6 +70380,18 @@
           "file": "rust/crates/plan/src/statement_step.rs",
           "find": "Ok(checked_bytes_add(prior, bytes))",
           "replace": "Ok(checked_bytes_add(0, bytes))"
+        },
+        "plan_count_forgets_aggregate_kind": {
+          "function": "rtdb_plan::row_need::count_source",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "presence_source(counts_presence(is_count, distinct), direct)",
+          "replace": "presence_source(counts_presence(true, distinct), direct)"
+        },
+        "plan_count_forgets_reserved_prefix": {
+          "function": "rtdb_plan::row_need::scan_field",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "matches!(first, Some(b'_'))",
+          "replace": "false"
         },
         "plan_count_forgets_scan_predicate": {
           "function": "rtdb_plan::row_need::scan_presence",

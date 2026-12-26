@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_copy_ignores_the_request",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "out == if requested { direct } else { None }",
+    "replace": "out == if !requested { direct } else { None }",
+    "theorem": "link_presence_source"
+  },
+  {
+    "name": "a_distinct_count_uses_the_direct_source",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "out == if is_count && !distinct { direct } else { None }",
+    "replace": "out == if is_count { direct } else { None }",
+    "theorem": "link_count_source"
+  },
+  {
     "name": "a_scan_loses_the_predicate_payload",
     "file": "rust/crates/plan/src/row_need.rs",
     "find": "out == (requested && !predicate && declared && !internal && !metadata)",

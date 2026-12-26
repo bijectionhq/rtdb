@@ -3399,7 +3399,7 @@ rust/crates/plan/src/relation/relation_node.rs	rust/crates/plan	kernel	5	4	0	0	0
 rust/crates/plan/src/relation_step.rs	rust/crates/plan	kernel	17	14	1	0	0	0	0	0	0	2	15	0	w10_plsx_steps
 rust/crates/plan/src/rewrite.rs	rust/crates/plan	kernel+test	7	0	0	0	0	0	0	5	2	0	0	0	-
 rust/crates/plan/src/row_estimate.rs	rust/crates/plan	kernel	5	5	0	0	0	0	0	0	0	0	5	0	row_estimate
-rust/crates/plan/src/row_need.rs	rust/crates/plan	kernel+test	15	1	8	0	0	0	0	0	5	1	9	0	one_page;row_need;rule_shapes
+rust/crates/plan/src/row_need.rs	rust/crates/plan	kernel+test	19	1	10	0	0	0	0	0	7	1	11	0	one_page;row_need;rule_shapes
 rust/crates/plan/src/rule_shapes.rs	rust/crates/plan	kernel	24	19	5	0	0	0	0	0	0	0	24	0	rule_shapes
 rust/crates/plan/src/rules.rs	rust/crates/plan	kernel	61	0	0	2	0	0	0	59	0	0	0	0	-
 rust/crates/plan/src/rules/columns.rs	rust/crates/plan	kernel	10	0	0	0	0	0	0	10	0	0	0	0	-
@@ -3408,7 +3408,7 @@ rust/crates/plan/src/rules/decorrelate.rs	rust/crates/plan	kernel	169	0	0	1	0	0	
 rust/crates/plan/src/rules/equalities.rs	rust/crates/plan	kernel+test	13	0	0	0	0	0	0	11	2	0	0	0	-
 rust/crates/plan/src/rules/equalities/equality_step.rs	rust/crates/plan	kernel	9	8	1	0	0	0	0	0	0	0	9	0	equal_columns;w21_c08_steps
 rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	3	0	0	0	0	2	0	1	0	0	0	0	-
-rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	5	0	0	0	0	2	0	3	0	0	0	0	-
+rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	5	0	0	0	0	0	0	5	0	0	0	0	-
 rust/crates/plan/src/rules_step.rs	rust/crates/plan	kernel	19	18	0	0	0	0	0	0	0	1	18	0	w10_plsx_steps;w24_c03_steps
 rust/crates/plan/src/selection_step.rs	rust/crates/plan	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	rule_shapes;selection_step
 rust/crates/plan/src/side_index.rs	rust/crates/plan	kernel+test	14	0	0	0	0	3	0	4	6	1	0	0	-
@@ -3417,7 +3417,7 @@ rust/crates/plan/src/statement.rs	rust/crates/plan	kernel	9	0	0	0	0	0	0	4	0	5	0	
 rust/crates/plan/src/statement_step.rs	rust/crates/plan	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	w25_c14_steps
 rust/crates/plan/src/test_places.rs	rust/crates/plan	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/plan/src/test_stages.rs	rust/crates/plan	test	8	0	0	0	0	0	0	0	8	0	0	0	-
-rust/crates/plan/src/tests_beneath.rs	rust/crates/plan	kernel+test	10	5	0	0	0	0	0	0	2	3	5	0	tests_beneath
+rust/crates/plan/src/tests_beneath.rs	rust/crates/plan	kernel+test	9	5	0	0	0	0	0	0	2	2	5	0	tests_beneath
 rust/crates/plan/tests/aggregate_forms.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/plan/tests/between.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/plan/tests/binding.rs	rust/crates/plan	test	27	0	0	0	0	0	0	0	27	0	0	0	-

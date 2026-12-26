@@ -47,8 +47,18 @@ pub fn stored_payload(declared: bool, internal: bool, metadata: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if requested { direct } else { None },
 ))]
+// lean-link: row_need = RTDB.Query.Aggregates.presenceSource
 pub(crate) fn presence_source<T>(requested: bool, direct: Option<T>) -> Option<T> {
     if requested { direct } else { None }
+}
+
+/// A computed argument or a DISTINCT count still needs the original values.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if is_count && !distinct { direct } else { None },
+))]
+// lean-link: row_need = RTDB.Query.Aggregates.countSource
+pub(crate) fn count_source<T>(is_count: bool, distinct: bool, direct: Option<T>) -> Option<T> {
+    presence_source(counts_presence(is_count, distinct), direct)
 }
 
 /// A scan's own predicates can still need values after every reader above has accepted presence.
@@ -58,6 +68,14 @@ pub(crate) fn presence_source<T>(requested: bool, direct: Option<T>) -> Option<T
 // lean-link: row_need = RTDB.Query.Aggregates.scanPresence
 pub(crate) fn scan_presence(requested: bool, predicate: bool, declared: bool, internal: bool, metadata: bool) -> bool {
     presence_serves(requested, predicate) && stored_payload(declared, internal, metadata)
+}
+
+/// User metadata and fields with the reserved prefix keep their original representation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (requested && !predicate && declared && first != Some(b'_') && name@ != "user_metadata"@),
+))]
+pub(crate) fn scan_field(requested: bool, predicate: bool, declared: bool, first: Option<u8>, name: &str) -> bool {
+    scan_presence(requested, predicate, declared, matches!(first, Some(b'_')), name == "user_metadata")
 }
 
 /// What the reader of a subplan needs of its rows.
@@ -138,6 +156,23 @@ mod tests {
         assert!(!scan_presence(true, false, false, false, false));
         assert!(!scan_presence(true, false, true, true, false));
         assert!(!scan_presence(true, false, true, false, true));
+    }
+
+    #[test]
+    fn a_reserved_name_cannot_be_retyped_as_a_presence_column() {
+        let accepts = |name: &str| scan_field(true, false, true, name.as_bytes().first().copied(), name);
+        assert!(accepts("user_metadata_suffix"));
+        assert!(!accepts("user_metadata"));
+        assert!(!accepts("_id"));
+        assert!(accepts("é"));
+    }
+
+    #[test]
+    fn only_a_direct_ordinary_count_propagates_its_column_id() {
+        assert_eq!(count_source(true, false, Some(9)), Some(9));
+        assert_eq!(count_source(true, true, Some(9)), None);
+        assert_eq!(count_source(false, false, Some(9)), None);
+        assert_eq!(count_source::<u32>(true, false, None), None);
     }
 
     #[test]

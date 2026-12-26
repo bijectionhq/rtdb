@@ -142,6 +142,21 @@ theorem count_reads_presence {β : Type} (shown : α → β) (xs : List (Option 
 
 def countsPresence (isCount distinct : Bool) : Bool := isCount && !distinct
 
+/-- A requested copy preserves its source identity through a projection. -/
+def presenceSource (requested : Bool) (direct : Option α) : Option α :=
+  if requested then direct else none
+
+def countSource (isCount distinct : Bool) (direct : Option α) : Option α :=
+  presenceSource (countsPresence isCount distinct) direct
+
+/-- A count can request presence through a projection exactly for the direct source it names. -/
+theorem projected_count_source [DecidableEq α] (isCount distinct : Bool)
+    (argument direct : Option α) (projected column : α) :
+    presenceSource (decide (countSource isCount distinct argument = some projected)) direct = some column ↔
+      argument = some projected ∧ isCount = true ∧ distinct = false ∧ direct = some column := by
+  by_cases h : argument = some projected <;> cases isCount <;> cases distinct <;>
+    simp [presenceSource, countSource, countsPresence, h]
+
 def storedPayload (declared internal metadata : Bool) : Bool :=
   declared && !(internal || metadata)
 
@@ -173,6 +188,7 @@ theorem scanned_count (xs : List (Option α)) (isCount distinct valued predicate
   exact ⟨unread, lowered_count xs isCount distinct valued declared internal metadata needed stored⟩
 
 #print axioms scanned_count
+#print axioms projected_count_source
 
 theorem count_perm {xs ys : List (Option α)} (h : xs.Perm ys) : count xs = count ys :=
   (present_perm h).length_eq

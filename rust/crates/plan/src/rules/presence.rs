@@ -24,9 +24,8 @@ fn of_counted_columns(
     let mut valued: BTreeSet<ColumnId> = groups.iter().flat_map(|group| group.expr.referenced_columns()).collect();
     let mut counted = BTreeSet::new();
     for aggregate in aggregates {
-        let requested = row_need::counts_presence(aggregate.function == AggregateFunction::Count, aggregate.distinct);
         let direct = aggregate.argument.as_ref().and_then(Expr::direct_column_id);
-        if let Some(id) = row_need::presence_source(requested, direct) {
+        if let Some(id) = row_need::count_source(aggregate.function == AggregateFunction::Count, aggregate.distinct, direct) {
             counted.insert(id);
         } else {
             valued.extend(aggregate.argument.iter().flat_map(Expr::referenced_columns));
@@ -60,9 +59,9 @@ fn scan_nullness_at(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Resu
             let predicate_values: BTreeSet<_> = scan.predicates.iter().flat_map(Expr::referenced_columns).collect();
             let mut lowered = BTreeSet::new();
             for field in &mut scan.columns {
-                if row_need::scan_presence(
+                if row_need::scan_field(
                     required.contains(&field.id), predicate_values.contains(&field.id),
-                    scan.table.columns.contains_key(&field.name), field.name.starts_with('_'), field.name == "user_metadata",
+                    scan.table.columns.contains_key(&field.name), field.name.as_bytes().first().copied(), &field.name,
                 ) {
                     field.data_type = nullness_type();
                     lowered.insert(field.id);

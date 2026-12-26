@@ -37,6 +37,14 @@ theorem link_counts_presence (c d : Bool) :
     counts_presence c d ↔ RTDB.Query.Aggregates.countsPresence c d = true := by
   cases c <;> cases d <;> simp [counts_presence, RTDB.Query.Aggregates.countsPresence]
 
+theorem link_presence_source {T : Type} [Nonempty T] (requested : Bool) (direct : Option T) :
+    presence_source requested direct = RTDB.Query.Aggregates.presenceSource requested direct := by
+  cases requested <;> rfl
+
+theorem link_count_source {T : Type} [Nonempty T] (c d : Bool) (direct : Option T) :
+    count_source c d direct = RTDB.Query.Aggregates.countSource c d direct := by
+  cases c <;> cases d <;> rfl
+
 theorem link_stored_payload (d i m : Bool) :
     stored_payload d i m ↔ RTDB.Query.Aggregates.storedPayload d i m = true := by
   cases d <;> cases i <;> cases m <;> simp [stored_payload, RTDB.Query.Aggregates.storedPayload]
@@ -49,6 +57,8 @@ theorem link_scan_presence (r p d i m : Bool) :
 
 #print axioms link_scan_presence
 #print axioms link_counts_presence
+#print axioms link_presence_source
+#print axioms link_count_source
 #print axioms link_stored_payload
 #print axioms link_presence_serves
 #print axioms link_beneath_selection
