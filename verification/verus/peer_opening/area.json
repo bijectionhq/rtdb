@@ -1,6 +1,8 @@
 {
-  "summary": "Which process may open which service of a peer listener: only a member of the same pool relays the calls of clients, only the ingress of the cell opens the listener for clients of a data pool, and only a process of the pool asks for the time of an idle owner.",
+  "summary": "Only a member of the same pool relays the calls of clients, only the ingress of the cell opens the listener for clients of a data pool, and only a process of the pool asks for the time of an idle owner. The edge admits a connection only within the pool's limit. The node serves a common protocol with pgwire first.",
   "caller_sources": [
+    "rust/crates/cell/src/edge/front.rs",
+    "rust/crates/cell/src/edge/ingress.rs",
     "rust/crates/cell/src/peer.rs",
     "rust/crates/cell/src/peer/idle_owner.rs"
   ],
@@ -14,10 +16,67 @@
   "required_functions": {
     "proof::ask_step::may_ask": "rust/crates/cell/src/peer/ask_step.rs",
     "proof::open_step::may_open": "rust/crates/cell/src/peer/open_step.rs",
+    "proof::opening_step::select_ingress": "rust/crates/cell/src/edge/opening_step.rs",
+    "proof::opening_step::admissible_limits": "rust/crates/cell/src/edge/opening_step.rs",
+    "proof::opening_step::reserve_connection": "rust/crates/cell/src/edge/opening_step.rs",
+    "proof::laws::a_node_uses_a_common_protocol": "verification/verus/peer_opening/laws.rs",
+    "proof::laws::a_pool_can_fill_but_not_exceed_its_limit": "verification/verus/peer_opening/laws.rs",
     "proof::laws::the_ingress_only_carries_clients": "verification/verus/peer_opening/laws.rs",
     "proof::laws::a_reader_carries_no_call": "verification/verus/peer_opening/laws.rs"
   },
   "controls": {
+    "cell_pgwire_loses_to_grpc": {
+      "defect": "Offering gRPC excludes pgwire even when the node serves both.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/edge/opening_step.rs",
+        "find": "= (offers_pgwire, pgwire) {",
+        "replace": "= (offers_pgwire && !offers_grpc, pgwire) {"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/edge/opening_step.rs",
+        "function": "select_ingress",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_unoffered_grpc_selected": {
+      "defect": "The node selects gRPC for a client that did not offer it.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/edge/opening_step.rs",
+        "find": "= (offers_grpc, grpc) {",
+        "replace": "= (!offers_grpc, grpc) {"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/edge/opening_step.rs",
+        "function": "select_ingress",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_ingress_exceeds_permits": {
+      "defect": "The global connection limit exceeds the semaphore's capacity.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/edge/opening_step.rs",
+        "find": "total != 0 && total <= permits && per_pool != 0",
+        "replace": "total != 0 && per_pool != 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/edge/opening_step.rs",
+        "function": "admissible_limits",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_full_pool_admits_another_connection": {
+      "defect": "A full pool grants an uncounted connection.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/edge/opening_step.rs",
+        "find": "if used >= limit { None }",
+        "replace": "if used >= limit { Some(used) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/edge/opening_step.rs",
+        "function": "reserve_connection",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_member_of_another_pool_relays": {
       "defect": "A node of another pool relays the calls of clients.",
       "mutate": [

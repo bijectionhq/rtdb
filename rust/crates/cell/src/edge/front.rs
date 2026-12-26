@@ -9,6 +9,8 @@ use rtdb_value::error::{Anomaly, Result};
 use rustls::ServerConfig;
 use tokio_util::sync::CancellationToken;
 
+use super::opening_step::{Served, select_ingress};
+
 /// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
 pub const PGWIRE_ALPN: &[u8] = b"postgresql";
 /// ALPN of the gRPC listener's HTTP/2, which serves Flight SQL and RTDB's gRPC services.
@@ -17,19 +19,11 @@ pub const GRPC_ALPN: &[u8] = b"h2";
 /// How long a client may take to send its ClientHello.
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
 
-/// The client protocol a connection speaks, holding the node's ingress for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Served<P, G> { Pgwire(P), Grpc(G) }
-
 impl<P, G> Served<P, G> {
     /// The protocol the client's ALPN offers that the node serves, pgwire first. A node that serves no pgwire (its
     /// `process.node.pgwire` is off) never chooses it, so a client offering both speaks gRPC.
     fn chosen(offered: &[&[u8]], pgwire: Option<P>, grpc: Option<G>) -> Option<Self> {
-        match (pgwire, grpc) {
-            (Some(pgwire), _) if offered.contains(&PGWIRE_ALPN) => Some(Served::Pgwire(pgwire)),
-            (_, Some(grpc)) if offered.contains(&GRPC_ALPN) => Some(Served::Grpc(grpc)),
-            _ => None,
-        }
+        select_ingress(pgwire, grpc, offered.contains(&PGWIRE_ALPN), offered.contains(&GRPC_ALPN))
     }
 
     fn alpn(&self) -> &'static [u8] {
@@ -125,6 +119,9 @@ mod tests {
         assert_eq!(chosen(&[b"http/1.1"], true, true), None);
         assert_eq!(chosen(&[b"h2", b"postgresql"], false, true), Some(Served::Grpc("grpc")), "pgwire off");
         assert_eq!(chosen(&[b"postgresql"], false, true), None, "a node with pgwire off never speaks it");
+        assert_eq!(chosen(&[b"h2", b"postgresql"], true, false), Some(Served::Pgwire("pgwire")));
+        assert_eq!(chosen(&[b"h2", b"postgresql"], false, false), None);
+        assert_eq!(chosen(&[], true, true), None);
     }
     struct UnexpectedPgwire;
 

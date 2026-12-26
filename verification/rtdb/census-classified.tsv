@@ -4481,9 +4481,16 @@ rust/crates/cell/src/disposal.rs	read	shell	reads the selected envelope and dura
 rust/crates/cell/src/disposal.rs	ruled_drop	shell	projects the stored ruling and fence for the listed database
 rust/crates/cell/src/disposal.rs	ruling	shell	translates the recorded hold decision to its ledger ruling
 rust/crates/cell/src/disposal.rs	statement	shell	reads one record and takes its statement; open callees: destroyed_keeper_store (cell-records/src/records/keeper_release.rs)
+rust/crates/cell/src/edge/front.rs	alpn	shell	maps each selected ingress to its wire protocol name
+rust/crates/cell/src/edge/front.rs	chosen	shell	projects ALPN membership for select_ingress with both listener handles
+rust/crates/cell/src/edge/front.rs	dispatch	shell	hands the negotiated stream to the selected ingress and maps absence to FRONT_REFUSED
 rust/crates/cell/src/edge/front.rs	refused	shell	copies the message into FRONT_REFUSED
+rust/crates/cell/src/edge/front.rs	serve	shell	configures the TLS listener and forwards each accepted stream to dispatch
+rust/crates/cell/src/edge/ingress.rs	admit_pool	shell	under the pool map lock applies reserve_connection and hands the permit to the stream guard
 rust/crates/cell/src/edge/ingress.rs	hello_timeout	shell	constructs HELLO_TIMEOUT for client opening
 rust/crates/cell/src/edge/ingress.rs	io	shell	formats the supplied error as INGRESS_IO
+rust/crates/cell/src/edge/ingress.rs	new	shell	constructs Splice only with limits accepted by admissible_limits
+rust/crates/cell/src/edge/ingress.rs	splice	shell	holds the pool permit while offering the hello and forwarding the answered stream
 rust/crates/cell/src/erasure_bridge.rs	admit_pending	shell	passes the call to the reach; a read follower refuses it
 rust/crates/cell/src/erasure_bridge.rs	arm_frames	shell	destroy_frames names the due time; the reporter arms it; open callees: destroy_frames (cell/src/node_dues.rs)
 rust/crates/cell/src/erasure_bridge.rs	arm_rewrite	shell	rewrite_condemned names the due time; the reporter arms it

@@ -782,6 +782,9 @@ rust/crates/cell/src/disposal.rs	ended_name	verus	keep	r-w1-core	What becomes of
 rust/crates/cell/src/disposal.rs	registers_step	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	inferred	active
 rust/crates/cell/src/disposal.rs	w13_c09_steps	verus	keep	r-w1-core	W13-C09: Regional import claims, peer endpoints, fence ledger recovery, disposal, founder authority, and object retirement. (w13_c09_steps)	inferred	active
 rust/crates/cell/src/disposal/disposal_step.rs	w13_c09_steps	verus	keep	r-w1-core	W13-C09: Regional import claims, peer endpoints, fence ledger recovery, disposal, founder authority, and object retirement. (w13_c09_steps)	design	active
+rust/crates/cell/src/edge/front.rs	peer_opening	verus	keep	r-w2-fold	The node selects a client protocol it serves, with pgwire first [rtdb-cell]	inferred	active
+rust/crates/cell/src/edge/ingress.rs	peer_opening	verus	keep	r-w2-fold	The edge admits connections within its global and per-pool limits [rtdb-cell]	inferred	active
+rust/crates/cell/src/edge/opening_step.rs	peer_opening	verus	keep	r-w2-fold	Client protocol selection and bounded edge connection admission [rtdb-cell]	design	active
 rust/crates/cell/src/erasure_bridge.rs	w15_c03_steps	verus	keep	r-w1-core	W15-C03: Pure decisions for staged order moves, register bucket policies, shared projections and filters, terminal roots, log lines and deployment documents. (w15_c03_steps)	inferred	active
 rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs	w15_c03_steps	verus	keep	r-w1-core	W15-C03: Pure decisions for staged order moves, register bucket policies, shared projections and filters, terminal roots, log lines and deployment documents. (w15_c03_steps)	design	active
 rust/crates/cell/src/fence_rebuild.rs	set_aside	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active

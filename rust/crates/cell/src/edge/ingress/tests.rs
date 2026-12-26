@@ -2,6 +2,19 @@ use super::*;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
 use tokio::io::AsyncWriteExt;
 
+#[test]
+fn global_permits_bound_the_listener_and_a_pool_can_take_its_last_slot() {
+    assert!(admissible_limits(8, 9, 1, 8));
+    assert!(!admissible_limits(9, 1, 1, 8));
+    assert!(!admissible_limits(0, 1, 1, 8));
+    assert!(!admissible_limits(1, 0, 1, 8));
+    assert!(!admissible_limits(1, 1, 0, 8));
+    assert_eq!(reserve_connection(0, 1), Some(1));
+    assert_eq!(reserve_connection(1, 1), None);
+    assert_eq!(reserve_connection(usize::MAX - 1, usize::MAX), Some(usize::MAX));
+    assert_eq!(reserve_connection(usize::MAX, usize::MAX), None);
+}
+
 fn hello(host: &str, protocols: &[&[u8]]) -> Vec<u8> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()

@@ -4,6 +4,8 @@
 mod ask_step;
 #[path = "../../../rust/crates/cell/src/peer/open_step.rs"]
 mod open_step;
+#[path = "../../../rust/crates/cell/src/edge/opening_step.rs"]
+mod opening_step;
 
 mod laws;
 

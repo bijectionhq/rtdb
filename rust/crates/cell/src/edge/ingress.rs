@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell_membership::routing::{Candidate, CellRouter};
 
 use super::front::{GRPC_ALPN, PGWIRE_ALPN};
+use super::opening_step::{admissible_limits, reserve_connection};
 
 /// Bound the first flight even when the handshake spans multiple TLS records.
 const MAXIMUM_HELLO_BYTES: u64 = 4 * (5 + (1 << 14));
@@ -105,7 +106,7 @@ pub struct Splice {
 
 impl Splice {
     pub fn new(network: Arc<dyn Network>, router: Arc<CellRouter>, options: IngressOptions) -> Result<Arc<Self>> {
-        if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_pool == 0 || options.k == 0 {
+        if !admissible_limits(options.maximum_connections, options.maximum_connections_per_pool, options.k, Semaphore::MAX_PERMITS) {
             return Err(Anomaly::from_code(crate::edge::errors::INGRESS_LIMITS, "Ingress connection limits and k must be positive"));
         }
         Ok(Arc::new(Self {
@@ -159,8 +160,7 @@ impl Splice {
     fn admit_pool(self: &Arc<Self>, name: &str) -> Option<PoolConnection> {
         let mut counts = self.per_pool.lock();
         let count = counts.entry(name.to_owned()).or_default();
-        if *count >= self.options.maximum_connections_per_pool { return None; }
-        *count += 1;
+        *count = reserve_connection(*count, self.options.maximum_connections_per_pool)?;
         Some(PoolConnection { splice: Arc::clone(self), name: name.to_owned() })
     }
 }

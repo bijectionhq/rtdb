@@ -6851,6 +6851,9 @@
         "rtdb_cell::disposal::disposal_step::resume_now": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::retention_retry": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::selected_end": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::edge::opening_step::admissible_limits": "rust/crates/cell/src/edge/opening_step.rs",
+        "rtdb_cell::edge::opening_step::reserve_connection": "rust/crates/cell/src/edge/opening_step.rs",
+        "rtdb_cell::edge::opening_step::select_ingress": "rust/crates/cell/src/edge/opening_step.rs",
         "rtdb_cell::erasure_bridge::erasure_bridge_step::retains_root": "rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs",
         "rtdb_cell::followers::followers_step::counted": "rust/crates/cell/src/followers/followers_step.rs",
         "rtdb_cell::followers::followers_step::feed_capacity": "rust/crates/cell/src/followers/followers_step.rs",
@@ -7591,6 +7594,30 @@
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "find": "observed.saturating_add(incoming)",
           "replace": "incoming"
+        },
+        "cell_pgwire_loses_to_grpc": {
+          "function": "rtdb_cell::edge::opening_step::select_ingress",
+          "file": "rust/crates/cell/src/edge/opening_step.rs",
+          "find": "= (offers_pgwire, pgwire) {",
+          "replace": "= (offers_pgwire && !offers_grpc, pgwire) {"
+        },
+        "cell_unoffered_grpc_selected": {
+          "function": "rtdb_cell::edge::opening_step::select_ingress",
+          "file": "rust/crates/cell/src/edge/opening_step.rs",
+          "find": "= (offers_grpc, grpc) {",
+          "replace": "= (!offers_grpc, grpc) {"
+        },
+        "cell_ingress_exceeds_permits": {
+          "function": "rtdb_cell::edge::opening_step::admissible_limits",
+          "file": "rust/crates/cell/src/edge/opening_step.rs",
+          "find": "total != 0 && total <= permits && per_pool != 0",
+          "replace": "total != 0 && per_pool != 0"
+        },
+        "cell_full_pool_admits_another_connection": {
+          "function": "rtdb_cell::edge::opening_step::reserve_connection",
+          "file": "rust/crates/cell/src/edge/opening_step.rs",
+          "find": "if used >= limit { None }",
+          "replace": "if used >= limit { Some(used) }"
         },
         "cell_due_ties_stop": {
           "function": "rtdb_cell::passes::cadence::Cadence::priority",
