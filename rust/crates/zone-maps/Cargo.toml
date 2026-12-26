@@ -3,7 +3,7 @@ name = "rtdb-zone-maps"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Column and label bounds for pruning Bijection data blocks"
+description = "Column and label bounds for pruning RTDB data blocks"
 
 [lib]
 doctest = false

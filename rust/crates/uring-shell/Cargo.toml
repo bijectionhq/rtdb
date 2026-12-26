@@ -3,7 +3,7 @@ name = "rtdb-uring-shell"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Per-core fixed-buffer storage completions and deterministic WAL simulation for Bijection"
+description = "Per-core fixed-buffer storage completions and deterministic WAL simulation for RTDB"
 
 [lib]
 doctest = false
