@@ -30,8 +30,8 @@ rust/crates/adapter-api/src/evidence/answer.rs	rust/crates/adapter-api	kernel+te
 rust/crates/adapter-api/src/evidence/answer/answer_step.rs	rust/crates/adapter-api	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w18_c08_steps
 rust/crates/adapter-api/src/evidence/audit.rs	rust/crates/adapter-api	kernel+test	27	0	0	0	0	1	0	23	3	0	0	0	-
 rust/crates/adapter-api/src/evidence/audit/audit_step.rs	rust/crates/adapter-api	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w19_c03_steps
-rust/crates/adapter-api/src/evidence/certificate.rs	rust/crates/adapter-api	kernel+test	52	0	0	2	0	3	0	39	8	0	0	0	-
-rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs	rust/crates/adapter-api	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w14_c07_steps
+rust/crates/adapter-api/src/evidence/certificate.rs	rust/crates/adapter-api	kernel+test	55	0	0	2	0	0	0	42	11	0	0	0	-
+rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs	rust/crates/adapter-api	kernel	22	21	0	0	0	0	0	0	0	1	21	0	w14_c07_steps
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	rust/crates/adapter-api	kernel+test	15	0	0	0	0	1	0	10	4	0	0	0	-
 rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs	rust/crates/adapter-api	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w21_c02_steps
 rust/crates/adapter-api/src/evidence/commit.rs	rust/crates/adapter-api	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-

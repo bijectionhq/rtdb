@@ -5,6 +5,27 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Among real inherited cuts, the signed endpoint is exactly the one that admits an exact read.
+proof fn exact_birth_is_the_last_inherited_cut(position: u64, stated: Option<i64>, through: u64, signed: i64)
+    ensures
+        certificate_step::at_birth(position, stated, through, signed) <==> (
+            position > 0 && certificate_step::within_birth(position, stated, through, signed) && position == through
+        ),
+        (position > 0 && certificate_step::within_birth(position, stated, through, signed)
+            && !certificate_step::at_birth(position, stated, through, signed)) <==> (0 < position < through),
+{
+}
+
+/// The birth record signs no time for an earlier position.
+proof fn inherited_time_is_free_only_below_birth(position: u64, through: u64, signed: i64)
+    requires position > 0,
+    ensures
+        certificate_step::within_birth(position, None, through, signed) <==> position < through,
+        position < through ==> (forall|stated: Option<i64>|
+            #[trigger] certificate_step::within_birth(position, stated, through, signed)),
+{
+}
+
 proof fn inherited_page_never_stands_at_the_origin(position: u64, after: u64, frame: bool, sealed: bool)
     requires certificate_step::above(position, after), after > 0,
     ensures !certificate_step::origin(position, frame, sealed),

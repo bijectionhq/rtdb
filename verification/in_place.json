@@ -16,17 +16,23 @@
         "rtdb_adapter_api::evidence::audit::audit_step::stated_time": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
         "rtdb_adapter_api::evidence::audit::audit_step::wire_number": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
         "rtdb_adapter_api::evidence::audit::audit_step::written_scale": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::anchor_matches": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::birth_end": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::birth_inputs": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::birth_root": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::change_page_admitted": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::completes_window": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::covers_database": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::digest_sized": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::event_window_admitted": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_end": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_page_admitted": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::origin_stands_alone": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::owner_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::owner_opening_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::owner_page_bounds": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::real_position": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::scan_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::seal_inlined": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::signed_time_stands": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
@@ -1454,6 +1460,30 @@
           "find": "    units <= limit",
           "replace": "    units < limit"
         },
+        "w14_c07_certificate_anchor_matches": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::anchor_matches",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    same\n}",
+          "replace": "    same || named.len() == expected.len()\n}"
+        },
+        "w14_c07_certificate_birth_end": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::birth_end",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "real_position(position) && position == through && inherited_end(",
+          "replace": "real_position(position) && inherited_end("
+        },
+        "w14_c07_certificate_birth_inputs": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::birth_inputs",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "(false, Some(seal), Some(opening)) => Some((seal, opening))",
+          "replace": "(_, Some(seal), Some(opening)) => Some((seal, opening))"
+        },
+        "w14_c07_certificate_birth_root": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::birth_root",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "BirthRoot::Imported { opened: false, .. } => None",
+          "replace": "BirthRoot::Imported { opened: false, .. } => Some(None)"
+        },
         "w14_c07_certificate_change_page_admitted": {
           "function": "rtdb_adapter_api::evidence::certificate::certificate_step::change_page_admitted",
           "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
@@ -1483,6 +1513,12 @@
           "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
           "find": "start == 32 && end == 32 && later",
           "replace": "start == 32 && end == 32"
+        },
+        "w14_c07_certificate_inherited_end": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_end",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "position < through || (position == through && signed_time_stands",
+          "replace": "position <= through || (position == through && signed_time_stands"
         },
         "w14_c07_certificate_inherited_evidence_bare": {
           "function": "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_evidence_bare",
@@ -1519,6 +1555,12 @@
           "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
           "find": "    resumes && position >= after && position <= complete\n}",
           "replace": "    resumes && position >= after\n}"
+        },
+        "w14_c07_certificate_real_position": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::real_position",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    position != 0\n}",
+          "replace": "    position != u64::MAX\n}"
         },
         "w14_c07_certificate_scan_evidence_bare": {
           "function": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_evidence_bare",

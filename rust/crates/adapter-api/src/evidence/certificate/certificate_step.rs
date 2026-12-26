@@ -13,6 +13,78 @@ pub open spec fn above(position: u64, after: u64) -> bool { position >= after }
 pub open spec fn bare(first: bool, second: bool, third: bool) -> bool { !first && !second && !third }
 
 pub open spec fn origin(position: u64, frame: bool, sealed: bool) -> bool { position == 0 && !frame && !sealed }
+
+pub open spec fn at_birth(position: u64, stated: Option<i64>, through: u64, signed: i64) -> bool {
+    position > 0 && position == through && stated == Some(signed)
+}
+
+pub open spec fn within_birth(position: u64, stated: Option<i64>, through: u64, signed: i64) -> bool {
+    position <= through && (position == through ==> stated == Some(signed))
+}
+}
+
+/// A birth opens its own sealed frame and cannot also cite an ordinary certificate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (!certificate && sealed is Some && frame is Some),
+        out matches Some(pair) ==> (Some(pair.0) == sealed && Some(pair.1) == frame),
+))]
+pub(super) fn birth_inputs<S, F>(certificate: bool, sealed: Option<S>, frame: Option<F>) -> Option<(S, F)> {
+    match (certificate, sealed, frame) {
+        (false, Some(seal), Some(opening)) => Some((seal, opening)),
+        _ => None,
+    }
+}
+
+/// Both the identity and the digest must match their entire wire value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (named@ == expected@)))]
+pub(super) fn anchor_matches(named: &[u8], expected: &[u8]) -> bool {
+    let same = named == expected;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(named@ =~= expected@); } }
+    same
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum BirthRoot<T> {
+    Genesis(Option<T>),
+    Imported { root: T, opened: bool },
+}
+
+/// A genesis may omit its root. An import must open the root it claims.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match source {
+        BirthRoot::Genesis(root) => Some(root),
+        BirthRoot::Imported { root, opened } => if opened { Some(Some(root)) } else { None },
+    },
+))]
+pub(super) fn birth_root<T>(source: BirthRoot<T>) -> Option<Option<T>> {
+    match source {
+        BirthRoot::Genesis(root) => Some(root),
+        BirthRoot::Imported { root, opened: true } => Some(Some(root)),
+        BirthRoot::Imported { opened: false, .. } => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (position > 0)))]
+pub(super) fn real_position(position: u64) -> bool {
+    position != 0
+}
+
+/// A birth signs the time only at its endpoint. The caller rejects the origin before opening the frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> within_birth(position, stated, through, signed),
+))]
+pub(super) fn inherited_end(position: u64, stated: Option<i64>, through: u64, signed: i64) -> bool {
+    position < through || (position == through && signed_time_stands(Some(signed), stated))
+}
+
+/// An exact birth read rejects a strict prefix, even with the signed time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> at_birth(position, stated, through, signed),
+))]
+pub(super) fn birth_end(position: u64, stated: Option<i64>, through: u64, signed: i64) -> bool {
+    real_position(position) && position == through && inherited_end(position, stated, through, signed)
 }
 
 /// Only an Exact seal that brings its genesis and its seal bytes opens a frame.

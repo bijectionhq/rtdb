@@ -16,6 +16,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::certificate_step::anchor_matches": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::birth_end": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::birth_inputs": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::birth_root": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::inherited_end": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::real_position": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::seal_inlined": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::digest_sized": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::origin_stands_alone": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
@@ -101,6 +107,8 @@
     "proof::query_step::range_refused": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
     "proof::query_step::global_join_refused": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
     "proof::query_step::alias_absent": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
+    "proof::laws::exact_birth_is_the_last_inherited_cut": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::laws::inherited_time_is_free_only_below_birth": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::inherited_page_never_stands_at_the_origin": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::origin_carries_bare_evidence": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::join_gains_known_rows_on_one_side_only": "verification/verus/w14_c07_steps/laws.rs",
@@ -112,6 +120,108 @@
     "proof::laws::a_plain_axis_is_the_only_one": "verification/verus/w14_c07_steps/laws.rs"
   },
   "controls": {
+    "w14_c07_certificate_anchor_matches": {
+      "defect": "Accepts a different identity or digest of the same length.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    same\n}",
+          "replace": "    same || named.len() == expected.len()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "anchor_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_birth_end": {
+      "defect": "Lets a strict prefix count as an exact birth read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "real_position(position) && position == through && inherited_end(",
+          "replace": "real_position(position) && inherited_end("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "birth_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_birth_inputs": {
+      "defect": "Accepts a birth that also carries an ordinary certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "(false, Some(seal), Some(opening)) => Some((seal, opening))",
+          "replace": "(_, Some(seal), Some(opening)) => Some((seal, opening))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "birth_inputs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_birth_root": {
+      "defect": "Allows an unopened import to pass as an absent genesis root.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "BirthRoot::Imported { opened: false, .. } => None",
+          "replace": "BirthRoot::Imported { opened: false, .. } => Some(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "birth_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_inherited_end": {
+      "defect": "Accepts an unsigned time at the birth endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "position < through || (position == through && signed_time_stands",
+          "replace": "position <= through || (position == through && signed_time_stands"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "inherited_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_real_position": {
+      "defect": "Lets an inherited cut stand at the origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    position != 0\n}",
+          "replace": "    position != u64::MAX\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "real_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c07_certificate_seal_inlined": {
       "defect": "Opens a seal that does not bring its genesis.",
       "mutate": [

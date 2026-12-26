@@ -364,10 +364,10 @@ pub(super) fn birth_cut_frame(
     evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16],
 ) -> Result<(SealedFrame, BirthCut)> {
     let cut = told_cut(cut)?;
-    if cut.database != database { return Err(Invalid::Identity.anomaly()); }
+    if !step::anchor_matches(&cut.database, &database) { return Err(Invalid::Identity.anomaly()); }
     let (frame, birth) = birth_frame(evidence, database)?;
     let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?.cut;
-    if cut.position == 0 || cut.position != point.basis.position() || cut.time_micros != Some(point.system_time.0) {
+    if !step::birth_end(cut.position, cut.time_micros, point.basis.position(), point.system_time.0) {
         return Err(Invalid::Judge.anomaly());
     }
     Ok((frame, birth))
@@ -412,12 +412,11 @@ pub(super) fn inherited_cut_frame(
     evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16],
 ) -> Result<(SealedFrame, BirthCut)> {
     let cut = told_cut(cut)?;
-    if cut.database != database { return Err(Invalid::Identity.anomaly()); }
-    if cut.position == 0 { return Err(Invalid::Malformed.anomaly()); }
+    if !step::anchor_matches(&cut.database, &database) { return Err(Invalid::Identity.anomaly()); }
+    if !step::real_position(cut.position) { return Err(Invalid::Malformed.anomaly()); }
     let (frame, birth) = birth_frame(evidence, database)?;
     let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?.cut;
-    let ends_at = point.basis.position();
-    if cut.position > ends_at || (cut.position == ends_at && cut.time_micros != Some(point.system_time.0)) {
+    if !step::inherited_end(cut.position, cut.time_micros, point.basis.position(), point.system_time.0) {
         return Err(Invalid::Judge.anomaly());
     }
     Ok((frame, birth))
@@ -428,19 +427,22 @@ pub(super) fn birth_frame(evidence: &proto::ReadCutEvidence, database: [u8; 16])
     use rtdb_history::frame_facts::FrameFacts as _;
     let invalid = || Invalid::Malformed.anomaly();
     let Some(proto::read_cut_evidence::Anchor::Birth(anchor)) = &evidence.anchor else { return Err(invalid()) };
-    if evidence.certificate.is_some() { return Err(invalid()); }
-    let (sealed, opened) = (required(&evidence.sealed)?, required(&evidence.frame)?);
+    let (sealed, opened) = step::birth_inputs(
+        evidence.certificate.is_some(), evidence.sealed.as_ref(), evidence.frame.as_ref(),
+    ).ok_or_else(invalid)?;
     let frame = decode_birth_frame(sealed, opened)?;
-    if anchor.frame_digest.as_ref() != frame.opening.header.digest() { return Err(invalid()); }
+    if !step::anchor_matches(anchor.frame_digest.as_ref(), &frame.opening.header.digest()) { return Err(invalid()); }
     let facts = &rtdb_history::frame_facts::AlignedFacts;
     let birth = frame.birth(facts)?.forked().ok_or_else(invalid)?;
-    if birth.child().0 != database { return Err(Invalid::Identity.anomaly()); }
-    let root = birth.imported_root().or_else(|| frame.genesis_root());
-    if birth.imported_root().is_some()
-        && facts.imported(&frame.verified_opening().map_err(Invalid::anomaly)?)?.is_none()
-    {
-        return Err(invalid());
-    }
+    if !step::anchor_matches(&birth.child().0, &database) { return Err(Invalid::Identity.anomaly()); }
+    let source = match birth.imported_root() {
+        Some(root) => step::BirthRoot::Imported {
+            root,
+            opened: facts.imported(&frame.verified_opening().map_err(Invalid::anomaly)?)?.is_some(),
+        },
+        None => step::BirthRoot::Genesis(frame.genesis_root()),
+    };
+    let root = step::birth_root(source).ok_or_else(invalid)?;
     Ok((frame, BirthCut { birth, root }))
 }
 
@@ -657,6 +659,40 @@ mod tests {
     use bytes::Bytes;
 
     use super::*;
+
+    #[test]
+    fn only_a_real_signed_endpoint_serves_both_exact_and_inherited_reads() {
+        assert!(!step::real_position(0));
+        assert!(!step::birth_end(0, Some(9), 0, 9));
+        assert!(!step::birth_end(1, Some(9), 2, 9));
+        assert!(step::inherited_end(1, None, 2, 9));
+        assert!(step::inherited_end(1, Some(5), 2, 9));
+        assert!(!step::inherited_end(3, Some(9), 2, 9));
+        assert!(!step::inherited_end(2, None, 2, 9));
+        assert!(!step::birth_end(2, Some(8), 2, 9));
+        assert!(step::inherited_end(2, Some(9), 2, 9));
+        assert!(step::birth_end(2, Some(9), 2, 9));
+    }
+
+    #[test]
+    fn a_birth_requires_its_own_opening_and_the_entire_anchor() {
+        assert_eq!(step::birth_inputs(false, Some(1), Some(2)), Some((1, 2)));
+        assert_eq!(step::birth_inputs(true, Some(1), Some(2)), None);
+        assert_eq!(step::birth_inputs(false, None::<u8>, Some(2)), None);
+        assert_eq!(step::birth_inputs(false, Some(1), None::<u8>), None);
+        assert!(!step::anchor_matches(&[7; 31], &[7; 32]));
+        assert!(!step::anchor_matches(&[7; 16], &[8; 16]));
+        assert!(step::anchor_matches(&[7; 32], &[7; 32]));
+    }
+
+    #[test]
+    fn a_missing_genesis_root_is_allowed_but_an_unopened_import_is_refused() {
+        use step::BirthRoot::{Genesis, Imported};
+        assert_eq!(step::birth_root(Genesis(None::<u8>)), Some(None));
+        assert_eq!(step::birth_root(Genesis(Some(1))), Some(Some(1)));
+        assert_eq!(step::birth_root(Imported { root: 2, opened: true }), Some(Some(2)));
+        assert_eq!(step::birth_root(Imported { root: 2, opened: false }), None);
+    }
 
     fn evidence(kind: proto::SealKind, genesis: &[u8]) -> proto::SealEvidence {
         proto::SealEvidence {
