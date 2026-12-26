@@ -4,6 +4,24 @@ from shell_tests.base import ShellCase
 
 
 class ReclamationShellTests(ShellCase):
+    def test_loss_waits_keep_the_kernel_refusal_and_any_storage_anomaly(self):
+        law = "a loss refusal preserves storage anomalies and keeps distinct waits for successor roots and certified coverage"
+        for original, mutant in (
+            ("Self::Anomaly(error) => error,", "Self::Anomaly(_) => await_anomaly(lost, AwaitReason::UncertifiedCoverage),"),
+            ("crate::errors::SUCCESSOR_UNROOTED,", "crate::errors::DISPOSAL_AWAIT,"),
+            ("crate::errors::UNCERTIFIED_COVERAGE,", "crate::errors::SUCCESSOR_UNROOTED,"),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (mutant,))
+
+    def test_a_failed_birth_probe_never_caches_a_miss(self):
+        law = "birth sharing remembers only a successful reading of the requested root and object set"
+        for original, mutant in (
+            ("edges.shares(root, wanted).await?", "edges.shares(root, wanted).await.unwrap_or(false)"),
+            ("cache.insert(root, shared);", "cache.insert(root, false);"),
+            ("return Ok(shared);", "return Ok(false);"),
+        ):
+            self.check_rejected_replacements("reverse-birth", law, original, (mutant,))
+
     def test_retained_job_roots_and_due_targets_keep_home_coordinates(self):
         self.check_rejected_replacements(
             "owner-catalog-maintenance", "a job root preserves the Home wire field and refuses a non-Home owner",

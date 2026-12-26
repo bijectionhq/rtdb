@@ -1414,7 +1414,7 @@ rust/crates/erasure/src/passes/collection/coverage/certified.rs	rust/crates/eras
 rust/crates/erasure/src/passes/collection/coverage/gaps.rs	rust/crates/erasure	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	generation_gaps
 rust/crates/erasure/src/passes/collection/coverage/leftover.rs	rust/crates/erasure	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	generation_gaps
 rust/crates/erasure/src/passes/collection/coverage_step.rs	rust/crates/erasure	kernel+test	12	8	0	0	0	0	0	0	2	2	8	0	w22_c17_steps
-rust/crates/erasure/src/passes/collection/disposal_evidence.rs	rust/crates/erasure	kernel+test	39	0	0	2	0	5	0	17	10	5	0	0	-
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	rust/crates/erasure	kernel+test	39	0	0	2	0	4	0	18	10	5	0	0	-
 rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs	rust/crates/erasure	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w16_c09_steps
 rust/crates/erasure/src/passes/collection/disposal_plan.rs	rust/crates/erasure	kernel	22	16	0	0	0	0	0	0	0	6	16	0	collection_steps
 rust/crates/erasure/src/passes/collection/disposed_log.rs	rust/crates/erasure	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
@@ -1431,7 +1431,7 @@ rust/crates/erasure/src/passes/collection/last_word/word.rs	rust/crates/erasure	
 rust/crates/erasure/src/passes/collection/last_word_step.rs	rust/crates/erasure	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w25_c05_steps
 rust/crates/erasure/src/passes/collection/late_erase.rs	rust/crates/erasure	kernel	9	0	0	1	0	0	0	8	0	0	0	0	-
 rust/crates/erasure/src/passes/collection/late_erase_step.rs	rust/crates/erasure	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c18_steps
-rust/crates/erasure/src/passes/collection/loss.rs	rust/crates/erasure	kernel	4	0	0	1	0	2	0	0	0	1	0	0	-
+rust/crates/erasure/src/passes/collection/loss.rs	rust/crates/erasure	kernel+test	5	0	0	1	0	0	0	2	1	1	0	0	-
 rust/crates/erasure/src/passes/collection/pass_step.rs	rust/crates/erasure	kernel+test	13	10	1	0	0	0	0	0	1	1	11	0	w18_c03_steps
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	rust/crates/erasure	kernel+test	8	0	0	0	0	1	0	5	2	0	0	0	-
 rust/crates/erasure/src/passes/collection/retirement_seals_step.rs	rust/crates/erasure	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w24_c19_steps
@@ -1499,7 +1499,7 @@ rust/crates/erasure/src/passes/erasure/walks.rs	rust/crates/erasure	kernel+test	
 rust/crates/erasure/src/passes/erasure/walks/walk_step.rs	rust/crates/erasure	kernel+test	10	0	7	0	0	0	0	0	2	1	7	0	-
 rust/crates/erasure/src/passes/owed_erase.rs	rust/crates/erasure	kernel+test	21	0	0	0	0	2	0	17	2	0	0	0	-
 rust/crates/erasure/src/passes/owed_erase_step.rs	rust/crates/erasure	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c16_steps
-rust/crates/erasure/src/passes/reach.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	1	0	5	13	0	0	0	-
+rust/crates/erasure/src/passes/reach.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	0	0	6	13	0	0	0	-
 rust/crates/erasure/src/passes/reach_step.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	0	0	0	0	2	0	outside_readers
 rust/crates/erasure/src/pending_retirements.rs	rust/crates/erasure	kernel+test	12	0	0	2	0	0	0	3	7	0	0	0	-
 rust/crates/erasure/src/pending_retirements/late.rs	rust/crates/erasure	kernel	8	8	0	0	0	0	0	0	0	0	8	0	late_retirement

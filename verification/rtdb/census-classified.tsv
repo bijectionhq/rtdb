@@ -10438,6 +10438,7 @@ rust/crates/erasure/src/passes/collection/coverage.rs	read	shell	projects the ne
 rust/crates/erasure/src/passes/collection/coverage.rs	through_loss	shell	routes checked loss to Certified with the live bound from loss_live_through
 rust/crates/erasure/src/passes/collection/coverage.rs	uncovered	shell	orders the evidence ranges and reports nonempty gaps from the range scan
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	dropped_original	shell	reads the drop of the original and where it came from
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fmt	shell	Renders the recorded UnreadWait variant and its exact keeper, hold or successor evidence without changing the disposal verdict
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	hold_ruling	shell	of_end decides whether the incident is of this end; later_holds decides the rest
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	inventory	shell	swept_directories says the class of each family; lists the directories of each class
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	is_empty	shell	asks each of the three lists
@@ -10500,6 +10501,8 @@ rust/crates/erasure/src/passes/collection/late_erase.rs	point_needs	shell	Reads 
 rust/crates/erasure/src/passes/collection/late_erase.rs	take_for_late_erases	shell	Reads claims and reachability at the oldest kept root, filters with superseded and rechecks point_needs after a withdrawal before carrying out step
 rust/crates/erasure/src/passes/collection/late_erase.rs	unkept	shell	Enumerates registered root identities in retirement order after withdrawal::withdrawable filters newest and kept roots
 rust/crates/erasure/src/passes/collection/late_erase.rs	withdraw_points	shell	Withdraws standing recovery claims in unkept order and propagates failure before any collection
+rust/crates/erasure/src/passes/collection/loss.rs	await_anomaly	shell	Renders the kernel wait as a typed refusal, preserving the successor identifier and the separate coverage code
+rust/crates/erasure/src/passes/collection/loss.rs	into_anomaly	shell	Returns the original storage anomaly or formats the supplied kernel wait for the lost database
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	holds	shell	looks up the original mark for the waiting projection
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	leads_to_unfollowed	shell	looks up the object mark for the loss projection
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	of	shell	indexes reverse edges and starts loss propagation at each unfollowed object
@@ -10928,6 +10931,7 @@ rust/crates/erasure/src/passes/reach.rs	birth_under_way	shell	Reports the child 
 rust/crates/erasure/src/passes/reach.rs	outside_scope	shell	Drives OutsideWalk steps with dated reads, returning a scope only on Done and propagating birth and walk failures
 rust/crates/erasure/src/passes/reach.rs	reader_of	shell	Drives Readings rounds under may_read, returning a positive root read immediately and absence only on Settled
 rust/crates/erasure/src/passes/reach.rs	relatives	shell	Pages both directions, following every unprobed relative and awaiting shares_cached for every catalog sharing_probe selects
+rust/crates/erasure/src/passes/reach.rs	shares_cached	shell	Looks up the birth root in the cache of this object set and memoizes only successful shares readings, including misses
 rust/crates/erasure/src/passes/reach.rs	still_changing	shell	Logs the changing family and returns the existing reach limit refusal
 rust/crates/erasure/src/pending_retirements.rs	reading	shell	Samples the wall clock once and folds late::oldest over the locked entries retained by late::stands
 rust/crates/erasure/src/pending_retirements.rs	settled	shell	Removes only the supplied issuer under the metrics tracker lock

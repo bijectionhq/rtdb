@@ -74,6 +74,14 @@
     },
     {
       "paths": [
+        "rust/crates/erasure/src/passes/collection/loss.rs"
+      ],
+      "require": {
+        "a loss refusal preserves storage anomalies and keeps distinct waits for successor roots and certified coverage": "Self::Await\\(reason\\) => await_anomaly\\(lost, reason\\),\\s*Self::Anomaly\\(error\\) => error,\\s*\\}\\s*\\}\\s*\\}\\s*fn await_anomaly\\(lost: Uuid, reason: AwaitReason\\) -> Anomaly \\{\\s*match reason \\{\\s*AwaitReason::SuccessorUnrooted \\{ successor \\} => Anomaly::from_code\\(\\s*crate::errors::SUCCESSOR_UNROOTED,\\s*format!\\(\"\\{lost\\} keeps its roots until its successor \\{successor\\} registers one of its own\"\\),\\s*\\),\\s*AwaitReason::UncertifiedCoverage => Anomaly::from_code\\(\\s*crate::errors::UNCERTIFIED_COVERAGE,\\s*format!\\(\"\\{lost\\} keeps its roots until its durable generation range is certified\"\\),\\s*\\),\\s*other @ \\(AwaitReason::RetentionHeld \\{ \\.\\. \\} \\| AwaitReason::ForkStagingActive\\s*\\| AwaitReason::LineageHoldsRemain \\| AwaitReason::HoldInstanceStands\\) => Anomaly::from_code\\(\\s*crate::errors::DISPOSAL_AWAIT,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erasure/src/passes/collection/unrooted_uploads.rs"
       ],
       "require": {
