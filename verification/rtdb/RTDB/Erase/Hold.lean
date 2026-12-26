@@ -20,6 +20,73 @@ namespace RTDB.Erase.Hold
 
 open Logkeeper.WitnessedTime
 
+inductive Wait where
+  | free
+  | dated (deadline : Int)
+  | unbounded
+
+inductive Member where
+  | pending (deadline : Option Int)
+  | erased
+  | other
+
+def decision (mayErase decided : Bool) : Member :=
+  if decided = true ∧ mayErase = true then .erased else .other
+
+def advance (prior : Wait) : Member → Wait
+  | .erased => .free
+  | .other => prior
+  | .pending none => .unbounded
+  | .pending (some proposed) =>
+    match prior with
+    | .unbounded => .unbounded
+    | .free => .dated proposed
+    | .dated old => .dated (max old proposed)
+
+def Active (lower : Option Int) : Wait → Prop
+  | .free => False
+  | .unbounded => True
+  | .dated deadline => ∀ lo, lower = some lo → lo < deadline
+
+def MayAppend (allowed waits erases : Bool) : Prop :=
+  allowed = true ∧ waits = false ∧ erases = false
+
+theorem missed_erase_preserves_hold (prior : Wait) :
+    advance prior (decision true false) = prior := by
+  simp [advance, decision]
+
+theorem another_refusal_preserves_hold {prior : Wait} {lower : Option Int}
+    (active : Active lower prior) (proposed : Option Int) :
+    Active lower (advance prior (.pending proposed)) := by
+  cases proposed with
+  | none => exact True.intro
+  | some deadline =>
+    cases prior with
+    | free => exact False.elim active
+    | unbounded => exact True.intro
+    | dated old =>
+      intro lo read
+      exact Int.lt_of_lt_of_le (active lo read) (Int.le_max_left old deadline)
+
+/-- No clock reading can discharge a refusal whose bound could not be armed.
+A missed read or another refusal leaves that obligation in force. -/
+theorem unbounded_needs_decision (member : Member) (waiting : member ≠ .erased)
+    (lower : Option Int) {allowed waits erases : Bool}
+    (observed : waits = true ↔ Active lower (advance .unbounded member)) :
+    ¬ MayAppend allowed waits erases := by
+  have active : Active lower (advance .unbounded member) := by
+    cases member with
+    | erased => exact False.elim (waiting rfl)
+    | other => exact True.intro
+    | pending proposal => cases proposal <;> exact True.intro
+  intro allowedNow
+  have both : true = false := (observed.mpr active).symm.trans allowedNow.2.1
+  cases both
+
+#print axioms missed_erase_preserves_hold
+#print axioms another_refusal_preserves_hold
+#print axioms unbounded_needs_decision
+
 /-- One held member decided on a round with ceiling `c`: assigned at the larger of the floor and the ceiling, which
 becomes the next floor. -/
 def assign (floor c : Int) : Int := max floor c

@@ -7,12 +7,30 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::hold_step::decision": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
     "proof::hold_step::next": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
     "proof::laws::no_later_member_shortens_the_hold": "verification/verus/erase_hold/laws.rs",
     "proof::laws::a_decided_erase_ends_every_hold": "verification/verus/erase_hold/laws.rs",
     "proof::laws::only_a_waiting_erase_holds": "verification/verus/erase_hold/laws.rs"
   },
   "controls": {
+    "missed_read_ends_the_hold": {
+      "defect": "An erase that still needs a read admits the next member on the wall clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
+          "find": "if decided && may_erase { Seen::Erased }",
+          "replace": "if may_erase { Seen::Erased }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
+          "function": "decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_member_that_erases_nothing_ends_the_hold": {
       "defect": "Any decided member opens the wall-clock path again while the erase still waits.",
       "mutate": [
@@ -35,8 +53,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
-          "find": "pub open spec fn after(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => hold,\n        Seen::Pending { until: None } => EraseHold::UntilDecided,\n        Seen::Pending { until: Some(until) } => match hold {\n            EraseHold::UntilDecided => EraseHold::UntilDecided,\n            EraseHold::Held { lapses_at } if until < lapses_at => hold,",
-          "replace": "pub open spec fn after(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => hold,\n        Seen::Pending { until: None } => EraseHold::UntilDecided,\n        Seen::Pending { until: Some(until) } => match hold {\n            EraseHold::UntilDecided => EraseHold::UntilDecided,\n            EraseHold::Held { lapses_at } if until == lapses_at => hold,"
+          "find": "pub open spec fn next_spec(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => hold,\n        Seen::Pending { until: None } => EraseHold::UntilDecided,\n        Seen::Pending { until: Some(until) } => match hold {\n            EraseHold::UntilDecided => EraseHold::UntilDecided,\n            EraseHold::Held { lapses_at } => if until < lapses_at { hold } else { EraseHold::Held { lapses_at: until } },",
+          "replace": "pub open spec fn next_spec(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => hold,\n        Seen::Pending { until: None } => EraseHold::UntilDecided,\n        Seen::Pending { until: Some(until) } => match hold {\n            EraseHold::UntilDecided => EraseHold::UntilDecided,\n            EraseHold::Held { lapses_at } => if until == lapses_at { hold } else { EraseHold::Held { lapses_at: until } },"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
@@ -57,8 +75,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
-          "find": "pub open spec fn after(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => hold,",
-          "replace": "pub open spec fn after(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => hold,\n        Seen::Other => hold,"
+          "find": "pub open spec fn next_spec(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => hold,",
+          "replace": "pub open spec fn next_spec(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => hold,\n        Seen::Other => hold,"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
@@ -79,8 +97,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
-          "find": "pub open spec fn after(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => hold,",
-          "replace": "pub open spec fn after(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => EraseHold::UntilDecided,"
+          "find": "pub open spec fn next_spec(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => hold,",
+          "replace": "pub open spec fn next_spec(hold: EraseHold, seen: Seen) -> EraseHold {\n    match seen {\n        Seen::Erased => EraseHold::Open,\n        Seen::Other => EraseHold::UntilDecided,"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",

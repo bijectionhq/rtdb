@@ -73,6 +73,7 @@ pub(super) fn current_witness(coverage: Option<bool>) -> bool {
 /// Whether the append itself may witness the member's time. A request that may erase is stamped at a round's ceiling, which
 /// this path does not have, and while an erase waits for its stamp every member takes a round.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (append_witness && !erase_waits && !erases)))]
+// lean-link: erase_path = RTDB.Erase.Hold.MayAppend
 pub(super) fn append_may_witness(append_witness: bool, erase_waits: bool, erases: bool) -> bool {
     append_witness && !erase_waits && !erases
 }

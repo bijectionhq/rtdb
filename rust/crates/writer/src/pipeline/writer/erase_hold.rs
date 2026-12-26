@@ -45,8 +45,8 @@ impl EraseHold {
                 let wait = error.retry_after().unwrap_or_default().saturating_add(ERASE_HOLD_GRACE);
                 Seen::Pending { until: lower.and_then(|lower| rtdb_value::lapse::arm(lower.as_timestamp(), wait)).map(|armed| armed.0) }
             }
-            Ok(true) if may_erase => Seen::Erased,
-            _ => Seen::Other,
+            Ok(decided) => hold_step::decision(may_erase, decided),
+            Err(_) => Seen::Other,
         };
         *self = next(*self, seen);
     }
@@ -75,6 +75,19 @@ mod tests {
         assert!(hold.closes_append_bound(at_least(Timestamp(200))), "a decided member that cannot erase keeps the hold");
         hold.observe(true, Ok(true), at_least(Timestamp(200)));
         assert_eq!(hold, EraseHold::Open);
+    }
+
+    #[test]
+    fn missed_reads_and_finite_retries_never_shorten_an_unbounded_hold() {
+        let mut hold = EraseHold::default();
+        hold.observe(true, Err(&pending(Duration::ZERO)), None);
+        let latest = at_least(Timestamp(i64::MAX));
+        hold.observe(true, Ok(false), latest);
+        hold.observe(true, Err(&pending(Duration::ZERO)), at_least(Timestamp(0)));
+        assert_eq!(hold, EraseHold::UntilDecided);
+        assert!(hold.closes_append_bound(latest));
+        hold.observe(true, Ok(true), None);
+        assert!(!hold.closes_append_bound(None));
     }
 
     #[test]

@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_missed_erase_releases_the_hold",
+    "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
+    "find": "if may_erase && decided { Seen::Erased }",
+    "replace": "if may_erase { Seen::Erased }",
+    "theorem": "link_decision_spec"
+  },
+  {
+    "name": "a_refusal_without_a_deadline_has_no_effect",
+    "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
+    "find": "Seen::Pending { until: None } => EraseHold::UntilDecided,\n        Seen::Pending { until: Some(until) } => match hold {\n            EraseHold::UntilDecided => EraseHold::UntilDecided,\n            EraseHold::Held { lapses_at } => if",
+    "replace": "Seen::Pending { until: None } => hold,\n        Seen::Pending { until: Some(until) } => match hold {\n            EraseHold::UntilDecided => EraseHold::UntilDecided,\n            EraseHold::Held { lapses_at } => if",
+    "theorem": "link_next_spec"
+  },
+  {
+    "name": "a_second_wait_overwrites_the_longer_one",
+    "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
+    "find": "if until < lapses_at { hold }",
+    "replace": "if until > lapses_at { hold }",
+    "theorem": "link_next_spec"
+  },
+  {
+    "name": "ordinary_writes_can_bypass_the_hold",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "find": "out == (append_witness && !erase_waits && !erases)",
+    "replace": "out == (append_witness && !erases)",
+    "theorem": "link_append_may_witness"
+  }
+]

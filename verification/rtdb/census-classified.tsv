@@ -37339,6 +37339,8 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	shrink_held_copies_work	shel
 rust/crates/writer/src/pipeline/writer/decisions.rs	try_resolve_preresolved	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	waits_for_reserve	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	write_held_copies	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
+rust/crates/writer/src/pipeline/writer/erase_hold.rs	closes_append_bound	shell	Dispatches Open and UntilDecided directly. Only the common keeper lapse rule can open a dated hold.
+rust/crates/writer/src/pipeline/writer/erase_hold.rs	observe	shell	Converts an erase-stamp refusal to the armed deadline or an unbounded wait, then applies decision and next to the observed member.
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	authority_unavailable	shell	builds one refusal
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	changed_commits	shell	passes the call on under the limit
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	changed_series	shell	passes the call on under the limit

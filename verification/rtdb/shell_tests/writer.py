@@ -10,6 +10,20 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_only_a_keeper_lapse_or_erase_decision_opens_the_held_path(self):
+        lapse = "only a keeper lapse opens the dated hold and the unbounded hold stays closed"
+        seen = "a stamp refusal arms the hold and other observations pass through the member decision"
+        clock = "the writer consults the current erase hold before taking an authenticated append witness"
+        for law, original, mutant in (
+            (lapse, "Self::UntilDecided => true,", "Self::UntilDecided => false,"),
+            (lapse, "!rtdb_value::lapse::lapsed(Timestamp(lapses_at), lower)", "lower.is_some()"),
+            (seen, "rtdb_value::lapse::arm(lower.as_timestamp(), wait)", "Some(lower.as_timestamp())"),
+            (seen, "hold_step::decision(may_erase, decided)", "hold_step::decision(may_erase, true)"),
+            (clock, "append_may_witness(append_witness, erase_waits, request.uses_erasure())",
+             "append_may_witness(append_witness, false, request.uses_erasure())"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
+
     def test_exact_mirror_adoption_and_import_keep_their_own_evidence(self):
         mirror = "the mirror checks the requested database and cut under the same guard as the retained head"
         adoption = "a required adoption path checks live child links and projects only inherited cuts"

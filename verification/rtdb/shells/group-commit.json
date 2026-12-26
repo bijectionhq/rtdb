@@ -2,6 +2,23 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer/erase_hold.rs"
+      ],
+      "require": {
+        "only a keeper lapse opens the dated hold and the unbounded hold stays closed": "pub\\(super\\) fn closes_append_bound\\(self, lower: Option<WitnessedLower>\\) -> bool \\{\\s+match self \\{\\s+Self::Open => false,\\s+Self::Held \\{ lapses_at \\} => !rtdb_value::lapse::lapsed\\(Timestamp\\(lapses_at\\), lower\\),\\s+Self::UntilDecided => true,\\s+\\}\\s+\\}",
+        "a stamp refusal arms the hold and other observations pass through the member decision": "let seen = match outcome \\{\\s+Err\\(error\\) if error\\.code == rtdb_tx::errors::ERASE_STAMP_PENDING => \\{\\s+let wait = error\\.retry_after\\(\\)\\.unwrap_or_default\\(\\)\\.saturating_add\\(ERASE_HOLD_GRACE\\);\\s+Seen::Pending \\{ until: lower\\.and_then\\(\\|lower\\| rtdb_value::lapse::arm\\(lower\\.as_timestamp\\(\\), wait\\)\\)\\.map\\(\\|armed\\| armed\\.0\\) \\}\\s+\\}\\s+Ok\\(decided\\) => hold_step::decision\\(may_erase, decided\\),\\s+Err\\(_\\) => Seen::Other,\\s+\\};\\s+\\*self = next\\(\\*self, seen\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "require": {
+        "the writer consults the current erase hold before taking an authenticated append witness": "let erase_waits = database\\.write_state\\.erase_hold\\s+\\.closes_append_bound\\(database\\.seat\\.phase\\.serving\\(\\)\\.map\\(\\|writer\\| writer\\.keeper_time\\.witnessed_lower\\(\\)\\)\\);\\s+let local = database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\);\\s+if append_may_witness\\(append_witness, erase_waits, request\\.uses_erasure\\(\\)\\) && let Some\\(bounds\\) = authenticated_bounds\\s+&& let Some\\(proposed\\) = database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.append_time\\(local, bounds\\.max_behind_us\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
