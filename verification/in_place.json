@@ -82498,6 +82498,8 @@
         "rtdb_session::shared_plans::shared_plans_step::with_slot": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
         "rtdb_session::shared_plans::shared_plans_step::without_slot": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
         "rtdb_session::snapshot_token::named::is_named": "rust/crates/session/src/snapshot_token/named.rs",
+        "rtdb_session::sql_preparation::charge_step::definition": "rust/crates/session/src/sql_preparation/charge_step.rs",
+        "rtdb_session::sql_preparation::charge_step::with_schema": "rust/crates/session/src/sql_preparation/charge_step.rs",
         "rtdb_session::statement::join_step::joins": "rust/crates/session/src/statement/join_step.rs",
         "rtdb_session::statement::prepared_result::PreparedResult::confines_iid_scan": "rust/crates/session/src/statement/prepared_result.rs",
         "rtdb_session::statement::prepared_result::PreparedResult::is_dml": "rust/crates/session/src/statement/prepared_result.rs",
@@ -82606,6 +82608,18 @@
         "rtdb_session::node_runtime::database::database_step::writer": "rust/crates/session/src/node_runtime/database_step.rs"
       },
       "controls": {
+        "prepared_image_charges_the_source_twice": {
+          "function": "rtdb_session::sql_preparation::charge_step::definition",
+          "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
+          "find": "base.get()",
+          "replace": "base.plus(source).get()"
+        },
+        "prepared_schema_overflow_resets_the_running_total": {
+          "function": "rtdb_session::sql_preparation::charge_step::with_schema",
+          "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
+          "find": "total.get()",
+          "replace": "match total.get() { Some(n) => Some(n), None => Some(0) }"
+        },
         "scoped_erase_uses_the_projected_stop": {
           "function": "rtdb_session::visibility::page_step::erase_at",
           "file": "rust/crates/session/src/visibility/page_step.rs",

@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod charge_step;
+
 use std::sync::{Arc, OnceLock};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -51,12 +54,10 @@ impl SqlPreparation {
         name: &str, image: SqlPreparationImage, body: Option<SqlPreparedBody>, memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
         let overflow = || Anomaly::from_code(crate::errors::PREPARATION_SIZE, "SQL preparation size overflows");
-        let bytes = name.len().checked_add(image.source.capacity())
-            .and_then(|bytes| bytes.checked_add(image.timezone.capacity()))
-            .and_then(|bytes| bytes.checked_add(1024))
+        let bytes = charge_step::definition(name.len(), image.source.capacity(), image.timezone.capacity())
             .ok_or_else(overflow)?;
         let bytes = image.search_path.iter().try_fold(bytes, |bytes, schema| {
-            bytes.checked_add(schema.capacity()).and_then(|bytes| bytes.checked_add(32)).ok_or_else(overflow)
+            charge_step::with_schema(bytes, schema.capacity()).ok_or_else(overflow)
         })?;
         let reservation = memory.reserve(bytes)?;
         let bound = match body {

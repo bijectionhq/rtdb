@@ -27,6 +27,7 @@
     "rust/crates/query/src/catalog_relation.rs",
     "rust/crates/query/src/join_statistics.rs",
     "rust/crates/session/src/connection/control.rs",
+    "rust/crates/session/src/sql_preparation.rs",
     "rust/crates/sql/src/batch.rs",
     "rust/crates/value/src/value.rs"
   ],
@@ -34,6 +35,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::charge_step::definition": "rust/crates/session/src/sql_preparation/charge_step.rs",
+    "proof::charge_step::with_schema": "rust/crates/session/src/sql_preparation/charge_step.rs",
     "proof::byte_sum::ByteSum::of": "rust/crates/value/src/byte_sum.rs",
     "proof::byte_sum::ByteSum::plus": "rust/crates/value/src/byte_sum.rs",
     "proof::byte_sum::ByteSum::with": "rust/crates/value/src/byte_sum.rs",
@@ -44,6 +47,16 @@
     "proof::laws::a_refusal_is_the_callers": "verification/verus/byte_sum/laws.rs"
   },
   "controls": {
+    "an_image_forgets_the_zone": {
+      "defect": "The captured time zone no longer counts towards the SQL preparation reservation.",
+      "mutate": [{"file": "rust/crates/session/src/sql_preparation/charge_step.rs", "find": ".plus(zone).plus(1024)", "replace": ".plus(1024)"}],
+      "expect": [{"file": "rust/crates/session/src/sql_preparation/charge_step.rs", "function": "definition", "category": "assertion failed"}]
+    },
+    "a_schema_needs_no_slot": {
+      "defect": "A search path entry no longer charges its slot.",
+      "mutate": [{"file": "rust/crates/session/src/sql_preparation/charge_step.rs", "find": ".plus(capacity).plus(32)", "replace": ".plus(capacity)"}],
+      "expect": [{"file": "rust/crates/session/src/sql_preparation/charge_step.rs", "function": "with_schema", "category": "assertion failed"}]
+    },
     "a_reservation_forgets_its_rest": {
       "defect": "A reservation leaves out what comes on top of the rows.",
       "mutate": [

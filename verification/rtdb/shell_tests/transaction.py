@@ -1806,7 +1806,15 @@ class TransactionShellTests(ShellCase):
 
     def test_sql_preparations_are_carried_by_the_idle_session_image(self):
         shell = "sql-preparation-handoff"
+        reservation = "the reservation covers the supplied SQL image and every search path capacity"
         for law, original, replacement in (
+            (reservation, "image.source.capacity()", "image.source.len()"),
+            (reservation, "image.timezone.capacity()", "0"),
+            (reservation, "image.search_path.iter().try_fold(bytes,", "image.search_path.iter().try_fold(0,"),
+            (reservation, "with_schema(bytes, schema.capacity())", "with_schema(bytes, schema.len())"),
+            (reservation, "memory.reserve(bytes)?", "memory.reserve(0)?"),
+            (reservation, "Some(body) => OnceLock::from(body)", "Some(body) => OnceLock::new()"),
+            ("a successful rebind can fill the retained definition only once", "self.bound.set(body)", "Some(body)"),
             ("the idle session captures and restores its own SQL preparations",
              "self.sql_preparations = preparations;", "drop(preparations);"),
             ("SQL EXECUTE and its description resolve the definition from the session",

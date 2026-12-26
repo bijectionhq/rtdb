@@ -3896,7 +3896,8 @@ rust/crates/session/src/shared_plans.rs	rust/crates/session	kernel+test	26	0	0	4
 rust/crates/session/src/shared_plans/shared_plans_step.rs	rust/crates/session	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w17_c03_steps
 rust/crates/session/src/snapshot_token.rs	rust/crates/session	kernel+test	10	0	0	4	0	3	0	1	2	0	0	0	-
 rust/crates/session/src/snapshot_token/named.rs	rust/crates/session	kernel	1	1	0	0	0	0	0	0	0	0	1	0	session_values
-rust/crates/session/src/sql_preparation.rs	rust/crates/session	kernel	7	0	0	1	0	3	0	1	0	2	0	0	-
+rust/crates/session/src/sql_preparation.rs	rust/crates/session	kernel	7	0	0	1	0	0	0	4	0	2	0	0	-
+rust/crates/session/src/sql_preparation/charge_step.rs	rust/crates/session	kernel+test	3	0	2	0	0	0	0	0	1	0	2	0	-
 rust/crates/session/src/statement.rs	rust/crates/session	kernel+test	184	0	0	26	0	0	0	110	44	4	0	0	-
 rust/crates/session/src/statement/join_step.rs	rust/crates/session	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	names_once
 rust/crates/session/src/statement/prepared_result.rs	rust/crates/session	kernel	6	5	0	0	0	0	0	0	0	1	5	0	statement_choices

@@ -2,6 +2,30 @@ import Std
 
 namespace RTDB.Query.ExplicitSession
 
+def definitionBytes (name source zone : Nat) : Nat := 1024 + name + source + zone
+
+def withSchema (held capacity : Nat) : Nat := held + (32 + capacity)
+
+theorem a_search_path_charges_every_slot (capacities : List Nat) (held : Nat) :
+    capacities.foldl withSchema held = held + capacities.sum + 32 * capacities.length := by
+  induction capacities generalizing held with
+  | nil => simp
+  | cons capacity rest ih =>
+      rw [List.foldl_cons, ih, List.sum_cons, List.length_cons, Nat.mul_succ]
+      unfold withSchema
+      omega
+
+#print axioms a_search_path_charges_every_slot
+
+theorem a_preparation_fits_iff_its_whole_image_fits (name source zone limit : Nat) (path : List Nat) :
+    path.foldl withSchema (definitionBytes name source zone) ≤ limit ↔
+      name + source + zone + path.sum + 32 * path.length + 1024 ≤ limit := by
+  rw [a_search_path_charges_every_slot]
+  unfold definitionBytes
+  omega
+
+#print axioms a_preparation_fits_iff_its_whole_image_fits
+
 def missingPermit (recorded tagged : Bool) : Prop := tagged = true ∧ recorded = false
 
 theorem a_tagged_write_must_carry_its_permit (recorded : Bool) :

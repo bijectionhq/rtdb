@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/session/src/sql_preparation.rs"],
+      "require": {
+        "the reservation covers the supplied SQL image and every search path capacity": "let overflow = \\|\\| Anomaly::from_code\\(crate::errors::PREPARATION_SIZE, [^;]+;\\s*let bytes = charge_step::definition\\(name\\.len\\(\\), image\\.source\\.capacity\\(\\), image\\.timezone\\.capacity\\(\\)\\)\\s*\\.ok_or_else\\(overflow\\)\\?;\\s*let bytes = image\\.search_path\\.iter\\(\\)\\.try_fold\\(bytes, \\|bytes, schema\\| \\{\\s*charge_step::with_schema\\(bytes, schema\\.capacity\\(\\)\\)\\.ok_or_else\\(overflow\\)\\s*\\}\\)\\?;\\s*let reservation = memory\\.reserve\\(bytes\\)\\?;\\s*let bound = match body \\{\\s*Some\\(body\\) => OnceLock::from\\(body\\),\\s*None => OnceLock::new\\(\\),\\s*\\};\\s*Ok\\(Arc::new\\(Self \\{ image, bound, _memory: reservation \\}\\)\\)",
+        "a successful rebind can fill the retained definition only once": "pub fn remember_body\\(&self, body: SqlPreparedBody\\) \\{\\s*let _ = self\\.bound\\.set\\(body\\);\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/session/src/session/state.rs"],
       "require": {
         "the idle session captures and restores its own SQL preparations": "let prepared = self\\.sql_preparations\\.iter\\(\\)\\.map\\(\\|\\(name, statement\\)\\| \\{\\s*\\(name\\.clone\\(\\), statement\\.image\\(\\)\\.clone\\(\\)\\)\\s*\\}\\)\\.collect\\(\\);[\\s\\S]*?let preparations = prepared\\.into_iter\\(\\).map\\(\\|\\(name, image\\)\\| \\{\\s*let preparation = SqlPreparation::charge\\(&name, image, None, self\\.service\\.memory\\(\\)\\)\\?;[\\s\\S]*?self\\.sql_preparations = preparations;"

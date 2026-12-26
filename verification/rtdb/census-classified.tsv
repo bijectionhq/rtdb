@@ -27258,6 +27258,9 @@ rust/crates/session/src/shared_plans.rs	stats	shell	copies the counters
 rust/crates/session/src/shared_plans.rs	vacate	shell	takes the entry out of the slot at a place
 rust/crates/session/src/snapshot_token.rs	invalid_token	shell	wraps the supplied message in INVALID_SNAPSHOT_TOKEN
 rust/crates/session/src/sql_preparation.rs	body	shell	gives back what it holds
+rust/crates/session/src/sql_preparation.rs	charge	shell	folds charge_step over each search path capacity and retains the reservation with the supplied image and binding under sql-preparation-handoff
+rust/crates/session/src/sql_preparation.rs	remember_body	shell	OnceLock::set retains the first binding and drops a later one without replacing it
+rust/crates/session/src/sql_preparation.rs	statement	shell	forwards either admitted control to its own statement accessor
 rust/crates/session/src/statement.rs	acquire	shell	thin statement prepare/rebind/Arrow-cast/cache shell delegating decisions to verified statement_step
 rust/crates/session/src/statement.rs	admit_and_cast_value_arguments	shell	thin statement prepare/rebind/Arrow-cast/cache shell delegating decisions to verified statement_step
 rust/crates/session/src/statement.rs	admit_source	shell	thin statement prepare/rebind/Arrow-cast/cache shell delegating decisions to verified statement_step

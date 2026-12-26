@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_definition_omits_its_name",
+    "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
+    "find": "name as nat + source as nat + zone as nat + 1024",
+    "replace": "source as nat + zone as nat + 1024",
+    "theorem": "link_definition_bytes"
+  },
+  {
+    "name": "a_schema_occupies_half_a_slot",
+    "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
+    "find": "held as nat + capacity as nat + 32",
+    "replace": "held as nat + capacity as nat + 16",
+    "theorem": "link_schema_bytes"
+  },
+  {
     "name": "a_tag_alone_is_sufficient",
     "file": "rust/crates/session/src/scoped_writer/admission_step.rs",
     "find": "out == !vouched(recorded, tagged)",

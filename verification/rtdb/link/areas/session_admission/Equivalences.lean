@@ -5,6 +5,19 @@ namespace RTDB.Link.session_admission
 
 open RTDB.Query
 
+theorem link_definition_bytes (name source zone : Nat) :
+    definition_bytes name source zone = ExplicitSession.definitionBytes name source zone := by
+  unfold definition_bytes ExplicitSession.definitionBytes
+  omega
+
+theorem link_schema_bytes (held capacity : Nat) :
+    schema_bytes held capacity = ExplicitSession.withSchema held capacity := by
+  unfold schema_bytes ExplicitSession.withSchema
+  omega
+
+#print axioms link_definition_bytes
+#print axioms link_schema_bytes
+
 theorem link_is_unrecorded (recorded tagged : Bool) :
     is_unrecorded recorded tagged ↔ ExplicitSession.missingPermit recorded tagged := by
   cases recorded <;> cases tagged <;> simp [is_unrecorded, vouched, ExplicitSession.missingPermit]
