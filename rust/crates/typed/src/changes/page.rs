@@ -8,56 +8,18 @@ use rtdb_value::coord::Cut;
 pub use super::cursor_order::complete_through;
 pub use super::delivery::{may_name_events, partly_shown, within_limits};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum InvalidPage {
-    Window,
-    Group,
-    Receipt,
-    DeliveryLimit,
-    ByteLimit,
-    Continuation,
-    PartialEvidence,
-}
-
-pub use super::changes_step::ChangeActionTag;
+pub use super::changes_step::{ChangeActionTag, InvalidPage};
 
 impl ChangeActionTag {
-    pub fn names_place(self) -> bool { !matches!(self, Self::Schema | Self::ErasedAddress) }
-
     /// Erased ranges have the same disclosure rules as erased rows. The
     /// range codec also binds the start and end to the named place.
     pub fn admit_delivery(
         self, positioned: bool, receipt: bool, admission: bool, address: (&[u8], &[u8]), before: usize,
     ) -> Result<(), InvalidPage> {
-        if (!receipt && (positioned || !matches!(self, Self::Schema | Self::Erased)))
-            || (admission && matches!(self, Self::Erased | Self::ErasedAddress))
-        {
-            return Err(InvalidPage::Receipt);
-        }
         let (place, id) = address;
-        let addressed = if self.names_place() {
-            // An erased range may start at the prefix of its place.
-            !place.is_empty() && place.len() <= crate::model::MAX_KEY_BYTES
-                && (!id.is_empty() || self == Self::Erased) && id.len() <= crate::model::MAX_KEY_BYTES
-        } else {
-            place.is_empty() && id.is_empty()
-        };
-        if !addressed || (before != 0 && !matches!(self, Self::Put | Self::Delete)) {
-            return Err(InvalidPage::PartialEvidence);
-        }
-        Ok(())
-    }
-
-    /// In addition to this wire shape the host must admit the actual
-    /// projected columns, row address, filter and reader authority.
-    pub fn admits_projection(self, ids_only: bool, valid_all: bool, unfiltered: bool, before: usize) -> bool {
-        if ids_only && before != 0 { return false; }
-        match self {
-            Self::InstantSeries => !ids_only && valid_all && unfiltered,
-            Self::Put => !ids_only,
-            Self::Touched => ids_only,
-            Self::Delete | Self::Erased | Self::Schema | Self::ErasedAddress => true,
-        }
+        super::changes_step::delivery_shape(
+            self, positioned, receipt, admission, place.len(), id.len(), before, crate::model::MAX_KEY_BYTES,
+        )
     }
 }
 
@@ -273,6 +235,28 @@ mod tests {
     use std::num::NonZeroU64;
     use rtdb_value::coord::Version;
     use crate::{changes::{ChangeReceipt, Replaced}, model::TableName};
+
+    #[test]
+    fn disclosure_requires_the_action_address_and_a_positioned_receipt() {
+        use ChangeActionTag::{Erased, ErasedAddress, InstantSeries, Put, Schema, Touched};
+        let empty = (&[][..], &[][..]);
+        let prefix = (&b"home"[..], &[][..]);
+        assert_eq!(Schema.admit_delivery(false, false, false, empty, 0), Ok(()));
+        assert_eq!(Schema.admit_delivery(true, false, false, prefix, 1), Err(InvalidPage::Receipt));
+        assert_eq!(Erased.admit_delivery(false, false, false, prefix, 0), Ok(()));
+        assert_eq!(Erased.admit_delivery(true, true, true, prefix, 0), Err(InvalidPage::Receipt));
+        assert_eq!(ErasedAddress.admit_delivery(true, true, false, prefix, 0), Err(InvalidPage::PartialEvidence));
+        assert_eq!(Put.admit_delivery(true, true, false, prefix, 0), Err(InvalidPage::PartialEvidence));
+        let limit = vec![1; crate::model::MAX_KEY_BYTES];
+        assert_eq!(Put.admit_delivery(true, true, false, (&limit, &limit), 2), Ok(()));
+        let over = vec![1; limit.len() + 1];
+        assert_eq!(Put.admit_delivery(true, true, false, (&limit, &over), 0), Err(InvalidPage::PartialEvidence));
+        assert!(InstantSeries.admits_projection(false, true, true, 0));
+        assert!(!InstantSeries.admits_projection(false, true, false, 0));
+        assert!(!Put.admits_projection(true, true, true, 0));
+        assert!(Touched.admits_projection(true, true, true, 0));
+        assert!(!Touched.admits_projection(true, true, true, 1));
+    }
 
     #[test]
     fn only_a_fresh_delivery_spends_a_slot_and_a_partial_end_needs_its_last_delivery() {

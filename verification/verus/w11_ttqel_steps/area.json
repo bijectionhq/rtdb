@@ -9,6 +9,7 @@
     "rust/crates/typed/src/changes/declared_key.rs",
     "rust/crates/typed/src/changes/events.rs",
     "rust/crates/typed/src/changes/hash_range.rs",
+    "rust/crates/typed/src/changes/page.rs",
     "rust/crates/typed/src/changes/transition.rs",
     "rust/crates/typed/src/query/ranked.rs",
     "rust/crates/eval/src/run/column.rs",
@@ -89,6 +90,9 @@
     "proof::temporal_step::range_bins_origin_micros": "rust/crates/lang/src/temporal_step.rs",
     "proof::temporal_step::age_prev_month": "rust/crates/lang/src/temporal_step.rs",
     "proof::temporal_step::epoch_nanos_checked": "rust/crates/lang/src/temporal_step.rs",
+    "proof::changes_step::ChangeActionTag::names_place": "rust/crates/typed/src/changes/changes_step.rs",
+    "proof::changes_step::ChangeActionTag::admits_projection": "rust/crates/typed/src/changes/changes_step.rs",
+    "proof::changes_step::delivery_shape": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::keyed_place_valid": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::transition_matches": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::marker_visible": "rust/crates/typed/src/changes/changes_step.rs",
@@ -169,11 +173,32 @@
     "proof::laws::string_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
     "proof::laws::temporal_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
     "proof::laws::changes_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
+    "proof::laws::a_projected_delivery_discloses_only_its_address": "verification/verus/w11_ttqel_steps/laws.rs",
     "proof::laws::ranked_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
     "proof::laws::column_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
     "proof::laws::predecessor_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs"
   },
   "controls": {
+    "w11_change_address_disclosure": {
+      "defect": "An erased address names a place.",
+      "mutate": [{"file":"rust/crates/typed/src/changes/changes_step.rs","find":"!matches!(self, Self::Schema | Self::ErasedAddress)","replace":"!matches!(self, Self::Schema)"}],
+      "expect": [{"file":"rust/crates/typed/src/changes/changes_step.rs","function":"names_place","category":"postcondition not satisfied"}]
+    },
+    "w11_change_ids_predecessor": {
+      "defect": "An identifiers-only delivery exposes a predecessor.",
+      "mutate": [{"file":"rust/crates/typed/src/changes/changes_step.rs","find":"if ids_only && before != 0 { return false; }","replace":"if ids_only && before > 1 { return false; }"}],
+      "expect": [{"file":"rust/crates/typed/src/changes/changes_step.rs","function":"admits_projection","category":"postcondition not satisfied"}]
+    },
+    "w11_change_bare_position": {
+      "defect": "A positioned schema event omits its receipt.",
+      "mutate": [{"file":"rust/crates/typed/src/changes/changes_step.rs","find":"positioned || !matches!(action, ChangeActionTag::Schema | ChangeActionTag::Erased)","replace":"!matches!(action, ChangeActionTag::Schema | ChangeActionTag::Erased)"}],
+      "expect": [{"file":"rust/crates/typed/src/changes/changes_step.rs","function":"delivery_shape","category":"postcondition not satisfied"}]
+    },
+    "w11_change_empty_row": {
+      "defect": "A put names a place without identifying a row.",
+      "mutate": [{"file":"rust/crates/typed/src/changes/changes_step.rs","find":"(id != 0 || matches!(action, ChangeActionTag::Erased)) && id <= limit","replace":"id <= limit"}],
+      "expect": [{"file":"rust/crates/typed/src/changes/changes_step.rs","function":"delivery_shape","category":"postcondition not satisfied"}]
+    },
     "w11_chg_transition_matches": {
       "defect": "A bare delete fabricates evidence for a matching predecessor.",
       "mutate": [

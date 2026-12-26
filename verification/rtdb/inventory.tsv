@@ -7690,6 +7690,7 @@ rust/crates/typed/src/changes/lanes.rs	lane_split	verus	keep	r-w2-fold	Windows o
 rust/crates/typed/src/changes/lanes.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	active
 rust/crates/typed/src/changes/lanes_step.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	design	active
 rust/crates/typed/src/changes/page.rs	feed_delivery	verus	keep	r-w1-core	Bind ordered groups, receipt progress and whole native delivery charges to the shared page decisions	inferred	active
+rust/crates/typed/src/changes/page.rs	w11_ttqel_steps	verus	keep	r-w1-core	Admit change receipts and predecessor disclosure only for the action's bounded address and projection.	inferred	active
 rust/crates/typed/src/changes/past_restore.rs	erase_notice	verus	keep	r-w11-adapter	RTDB.Read.EraseNotice a_holder_is_told/a_stranger_learns_nothing over a restore: a reader at the cap who may hold a row that an erase of the undone interval removed gets no marker and rebuilds	design	active
 rust/crates/typed/src/changes/past_restore.rs	feed_end	verus	keep	r-w1-core	Shared input of feed_end	design	active
 rust/crates/typed/src/changes/prior_slices.rs	visible_slices	verus	keep	r-w11-adapter	RTDB.Read.FeedSum.Names: a write names the image that each instant of its valid time showed before it (VISIBLE-SLICES-14)	design	active

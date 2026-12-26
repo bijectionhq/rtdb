@@ -163,6 +163,24 @@ fn temporal_step_invariants_hold(precision: u32, year: i32, month: u8) {
     }
 }
 
+fn a_projected_delivery_discloses_only_its_address(
+    action: changes_step::ChangeActionTag, positioned: bool, receipt: bool, admission: bool,
+    place: usize, id: usize, before: usize, limit: usize, ids: bool, all: bool, unfiltered: bool,
+) {
+    let delivery = changes_step::delivery_shape(action, positioned, receipt, admission, place, id, before, limit);
+    let projected = action.admits_projection(ids, all, unfiltered, before);
+    let named = action.names_place();
+    if delivery.is_ok() && projected {
+        assert(positioned ==> receipt);
+        assert(named <==> place > 0);
+        assert(place <= limit && id <= limit);
+        assert(named && id == 0 ==> action is Erased);
+        assert(ids ==> before == 0 && !(action is Put) && !(action is InstantSeries));
+        assert(before != 0 ==> !ids && (action is Put || action is Delete));
+        assert(action is InstantSeries ==> all && unfiltered);
+    }
+}
+
 /// Changes step invariants keep series byte accounting above the header floor, enforce
 /// erase-reader emptiness, protect incomplete series/masked column projections, and clamp history limits >= 1.
 fn changes_step_invariants_hold(limit: usize, unit_len: usize) {

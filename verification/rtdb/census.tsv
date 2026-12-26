@@ -4545,7 +4545,7 @@ rust/crates/typed/src/bound/timeline/tree.rs	rust/crates/typed	kernel	31	29	0	0	
 rust/crates/typed/src/changes.rs	rust/crates/typed	kernel+test	94	0	0	17	0	0	0	56	10	11	0	0	-
 rust/crates/typed/src/changes/after_erase.rs	rust/crates/typed	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/typed/src/changes/assembly.rs	rust/crates/typed	kernel+test	17	0	0	2	0	5	0	1	8	1	0	0	-
-rust/crates/typed/src/changes/changes_step.rs	rust/crates/typed	kernel	25	21	0	0	0	0	0	0	0	4	21	0	w11_ttqel_steps
+rust/crates/typed/src/changes/changes_step.rs	rust/crates/typed	kernel	29	24	0	0	0	0	0	0	0	5	24	0	w11_ttqel_steps
 rust/crates/typed/src/changes/coverage.rs	rust/crates/typed	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	feed_delivery;w19_c07_steps;w20_c09_steps
 rust/crates/typed/src/changes/cursor_order.rs	rust/crates/typed	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	feed_cursor
 rust/crates/typed/src/changes/declared_key.rs	rust/crates/typed	kernel+test	10	0	0	2	0	0	0	7	1	0	0	0	-
@@ -4563,7 +4563,7 @@ rust/crates/typed/src/changes/lane_birth.rs	rust/crates/typed	kernel	1	1	0	0	0	0
 rust/crates/typed/src/changes/lane_split.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	lane_split
 rust/crates/typed/src/changes/lanes.rs	rust/crates/typed	kernel+test	76	0	0	15	0	0	0	48	11	2	0	0	-
 rust/crates/typed/src/changes/lanes_step.rs	rust/crates/typed	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w7_typed_mem_steps
-rust/crates/typed/src/changes/page.rs	rust/crates/typed	kernel+test	17	0	0	1	0	9	0	1	4	2	0	0	-
+rust/crates/typed/src/changes/page.rs	rust/crates/typed	kernel+test	15	0	0	1	0	6	0	2	5	1	0	0	-
 rust/crates/typed/src/changes/past_restore.rs	rust/crates/typed	kernel	5	4	1	0	0	0	0	0	0	0	5	0	erase_notice
 rust/crates/typed/src/changes/prior_slices.rs	rust/crates/typed	kernel	3	3	0	0	0	0	0	0	0	0	3	0	visible_slices
 rust/crates/typed/src/changes/replaced.rs	rust/crates/typed	kernel	4	1	1	0	0	0	0	0	0	2	2	0	feed_delivery;row_change

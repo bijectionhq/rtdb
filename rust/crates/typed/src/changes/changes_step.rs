@@ -56,6 +56,79 @@ pub enum ChangeActionTag {
     Schema,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum InvalidPage {
+    Window,
+    Group,
+    Receipt,
+    DeliveryLimit,
+    ByteLimit,
+    Continuation,
+    PartialEvidence,
+}
+
+impl ChangeActionTag {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (self is InstantSeries || self is Put || self is Touched || self is Delete || self is Erased),
+    ))]
+    pub fn names_place(self) -> bool { !matches!(self, Self::Schema | Self::ErasedAddress) }
+
+    /// The host also checks the projected columns, row address, filter and reader authority.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> ((!ids_only || before == 0)
+            && (self is InstantSeries ==> !ids_only && valid_all && unfiltered)
+            && (self is Put ==> !ids_only) && (self is Touched ==> ids_only)),
+    ))]
+    pub fn admits_projection(self, ids_only: bool, valid_all: bool, unfiltered: bool, before: usize) -> bool {
+        if ids_only && before != 0 { return false; }
+        match self {
+            Self::InstantSeries => !ids_only && valid_all && unfiltered,
+            Self::Put => !ids_only,
+            Self::Touched => ids_only,
+            Self::Delete | Self::Erased | Self::Schema | Self::ErasedAddress => true,
+        }
+    }
+}
+
+/// Check the receipt first, even for an invalid address.
+/// Only an erased range may start at the prefix of a named place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !(receipt || (!positioned && (action is Schema || action is Erased)))
+        || (admission && (action is Erased || action is ErasedAddress)) {
+        Err(InvalidPage::Receipt)
+    } else if (before == 0 || action is Put || action is Delete)
+        && (if action is Schema || action is ErasedAddress {
+            place == 0 && id == 0
+        } else {
+            0 < place <= limit && id <= limit && (id > 0 || action is Erased)
+        }) {
+        Ok(())
+    } else {
+        Err(InvalidPage::PartialEvidence)
+    },
+))]
+pub(crate) fn delivery_shape(
+    action: ChangeActionTag, positioned: bool, receipt: bool, admission: bool,
+    place: usize, id: usize, before: usize, limit: usize,
+) -> Result<(), InvalidPage> {
+    if (!receipt && (positioned || !matches!(action, ChangeActionTag::Schema | ChangeActionTag::Erased)))
+        || (admission && matches!(action, ChangeActionTag::Erased | ChangeActionTag::ErasedAddress))
+    {
+        return Err(InvalidPage::Receipt);
+    }
+    let addressed = if action.names_place() {
+        keyed_place_valid(place, limit) && (id != 0 || matches!(action, ChangeActionTag::Erased)) && id <= limit
+    } else {
+        place == 0 && id == 0
+    };
+    if !addressed || (before != 0 && !matches!(action, ChangeActionTag::Put | ChangeActionTag::Delete)) {
+        return Err(InvalidPage::PartialEvidence);
+    }
+    Ok(())
+}
+
 /// An exact feed address has a nonempty place within the typed key budget.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (0 < bytes && bytes <= limit),

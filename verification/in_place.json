@@ -100295,7 +100295,10 @@
         "rtdb_typed::bound::timeline::tree::same_span": "rust/crates/typed/src/bound/timeline/tree.rs",
         "rtdb_typed::bound::timeline::tree::toward": "rust/crates/typed/src/bound/timeline/tree.rs",
         "rtdb_typed::changes::after_erase::after_erase": "rust/crates/typed/src/changes/after_erase.rs",
+        "rtdb_typed::changes::changes_step::ChangeActionTag::admits_projection": "rust/crates/typed/src/changes/changes_step.rs",
+        "rtdb_typed::changes::changes_step::ChangeActionTag::names_place": "rust/crates/typed/src/changes/changes_step.rs",
         "rtdb_typed::changes::changes_step::coalescing_key_applicable": "rust/crates/typed/src/changes/changes_step.rs",
+        "rtdb_typed::changes::changes_step::delivery_shape": "rust/crates/typed/src/changes/changes_step.rs",
         "rtdb_typed::changes::changes_step::end_action_is_unfiltered_non_delete": "rust/crates/typed/src/changes/changes_step.rs",
         "rtdb_typed::changes::changes_step::erase_reader_tag": "rust/crates/typed/src/changes/changes_step.rs",
         "rtdb_typed::changes::changes_step::erased_row_remains_tag": "rust/crates/typed/src/changes/changes_step.rs",
@@ -103466,6 +103469,30 @@
           "file": "rust/crates/typed/src/judge/bounds/moved.rs",
           "find": "        if !stays { self.moved.insert(owner); }\n",
           "replace": ""
+        },
+        "changes_hidden_address_names_place": {
+          "function": "rtdb_typed::changes::changes_step::ChangeActionTag::names_place",
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "!matches!(self, Self::Schema | Self::ErasedAddress)",
+          "replace": "!matches!(self, Self::Schema)"
+        },
+        "changes_ids_show_before": {
+          "function": "rtdb_typed::changes::changes_step::ChangeActionTag::admits_projection",
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "if ids_only && before != 0 { return false; }",
+          "replace": "if ids_only && before > 1 { return false; }"
+        },
+        "changes_positioned_without_receipt": {
+          "function": "rtdb_typed::changes::changes_step::delivery_shape",
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "positioned || !matches!(action, ChangeActionTag::Schema | ChangeActionTag::Erased)",
+          "replace": "!matches!(action, ChangeActionTag::Schema | ChangeActionTag::Erased)"
+        },
+        "changes_erase_admission": {
+          "function": "rtdb_typed::changes::changes_step::delivery_shape",
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "admission && matches!(action, ChangeActionTag::Erased | ChangeActionTag::ErasedAddress)",
+          "replace": "admission && matches!(action, ChangeActionTag::ErasedAddress)"
         },
         "changes_keyed_place_valid_boundary": {
           "function": "rtdb_typed::changes::changes_step::keyed_place_valid",
