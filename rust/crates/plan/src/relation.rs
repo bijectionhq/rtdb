@@ -232,8 +232,9 @@ pub enum OrdinalityScope { #[default] Page, Relation }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SortExpr { pub expr: Expr, pub descending: bool, pub nulls_first: bool }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PercentileKind { Continuous, Discrete }
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod aggregate_op;
+pub use aggregate_op::{AggregateOp, PercentileKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 /// Parameters use zero-based indices and must contain numeric values when the cursor opens.
@@ -246,16 +247,7 @@ mod percentile_fraction_bits {
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<f64, D::Error> { u64::deserialize(deserializer).map(f64::from_bits) }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum AggregateFunction {
-    Count, CountStar, Sum, Average, Min, Max, ArrayAgg, VecAgg, Every, Any,
-    VariancePopulation, VarianceSample, StddevPopulation, StddevSample,
-    /// Sorts the nonnull column in `AggregateExpr.argument`; DISTINCT and `AggregateExpr.order_by` must be absent.
-    /// Continuous output is nullable F64; discrete output retains the nullable input type.
-    Percentile { kind: PercentileKind, fraction: PercentileFraction, descending: bool },
-    /// The SUM of SQL. It refuses a finite floating total outside the range of its type, where `Sum` gives an infinity.
-    SqlSum,
-}
+pub type AggregateFunction = AggregateOp<PercentileFraction>;
 
 impl AggregateFunction {
     pub fn retained_bytes(&self) -> Result<usize> {
