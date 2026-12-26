@@ -20,3 +20,26 @@ pub fn from_wire(wire: Option<&proto::CommitEvidence>) -> Result<CommitProof, In
         CommitProof::decode(&wire.links, &wire.successor, &wire.successor_seal, &wire.held)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use rtdb_history::commit_proof::MAX_HELD_BYTES;
+
+    use super::*;
+
+    #[test]
+    fn only_empty_commit_evidence_can_be_omitted() {
+        let empty = CommitProof::default();
+        assert_eq!(to_wire(&empty), None);
+        assert_eq!(from_wire(None), Ok(empty.clone()));
+        assert_eq!(from_wire(Some(&proto::CommitEvidence::default())), Ok(empty));
+        for wire in [
+            proto::CommitEvidence { successor: vec![1].into(), ..Default::default() },
+            proto::CommitEvidence { successor_seal: vec![1].into(), ..Default::default() },
+            proto::CommitEvidence { links: vec![Default::default()], ..Default::default() },
+            proto::CommitEvidence { held: vec![0; MAX_HELD_BYTES + 1].into(), ..Default::default() },
+        ] {
+            assert_eq!(from_wire(Some(&wire)), Err(Invalid::Malformed));
+        }
+    }
+}

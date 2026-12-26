@@ -12,6 +12,7 @@ rust/crates/adapter-api/src/client.rs	reply_codec	shell	invokes the codec constr
 rust/crates/adapter-api/src/client.rs	submit	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	subscribe_global_changes	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	watch_session	shell	one call of the method after ready
+rust/crates/adapter-api/src/disposal.rs	on_wire	shell	Projects the three statement identities and all four typed hold authorities into the corresponding oneof, including present zero positions and optional fence versions
 rust/crates/adapter-api/src/evidence/answer.rs	claim	shell	gathers the digests of a statement
 rust/crates/adapter-api/src/evidence/answer.rs	decode_cbor	shell	reads the items of a claim; answer_step::is_claim and record_field::fixed decide
 rust/crates/adapter-api/src/evidence/answer.rs	digest	shell	hashes each part behind its length; answer_step::part_word gives the word
@@ -106,10 +107,13 @@ rust/crates/adapter-api/src/evidence/clock_bounds.rs	decode_cbor	shell	reads eac
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	encode_cbor	shell	writes each field of the statement in order; the count is that of the proved clock_bounds_step
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	encode_unsealed	shell	copies the bounds that the proved encodes admits
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	invalid	shell	one typed refusal under the code of this evidence
+rust/crates/adapter-api/src/evidence/clock_bounds.rs	reason	shell	Renders the five typed clock_bounds_step refusals as static diagnostics
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	refused	shell	one typed refusal with the text of the case that clock_bounds_step names
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	seal	shell	signs the fields that pool_step lays out, of bounds that the proved seals admits
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify	shell	opens the signature and compares each field; pool_step and the proved binds decide
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify_unsealed	shell	decodes the bounds after the proved unsealed admits the empty seal
+rust/crates/adapter-api/src/evidence/commit.rs	from_wire	shell	Uses the default only for absent evidence and delegates every present field to CommitProof::decode
+rust/crates/adapter-api/src/evidence/commit.rs	to_wire	shell	Omits the default proof and projects all four encoded CommitProof fields into CommitEvidence
 rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	passes the required answer fields to signed_cut
 rust/crates/adapter-api/src/evidence/cut.rs	committed	shell	maps a refusal from committed_only to the downgrade anomaly
 rust/crates/adapter-api/src/evidence/cut.rs	erase_issuer	shell	opens the signed births in order and hands their child, source and position to ancestry::leads_to after same_database and erased_at

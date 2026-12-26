@@ -1,6 +1,26 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-api/src/evidence/clock_bounds.rs"],
+      "require": {
+        "Clock diagnostics distinguish malformed bounds from a mismatched or unexpected seal": "fn reason\\(refusal: Refusal\\) -> &\\x27static str \\{\\s*match refusal \\{\\s*Refusal::Carried => \"Clock bounds evidence carries invalid X-7 bounds\",\\s*Refusal::Encoded => \"Cannot encode invalid X-7 clock bounds\",\\s*Refusal::Sealed => \"Cannot seal invalid X-7 clock bounds\",\\s*Refusal::Unbound => \"The clock bounds seal does not bind the reply cut and bounds\",\\s*Refusal::Unexpected => \"Unexpected pool seal on unsealed clock bounds evidence\",\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-api/src/disposal.rs"],
+      "require": {
+        "A hold carries distinct dropped and listed databases and the optional restore identity": "HoldDecision \\{\\s*dropped_database_id: statement\\.dropped\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*listed_database_id: statement\\.listed\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*hidden_restore_id: statement\\.restore\\.map\\(\\|id\\| id\\.to_vec\\(\\)\\),\\s*decision: Some\\(match statement\\.decision \\{",
+        "All four hold authorities keep their matching evidence and explicit zero positions": "Authority::NoneStands \\{ database, position, fence_version \\} => Decision::NoneStands\\(NoneStands \\{\\s*database_id: database\\.as_bytes\\(\\)\\.to_vec\\(\\), position: Some\\(position\\), fence_version: fence_version\\.map\\(\\|at\\| at\\.0\\),\\s*\\}\\),\\s*Authority::Released \\{ statement, fence_version \\} => Decision::Released\\(Released \\{\\s*statement_digest: statement\\.to_vec\\(\\), fence_version: fence_version\\.map\\(\\|at\\| at\\.0\\),\\s*\\}\\),\\s*Authority::TargetOnly => Decision::TargetOnly\\(TargetOnly \\{\\}\\),\\s*Authority::ParentEnd \\{ database, position \\} => Decision::ParentEnd\\(ParentEnd \\{\\s*database_id: database\\.as_bytes\\(\\)\\.to_vec\\(\\), position: Some\\(position\\),\\s*\\}\\),\\s*\\}\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-api/src/evidence/commit.rs"],
+      "require": {
+        "Only an empty commit proof is omitted and all other proofs carry their four fields": "if \\*proof == CommitProof::default\\(\\) \\{ return None; \\}\\s*let \\(links, successor, successor_seal, held\\) = proof\\.encode\\(\\);\\s*Some\\(proto::CommitEvidence \\{\\s*links: links\\.into_iter\\(\\)\\.map\\(Into::into\\)\\.collect\\(\\), successor: successor\\.into\\(\\), successor_seal: successor_seal\\.into\\(\\),\\s*held: held\\.into\\(\\),\\s*\\}\\)",
+        "Absence supplies the default and present evidence goes through the full decoder": "wire\\.map_or_else\\(\\|\\| Ok\\(CommitProof::default\\(\\)\\), \\|wire\\| \\{\\s*CommitProof::decode\\(&wire\\.links, &wire\\.successor, &wire\\.successor_seal, &wire\\.held\\)\\s*\\}\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-api/src/evidence/read_selection.rs"],
       "require": {
         "The binding covers the named cut and frames every field after clearing only the selection seal": "if !pool_step::selection_cut\\(cut\\.database_id\\.len\\(\\), cut\\.position, certificate\\.version\\) \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);\\s*\\}\\s*let mut certificate = certificate\\.clone\\(\\);\\s*certificate\\s*\\.read_selection\\s*\\.as_mut\\(\\)\\s*\\.ok_or_else\\(\\|\\| Invalid::Malformed\\.anomaly\\(\\)\\)\\?\\s*\\.seal = Bytes::new\\(\\);\\s*let mut digest = Sha256::new\\(\\);\\s*digest\\.update\\(queries\\);\\s*digest\\.update\\(cut\\.encode_length_delimited_to_vec\\(\\)\\);\\s*digest\\.update\\(certificate\\.encode_length_delimited_to_vec\\(\\)\\);\\s*Ok\\(digest\\.finalize\\(\\)\\.into\\(\\)\\)",

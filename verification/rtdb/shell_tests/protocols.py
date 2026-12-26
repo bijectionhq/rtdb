@@ -32,6 +32,27 @@ class ProtocolsShellTests(ShellCase):
             "history-evidence-requests", "A census counter cannot reuse a group name",
             "groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok()", ("false",))
 
+    def test_commit_hold_and_clock_wire_projections(self):
+        write = "Only an empty commit proof is omitted and all other proofs carry their four fields"
+        read = "Absence supplies the default and present evidence goes through the full decoder"
+        identity = "A hold carries distinct dropped and listed databases and the optional restore identity"
+        ruling = "All four hold authorities keep their matching evidence and explicit zero positions"
+        for law, original, mutant in (
+            (write, "if *proof == CommitProof::default()", "if proof.links.is_empty()"),
+            (write, "held: held.into(),", "held: Default::default(),"),
+            (read, "&wire.successor, &wire.successor_seal", "&wire.successor_seal, &wire.successor"),
+            (read, "&wire.held)", "&[])"),
+            (identity, "statement.dropped.as_bytes()", "statement.listed.as_bytes()"),
+            (identity, "statement.restore.map(|id| id.to_vec())", "None"),
+            (ruling, "position: Some(position), fence_version:", "position: None, fence_version:"),
+            (ruling, "statement_digest: statement.to_vec()", "statement_digest: Vec::new()"),
+            (ruling, "Authority::TargetOnly =>", "Authority::ParentEnd { .. } =>"),
+            (ruling, "position: Some(position),\n            }),", "position: None,\n            }),"),
+            ("Clock diagnostics distinguish malformed bounds from a mismatched or unexpected seal",
+             "Refusal::Unbound =>", "Refusal::Unexpected =>"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_placed_selection_framing_and_reopening(self):
         frame = "The binding covers the named cut and frames every field after clearing only the selection seal"
         pair = "A selection compares its stored cut and certificate against the presented pair"
