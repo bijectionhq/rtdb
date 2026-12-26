@@ -135,7 +135,13 @@ impl<T> Law<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>> f
 
 /// Judges `head` with the drop on record, when one is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures told(head, record, out),
+    ensures
+        told(head, record, out),
+        out matches Err(NotDropped::OtherDatabase) <==> !head.own,
+        out matches Err(NotDropped::NoDropEnd) <==> head.own && head.shown is Neither,
+        out matches Err(NotDropped::NotRecorded) <==> head.own && needs_record(head.shown) && record is None,
+        out matches Err(NotDropped::OtherDecision) <==> head.own && !(head.shown is Neither)
+            && (record matches Some(item) && (plain(head.shown) || !item.this_head)),
 ))]
 pub fn judged<T>(head: HeadShown, record: Option<Recorded<T>>) -> Result<Dropped<T>, NotDropped> {
     if !head.own { return Err(NotDropped::OtherDatabase); }

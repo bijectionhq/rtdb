@@ -11,6 +11,7 @@
     "rust/crates/log/src/ended.rs"
   ],
   "required_functions": {
+    "proof::laws::plain_drop_preserves_the_cut": "verification/verus/drop_read/laws.rs",
     "proof::drop_read::judged": "rust/crates/log/src/ended/drop_read.rs",
     "proof::drop_read::begin": "rust/crates/log/src/ended/drop_read.rs",
     "proof::laws::a_decision_needs_its_own_drop": "verification/verus/drop_read/laws.rs",
@@ -20,6 +21,16 @@
     "proof::drop_read::terminal": "rust/crates/log/src/ended/drop_read.rs"
   },
   "controls": {
+    "foreign_head_as_missing_record": {
+      "defect": "A foreign head reports a missing decision record instead of the wrong database.",
+      "mutate": [{"file": "rust/crates/log/src/ended/drop_read.rs", "find": "if !head.own { return Err(NotDropped::OtherDatabase); }", "replace": "if !head.own { return Err(NotDropped::NotRecorded); }"}],
+      "expect": [{"file": "rust/crates/log/src/ended/drop_read.rs", "function": "judged", "category": "postcondition not satisfied"}]
+    },
+    "missing_record_as_foreign_decision": {
+      "defect": "A missing decision record is reported as an observed drop of another decision.",
+      "mutate": [{"file": "rust/crates/log/src/ended/drop_read.rs", "find": "if decided { Err(NotDropped::NotRecorded) }", "replace": "if decided { Err(NotDropped::OtherDecision) }"}],
+      "expect": [{"file": "rust/crates/log/src/ended/drop_read.rs", "function": "judged", "category": "postcondition not satisfied"}]
+    },
     "an_undecided_terminal_asks_for_a_record": {
       "defect": "A head without a decided end asks for the record of one.",
       "mutate": [

@@ -268,6 +268,23 @@ mod tests {
     }
 
     #[test]
+    fn a_foreign_head_precedes_a_missing_or_mismatched_drop_record() {
+        let cut = EndCut { end: 9, last_masking: 7 };
+        let decided = HeadShown { own: true, shown: drop_read::terminal(1, cut) };
+        let foreign = HeadShown { own: false, ..decided };
+        let wrong = || Some(Recorded { this_head: false, retain_until: Some(12u64) });
+        assert!(matches!(drop_read::judged::<u64>(foreign, None), Err(NotDropped::OtherDatabase)));
+        assert!(matches!(drop_read::judged(foreign, wrong()), Err(NotDropped::OtherDatabase)));
+        assert!(matches!(drop_read::judged::<u64>(decided, None), Err(NotDropped::NotRecorded)));
+        assert!(matches!(drop_read::judged(decided, wrong()), Err(NotDropped::OtherDecision)));
+        let plain = HeadShown { own: true, shown: drop_read::terminal(0, cut) };
+        assert!(matches!(drop_read::judged::<u64>(plain, None),
+            Ok(Dropped { cut: EndCut { end: 9, last_masking: 7 }, retain_until: None })));
+        let live = HeadShown { own: true, shown: Shown::Neither };
+        assert!(matches!(drop_read::judged(live, wrong()), Err(NotDropped::NoDropEnd)));
+    }
+
+    #[test]
     fn only_a_drops_end_witnesses_a_disposal() {
         let db = Uuid::from_u128(1);
         let dropped = end(terminal(Bytes::new()));

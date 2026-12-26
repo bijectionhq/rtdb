@@ -49641,6 +49641,20 @@
         "rtdb_log::terminal_register::terminal_register_step::successor_terms": "rust/crates/log/src/terminal_register_step.rs"
       },
       "controls": {
+        "foreign_head_as_missing_record": {
+          "function": "rtdb_log::ended::drop_read::judged",
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "find": "if !head.own { return Err(NotDropped::OtherDatabase); }",
+          "replace": "if !head.own { return Err(NotDropped::NotRecorded); }",
+          "defect": "A foreign head reports a missing decision record instead of the wrong database."
+        },
+        "missing_record_as_foreign_decision": {
+          "function": "rtdb_log::ended::drop_read::judged",
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "find": "if decided { Err(NotDropped::NotRecorded) }",
+          "replace": "if decided { Err(NotDropped::OtherDecision) }",
+          "defect": "A missing decision record is reported as an observed drop of another decision."
+        },
         "annex_ignores_present_field": {
           "function": "rtdb_log::head_annex::optional::optional",
           "file": "rust/crates/log/src/head_annex/optional.rs",
