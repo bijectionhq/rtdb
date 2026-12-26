@@ -1,4 +1,4 @@
-//! Which installation call a path names, and how large a message of one may be.
+//! Installation call routing, configured authority and message size.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -9,6 +9,19 @@ use vstd::prelude::*;
 /// The calls that `rtdb.admin.v1.Admin` serves on the pool listener.
 #[derive(Clone, Copy)]
 pub(crate) enum Call { Create, Delete }
+
+/// An account can bear a capability, but that account then acts only through the grant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (if capability is None { proved } else { None }),
+        out is Some <==> capability is None && proved is Some,
+))]
+pub(super) fn configured_account<C, A>(capability: Option<C>, proved: Option<A>) -> Option<A> {
+    match capability {
+        Some(_) => None,
+        None => proved,
+    }
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {

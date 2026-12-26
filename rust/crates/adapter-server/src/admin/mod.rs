@@ -72,9 +72,7 @@ impl AdminService {
             .ok_or_else(|| unsupported_status("admin.installations", "The cell lifecycle is not served on this listener"))?;
         let principal = admitted.principal();
         let deny = || crate::protocol::status::forbidden_status("Installation administration requires proved configured authority");
-        if principal.capability().is_some() || principal.proved_account().is_none() {
-            return Err(deny());
-        }
+        admin_step::configured_account(principal.capability(), principal.proved_account()).ok_or_else(deny)?;
         let realm = lifecycle.realm().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let actor = principal.stable_actor(&realm).ok_or_else(deny)?;
         authority.authorize(&actor, action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
@@ -179,6 +177,15 @@ mod tests {
             let refusal = decode_status_refusal(&status).unwrap();
             assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"), "{path}");
         }
+    }
+
+    #[test]
+    fn a_proved_bearer_cannot_act_as_an_installation_administrator() {
+        use admin_step::configured_account;
+        assert_eq!(configured_account(Some(7), Some(3)), None);
+        assert_eq!(configured_account(Some(7), None::<u8>), None);
+        assert_eq!(configured_account(None::<u8>, None::<u8>), None);
+        assert_eq!(configured_account(None::<u8>, Some(3)), Some(3));
     }
 
     #[test]

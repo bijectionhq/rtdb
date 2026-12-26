@@ -34231,7 +34231,7 @@ rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	read_fence_r
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	rebuild_fence_registers	shell	decodes the operator request and sends the admitted identity to the control plane
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	rebuild_id	shell	parses the UUID and uses named_rebuild to reject nil
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	rebuild_reply	shell	encodes the control plane page using census_totals for the frozen counts
-rust/crates/adapter-server/src/admin/mod.rs	admit	shell	tests the capability and account inline, as the authorization rules pin this text; the authority and the lifecycle realm judge the actor
+rust/crates/adapter-server/src/admin/mod.rs	admit	shell	configured_account checks the principal before lifecycle actor lookup, host authorization and the additional erasure check on delete
 rust/crates/adapter-server/src/admin/mod.rs	call_at	shell	compares the path with the two served paths and hands them to call_named
 rust/crates/adapter-server/src/admin/mod.rs	create_installation	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
 rust/crates/adapter-server/src/admin/mod.rs	delete_installation	shell	admits the call, runs the lifecycle route until cancelled and maps its answer

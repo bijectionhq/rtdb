@@ -67,6 +67,14 @@ proof fn every_box_is_narrower_than_the_last(
     assert(counts::radius(value, next) <= counts::radius(value, first));
 }
 
+/// A proved bearer cannot exercise configured authority through either installation RPC.
+fn a_capability_excludes_configured_authority<C, A>(grant: C, bearer: A, account: A) {
+    let delegated = admin_step::configured_account(Some(grant), Some(bearer));
+    let configured = admin_step::configured_account(None::<C>, Some(account));
+    assert(delegated is None);
+    assert(configured == Some(account));
+}
+
 /// A path that names neither call is served by neither, and one that names a call is not taken for the other.
 proof fn a_path_is_taken_for_its_own_call(create: bool, delete: bool)
     requires !(create && delete),

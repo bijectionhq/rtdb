@@ -45,6 +45,8 @@
     "proof::routing::Cell::is_home": "rust/crates/value/src/cell/routing.rs",
     "proof::place::Place::anchor_cell": "rust/crates/value/src/cell/routing.rs",
     "proof::admin_step::call_named": "rust/crates/adapter-server/src/admin/admin_step.rs",
+    "proof::admin_step::configured_account": "rust/crates/adapter-server/src/admin/admin_step.rs",
+    "proof::laws::a_capability_excludes_configured_authority": "verification/verus/w21_c03_steps/laws.rs",
     "proof::admin_step::message_limit": "rust/crates/adapter-server/src/admin/admin_step.rs",
     "proof::laws::no_relay_carries_a_watch": "verification/verus/w21_c03_steps/laws.rs",
     "proof::laws::a_public_call_never_waits_for_a_login": "verification/verus/w21_c03_steps/laws.rs",
@@ -415,6 +417,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "admin_promotes_a_bearer": {
+      "defect": "A capability backed by an account receives configured installation authority.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/admin/admin_step.rs","find":"Some(_) => None,","replace":"Some(_) => proved,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/admin/admin_step.rs","function":"configured_account","category":"postcondition not satisfied"}]
+    },
+    "admin_discards_the_proved_account": {
+      "defect": "A configured and proved account loses the right to apply for an installation grant.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/admin/admin_step.rs","find":"None => proved,","replace":"None => None,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/admin/admin_step.rs","function":"configured_account","category":"postcondition not satisfied"}]
     },
     "w21_c03_admin_call_named": {
       "defect": "Creates the installation that a call deletes.",

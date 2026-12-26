@@ -2949,6 +2949,7 @@
         "rtdb_adapter_server::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::watch_step::watch_command": "rust/crates/adapter-server/src/verbs/watch_step.rs",
         "rtdb_adapter_server::admin::admin_step::call_named": "rust/crates/adapter-server/src/admin/admin_step.rs",
+        "rtdb_adapter_server::admin::admin_step::configured_account": "rust/crates/adapter-server/src/admin/admin_step.rs",
         "rtdb_adapter_server::admin::admin_step::message_limit": "rust/crates/adapter-server/src/admin/admin_step.rs",
         "rtdb_adapter_server::admin::cell_operator::fence_rebuild::fence_rebuild_step::caller_label": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
         "rtdb_adapter_server::admin::cell_operator::fence_rebuild::fence_rebuild_step::census_totals": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
@@ -5539,6 +5540,12 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "Some(start) if exact && start != 0 => Some(start)",
           "replace": "Some(start) if exact => Some(start)"
+        },
+        "admin_promotes_a_bearer": {
+          "function": "rtdb_adapter_server::admin::admin_step::configured_account",
+          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "find": "Some(_) => None,",
+          "replace": "Some(_) => proved,"
         },
         "w21_c03_admin_call_named": {
           "function": "rtdb_adapter_server::admin::admin_step::call_named",
