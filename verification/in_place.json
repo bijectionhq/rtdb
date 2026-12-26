@@ -27038,6 +27038,13 @@
         "rtdb_database::place_census::hosted::cap_tag": "rust/crates/database/src/place_census/hosted.rs",
         "rtdb_database::place_census::hosted::retained_pin": "rust/crates/database/src/place_census/hosted.rs",
         "rtdb_database::place_census::hosted::select_table": "rust/crates/database/src/place_census/hosted.rs",
+        "rtdb_database::place_census::place_census_step::cap_fields": "rust/crates/database/src/place_census_step.rs",
+        "rtdb_database::place_census::place_census_step::cap_head": "rust/crates/database/src/place_census_step.rs",
+        "rtdb_database::place_census::place_census_step::data_tag": "rust/crates/database/src/place_census_step.rs",
+        "rtdb_database::place_census::place_census_step::join_words": "rust/crates/database/src/place_census_step.rs",
+        "rtdb_database::place_census::place_census_step::length_word": "rust/crates/database/src/place_census_step.rs",
+        "rtdb_database::place_census::place_census_step::time_word": "rust/crates/database/src/place_census_step.rs",
+        "rtdb_database::place_census::place_census_step::valid_word": "rust/crates/database/src/place_census_step.rs",
         "rtdb_database::read::bound::ReadConsistency::of": "rust/crates/database/src/read/bound.rs",
         "rtdb_database::read::bound::ReplicaRead::applied_through": "rust/crates/database/src/read/bound.rs",
         "rtdb_database::read::bound::ReplicaRead::cut": "rust/crates/database/src/read/bound.rs",
@@ -27181,6 +27188,54 @@
         "rtdb_database::visibility::visibility_step::undone_floor": "rust/crates/database/src/visibility/visibility_step.rs"
       },
       "controls": {
+        "w26_c16_length_word": {
+          "function": "rtdb_database::place_census::place_census_step::length_word",
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "    length as u64",
+          "replace": "    if length == 0 { 1 } else { length as u64 }"
+        },
+        "w26_c16_data_tag": {
+          "function": "rtdb_database::place_census::place_census_step::data_tag",
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "if present { 1u8 } else { 0u8 }",
+          "replace": "if present { 1u8 } else { 1u8 }"
+        },
+        "w26_c16_time_word": {
+          "function": "rtdb_database::place_census::place_census_step::time_word",
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "fn time_word(time: i64) -> u64 {\n    time as u64",
+          "replace": "fn time_word(time: i64) -> u64 {\n    if time < 0 { 0 } else { time as u64 }"
+        },
+        "w26_c16_join_words": {
+          "function": "rtdb_database::place_census::place_census_step::join_words",
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "fn join_words(position: u64, system: u64) -> u128 {\n    ((position as u128) << 64) | (system as u128)",
+          "replace": "fn join_words(position: u64, system: u64) -> u128 {\n    ((system as u128) << 64) | (position as u128)"
+        },
+        "w26_c16_cap_head": {
+          "function": "rtdb_database::place_census::place_census_step::cap_head",
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "join_words(position, time_word(system))",
+          "replace": "join_words(0, time_word(system))"
+        },
+        "w26_c16_valid_word": {
+          "function": "rtdb_database::place_census::place_census_step::valid_word",
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "Some(time) => Some(time_word(time)),\n        None => None,",
+          "replace": "Some(time) => Some(time_word(time)),\n        None => Some(0),"
+        },
+        "w26_c16_cap_tag_undated": {
+          "function": "rtdb_database::place_census::place_census_step::cap_fields",
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "hosted::cap_tag(Some(tail.is_some()))",
+          "replace": "hosted::cap_tag(Some(false))"
+        },
+        "w26_c16_cap_tail": {
+          "function": "rtdb_database::place_census::place_census_step::cap_fields",
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "(tag, Some((cap_head(position, system), tail)))",
+          "replace": "(tag, Some((cap_head(position, system), None)))"
+        },
         "census_cap_loses_valid_time": {
           "function": "rtdb_database::place_census::hosted::cap_tag",
           "file": "rust/crates/database/src/place_census/hosted.rs",

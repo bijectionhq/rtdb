@@ -93,4 +93,15 @@ theorem link_is_kept (lower floor : Nat) :
 #print axioms link_held_resume
 #print axioms link_range_admitted
 
+theorem link_object_tag (present : Bool) :
+    object_tag present = PlaceCensus.dataTag present := by
+  cases present <;> rfl
+
+theorem link_stamp_time (time : Int) :
+    stamp_time time = PlaceCensus.timeWord time := by
+  rfl
+
+#print axioms link_object_tag
+#print axioms link_stamp_time
+
 end RTDB.Link.place_census

@@ -35,6 +35,25 @@ theorem a_rising_floor_cannot_restore_an_enrollment {P : Type} (pin : Option (In
     · simp [retainedPin, Int.le_trans rising kept] at gone
     · simp [retainedPin, kept]
 
+def dataTag (present : Bool) : UInt8 := if present then 1 else 0
+
+def timeWord (time : Int) : Nat := (time % ↑((2 : Nat) ^ 64)).toNat
+
+theorem data_tag_reveals_presence (present : Bool) : dataTag present = 1 ↔ present = true := by
+  cases present <;> decide
+
+theorem signed_time_survives_the_stamp {time : Int} (lo : -(2^63) ≤ time) (hi : time < 2^63) :
+    (if timeWord time < 2^63 then (timeWord time : Int) else (timeWord time : Int) - 2^64) = time := by
+  change -9223372036854775808 ≤ time at lo
+  change time < 9223372036854775808 at hi
+  change (if (time % 18446744073709551616).toNat < 9223372036854775808 then
+    ((time % 18446744073709551616).toNat : Int) else
+    ((time % 18446744073709551616).toNat : Int) - 18446744073709551616) = time
+  split <;> omega
+
+#print axioms data_tag_reveals_presence
+#print axioms signed_time_survives_the_stamp
+
 def capTag : Option Bool → UInt8
   | none => 0
   | some false => 1

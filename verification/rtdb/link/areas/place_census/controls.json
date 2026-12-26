@@ -1,5 +1,19 @@
 [
   {
+    "name": "an_absent_data_object_announces_a_hash",
+    "file": "rust/crates/database/src/place_census_step.rs",
+    "find": "if present { 1 } else { 0 }",
+    "replace": "if present { 1 } else { 1 }",
+    "theorem": "link_object_tag"
+  },
+  {
+    "name": "a_negative_time_loses_its_bits",
+    "file": "rust/crates/database/src/place_census_step.rs",
+    "find": "spec fn stamp_time(time: i64) -> u64 {\n    time as u64",
+    "replace": "spec fn stamp_time(time: i64) -> u64 {\n    if time < 0 { 0 } else { time as u64 }",
+    "theorem": "link_stamp_time"
+  },
+  {
     "name": "a_cap_is_unstamped_without_valid_time",
     "file": "rust/crates/database/src/place_census/hosted.rs",
     "find": "if dated { 2 } else { 1 }",

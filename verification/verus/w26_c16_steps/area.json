@@ -30,7 +30,7 @@
     "proof::place_census_step::join_words": "rust/crates/database/src/place_census_step.rs",
     "proof::place_census_step::cap_head": "rust/crates/database/src/place_census_step.rs",
     "proof::place_census_step::valid_word": "rust/crates/database/src/place_census_step.rs",
-    "proof::place_census_step::cap_tag": "rust/crates/database/src/place_census_step.rs",
+    "proof::hosted::cap_tag": "rust/crates/database/src/place_census/hosted.rs",
     "proof::place_census_step::cap_fields": "rust/crates/database/src/place_census_step.rs",
     "proof::certificate_step::same_segment": "rust/crates/history/src/certificate_step.rs",
     "proof::certificate_step::wire_segment": "rust/crates/history/src/certificate_step.rs",
@@ -70,6 +70,142 @@
     "proof::laws::swapping_units_and_bindings_preserves_selection": "verification/verus/w26_c16_steps/laws.rs"
   },
   "controls": {
+    "w26_c16_length_word": {
+      "defect": "A zero-length key consumes one byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "    length as u64",
+          "replace": "    if length == 0 { 1 } else { length as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "function": "length_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_data_tag": {
+      "defect": "An absent object announces a hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "if present { 1u8 } else { 0u8 }",
+          "replace": "if present { 1u8 } else { 1u8 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "function": "data_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_time_word": {
+      "defect": "Negative timestamps collapse to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "fn time_word(time: i64) -> u64 {\n    time as u64",
+          "replace": "fn time_word(time: i64) -> u64 {\n    if time < 0 { 0 } else { time as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "function": "time_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_join_words": {
+      "defect": "The stamp puts system time before position.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "fn join_words(position: u64, system: u64) -> u128 {\n    ((position as u128) << 64) | (system as u128)",
+          "replace": "fn join_words(position: u64, system: u64) -> u128 {\n    ((system as u128) << 64) | (position as u128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "function": "join_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_cap_head": {
+      "defect": "The cap loses its position.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "join_words(position, time_word(system))",
+          "replace": "join_words(0, time_word(system))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "function": "cap_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_valid_word": {
+      "defect": "An undated cap commits a zero valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "Some(time) => Some(time_word(time)),\n        None => None,",
+          "replace": "Some(time) => Some(time_word(time)),\n        None => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "function": "valid_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_cap_tag_undated": {
+      "defect": "A dated cap announces no valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "hosted::cap_tag(Some(tail.is_some()))",
+          "replace": "hosted::cap_tag(Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "function": "cap_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_cap_tail": {
+      "defect": "The tag announces a missing final word.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "find": "(tag, Some((cap_head(position, system), tail)))",
+          "replace": "(tag, Some((cap_head(position, system), None)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census_step.rs",
+          "function": "cap_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c16_control_entries_read_mode": {
       "defect": "Allows an uncertified sender to request a roster read.",
       "mutate": [

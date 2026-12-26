@@ -2,6 +2,10 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hosted;
+#[path = "place_census_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod place_census_step;
+use place_census_step as stamp_step;
 
 use rtdb_fold_persisted::{head::HeadState, index::visit_occupancy_runs, snapshot::Snapshot};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
@@ -13,12 +17,14 @@ use std::{num::NonZeroUsize, sync::Arc};
 use crate::{read_capture::CapturedHead, read_files::DatabaseFiles, read_tokens::ReadTokens};
 
 fn stamp_cap(stamp: &mut Sha256, cap: Option<rtdb_catalog::ForkCap>) {
-    stamp.update([hosted::cap_tag(cap.map(|cap| cap.valid_time.is_some()))]);
-    if let Some(cap) = cap {
-        stamp.update(cap.position.to_be_bytes());
-        stamp.update(cap.system_time.0.to_be_bytes());
-        if let Some(valid_time) = cap.valid_time {
-            stamp.update(valid_time.0.to_be_bytes());
+    let (tag, fields) = stamp_step::cap_fields(cap.map(|cap| {
+        (cap.position, cap.system_time.0, cap.valid_time.map(|time| time.0))
+    }));
+    stamp.update([tag]);
+    if let Some((head, valid)) = fields {
+        stamp.update(head.to_be_bytes());
+        if let Some(time) = valid {
+            stamp.update(time.to_be_bytes());
         }
     }
 }
@@ -26,16 +32,15 @@ fn stamp_cap(stamp: &mut Sha256, cap: Option<rtdb_catalog::ForkCap>) {
 /// Commits to `table`'s retained files as `snapshot` lists them, each with its data object and inherited fork cap.
 fn stamp_files(stamp: &mut Sha256, snapshot: &Snapshot, table: &TableRef) {
     let tries = snapshot.trie_catalog().current_tries(table);
-    stamp.update((tries.len() as u64).to_be_bytes());
+    stamp.update(stamp_step::length_word(tries.len()).to_be_bytes());
     for trie in tries {
         let key = trie.key.to_string();
-        stamp.update((key.len() as u64).to_be_bytes());
+        stamp.update(stamp_step::length_word(key.len()).to_be_bytes());
         stamp.update(key.as_bytes());
-        if let Some(data) = trie.data_object() {
-            stamp.update([1]);
+        let object = trie.data_object();
+        stamp.update([stamp_step::data_tag(object.is_some())]);
+        if let Some(data) = object {
             stamp.update(data.sha256);
-        } else {
-            stamp.update([0]);
         }
         stamp_cap(stamp, trie.fork_cap);
     }
