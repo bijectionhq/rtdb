@@ -1479,6 +1479,9 @@ entity SealedSnapshotRead {
 -- R103 a Read, SealedRead or PlaceCensus refusal reports the maximum of the owner registers and masks examined before it refused.
 -- A refusal before data admission carries zero explicitly.
 -- A relay preserves the serving peer's reported maximum.
+-- Every footprint on a ReadPage repeats the page's custody observation exactly, including the horizon of NoneThrough.
+-- Two different observations that each cover the cut are still a disagreement. This applies with or without a certificate.
+-- Only a nonempty page solely of family subjects may omit its cut. An observed version zero is distinct from observing none.
 -- A refused or undeliverable read reports no rows returned.
 -- For an indexed place set, QueryWork.member_roots counts distinct admitted destinations before data matching or pagination.
 -- A destination with no matching data still contributes one, and duplicate grants to the same destination contribute one together.

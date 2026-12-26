@@ -10,7 +10,6 @@ rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs	w14_c07_ste
 rust/crates/adapter-api/src/evidence/cut.rs	erase_ancestry	verus	keep	r-w1-core	the issuer in an answer for an ancestor is shown by signed births (erase_ancestry)	design	active
 rust/crates/adapter-api/src/evidence/cut/ancestry.rs	erase_ancestry	verus	keep	r-w1-core	the issuer in an answer for an ancestor is shown by signed births (erase_ancestry)	design	active
 rust/crates/adapter-api/src/evidence/cut/judge.rs	answer_evidence	verus	keep	r-w1-log-link	An answer that is not a commit names a cut only a certified writer's signed commit reaches, and a pool statement opens only the answer it signed [spec/read.allium PoolRead]	design	active
-rust/crates/adapter-api/src/evidence/edep/observation.rs	erase_evidence	verus	keep	r-w11-adapter	RTDB.Read: a page that sends no custody dependency is refused, and one that observed none names the position up to which the server looked [spec/read.allium TypedRead]	design	active
 rust/crates/adapter-api/src/evidence/floors.rs	w17_c07_steps	verus	keep	r-w1-core	W17-C07: Pure decisions for floor seals, held erase frames, SQL text counts, primitive codecs, persisted sections and compaction inputs. (w17_c07_steps)	inferred	active
 rust/crates/adapter-api/src/evidence/floors/floors_step.rs	w17_c07_steps	verus	keep	r-w1-core	W17-C07: Pure decisions for floor seals, held erase frames, SQL text counts, primitive codecs, persisted sections and compaction inputs. (w17_c07_steps)	design	active
 rust/crates/adapter-api/src/evidence/observation.rs	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
@@ -6686,6 +6685,7 @@ rust/crates/value/src/cosine_range.rs	cosine_range	verus	keep	r-w4-query	A cosin
 rust/crates/value/src/counter.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
 rust/crates/value/src/counter.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
 rust/crates/value/src/counter.rs	work_counts	verus	keep	r-w4-query	EXPLAIN ANALYZE counts each part of a scan and of a spilled join once (spec sql.allium)	design	active
+rust/crates/value/src/custody_observation.rs	erase_evidence	verus	keep	r-w11-adapter	RTDB.Read: a page that sends no custody dependency is refused, and one that observed none names the position up to which the server looked [spec/read.allium TypedRead]	design	active
 rust/crates/value/src/cut_selection.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: whether a cut lies in the retained interval of a view	inferred	active
 rust/crates/value/src/cut_selection.rs	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
 rust/crates/value/src/cut_selection.rs	domain_epoch	verus	keep	r-w1-core	A dependency domain and its epochs, beside RTDB.Read.EpochSlice: the string that a bucket hashes, how one advance moves the epochs of a domain, and which entries of an expectation differ (domain_epoch)	design	active

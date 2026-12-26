@@ -83,3 +83,15 @@ pub fn observed(sent: Sent, cut: u64) -> Result<Option<u64>, Flaw> {
         Sent::NoneThrough(looked) => if cut <= looked { Ok(None) } else { Err(Flaw::LookedShort) },
     }
 }
+
+/// Every footprint must repeat the page's actual observation, including the exact end of a negative observation.
+/// Two missing observations do not constitute an agreement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (page == footprint && (page is Version || page is NoneThrough)),
+))]
+pub fn agrees(page: Sent, footprint: Sent) -> bool {
+    match (page, footprint) {
+        (Sent::Version(a), Sent::Version(b)) | (Sent::NoneThrough(a), Sent::NoneThrough(b)) => a == b,
+        _ => false,
+    }
+}

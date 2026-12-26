@@ -2,12 +2,11 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use observation::{Flaw, Sent, looked_to, observed};
+use rtdb_value::custody_observation::{Flaw, Sent, agrees, looked_to, observed};
 use super::certificate::{CERTIFICATE_INVALID, unsupported_extension};
 use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, cut_certificate, edep_evidence};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod observation;
+pub use rtdb_value::custody_observation as observation;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Opening {
@@ -33,17 +32,20 @@ impl Opening {
 pub fn admit(
     evidence: Option<&EdepEvidence>, opening: Option<Opening>, cut: u64,
 ) -> Result<Option<(Opening, u64)>> {
-    let sent = match evidence.map(|evidence| evidence.observation.as_ref()) {
-        None => Sent::Nothing,
-        Some(None) => Sent::Unnamed,
-        Some(Some(edep_evidence::Observation::Base(version))) => Sent::Version(*version),
-        Some(Some(edep_evidence::Observation::NoneThrough(looked))) => Sent::NoneThrough(*looked),
-    };
-    let version = observed(sent, cut).map_err(flawed)?;
+    let version = observed(sent(evidence), cut).map_err(flawed)?;
     if opening.is_some_and(|expected| Opening::SingleLog != expected) {
         return Err(invalid("The custody dependency disagrees with its cut opening"));
     }
     Ok(version.map(|version| (Opening::SingleLog, version)))
+}
+
+fn sent(evidence: Option<&EdepEvidence>) -> Sent {
+    match evidence.map(|evidence| evidence.observation.as_ref()) {
+        None => Sent::Nothing,
+        Some(None) => Sent::Unnamed,
+        Some(Some(edep_evidence::Observation::Base(version))) => Sent::Version(*version),
+        Some(Some(edep_evidence::Observation::NoneThrough(looked))) => Sent::NoneThrough(*looked),
+    }
 }
 
 fn flawed(flaw: Flaw) -> Anomaly {
@@ -148,7 +150,8 @@ pub fn encode_refused(dependency: Option<u64>, opening: Opening) -> Result<Optio
 /// another one would lose it there.
 fn check_footprints(page: &wire::ReadPage) -> Result<()> {
     use crate::data::v1::answer::{Answer, section_page::Fragment};
-    let agrees = |footprint: &wire::ReadFootprint| if footprint.edep_evidence == page.edep_evidence { Ok(()) } else {
+    let observation = sent(page.edep_evidence.as_ref());
+    let check = |footprint: &wire::ReadFootprint| if agrees(observation, sent(footprint.edep_evidence.as_ref())) { Ok(()) } else {
         Err(invalid("A footprint states another custody dependency than its page"))
     };
     for answer in &page.answers {
@@ -157,13 +160,13 @@ fn check_footprints(page: &wire::ReadPage) -> Result<()> {
             Some(Answer::Nearest(rows)) => rows.footprint.as_ref(),
             Some(Answer::Fused(rows)) => {
                 for component in &rows.components {
-                    if let Some(footprint) = &component.footprint { agrees(footprint)?; }
+                    if let Some(footprint) = &component.footprint { check(footprint)?; }
                 }
                 rows.footprint.as_ref()
             }
             Some(Answer::Joined(joined)) => {
                 for side in &joined.right {
-                    if let Some(footprint) = &side.footprint { agrees(footprint)?; }
+                    if let Some(footprint) = &side.footprint { check(footprint)?; }
                 }
                 joined.left.as_ref().and_then(|left| left.footprint.as_ref())
             }
@@ -174,7 +177,7 @@ fn check_footprints(page: &wire::ReadPage) -> Result<()> {
             _ => None,
         };
         for footprint in footprint.into_iter().chain(answer.summary_footprint.as_ref()) {
-            agrees(footprint)?;
+            check(footprint)?;
         }
     }
     Ok(())
@@ -267,7 +270,7 @@ mod tests {
     fn a_footprint_that_states_another_dependency_refuses_its_page() {
         let sent = |dependency| encode(dependency, Opening::SingleLog, 7).unwrap();
         let page = |edep_evidence| wire::ReadPage {
-            cut: Some(wire::Cut { position: Some(7), ..Default::default() }), edep_evidence: sent(Some(3)),
+            cut: Some(wire::Cut { database_id: vec![0; 16].into(), position: Some(7), ..Default::default() }), edep_evidence: sent(Some(3)),
             answers: vec![wire::Answer { summary_footprint: Some(wire::ReadFootprint { edep_evidence, ..Default::default() }), ..Default::default() }],
             ..Default::default()
         };
@@ -275,6 +278,23 @@ mod tests {
         for other in [None, sent(None), sent(Some(4))] {
             assert_eq!(admit_page(&page(other), None).unwrap_err().code, CERTIFICATE_INVALID);
         }
+    }
+
+    #[test]
+    fn a_negative_observation_has_one_exact_horizon() {
+        let mut page = wire::ReadPage {
+            cut: Some(wire::Cut { database_id: vec![0; 16].into(), position: Some(7), ..Default::default() }),
+            edep_evidence: encode(None, Opening::SingleLog, 7).unwrap(),
+            answers: vec![wire::Answer {
+                summary_footprint: Some(wire::ReadFootprint {
+                    edep_evidence: encode(None, Opening::SingleLog, 8).unwrap(), ..Default::default()
+                }), ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(admit_page(&page, None).is_err());
+        page.edep_evidence = encode(None, Opening::SingleLog, 8).unwrap();
+        assert_eq!(admit_page(&page, None).unwrap(), None);
     }
 
     #[test]

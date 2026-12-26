@@ -30,8 +30,6 @@
         "rtdb_adapter_api::evidence::cut::judge::continues": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
-        "rtdb_adapter_api::evidence::edep::observation::looked_to": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
-        "rtdb_adapter_api::evidence::edep::observation::observed": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::is_statement": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::length_word": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::opening_part": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
@@ -204,12 +202,6 @@
           "find": "if status_in_head { AnswerRead::Told } else { AnswerRead::Open }\n}",
           "replace": "AnswerRead::Told\n}"
         },
-        "a_missing_cut_reads_as_zero": {
-          "function": "rtdb_adapter_api::evidence::edep::observation::looked_to",
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
-          "find": "None => if spans { Ok(0) } else { Err(Flaw::NoCut) },",
-          "replace": "None => Ok(0),"
-        },
         "a_request_that_stopped_is_whole": {
           "function": "rtdb_adapter_api::whole_stream::step::request_step",
           "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
@@ -276,12 +268,6 @@
           "find": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)",
           "replace": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)"
         },
-        "looked_below_the_cut": {
-          "function": "rtdb_adapter_api::evidence::edep::observation::observed",
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
-          "find": "if cut <= looked { Ok(None) } else { Err(Flaw::LookedShort) },",
-          "replace": "Ok(None),"
-        },
         "narrowed_page_accepted": {
           "function": "rtdb_adapter_api::evidence::cut::judge::continues",
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
@@ -323,12 +309,6 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
           "find": "Some(tip) => if cut <= tip.last && cut <= tip.commit { Some(CutStanding::Committed) } else { None },",
           "replace": "Some(tip) => if cut <= tip.last { Some(CutStanding::Committed) } else { None },"
-        },
-        "silence_is_none": {
-          "function": "rtdb_adapter_api::evidence::edep::observation::observed",
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
-          "find": "Sent::Nothing => Err(Flaw::NotSent),",
-          "replace": "Sent::Nothing => Ok(None),"
         },
         "skipped_page_accepted": {
           "function": "rtdb_adapter_api::evidence::cut::judge::continues",
@@ -58160,6 +58140,9 @@
         "rtdb_value::counter::next_u64": "rust/crates/value/src/counter.rs",
         "rtdb_value::counter::next_usize": "rust/crates/value/src/counter.rs",
         "rtdb_value::counter::previous_or_first": "rust/crates/value/src/counter.rs",
+        "rtdb_value::custody_observation::agrees": "rust/crates/value/src/custody_observation.rs",
+        "rtdb_value::custody_observation::looked_to": "rust/crates/value/src/custody_observation.rs",
+        "rtdb_value::custody_observation::observed": "rust/crates/value/src/custody_observation.rs",
         "rtdb_value::cut_selection::cut_ahead": "rust/crates/value/src/cut_selection.rs",
         "rtdb_value::cut_selection::cut_retired": "rust/crates/value/src/cut_selection.rs",
         "rtdb_value::cut_selection::floor_held": "rust/crates/value/src/cut_selection.rs",
@@ -59690,6 +59673,12 @@
           "find": "tally.down + more.down, size);\n            }\n        }\n",
           "replace": "tally.down + more.down, size);\n            }\n        }\n        self.nan = wrapped(self.nan, 1);\n"
         },
+        "a_missing_cut_reads_as_zero": {
+          "function": "rtdb_value::custody_observation::looked_to",
+          "file": "rust/crates/value/src/custody_observation.rs",
+          "find": "None => if spans { Ok(0) } else { Err(Flaw::NoCut) },",
+          "replace": "None => Ok(0),"
+        },
         "a_month_too_short_keeps_the_day": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::plus_months",
           "file": "rust/crates/value/src/calendar.rs",
@@ -60518,6 +60507,12 @@
           "find": "if many != right.count() { return Some(false); }",
           "replace": "if many != right.count() { return Some(true); }"
         },
+        "looked_below_the_cut": {
+          "function": "rtdb_value::custody_observation::observed",
+          "file": "rust/crates/value/src/custody_observation.rs",
+          "find": "if cut <= looked { Ok(None) } else { Err(Flaw::LookedShort) },",
+          "replace": "Ok(None),"
+        },
         "no_scalar_is_a_negative_zero": {
           "function": "rtdb_value::order::zeros::list",
           "file": "rust/crates/value/src/order/zeros.rs",
@@ -60547,6 +60542,12 @@
           "file": "rust/crates/value/src/lapse.rs",
           "find": "        None => None,\n    };\n    deadline::lapsed(deadline, floor)",
           "replace": "        None => Some(deadline),\n    };\n    deadline::lapsed(deadline, floor)"
+        },
+        "silence_is_none": {
+          "function": "rtdb_value::custody_observation::observed",
+          "file": "rust/crates/value/src/custody_observation.rs",
+          "find": "Sent::Nothing => Err(Flaw::NotSent),",
+          "replace": "Sent::Nothing => Ok(None),"
         },
         "sixty_five_places_pass": {
           "function": "rtdb_value::place::selector::Selector::check",
@@ -60841,6 +60842,12 @@
           "file": "rust/crates/value/src/extremum.rs",
           "find": "    if order != Order::Equal || left_negative == right_negative { order }\n    else if left_negative { Order::Less } else { Order::Greater }",
           "replace": "    if order != Order::Equal { order }\n    else if left_negative == right_negative { Order::Greater } else { Order::Less }"
+        },
+        "unequal_observations_agree": {
+          "function": "rtdb_value::custody_observation::agrees",
+          "file": "rust/crates/value/src/custody_observation.rs",
+          "find": "(Sent::NoneThrough(a), Sent::NoneThrough(b)) => a == b,",
+          "replace": "(Sent::NoneThrough(a), Sent::NoneThrough(b)) => true,"
         },
         "w10_ord_arrow_null_and": {
           "function": "rtdb_value::order::order_step::arrow_cell_is_null",

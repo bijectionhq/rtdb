@@ -10,8 +10,9 @@
     "laws"
   ],
   "required_functions": {
-    "proof::observation::observed": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
-    "proof::observation::looked_to": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+    "proof::observation::agrees": "rust/crates/value/src/custody_observation.rs",
+    "proof::observation::observed": "rust/crates/value/src/custody_observation.rs",
+    "proof::observation::looked_to": "rust/crates/value/src/custody_observation.rs",
     "proof::laws::a_page_without_a_cut_is_refused": "verification/verus/erase_evidence/laws.rs",
     "proof::laws::a_page_that_says_nothing_is_refused": "verification/verus/erase_evidence/laws.rs",
     "proof::laws::no_version_holds_for_the_whole_page": "verification/verus/erase_evidence/laws.rs",
@@ -22,14 +23,14 @@
       "defect": "A page that sends no dependency reads as one that observed none.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+          "file": "rust/crates/value/src/custody_observation.rs",
           "find": "Sent::Nothing => Err(Flaw::NotSent),",
           "replace": "Sent::Nothing => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+          "file": "rust/crates/value/src/custody_observation.rs",
           "function": "observed",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +40,14 @@
       "defect": "The server looked only below the page's cut, and the client believes that no version stands up to it.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+          "file": "rust/crates/value/src/custody_observation.rs",
           "find": "if cut <= looked { Ok(None) } else { Err(Flaw::LookedShort) },",
           "replace": "Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+          "file": "rust/crates/value/src/custody_observation.rs",
           "function": "observed",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +57,14 @@
       "defect": "A page that names no cut is admitted with a look that covers nothing.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+          "file": "rust/crates/value/src/custody_observation.rs",
           "find": "None => if spans { Ok(0) } else { Err(Flaw::NoCut) },",
           "replace": "None => Ok(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+          "file": "rust/crates/value/src/custody_observation.rs",
           "function": "looked_to",
           "category": "postcondition not satisfied"
         }
@@ -73,7 +74,7 @@
       "defect": "The decision promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+          "file": "rust/crates/value/src/custody_observation.rs",
           "find": "        out is Ok == covers(sent, cut),\n        out matches Ok(Some(version)) ==> sent == Sent::Version(version),\n        out matches Ok(None) ==> (sent matches Sent::NoneThrough(looked) && cut <= looked),",
           "replace": "        true,"
         }
@@ -93,6 +94,23 @@
           "file": "verification/verus/erase_evidence/laws.rs",
           "function": "an_observed_version_is_never_lost",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "unequal_observations_agree": {
+      "defect": "Allow a footprint to contradict its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/custody_observation.rs",
+          "find": "(Sent::NoneThrough(a), Sent::NoneThrough(b)) => a == b,",
+          "replace": "(Sent::NoneThrough(a), Sent::NoneThrough(b)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/custody_observation.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
         }
       ]
     }

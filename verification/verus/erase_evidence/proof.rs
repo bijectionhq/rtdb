@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-api/src/evidence/edep/observation.rs"]
+#[path = "../../../rust/crates/value/src/custody_observation.rs"]
 mod observation;
 
 mod laws;
