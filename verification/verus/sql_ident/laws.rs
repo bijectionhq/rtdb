@@ -1,9 +1,85 @@
 //! Agreement between the SQL token scanner and the qualified-name reader.
 
-use crate::{lexer_step, unquoted};
+use crate::{lexer_step, qualified, quoting, unquoted};
 use vstd::prelude::*;
 
 verus! {
+
+/// One rendered part consumes exactly its span. A separator commits the parser to reading the suffix.
+proof fn read_rendered_part(text: Seq<u8>, start: int, end: int, ident: Seq<u8>, strict: bool)
+    requires
+        0 <= start <= end <= text.len(),
+        end == text.len() || text[end] == qualified::DOT,
+        text.subrange(start, end) == quoting::quoted(ident)
+            || (text.subrange(start, end) == ident && unquoted::unquoted_name(ident)),
+    ensures
+        qualified::parse_qualified_spec(text, start, strict) == if end == text.len() {
+            Some(seq![ident])
+        } else {
+            qualified::append_parsed(seq![ident], qualified::parse_qualified_spec(text, end + 1, strict))
+        },
+{
+    let part = text.subrange(start, end);
+    if part == quoting::quoted(ident) {
+        let rest = text.subrange(end, text.len() as int);
+        assert(end == start + quoting::escaped(ident).len() + 2);
+        assert(text[start] == part[0] && part[0] == quoting::QUOTE);
+        if end < text.len() {
+            assert(rest[0] == qualified::DOT);
+        }
+        quoting::round_trip(ident, rest);
+        assert(text.subrange(start + 1, text.len() as int)
+            =~= quoting::escaped(ident) + seq![quoting::QUOTE] + rest);
+        assert(quoting::body(text.subrange(start + 1, text.len() as int))
+            == Some((ident, (end - start - 1) as nat)));
+    } else {
+        unquoted::simple_reads_back(ident);
+        assert(start < end && text[start] == ident[0]);
+        assert(text[start] != quoting::QUOTE);
+        assert forall|i: int| start <= i < end implies unquoted::in_word(#[trigger] text[i]) by {
+            assert(text[i] == ident[i - start]);
+            assert(unquoted::in_word(ident[i - start]));
+        }
+        qualified::word_end_unique(text, start, end);
+    }
+    qualified::spaces_end_unique(text, start, start);
+    qualified::spaces_end_unique(text, end, end);
+    reveal(qualified::parse_qualified_spec);
+}
+
+/// Quoting and strict or prefix parsing compose even for the empty name and for embedded dots.
+fn rendered_name(spellings: &[&[u8]], ident: &[u8], strict: bool) -> (out: Option<Vec<Vec<u8>>>)
+    ensures out is Some, out matches Some(parts) ==> qualified::names_view(parts@) == seq![ident@],
+{
+    let text = qualified::quote_ident_bytes(spellings, ident);
+    proof {
+        assert(text@.subrange(0, text@.len() as int) =~= text@);
+        read_rendered_part(text@, 0, text@.len() as int, ident@, strict);
+    }
+    qualified::parse_qualified_bytes(text.as_slice(), strict)
+}
+
+/// A quoted dot cannot move the boundary between two rendered names.
+fn rendered_pair(spellings: &[&[u8]], first: &[u8], second: &[u8], strict: bool) {
+    let mut text = qualified::quote_ident_bytes(spellings, first);
+    let tail = qualified::quote_ident_bytes(spellings, second);
+    let ghost head = text@;
+    text.push(qualified::DOT);
+    text.extend_from_slice(tail.as_slice());
+    proof {
+        let cut = head.len() as int;
+        let end = text@.len() as int;
+        assert(text@.subrange(0, cut) =~= head);
+        assert(text@[cut] == qualified::DOT);
+        assert(text@.subrange(cut + 1, end) =~= tail@);
+        read_rendered_part(text@, cut + 1, end, second@, strict);
+        read_rendered_part(text@, 0, cut, first@, strict);
+        assert(seq![first@] + seq![second@] =~= seq![first@, second@]);
+    }
+    let result = qualified::parse_qualified_bytes(text.as_slice(), strict);
+    assert(result is Some);
+    assert(result matches Some(parts) ==> qualified::names_view(parts@) == seq![first@, second@]);
+}
 
 /// Starting at a SQL word, the qualified-name reader can run farther exactly when
 /// the first byte left by the lexer belongs to a non-ASCII character.

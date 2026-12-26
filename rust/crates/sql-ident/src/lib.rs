@@ -232,6 +232,16 @@ mod tests {
             let rendered = names.iter().map(|name| quote_ident(name)).collect::<Vec<_>>().join(".");
             assert_eq!(parse_qualified(&rendered, true), Some(names.iter().map(|name| name.to_string()).collect()), "{rendered}");
         }
+        let parts = ["", "a", "select", "Case", "a.b", "\".\"", "a\"\"", "x$y", "été", "\t"];
+        for first in parts {
+            for second in parts {
+                let rendered = format!("{}.{}", quote_ident(first), quote_ident(second));
+                for strict in [false, true] {
+                    assert_eq!(parse_qualified(&rendered, strict), Some(vec![first.to_owned(), second.to_owned()]), "{rendered}");
+                    assert_eq!(parse_qualified(&format!("{rendered}."), strict), None, "{rendered}");
+                }
+            }
+        }
         assert_eq!(parse_qualified(" Public . \"T\" ", true), Some(vec!["public".into(), "T".into()]));
         for refused in ["", "a..b", "a.", "\"open", "1a", "a.(b)"] {
             assert_eq!(parse_qualified(refused, true), None, "{refused}");

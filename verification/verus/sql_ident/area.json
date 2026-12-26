@@ -20,6 +20,9 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::read_rendered_part": "verification/verus/sql_ident/laws.rs",
+    "proof::laws::rendered_name": "verification/verus/sql_ident/laws.rs",
+    "proof::laws::rendered_pair": "verification/verus/sql_ident/laws.rs",
     "proof::lexer_step::word_end": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
     "proof::lexer_step::lead": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
     "proof::laws::word_boundaries": "verification/verus/sql_ident/laws.rs",
@@ -53,6 +56,16 @@
     "proof::qualified::parse_qualified_bytes": "rust/crates/sql-ident/src/qualified.rs"
   },
   "controls": {
+    "raw_identifier_bypasses_quoting": {
+      "defect": "The reader receives the raw identifier, exposing embedded dots and folding capitals.",
+      "mutate": [{"file":"verification/verus/sql_ident/laws.rs","find":"    qualified::parse_qualified_bytes(text.as_slice(), strict)\n}","replace":"    qualified::parse_qualified_bytes(ident, strict)\n}"}],
+      "expect": [{"file":"verification/verus/sql_ident/laws.rs","function":"rendered_name","category":"postcondition not satisfied"}]
+    },
+    "qualified_pair_reverses_parts": {
+      "defect": "The reader is claimed to return the qualified name before the qualifier.",
+      "mutate": [{"file":"verification/verus/sql_ident/laws.rs","find":"qualified::names_view(parts@) == seq![first@, second@]","replace":"qualified::names_view(parts@) == seq![second@, first@]"}],
+      "expect": [{"file":"verification/verus/sql_ident/laws.rs","function":"rendered_pair","category":"assertion failed"}]
+    },
     "qualified_reader_stops_at_non_ascii": {
       "defect": "A qualified name is claimed to stop at the ASCII token boundary even when a non-ASCII character follows.",
       "mutate": [

@@ -19294,7 +19294,7 @@ verification/verus/sql_calls/proof.rs	sql_calls	verus	keep	r-w4-query	Mount the 
 verification/verus/sql_ident/area.json	-	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_ident/area.json	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_ident/laws.rs	-	verus	keep	r-w4-query	Word boundaries and the round trip of simple spellings between the lexer and identifier reader	design	active
-verification/verus/sql_ident/laws.rs	sql_ident	verus	keep	r-w4-query	Word boundaries and the round trip of simple spellings between the lexer and identifier reader	design	active
+verification/verus/sql_ident/laws.rs	sql_ident	verus	keep	r-w4-query	Word boundaries agree on simple spellings. rendered_name and rendered_pair compose the production renderer and reader in both strict and prefix modes (sql_ident).	design	active
 verification/verus/sql_ident/proof.rs	-	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_ident/proof.rs	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_infix/area.json	-	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
