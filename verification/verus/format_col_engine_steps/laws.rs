@@ -9,6 +9,27 @@ use vstd::prelude::*;
 
 verus! {
 
+fn gather_charge(field: usize, cell: usize) -> (out: Option<usize>)
+    ensures
+        out matches Some(n) ==> n == 4096 + 8 * field + 4 * cell,
+        out is None <==> 4096 + 8 * field + 4 * cell > usize::MAX,
+{
+    match copy_schema_bytes(field) {
+        Some(base) => spill_column_cell_bound(base, cell),
+        None => None,
+    }
+}
+
+fn adjacent_rows_share_one_offset(offsets: &[i32], row: usize)
+    requires row + 2 < offsets@.len(),
+{
+    if let Some(first) = rows_of(offsets, row) {
+        if let Some(next) = rows_of(offsets, row + 1) {
+            assert(first.end == next.start);
+        }
+    }
+}
+
 /// Sparse-file range coverage never wraps around: a position before `start` is never covered.
 proof fn sparse_range_never_covers_before_start(start: u64, range_len: u64, position: u64)
     requires

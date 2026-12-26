@@ -433,6 +433,44 @@ pub fn linear_column_bytes(rows: usize, per_row: usize, overhead: usize) -> Opti
     Some(scaled + overhead)
 }
 
+/// The schema charge before gathering cells or relaying a source through a different layout.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(n) ==> n == field * 8 + 4096,
+    out is None <==> field * 8 + 4096 > usize::MAX,
+))]
+pub fn copy_schema_bytes(field: usize) -> Option<usize> {
+    linear_column_bytes(field, 8, 4096)
+}
+
+/// Read the consecutive offsets of a list or map. Arrow owns the ordering of the offsets.
+#[allow(clippy::indexing_slicing, reason = "Both indices are bounded by the remaining length.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> row + 1 < offsets@.len() && offsets@[row as int] >= 0 && offsets@[row + 1] >= 0,
+    out matches Some(span) ==> span.start == offsets@[row as int] && span.end == offsets@[row + 1],
+))]
+pub fn rows_of(offsets: &[i32], row: usize) -> Option<std::ops::Range<usize>> {
+    if row >= offsets.len() || offsets.len() - row < 2 { return None; }
+    let start = offsets[row];
+    let end = offsets[row + 1];
+    if start < 0 || end < 0 { return None; }
+    Some(start as usize..end as usize)
+}
+
+#[cfg(test)]
+#[test]
+fn gather_uses_both_offsets_and_never_wraps_its_charge() {
+    assert_eq!(rows_of(&[0, 3, 5], 1), Some(3..5));
+    assert_eq!(rows_of(&[3, 3], 0), Some(3..3));
+    assert_eq!(rows_of(&[3], 0), None);
+    assert_eq!(rows_of(&[0, 1], usize::MAX), None);
+    assert_eq!(rows_of(&[-1, 0], 0), None);
+    assert_eq!(rows_of(&[0, -1], 0), None);
+    let last = (usize::MAX - 4096) / 8;
+    assert_eq!(copy_schema_bytes(last), Some(usize::MAX - 7));
+    assert_eq!(copy_schema_bytes(last + 1), None);
+    assert_eq!(copy_schema_bytes(last).and_then(|bytes| spill_column_cell_bound(bytes, 2)), None);
+}
+
 /// Whether a spill-compaction range set passes its header-level layout preconditions.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

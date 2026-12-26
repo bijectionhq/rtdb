@@ -1840,9 +1840,9 @@ rust/crates/format/src/alp/alp_step.rs	rust/crates/format	kernel	14	13	0	0	0	0	0
 rust/crates/format/src/arrow_tail.rs	rust/crates/format	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	arrow_tail
 rust/crates/format/src/basis.rs	rust/crates/format	kernel+test	11	0	0	0	0	8	0	0	3	0	0	0	-
 rust/crates/format/src/batch.rs	rust/crates/format	kernel+test	168	0	0	5	0	0	0	139	24	0	0	0	-
-rust/crates/format/src/batch/batch_step.rs	rust/crates/format	kernel	23	20	0	0	0	0	0	0	0	3	20	0	format_col_engine_steps
+rust/crates/format/src/batch/batch_step.rs	rust/crates/format	kernel+test	26	22	0	0	0	0	0	0	1	3	22	0	format_col_engine_steps
 rust/crates/format/src/batch/cell_rules.rs	rust/crates/format	kernel+test	10	6	0	0	0	0	0	0	2	2	6	0	cell_rules
-rust/crates/format/src/batch/columns.rs	rust/crates/format	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
+rust/crates/format/src/batch/columns.rs	rust/crates/format	kernel	5	0	0	0	0	3	0	2	0	0	0	0	-
 rust/crates/format/src/batch/damaged_cell.rs	rust/crates/format	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	damaged_cell
 rust/crates/format/src/batch/event_columns.rs	rust/crates/format	kernel+test	13	7	0	0	0	0	0	0	4	2	7	0	event_columns;projection_step
 rust/crates/format/src/batch/layout.rs	rust/crates/format	kernel	5	0	0	1	0	4	0	0	0	0	0	0	-

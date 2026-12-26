@@ -9,6 +9,7 @@ use rtdb_columnar::{EXTENSION_NAME_KEY, FundedColumn, copy_event_cells, copy_sel
 use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
 use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::{funded::sole_grant, slice_rules::{LEG_TABLES, leg_spans}}};
+use super::batch_step::{copy_schema_bytes, rows_of, spill_column_cell_bound};
 use super::cell_rules::{Whole, as_it_lies, walk_of, whole_cell};
 use super::damaged_cell::{Taken, taken_cell};
 use rtdb_value::column_type::ColumnKind;
@@ -186,17 +187,11 @@ fn compact_event_layout(array: &dyn Array, masked: bool, memory: Option<&Arc<Mem
 }
 
 fn schema_bound(field: &Field) -> Result<usize> {
-    field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(event_size)
+    copy_schema_bytes(field.size()).ok_or_else(event_size)
 }
 
 fn add_copy_bound(bytes: usize, cell: usize) -> Result<usize> {
-    cell.checked_mul(4).and_then(|cell| bytes.checked_add(cell)).ok_or_else(event_size)
-}
-
-/// The rows of the values that the list at `row` holds.
-fn rows_of(offsets: &[i32], row: usize) -> Option<std::ops::Range<usize>> {
-    let [start, end] = *offsets.get(row..)?.first_chunk()?;
-    Some(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
+    spill_column_cell_bound(bytes, cell).ok_or_else(event_size)
 }
 
 pub(super) fn valid_cell(field: &Field, array: &dyn Array, row: usize, bottom: bool) -> bool {

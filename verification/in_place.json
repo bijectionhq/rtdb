@@ -31385,6 +31385,8 @@
         "rtdb_format::alp::alp_step::widened": "rust/crates/format/src/alp/alp_step.rs",
         "rtdb_format::arrow_tail::footer_in": "rust/crates/format/src/arrow_tail.rs",
         "rtdb_format::arrow_tail::footer_place": "rust/crates/format/src/arrow_tail.rs",
+        "rtdb_format::batch::batch_step::copy_schema_bytes": "rust/crates/format/src/batch/batch_step.rs",
+        "rtdb_format::batch::batch_step::rows_of": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::event_charges_bound": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::event_read_column_bytes": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::event_read_envelope_bytes": "rust/crates/format/src/batch/batch_step.rs",
@@ -32742,6 +32744,18 @@
         "rtdb_format::log_record::record_step::same_tag": "rust/crates/format/src/log_record/record_step.rs"
       },
       "controls": {
+        "gather_underprices_schema": {
+          "function": "rtdb_format::batch::batch_step::copy_schema_bytes",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "linear_column_bytes(field, 8, 4096)",
+          "replace": "linear_column_bytes(field, 4, 4096)"
+        },
+        "gather_rejects_empty_first_list": {
+          "function": "rtdb_format::batch::batch_step::rows_of",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if start < 0 || end < 0",
+          "replace": "if start < 0 || end <= 0"
+        },
         "a_block_out_of_order_is_accepted": {
           "function": "rtdb_format::timeseries::block_shape::fits",
           "file": "rust/crates/format/src/timeseries/block_shape.rs",

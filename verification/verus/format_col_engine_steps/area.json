@@ -6,7 +6,8 @@
     "rust/crates/format/src/ipc/flight.rs",
     "rust/crates/format/src/ipc/read.rs",
     "rust/crates/format/src/metadata.rs",
-    "rust/crates/format/src/batch.rs"
+    "rust/crates/format/src/batch.rs",
+    "rust/crates/format/src/batch/columns.rs"
   ],
   "flags": [
     "--edition",
@@ -101,6 +102,10 @@
     "proof::fmt_batch_step::event_read_column_bytes": "rust/crates/format/src/batch/batch_step.rs",
     "proof::fmt_batch_step::put_admission_allowed": "rust/crates/format/src/batch/batch_step.rs",
     "proof::fmt_batch_step::linear_column_bytes": "rust/crates/format/src/batch/batch_step.rs",
+    "proof::fmt_batch_step::copy_schema_bytes": "rust/crates/format/src/batch/batch_step.rs",
+    "proof::fmt_batch_step::rows_of": "rust/crates/format/src/batch/batch_step.rs",
+    "proof::laws::gather_charge": "verification/verus/format_col_engine_steps/laws.rs",
+    "proof::laws::adjacent_rows_share_one_offset": "verification/verus/format_col_engine_steps/laws.rs",
     "proof::fmt_batch_step::spill_ranges_header_ok": "rust/crates/format/src/batch/batch_step.rs",
     "proof::fmt_batch_step::spill_column_cell_bound": "rust/crates/format/src/batch/batch_step.rs",
     "proof::fmt_batch_step::needs_empty_recency_column": "rust/crates/format/src/batch/batch_step.rs",
@@ -114,6 +119,16 @@
     "proof::laws::appended_slot_index_in_bounds": "verification/verus/format_col_engine_steps/laws.rs"
   },
   "controls": {
+    "gather_drops_schema_overhead": {
+      "defect": "A gathered column reserves no fixed schema overhead.",
+      "mutate": [{"file": "rust/crates/format/src/batch/batch_step.rs", "find": "linear_column_bytes(field, 8, 4096)", "replace": "linear_column_bytes(field, 8, 0)"}],
+      "expect": [{"file": "rust/crates/format/src/batch/batch_step.rs", "function": "copy_schema_bytes", "category": "postcondition not satisfied"}]
+    },
+    "gather_reuses_first_offset": {
+      "defect": "An occupied list appears empty because its end repeats its start.",
+      "mutate": [{"file": "rust/crates/format/src/batch/batch_step.rs", "find": "let end = offsets[row + 1];", "replace": "let end = offsets[row];"}],
+      "expect": [{"file": "rust/crates/format/src/batch/batch_step.rs", "function": "rows_of", "category": "postcondition not satisfied"}]
+    },
     "argument_columns_hide_excess_rows": {
       "defect": "A wide batch can hide a row count refusal.",
       "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "else if row_breach(rows, max_rows) { ArgumentAdmission::TooTall }", "replace": "else if row_breach(rows, max_rows) && columns <= max_columns { ArgumentAdmission::TooTall }"}],

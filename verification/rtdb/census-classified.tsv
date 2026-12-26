@@ -12901,6 +12901,8 @@ rust/crates/format/src/batch.rs	with_evidence_columns	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_retry_horizons	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_same_schema	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_write_admissions	shell	batch_step decides
+rust/crates/format/src/batch/columns.rs	add_copy_bound	shell	maps the common spill_column_cell_bound refusal to the event allocation error
+rust/crates/format/src/batch/columns.rs	schema_bound	shell	maps copy_schema_bytes overflow on the Arrow field size to the event allocation error
 rust/crates/format/src/batch/selected.rs	as_it_lies	shell	reusable_packed_child decides over the one span
 rust/crates/format/src/batch/selected.rs	build_primitive	shell	copies each value in its order
 rust/crates/format/src/batch/selected.rs	compatible_kind	shell	cells_meet decides over the two kinds
