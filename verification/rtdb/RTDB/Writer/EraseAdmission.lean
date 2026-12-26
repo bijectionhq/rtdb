@@ -90,4 +90,54 @@ theorem one_preparation_for_the_order {T : Type} {first : Option T} {step : T}
 #print axioms a_kept_copy_has_all_its_answers
 #print axioms one_preparation_for_the_order
 
+def localMember (member database : List UInt8) : Prop := member = database
+
+def inNamespace (namespaceId : Option (List UInt8)) (expected : List UInt8) : Prop :=
+  namespaceId = some expected
+
+def replayReceipt {T : Type} (same : Bool) (receipt : T) : Option T :=
+  if same then some receipt else none
+
+/-- Recognition of a recorded order and replay of its retained row check independent coordinates. -/
+theorem retry_keeps_the_member_and_receipt {T : Type} {member database expected : List UInt8}
+    {namespaceId : Option (List UInt8)} {same : Bool} {stored returned : T}
+    (own : localMember member database) (named : inNamespace namespaceId expected)
+    (replayed : replayReceipt same stored = some returned) :
+    member = database ∧ namespaceId = some expected ∧ same = true ∧ returned = stored := by
+  refine ⟨own, named, ?_⟩
+  cases same with
+  | false => simp [replayReceipt] at replayed
+  | true =>
+    have exactReceipt : stored = returned := by simpa [replayReceipt] using replayed
+    exact ⟨rfl, exactReceipt.symm⟩
+
+def uniqueResolution (duplicate ordered : Bool) : Prop := duplicate = false ∧ ordered = true
+
+def resolutionReceipt (canonical slot fingerprint applied adapter : Bool) (start commit : Int) : Prop :=
+  sameOrder canonical slot fingerprint ∧ applied = true ∧ adapter = false ∧ start ≤ commit
+
+def resolutionMetadata (edits floors : Bool) (settlement : Option Bool) : Prop :=
+  edits = false ∧ floors = false ∧ ∀ release, settlement = some release → release = true
+
+def takesModels (part : Nat) : Prop := part = 0
+
+/-- Only the first part takes the models, and any staging edit must release erased stock. -/
+theorem resolution_confines_the_staging_edit
+    {duplicate ordered canonical slot fingerprint applied adapter edits floors : Bool}
+    {start commit : Int} {settlement : Option Bool} {part : Nat}
+    (one : uniqueResolution duplicate ordered)
+    (receipt : resolutionReceipt canonical slot fingerprint applied adapter start commit)
+    (metadata : resolutionMetadata edits floors settlement) (later : 0 < part) :
+    duplicate = false ∧ ordered = true ∧ sameOrder canonical slot fingerprint ∧
+      applied = true ∧ adapter = false ∧ start ≤ commit ∧ edits = false ∧ floors = false ∧
+      (settlement = none ∨ settlement = some true) ∧ ¬ takesModels part := by
+  refine ⟨one.1, one.2, receipt.1, receipt.2.1, receipt.2.2.1, receipt.2.2.2,
+    metadata.1, metadata.2.1, ?_, Nat.ne_of_gt later⟩
+  cases h : settlement with
+  | none => exact Or.inl rfl
+  | some release => exact Or.inr (congrArg some (metadata.2.2 release h))
+
+#print axioms retry_keeps_the_member_and_receipt
+#print axioms resolution_confines_the_staging_edit
+
 end RTDB.Writer.EraseAdmission

@@ -38500,12 +38500,16 @@ rust/crates/tx/src/transact/decide/held_copies.rs	check_step	shell	Dispatches th
 rust/crates/tx/src/transact/decide/held_copies.rs	checked_writes	shell	Passes the actual surviving count to may_write after checking the preparation digest and reading holds. The held-copy-subject-erase shell pins both order checks.
 rust/crates/tx/src/transact/decide/held_copies.rs	count_puts	shell	Projects the held table, membership and bookkeeping facts into count_effect for each effect and propagates refusal.
 rust/crates/tx/src/transact/decide/held_copies.rs	decide_held_copies	shell	Resolves the retry slot and frame, applies candidate work and assembles the receipt and append decision.
+rust/crates/tx/src/transact/decide/held_copies.rs	is_held_copies_record	shell	Checks the held-copy namespace through in_namespace before mapping validate_admission through admitted.
 rust/crates/tx/src/transact/decide/held_copies.rs	kept	shell	Reads each held unit through keep_copy, stops on a closed hold or failed read and emits only surviving puts.
 rust/crates/tx/src/transact/decide/held_copies.rs	only_held	shell	Projects effect targets and kinds into the removal and bookkeeping predicates.
+rust/crates/tx/src/transact/decide/held_copies.rs	retry_receipt	shell	Reads the scoped key after names_member and projects replay_receipt, propagating missing evidence and conflicting keys.
 rust/crates/tx/src/transact/decide/held_copies.rs	validate_admission	shell	Decodes the tagged request and checks the unique preparation, retry slot and receipt through the admission steps.
 rust/crates/tx/src/transact/decide/resolve.rs	canonical_resolution	shell	frames the admission and forwards the custody dependency to RecordedRequest
+rust/crates/tx/src/transact/decide/resolve.rs	decide_resolution	shell	Reads the retry, applies the named operations, and projects takes_models and resolution_deadline into the record. The expiry-folded-total and erasure-removal shells pin the cut, model operation and inherited deadlines.
 rust/crates/tx/src/transact/decide/resolve.rs	is_family_erase_resolution	shell	checks the namespace before passing the admission result to the resolution step
 rust/crates/tx/src/transact/decide/resolve.rs	retry_receipt	shell	looks up the member slot and translates replay eligibility to a receipt or key conflict
+rust/crates/tx/src/transact/decide/resolve.rs	validate_admission	shell	Projects the sole effect, sorted digests, scoped identity, timing and release evidence into unique_resolution, resolution_receipt and resolution_metadata.
 rust/crates/tx/src/unexplained.rs	first	shell	applies replay admission to the bounded record set and tallies the kinds only on first insertion
 rust/crates/tx/src/unexplained.rs	new	shell	initializes empty record storage and four zero counters
 rust/crates/tx/src/unexplained.rs	report	shell	collects distinct kinds with include and emits the first report under the replay guard

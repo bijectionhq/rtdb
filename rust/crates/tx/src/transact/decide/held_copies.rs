@@ -12,7 +12,7 @@ use rtdb_value::{retry_identity::same_slot, unit_digest::{UnitDigest, is_held_un
 
 use crate::{record_effect::held_tables, request::{HeldCopies, HeldCopiesWork, held_copies_admission, retry_held_copies}};
 use super::super::adapter_resolve::{all_read, erasure::removal_ops, lower};
-use super::{*, author::Engine};
+use super::{*, author::Engine, resolve::resolve_step};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order;
@@ -195,21 +195,23 @@ fn kept(candidate: &Candidate<'_>, copies: &[Row]) -> Result<Vec<Write>> {
 impl ResolvedTransact {
     /// Whether this committed record writes or removes held copies ahead of their erase, the writer's own order.
     pub fn is_held_copies_record(&self) -> bool {
-        self.receipt_namespace == Some(crate::request::held_copies_namespace()) && validate_admission(self).is_ok()
+        resolve_step::in_namespace(self.receipt_namespace, crate::request::held_copies_namespace())
+            && resolve_step::admitted(validate_admission(self))
     }
 }
 
 /// The receipt of the same record, where this database committed it. A fork keeps the receipts of its parent, and the key
 /// names the database, so it never finds that one's here.
 pub(in crate::transact) fn retry_receipt<'v>(view: &View<'v>, record: &HeldCopies) -> Result<Slot<'v, Receipt>> {
-    if record.member != view.cut.basis.database_id() { return Err(invalid_record()); }
+    if !resolve_step::names_member(&record.member, &view.cut.basis.database_id()) { return Err(invalid_record()); }
     let (key, fingerprint) = record.retry();
     let stored = match view.receipt(key.namespace, &key.key)? {
         Slot::Taken(stored) => stored.body()?,
         Slot::Vacant(vacant) => return Ok(Slot::Vacant(vacant)),
     };
-    if !stored.compare(fingerprint) { return Err(crate::transact::receipts::conflicting_key()); }
-    Ok(Slot::Taken(stored.receipt.into_replay()))
+    let receipt = resolve_step::replay_receipt(stored.compare(fingerprint), stored.receipt)
+        .ok_or_else(crate::transact::receipts::conflicting_key)?;
+    Ok(Slot::Taken(receipt.into_replay()))
 }
 
 #[cfg(test)]

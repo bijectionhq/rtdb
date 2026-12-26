@@ -1,5 +1,54 @@
 [
   {
+    "name": "an_inherited_member_can_replay",
+    "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "find": "member@ == database@",
+    "replace": "member@ == member@",
+    "theorem": "link_names_member_spec"
+  },
+  {
+    "name": "accept_an_unnamed_internal_order",
+    "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "find": "match namespace { None => false, Some(bytes) => bytes@ == expected@ }",
+    "replace": "match namespace { None => true, Some(bytes) => bytes@ == expected@ }",
+    "theorem": "link_in_namespace_spec"
+  },
+  {
+    "name": "replay_a_different_order",
+    "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "find": "if same { Some(receipt) } else { None }",
+    "replace": "if same { Some(receipt) } else { Some(receipt) }",
+    "theorem": "link_replay_receipt_spec"
+  },
+  {
+    "name": "a_second_resolution_can_follow",
+    "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "find": "out == (!duplicate && ordered)",
+    "replace": "out == (ordered)",
+    "theorem": "link_unique_resolution"
+  },
+  {
+    "name": "resolution_may_commit_before_admission",
+    "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "find": "!adapter && admitted_at <= committed",
+    "replace": "!adapter",
+    "theorem": "link_resolution_receipt"
+  },
+  {
+    "name": "an_unrelated_staging_edit_is_allowed",
+    "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "find": "!edits && !floors && settlement != Some(false)",
+    "replace": "!edits && !floors",
+    "theorem": "link_resolution_metadata"
+  },
+  {
+    "name": "a_later_part_erases_models_again",
+    "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "find": "out == (part == 0)",
+    "replace": "out == (part <= 1)",
+    "theorem": "link_takes_models"
+  },
+  {
     "name": "an_erased_hold_still_gets_a_copy",
     "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
     "find": "Ok(erased) => if erased { Ok(false) } else { Ok(true) },",

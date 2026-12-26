@@ -67,7 +67,7 @@ proof fn revisions_never_return(first: u64, next: u64)
 }
 
 proof fn a_missing_namespace_cannot_authorize_replay(expected: [u8; 32], receipt: u64)
-    ensures resolve_step::replay(resolve_step::recognized(None, expected), receipt) is None,
+    ensures resolve_step::replay_receipt_spec(resolve_step::in_namespace_spec(None, expected), receipt) is None,
 {
 }
 

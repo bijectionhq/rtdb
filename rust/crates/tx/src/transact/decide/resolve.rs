@@ -13,7 +13,7 @@ use super::{*, super::adapter_resolve::erasure::{Named, resolution_ops}, author:
 
 #[path = "resolve_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod resolve_step;
+pub(super) mod resolve_step;
 
 /// A resolution's canonical request is this tag, then its `rtdb.tx.ResolutionAdmission` message. 0xff names wire type
 /// 7, which no protobuf key takes, so no client's canonical request begins with it.
@@ -26,22 +26,25 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     let request = tx.request.as_ref().ok_or_else(invalid_record)?;
     let mut resolved = tx.effects.iter().filter(|effect| matches!(effect, Effect::FamilyErase { .. }));
     let Some(Effect::FamilyErase { issuer, position, units, part, .. }) = resolved.next() else { return Err(invalid_record()); };
-    if resolved.next().is_some() || !units.is_sorted_by(|left, right| left < right) {
+    if !resolve_step::unique_resolution(resolved.next().is_some(), units.is_sorted_by(|left, right| left < right)) {
         return Err(invalid_record());
     }
     let resolution = FamilyResolution::new(tx.receipt.basis.database_id(), rtdb_fold_core::erasure::FamilyErase {
         issuer: *issuer, position: *position, units: units.iter().copied().collect(),
     }, *part);
     let (key, fingerprint) = resolution.retry();
-    if request != &canonical_resolution(&resolution, request.custody_edep()?)
-        || !same_slot(key.key.as_bytes(), key.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace)
-        || tx.fingerprint != fingerprint
-        || !matches!(tx.receipt.outcome, Outcome::Then)
-        || tx.adapter_frame.is_some()
-        || tx.admitted_at > tx.receipt.system_time
-        || tx.metadata.has_non_staging_edits() || tx.metadata.generation_floors().is_some()
-        || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
-    {
+    if !resolve_step::resolution_receipt(
+        request == &canonical_resolution(&resolution, request.custody_edep()?),
+        same_slot(key.key.as_bytes(), key.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace),
+        tx.fingerprint == fingerprint, matches!(tx.receipt.outcome, Outcome::Then), tx.adapter_frame.is_some(),
+        tx.admitted_at.0, tx.receipt.system_time.0,
+    ) {
+        return Err(invalid_record());
+    }
+    if !resolve_step::resolution_metadata(
+        tx.metadata.has_non_staging_edits(), tx.metadata.generation_floors().is_some(),
+        tx.staging_settlement().map(|_| tx.has_erasure_staging_release()),
+    ) {
         return Err(invalid_record());
     }
     Ok(())
@@ -71,7 +74,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     candidate.resolve_family(&resolution.erase, resolution.part, more);
     let Decided { mut metadata, mut effects, author } = candidate.into_decided();
     // The first record of the erase in this database took the learned models with it.
-    if resolution.part == 0 {
+    if resolve_step::takes_models(resolution.part) {
         effects.extend(super::router::erase_models(view, &super::router::ErasedSamples::Units(&resolution.erase.units), Version(position))?);
     }
     // The deadline of the erase counts here too, and its first record here can have set an earlier one. A resolution that lands

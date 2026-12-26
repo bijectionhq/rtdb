@@ -88966,6 +88966,10 @@
         "rtdb_tx::transact::decide::resolve::resolve_step::names_member": "rust/crates/tx/src/transact/decide/resolve_step.rs",
         "rtdb_tx::transact::decide::resolve::resolve_step::payload_size": "rust/crates/tx/src/transact/decide/resolve_step.rs",
         "rtdb_tx::transact::decide::resolve::resolve_step::replay_receipt": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+        "rtdb_tx::transact::decide::resolve::resolve_step::unique_resolution": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+        "rtdb_tx::transact::decide::resolve::resolve_step::resolution_receipt": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+        "rtdb_tx::transact::decide::resolve::resolve_step::resolution_metadata": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+        "rtdb_tx::transact::decide::resolve::resolve_step::takes_models": "rust/crates/tx/src/transact/decide/resolve_step.rs",
         "rtdb_tx::transact::decide::resolve::resolve_step::request_payload": "rust/crates/tx/src/transact/decide/resolve_step.rs",
         "rtdb_tx::transact::decide::resolve::resolve_step::request_prefix": "rust/crates/tx/src/transact/decide/resolve_step.rs",
         "rtdb_tx::transact::decide::resolve::resolve_step::same_bytes": "rust/crates/tx/src/transact/decide/resolve_step.rs",
@@ -92510,6 +92514,30 @@
           "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
           "find": "    if !same { None } else { Some(receipt) }\n",
           "replace": "    Some(receipt)\n"
+        },
+        "w24_c16_resolve_unique_resolution": {
+          "function": "rtdb_tx::transact::decide::resolve::resolve_step::unique_resolution",
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "find": "    ordered && !duplicate\n",
+          "replace": "    ordered\n"
+        },
+        "w24_c16_resolve_resolution_receipt": {
+          "function": "rtdb_tx::transact::decide::resolve::resolve_step::resolution_receipt",
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "find": "if adapter || !applied || admitted_at > committed",
+          "replace": "if !applied || admitted_at > committed"
+        },
+        "w24_c16_resolve_resolution_metadata": {
+          "function": "rtdb_tx::transact::decide::resolve::resolve_step::resolution_metadata",
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "find": "match settlement { Some(release) => release, None => true }",
+          "replace": "match settlement { Some(_) => true, None => true }"
+        },
+        "w24_c16_resolve_takes_models": {
+          "function": "rtdb_tx::transact::decide::resolve::resolve_step::takes_models",
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "find": "    part == 0\n",
+          "replace": "    part <= 1\n"
         },
         "w24_c16_resolve_request_payload": {
           "function": "rtdb_tx::transact::decide::resolve::resolve_step::request_payload",

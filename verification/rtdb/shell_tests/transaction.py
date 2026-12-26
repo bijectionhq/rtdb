@@ -4834,6 +4834,23 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("generation-floor", law, original, mutants)
 
+    def test_erase_orders_cannot_replay_foreign_or_unreleased_work(self):
+        for shell, law, original, mutant in (
+            ("staged-publication", "family erase replay admits only its usual metadata and the committed erase release",
+             "tx.staging_settlement().map(|_| tx.has_erasure_staging_release())", "None"),
+            ("held-copy-subject-erase", "held retries preserve the member, scoped key, body refusal and fingerprint",
+             "resolve_step::replay_receipt(stored.compare(fingerprint),", "resolve_step::replay_receipt(true,"),
+            ("held-copy-subject-erase", "the held-copy namespace and admission must both agree",
+             "crate::request::held_copies_namespace()", "crate::request::resolution_namespace()"),
+            ("erasure-removal", "a resolution is checked against one effect and its canonical scoped retry",
+             "units.is_sorted_by(|left, right| left < right)", "true"),
+            ("erasure-removal", "only the first part takes the models of the named units at this cut",
+             "resolve_step::takes_models(resolution.part)", "true"),
+            ("erasure-removal", "resolution retries check the local member before reading a scoped key",
+             "resolve_step::names_member(&resolution.member, &view.cut.basis.database_id())", "true"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_prepared_copies_are_counted_after_checking_every_held_attachment(self):
         for law, original, mutant in (
             ("a written step is checked against its own copy count",

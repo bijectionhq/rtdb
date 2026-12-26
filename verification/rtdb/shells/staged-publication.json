@@ -587,7 +587,7 @@
         "rust/crates/tx/src/transact/decide/resolve.rs"
       ],
       "require": {
-        "family erase replay admits only its usual metadata and the committed erase release": "(?s)\\|\\| tx\\.metadata\\.has_non_staging_edits\\(\\) \\|\\| tx\\.metadata\\.generation_floors\\(\\)\\.is_some\\(\\)\\s*\\|\\| \\(tx\\.staging_settlement\\(\\)\\.is_some\\(\\) && !tx\\.has_erasure_staging_release\\(\\)\\)"
+        "family erase replay admits only its usual metadata and the committed erase release": "if !resolve_step::resolution_metadata\\(\\s*tx\\.metadata\\.has_non_staging_edits\\(\\), tx\\.metadata\\.generation_floors\\(\\)\\.is_some\\(\\),\\s*tx\\.staging_settlement\\(\\)\\.map\\(\\|_\\| tx\\.has_erasure_staging_release\\(\\)\\),\\s*\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     },
     {

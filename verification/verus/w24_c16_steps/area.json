@@ -6,6 +6,7 @@
     "rust/crates/effects/src/lib.rs",
     "rust/crates/effects/src/act.rs",
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
+    "rust/crates/tx/src/transact/decide/held_copies.rs",
     "rust/crates/tx/src/transact/decide/resolve.rs",
     "rust/crates/value/src/place.rs"
   ],
@@ -60,6 +61,10 @@
     "proof::resolve_step::replay_receipt": "rust/crates/tx/src/transact/decide/resolve_step.rs",
     "proof::resolve_step::payload_size": "rust/crates/tx/src/transact/decide/resolve_step.rs",
     "proof::resolve_step::request_prefix": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "proof::resolve_step::unique_resolution": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "proof::resolve_step::resolution_receipt": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "proof::resolve_step::resolution_metadata": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "proof::resolve_step::takes_models": "rust/crates/tx/src/transact/decide/resolve_step.rs",
     "proof::resolve_step::request_payload": "rust/crates/tx/src/transact/decide/resolve_step.rs",
     "proof::place_step::owned_key": "rust/crates/value/src/place_step.rs",
     "proof::place_step::has_ranges": "rust/crates/value/src/place_step.rs",
@@ -813,6 +818,74 @@
         {
           "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
           "function": "request_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c16_resolve_unique_resolution": {
+      "defect": "A record with more than one resolution passes when its first unit list is ordered.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "find": "    ordered && !duplicate\n",
+          "replace": "    ordered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "function": "unique_resolution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c16_resolve_resolution_receipt": {
+      "defect": "An adapter frame is admitted on a writer-only resolution.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "find": "if adapter || !applied || admitted_at > committed",
+          "replace": "if !applied || admitted_at > committed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "function": "resolution_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c16_resolve_resolution_metadata": {
+      "defect": "An ordinary staging edit counts as an erasure release.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "find": "match settlement { Some(release) => release, None => true }",
+          "replace": "match settlement { Some(_) => true, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "function": "resolution_metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c16_resolve_takes_models": {
+      "defect": "A later part erases the learned models again.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "find": "    part == 0\n",
+          "replace": "    part <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+          "function": "takes_models",
           "category": "postcondition not satisfied"
         }
       ]
