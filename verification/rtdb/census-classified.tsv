@@ -21725,6 +21725,7 @@ rust/crates/reclaim-ledger/src/collection.rs	write_retirement	shell	prepare deci
 rust/crates/reclaim-ledger/src/collection.rs	write_root_register	shell	thin collection shell; key_step::should_delete_before_install decides
 rust/crates/reclaim-ledger/src/collection.rs	write_tagged_bytes	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	write_tombstone	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection/ending.rs	stored_ending	shell	reads the final retirement before tombstones and maps disposal_step::agreed to the stored ending or a malformed disposal
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	decode	shell	row_stands of the verified owed_step decides; reads each field once
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	drops_completed	shell	drops_complete decides; open callees: owes_keeper_releases (this file)
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	encode	shell	gives each field its stored field
@@ -21755,6 +21756,8 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_segment	sh
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_key	shell	settles before and after the puncture under before_cut and is_gone, forwarding a failed cut to unless_family_gone
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_ring	shell	reads the ring inventory and probes names outside the upload set, maps name_step to evidence or refusal, and delegates retirement to condemn and settlement to is_gone
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	regions	shell	exhaustively maps each key home answer to its matching Regions variant
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	unsettled	shell	formats the unavailable anomaly for an unsettled upload key
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	busy	shell	translates the busy refusal through log_error
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_claims	shell	loads the loss record and applies closes_claims before closing the writer mark
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_empty_loss	shell	reads a tagged loss and persists nothing_left after is_of validates the loss
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	custody_question	shell	reads completion and both marks before the loss record, then projects sealed_empty
@@ -21762,6 +21765,8 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decide_loss_holds	shell	
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decided	shell	projects the recorded stage to loss_step::decided for custody release
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decode	shell	parses the stored loss, rejects via storable_loss and restores the database from the key
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	encode	shell	projects loss fields to the storage format, checks storable_loss and serializes
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	end_at	shell	forwards the durable position or translates its absence to malformed retirement
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	fmt	shell	renders the four typed loss decision refusals
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	holds_staged_payloads	shell	walks staged payload pages until the first nonempty page, propagating storage errors
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	is_of	shell	projects both database IDs and durable end to same_loss_name, propagating missing-end refusal
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	keeps	shell	applies keeps_claimed to each projected claim with existential short circuit; open callee: claimed (this file)
@@ -21769,13 +21774,17 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_holds	shell	takes t
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_leaves_objects	shell	checks staged payload custody before applying the recorded loss retention rule to each group of claims
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_remains	shell	reads custody for a declared loss and closes claims only when remains returns a free loss
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_waits	shell	loads the record for a declared loss and forwards the optional recorded stage to loss_step::loss_waits
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	of	shell	projects the lost database and successor and asks FrameCoordinates for the version of the durable end
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	overdue	shell	projects only the waiting timestamp and passes the alert interval to loss_step::overdue
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded	shell	maps the loss state to its stage and copies the end position and version without merging their coordinates
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded_loss	shell	reads the stored loss and maps a failed is_of check to malformed retirement
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	replace_loss_holds	shell	skips identical records and maps unsuccessful tagged replacement to busy
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	settled	shell	projects the recorded stage to loss_step::settled
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	tagged_loss_holds	shell	one tagged read followed by LossHolds::decode and its storable_loss check
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	claim_staged_payload	shell	one put of the payload; require_open_claims then reads the mark of a disposal; open callees: require_open_claims (unit-store/src/publication/claims.rs)
+rust/crates/reclaim-ledger/src/collection/staged_payload.rs	encode	shell	serializes the epoch, seal fields and protected unit digests in their existing order
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	forget_staged_payload	shell	deletes the one record that its arguments name; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/reclaim-ledger/src/collection/trim.rs	trim_basis	shell	reads the register and object, forwards register selection and cut validation to select and basis, and translates confirm_trim refusals
 rust/crates/reclaim-ledger/src/held_answers.rs	admit	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	confirm	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	floor	shell	takes the floor of the fence; open callees: database (reclaim-ledger/src/collection.rs)
@@ -21783,9 +21792,13 @@ rust/crates/reclaim-ledger/src/held_answers.rs	get	shell	reads the fence and pas
 rust/crates/reclaim-ledger/src/held_answers.rs	hold	shell	passes the body length and witness lease verdict to may_hold before filling the reservation in custody
 rust/crates/reclaim-ledger/src/held_answers.rs	reserve	shell	passes the call to the custody
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; open callees: put_unit (unit-store/src/unit_store.rs)
+rust/crates/reclaim-ledger/src/receipt_seals.rs	prefix	shell	constructs the database scoped adapter seal directory
 rust/crates/reclaim-ledger/src/receipt_seals.rs	read	shell	reads one object; a missing one is None; open callees: read_object (unit-store/src/unit_store.rs)
 rust/crates/reclaim-ledger/src/receipt_seals.rs	record_restore	shell	keeps the receipt under its key
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore	shell	reads the receipt under its key
+rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_key	shell	formats the retry digest under the scoped restores directory
+rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_opening_key	shell	formats the log position under the scoped restore openings directory
+rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_version_key	shell	formats the version under the scoped restore versions directory
 rust/crates/reclaim-ledger/src/recovery.rs	bucket_name	shell	forwards the bucket name from RecoveryHistory unchanged
 rust/crates/reclaim-ledger/src/recovery.rs	read	shell	forwards the key to RecoveryHistory and preserves its optional bytes and error
 rust/crates/reclaim-ledger/src/recovery.rs	retire	shell	passes the call to the inner port; open callees: retire (reclaim-ledger/src/held_answers.rs)
