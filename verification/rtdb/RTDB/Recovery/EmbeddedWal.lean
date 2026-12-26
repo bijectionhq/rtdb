@@ -122,6 +122,23 @@ inductive Publication where
   | settled
   deriving DecidableEq
 
+/-- The caller reports whether it has discarded the projection below
+the native floor. The engine can freeze once a hold has clamped the
+request or the step has reached the head. -/
+def captureReady (trimmed : Bool) (floor target head : Nat) : Prop :=
+  trimmed = true ∧ (floor ≠ target ∨ head ≤ target)
+
+theorem capture_stops_at_hold {floor target head : Nat}
+    (blocked : floor < target) : captureReady true floor target head :=
+  ⟨rfl, Or.inl (Nat.ne_of_lt blocked)⟩
+
+theorem capture_progress {floor target head : Nat} (within : floor ≤ target)
+    (more : ¬ captureReady true floor target head) : floor = target ∧ floor < head := by
+  have eq : floor = target := by
+    by_contra differs
+    exact more ⟨rfl, Or.inl differs⟩
+  exact ⟨eq, Nat.lt_of_le_of_lt within (Nat.lt_of_not_ge (fun atHead => more ⟨rfl, Or.inr atHead⟩))⟩
+
 def mayInstall (phase : Publication) : Prop := phase = .copying
 
 def switches (phase : Publication) : Prop := phase = .uncertain ∨ phase = .settled
@@ -442,11 +459,62 @@ theorem replay_count {checkpoint : Nat} {previous last : Option Nat} {frames : L
     · simp [h, Nat.not_le.mpr h] <;> omega
     · simp [h, Nat.le_of_not_gt h]
 
+/-- The identities here are fresh allocations under the exclusive lock.
+A turn is spent by deferral. Starting the next turn supersedes a lost one,
+even when neither turn appends to the WAL. -/
+def canDefer (active : Option Nat) (turn : Nat) (stopped pending : Bool) : Prop :=
+  active = some turn ∧ stopped = false ∧ pending = false
+
+theorem single_deferred_turn {active : Option Nat} {turn other : Nat} {stopped pending : Bool}
+    (issued : canDefer active turn stopped pending) :
+    (canDefer active other stopped pending ↔ other = turn) ∧
+      ¬ canDefer none turn stopped pending := by
+  obtain ⟨rfl, rfl, rfl⟩ := issued
+  simp [canDefer, eq_comm]
+
+/-- A journaled collection remains covered on either side of a checkpoint
+switch. The two physical files may start at different sequence numbers.
+Both scans have to reach the barrier that made the collection observable. -/
+def inPrefix (checkpoint number : Nat) (frames : List Nat) : Prop :=
+  covered number checkpoint ∨ number ∈ frames.filter (fun n => decide (checkpoint < n))
+
+theorem prefix_contains {checkpoint number : Nat} {previous last : Option Nat} {frames : List Nat}
+    (scan : Scan checkpoint previous frames last)
+    (after : head previous checkpoint < number)
+    (reached : number ≤ head last checkpoint) : number ∈ frames := by
+  induction scan with
+  | empty => exact False.elim (Nat.not_lt_of_ge reached after)
+  | @step previous first rest last valid _ ih =>
+    by_cases later : head (some first) checkpoint < number
+    · exact List.mem_cons.mpr (.inr (ih later reached))
+    · have here : number = first := by
+        cases previous <;> simp [head, follows] at valid after later <;> omega
+      exact List.mem_cons.mpr (.inl here)
+
+theorem barrier_prefix {checkpoint through number : Nat} {last : Option Nat} {frames : List Nat}
+    (scan : Scan checkpoint none frames last)
+    (synced : number ≤ through) (survived : through ≤ head last checkpoint) :
+    inPrefix checkpoint number frames := by
+  by_cases captured : number ≤ checkpoint
+  · exact .inl captured
+  · have live := Nat.lt_of_not_ge captured
+    exact .inr (List.mem_filter.mpr ⟨prefix_contains scan
+      (by simpa [head] using live) (synced.trans survived), decide_eq_true live⟩)
+
+theorem collection_across_rotation {old new through number : Nat}
+    {left right : Option Nat} {original mirror : List Nat}
+    (applied : number ≤ through)
+    (before : Scan old none original left) (after : Scan new none mirror right)
+    (both : through ≤ min (head left old) (head right new)) :
+    inPrefix old number original ∧ inPrefix new number mirror :=
+  ⟨barrier_prefix before applied (Nat.le_trans both (Nat.min_le_left _ _)),
+   barrier_prefix after applied (Nat.le_trans both (Nat.min_le_right _ _))⟩
+
 namespace FamilyJournal
 
 /- Authentication, file barriers and the exact slot named by the marker
 are premises. The model starts at decoded spans. All copies refer to the
-same predecessor, including when a member moves within the next image. -/
+same predecessor record at the same manifest key. -/
 inductive Span where
   | literal (bytes : List UInt8)
   | copy (start size : Nat)
@@ -462,17 +530,40 @@ theorem moved_member (before member after fresh extra : List UInt8) :
     fresh ++ member ++ extra := by
   simp [materialize, List.append_assoc]
 
+/-- A key includes the record kind, member slot and cut. Each decoded
+update is relative to that key alone. Missing and empty records differ. -/
+inductive Edit where
+  | reuse
+  | remove
+  | replace (spans : List Span)
+
+abbrev Manifest := Nat → Option (List UInt8)
+
+def patch (prior : Manifest) (edit : Nat → Edit) : Manifest := fun k =>
+  match edit k with
+  | .reuse => prior k
+  | .remove => none
+  | .replace spans => some (materialize ((prior k).getD []) spans)
+
+theorem record_local {left right : Manifest} {edit : Nat → Edit} {k : Nat}
+    (same : left k = right k) : patch left edit k = patch right edit k := by
+  simp only [patch, same]
+
+theorem intact_record {prior : Manifest} {edit : Nat → Edit} {k : Nat}
+    (unchanged : edit k = .reuse) : patch prior edit k = prior k := by
+  simp [patch, unchanged]
+
 structure Image where
   sequence : Nat
-  bytes : List UInt8
+  records : Manifest
 
-def turn (prior : Image) (change : List Span) : Image :=
-  ⟨prior.sequence + 1, materialize prior.bytes change⟩
+def turn (prior : Image) (change : Nat → Edit) : Image :=
+  ⟨prior.sequence + 1, patch prior.records change⟩
 
-def recover (base : Image) (frames : List (List Span)) : Image :=
+def recover (base : Image) (frames : List (Nat → Edit)) : Image :=
   frames.foldl turn base
 
-theorem consecutive (base : Image) (frames : List (List Span)) :
+theorem consecutive (base : Image) (frames : List (Nat → Edit)) :
     (recover base frames).sequence = base.sequence + frames.length := by
   induction frames generalizing base with
   | nil => simp [recover]
@@ -482,10 +573,38 @@ theorem consecutive (base : Image) (frames : List (List Span)) :
     simp only [turn]
     omega
 
+/-- At each opening a fresh identity represents the selected generation.
+Every existing member and the roster must name this predecessor. Birth
+and retirement admission are separate premises of the caller. -/
+structure Generation where
+  opening : Nat
+  sequence : Nat
+  deriving DecidableEq
+
+def followsGeneration (current roster : Generation) (existing : List Generation) : Prop :=
+  roster = current ∧ ∀ prior ∈ existing, prior = current
+
+theorem stale_member {current roster prior : Generation} {members : List Generation}
+    (member : prior ∈ members)
+    (stale : prior.opening ≠ current.opening ∨ prior.sequence < current.sequence) :
+    ¬ followsGeneration current roster members := by
+  intro valid
+  have same := valid.2 prior member
+  subst prior
+  simp at stale
+
+theorem stale_after_turn (opening : Nat) (base : Image) (change : Nat → Edit)
+    (members : List Generation) :
+    ¬ followsGeneration ⟨opening, (turn base change).sequence⟩ ⟨opening, base.sequence⟩ members := by
+  intro h
+  have impossible := congrArg Generation.sequence h.1
+  change base.sequence = base.sequence + 1 at impossible
+  omega
+
 /-- Ignoring uncommitted bytes cannot extend a generation. Replacing the
 selected prefix by its exact recovered image preserves every future turn. -/
 theorem marker_and_compaction (base : Image)
-    (committed abandoned future : List (List Span)) :
+    (committed abandoned future : List (Nat → Edit)) :
     recover base ((committed ++ abandoned).take committed.length ++ future) =
       recover (recover base committed) future := by
   rw [List.take_left]
@@ -493,12 +612,12 @@ theorem marker_and_compaction (base : Image)
 
 /-- A receipt may follow only the selected replacement, once the previous
 slot has disappeared and both directory operations have settled. -/
-def date (base : Image) (change : List Span)
+def date (base : Image) (change : Nat → Edit)
     (retired synced : Bool) (atBase alreadyDated : Bool) : Option Image :=
   if retired && synced && atBase && !alreadyDated
-  then some ⟨base.sequence, materialize base.bytes change⟩ else none
+  then some ⟨base.sequence, patch base.records change⟩ else none
 
-theorem receipt_barrier {base finalImage : Image} {change : List Span}
+theorem receipt_barrier {base finalImage : Image} {change : Nat → Edit}
     {retired synced atBase alreadyDated : Bool}
     (recorded : date base change retired synced atBase alreadyDated = some finalImage) :
     retired = true ∧ synced = true ∧ atBase = true ∧ alreadyDated = false ∧
@@ -510,6 +629,10 @@ theorem receipt_barrier {base finalImage : Image} {change : List Span}
     cases retired <;> cases synced <;> cases atBase <;> cases alreadyDated <;> simp_all
   · contradiction
 
+#print axioms record_local
+#print axioms intact_record
+#print axioms stale_member
+#print axioms stale_after_turn
 #print axioms moved_member
 #print axioms consecutive
 #print axioms marker_and_compaction

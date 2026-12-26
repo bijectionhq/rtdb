@@ -65,7 +65,7 @@ impl Families {
         bytes.extend_from_slice(&FORMAT.to_le_bytes());
         let out = &mut bytes;
         snapshot_write!(out, self.snapshot()?);
-        self.write_families(&live, out)?;
+        self.write_families(&live, out, None)?;
         let digest = Sha256::digest(&bytes);
         for (&id, db) in &live {
             let tag = TokenSealer::new(id).seal::<FamilyDigest>(FORMAT.into(), &db.key, &digest)?;
@@ -74,7 +74,10 @@ impl Families {
         Ok(bytes)
     }
 
-    fn write_families(&self, live: &BTreeMap<Id, &MemoryDatabase>, out: &mut Vec<u8>) -> Result<(), Anomaly> {
+    fn write_families(
+        &self, live: &BTreeMap<Id, &MemoryDatabase>, out: &mut Vec<u8>,
+        mut controls: Option<&mut BTreeMap<Id, Vec<u8>>>,
+    ) -> Result<(), Anomaly> {
         for (&root, roster) in &self.roots {
             let first = *roster.values().next().ok_or_else(invalid)?;
             let anchor = live.get(&first).ok_or_else(invalid)?;
@@ -89,8 +92,13 @@ impl Families {
                     return Err(invalid());
                 }
                 let mut record = Vec::new();
-                db.encode_member(&ledger, &mut record, false)?;
-                snapshot_write!(out, (id, record));
+                if let Some(parts) = controls.as_deref_mut() {
+                    db.encode_member_controls(&ledger, &mut record, false)?;
+                    if parts.insert(*id, record).is_some() { return Err(invalid()); }
+                } else {
+                    db.encode_member(&ledger, &mut record, false)?;
+                    snapshot_write!(out, (id, record));
+                }
             }
         }
         Ok(())
@@ -108,13 +116,13 @@ impl Families {
         let index = Self::reopen(&directory)?;
         if !image_step::full_roster(keys.len(), index.members.keys().eq(keys.keys())) { return Err(invalid()); }
         let mut live = Members::new();
-        index.read_families(keys, input, &mut live)?;
+        index.read_families(keys, input, &mut live, None)?;
         if !input.is_empty() { return Err(invalid()); }
         Ok((index, live))
     }
 
     fn read_families(
-        &self, keys: &BTreeMap<Id, [u8; 32]>, input: &mut &[u8], live: &mut Members,
+        &self, keys: &BTreeMap<Id, [u8; 32]>, input: &mut &[u8], live: &mut Members, mut records: Option<&mut BTreeMap<Id, Vec<u8>>>,
     ) -> Result<(), Anomaly> {
         for (&root, roster) in &self.roots {
             let first = *roster.values().next().ok_or_else(invalid)?;
@@ -127,8 +135,13 @@ impl Families {
             }
             let ledger = Arc::new(Mutex::new(Family::decode_cohort(&heads, &histories, input)?));
             for &id in roster.values() {
-                let (given, record): (Id, Vec<u8>) = snapshot_read!(input);
-                if given != id { return Err(invalid()); }
+                let record = if let Some(parts) = records.as_deref_mut() {
+                    parts.remove(&id).ok_or_else(invalid)?
+                } else {
+                    let (given, record): (Id, Vec<u8>) = snapshot_read!(input);
+                    if given != id { return Err(invalid()); }
+                    record
+                };
                 let history = histories.remove(&DatabaseId(id)).ok_or_else(invalid)?;
                 let db = MemoryDatabase::decode_member(
                     id, *keys.get(&id).ok_or_else(invalid)?, &mut record.as_slice(),
@@ -233,4 +246,55 @@ fn authenticate<'a>(keys: &BTreeMap<Id, [u8; 32]>, bytes: &'a [u8]) -> Result<&'
 impl MemoryDatabase {
     /// The durable directory seals this map and the complete roster in a single envelope.
     pub(crate) fn family_opening(&self) -> ([u8; 16], [u8; 32]) { (self.id, self.key) }
+}
+
+/// Reuse immutable retained cuts without keeping the database's erasure
+/// leases alive. A rewrite at an unchanged position gets a different Arc.
+#[derive(Clone)]
+pub(crate) struct HistoryRoot(std::sync::Weak<super::super::Entry>);
+
+impl HistoryRoot {
+    pub(crate) fn same(&self, prior: &Self) -> bool { self.0.ptr_eq(&prior.0) }
+
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, Anomaly> {
+        let held = self.0.upgrade().ok_or_else(invalid)?;
+        let mut bytes = Vec::new();
+        super::super::snapshot::encode_full_entry(&held, &mut bytes)?;
+        Ok(bytes)
+    }
+}
+
+impl MemoryDatabase {
+    pub(crate) fn history_roots(&self) -> impl Iterator<Item = (u64, HistoryRoot)> + '_ {
+        self.history.range(self.retention.floor..=self.head).map(|(&at, entry)| (at, HistoryRoot(Arc::downgrade(entry))))
+    }
+}
+
+impl Families {
+    /// The directory authenticates this stream together with its independently
+    /// addressable records. Offline exports carry their own per-member tags.
+    pub(crate) fn journal_controls(
+        &self, members: &[&MemoryDatabase], controls: &mut BTreeMap<Id, Vec<u8>>,
+    ) -> Result<Vec<u8>, Anomaly> {
+        let live: BTreeMap<_, _> = members.iter().map(|&db| (db.id, db)).collect();
+        if live.len() != members.len() || !self.members.keys().eq(live.keys()) { return Err(invalid()); }
+        let mut bytes = Vec::new();
+        let out = &mut bytes;
+        snapshot_write!(out, self.snapshot()?);
+        self.write_families(&live, out, Some(controls))?;
+        Ok(bytes)
+    }
+
+    pub(crate) fn from_journal(
+        keys: &BTreeMap<Id, [u8; 32]>, mut bytes: &[u8], mut records: BTreeMap<Id, Vec<u8>>,
+    ) -> Result<(Self, Members), Anomaly> {
+        let input = &mut bytes;
+        let directory: Vec<u8> = snapshot_read!(input);
+        let index = Self::reopen(&directory)?;
+        if !index.members.keys().eq(keys.keys()) { return Err(invalid()); }
+        let mut members = Members::new();
+        index.read_families(keys, input, &mut members, Some(&mut records))?;
+        if !input.is_empty() || !records.is_empty() { return Err(invalid()); }
+        Ok((index, members))
+    }
 }

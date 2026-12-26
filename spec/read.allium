@@ -2669,6 +2669,10 @@ rule UnregisterInterest {
 }
 
 rule AdvanceFeed {
+    -- A witness-only walk asks the native history for the same retained window and restore precedence as a row walk.
+    -- The newest covering restore wins over an older cap. A lost basis or erasure that requires rebuilding cannot be repaired by a marker.
+    -- An unrestricted embedded table selection is resolved from the native history, including tables absent at the final cut.
+    -- Database schema notifications are native history events and consume the same coverage and budget as other deliveries.
     -- A pushed page starts at the feed's position and moves it to the page's through.
     -- Hosted and embedded readers judge the exclusive opening, inclusive ceiling, increasing nonempty groups and continuation before projection.
     -- Only a cursor inside a commit can begin with that commit, always strictly after the acknowledged delivery.

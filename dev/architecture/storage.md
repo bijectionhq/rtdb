@@ -817,6 +817,7 @@ Reclaim is explicit and shares the native retention and pin rules.
 A rejected cursor acknowledgement leaves the original handle usable.
 Call `fire_due_deadlines` on the writer with a witnessed lower bound to persist due slots, including firings at an unchanged head.
 Mutating a detached snapshot never advances the live writer.
+Use that snapshot to fork in memory. A live WAL view cannot add a child to its erasure ledger.
 An outer storage error differs from a native refusal, which can itself have a durable receipt.
 
 Use a trusted private directory on a filesystem with exclusive locks, atomic same-directory rename and working file and directory sync.
@@ -834,7 +835,7 @@ There is no protection against rollback of a directory, replicated durability, d
 A process that loses a barrier must reopen and retry with the same key.
 After failed creation, inspect the directory before choosing a new one.
 
-Use `LocalDatabase::erase_status` on a directory, or `SingleWriter::erase_status` under the same writer lock as its database.
+Use `LocalDatabase::erase_status` on a directory, or `DurableSession::erase_status` under the same writer lock as its database.
 A detached snapshot can answer only for the memory roots it holds.
 The writer freezes eligible positions in the restored checkpoint before replay, then rebuilds the remaining obligations from the recovered erase ledger.
 Each installed erase adds one obligation for all its ids.
@@ -849,7 +850,10 @@ Clock accuracy remains the caller's responsibility.
 This describes reachable database files, excluding copies kept by other applications, backups and physical device remnants.
 
 An independent installation supplies a locked `Directory`, policy targets and a `Recovery` projection.
-Open the checkpoint with `Restored::read` and give its coverage and engine to `SingleWriter::recover`.
+Use `Mirror::open` with the locked installation directory and its checkpoint format.
+The directory provides both the checkpoint and the WAL.
+The session owns the recovered database, the log and the mirror destination together.
+The host can read the installed root and project transitions during recovery but cannot substitute a different engine.
 Recovery validates complete frames, checks the installed position and ancestry, and rewrites the surviving suffix before serving.
 Discard the entire candidate on a failed opening.
 The installation controls authorization, custody, host metadata, scheduling and media bindings.
@@ -858,12 +862,14 @@ Inside the writer lock, call `witness` with the clock lower bound before admissi
 The first decision carries the clock effect, including retired receipt keys and any changed register.
 Use `finish_reply` only for ungrouped turns. It settles the pending clock even on a refusal.
 For a group, require successful `begin_group` before applying any turn.
-Use `flush` to settle each turn's clock. Pass its provisional answer to `defer` under the writer lock before the next turn.
+Acquire a single-use token with `begin_reply` before each operation and use `flush` to settle its clock.
+Pass that token and the provisional answer to `defer` under the writer lock before the next turn.
+Another operation supersedes any token left unspent, even at the same sequence.
 Every admitted result, including a recorded refusal or retry, needs the full WAL prefix that the responding turn observed.
 Only the matching `GroupCompletion` from `end_group` can release the bound value, even across groups with identical sequences.
 An already stopped writer rejects admission before work starts.
 A failed barrier yields no completion. A lost waiter drops the reply and leaves the decision available for retry.
-Give `SingleWriter::submit` a `LocalSubmission` carrying the admitted order, decision time and authority.
+Give `DurableSession::submit` a `LocalSubmission` carrying the admitted order, decision time and authority.
 The writer decides against a detached snapshot and retains exclusive ownership of the record and proposal.
 Only a positioned decision calls the host projection for a retention policy and opaque metadata.
 A failed projection publishes neither the proposal nor a receipt.
@@ -880,8 +886,12 @@ A changed register costs one bounded register image and includes end-of-commit a
 Full and materialized snapshots use version 13 and preserve live grants through their warning interval.
 
 The blocking standalone checkpoint saves the full history and replaces the WAL only after the checkpoint name is durable.
-A host can collect to the effective floor and use a `MirrorDirectory` for a concurrent materialized checkpoint.
-Capture frozen roots and coverage together with `start_rotation`.
+An installation uses a `MirrorDirectory` for a concurrent materialized checkpoint.
+After admitting a clock witness, ask `checkpoint_due` to evaluate reclamation on a detached root.
+Call `prepare_rotation` with a positive stride and an operation to trim host evidence through the returned floor, keeping the floor itself.
+Each advance is already journaled if the next copy fails.
+Repeat on a pending capture. A hold can end collection before the head.
+The returned rotation retains the directory lock, identity, format and frozen checkpoint roots from the issuing session.
 Copy immutable host state and install the checkpoint outside the turn, then always call `finish_rotation` under the lock.
 Each decision after capture crosses both file barriers until the directory sync settles the new WAL name.
 Failure before the rename leaves the original WAL active.
@@ -932,12 +942,19 @@ A crash before the dates reach disk causes recovery to attach its own post-repla
 Hosts already holding an exclusive directory lock over their in-memory objects use `FamilyDirectory` with that lock held through publication.
 Pass the slot identity alongside each database so RTDB can reject mislabeled, repeated and missing members.
 RTDB checks continuity of the intake, token keys, roots, births, cuts and retired identities before it publishes.
+Capture opaque installation data as `FamilyMetadata` from the directory being changed, including any independently reusable evidence indexed by member and position.
+The directory, each existing member and the projection must all carry the exact predecessor issued by this opening.
+Detached snapshots retain that predecessor when a sibling commits, so a sequence of stationary edits still fences every stale copy.
+New members start unbound.
+Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v3` domain.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v4` domain.
 It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
-The [delta codec](../../rust/crates/typed-memory/src/durable/local/family/delta.rs) copies exact spans of the prior image and supplies literal changes.
+The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
+A delta addresses one key, with a deletion represented separately from a present empty value.
+The [delta codec](../../rust/crates/typed-memory/src/durable/local/family/delta.rs) copies exact spans from that key in the preceding generation and supplies literal changes.
 Each frame binds the scope, slot, record kind, generation and preceding sealed frame.
 The writer synchronizes the selected stream before replacing the synced marker and synchronizing its parent directory.
 Recovery requires the exact committed prefix, final record commitment and recovered image digest, then discards uncommitted tails, staging files and inactive slots.

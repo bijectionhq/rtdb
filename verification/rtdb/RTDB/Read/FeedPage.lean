@@ -630,6 +630,33 @@ theorem a_feed_is_changes {cs : List (Nat × G)} {trimmed floor after through se
   rw [pages_are_the_rows_between reads kept, flat_batches sorted shows, reach]
   exact List.filter_congr fun c _ => by rw [from_ c, to_ c]
 
+/-- The two readers can trim at different cuts and split deliveries into
+different physical pages. On the common admitted interval, the ordered
+visible history alone determines the complete answer. A hidden erase or
+a lost cursor still requires the separate refusal judgment above. -/
+theorem placement_agreement {cs : List (Nat × G)} {after through seen : Nat}
+    {leftFloor leftTrim rightFloor rightTrim : Nat}
+    {start last : Nat × G → Bool} {left right : List (Page (Nat × G))}
+    (answers : ∀ p g, groupVisible ⟨through, seen⟩ p (classify ⟨through, seen⟩ g) = .ok (shows p g))
+    (sorted : cs.Pairwise fun a b => a.1 ≤ b.1)
+    (heldLeft : max leftTrim leftFloor ≤ after) (heldRight : max rightTrim rightFloor ≤ after)
+    (ordered : after ≤ through) (applied : through ≤ seen)
+    (l : Reads (cs.filter fun c => shows c.1 c.2) start left last)
+    (r : Reads (cs.filter fun c => shows c.1 c.2) start right last)
+    (from_ : ∀ c, start c = decide (c.1 ≤ after)) (to_ : ∀ c, last c = decide (c.1 ≤ through))
+    (keptL : ∀ p, p ∈ left → ∀ c, p.gone c = false)
+    (keptR : ∀ p, p ∈ right → ∀ c, p.gone c = false) :
+    given left = given right ∧
+      changes (slots cs leftTrim (seen - leftTrim)) leftTrim leftFloor after through seen classify =
+      changes (slots cs rightTrim (seen - rightTrim)) rightTrim rightFloor after through seen classify := by
+  obtain ⟨lb, hL, pagesL⟩ := a_feed_is_changes answers sorted heldLeft ordered applied l from_ to_ keptL
+  obtain ⟨rb, hR, pagesR⟩ := a_feed_is_changes answers sorted heldRight ordered applied r from_ to_ keptR
+  have same := (a_served_page_is_changes cs answers heldLeft ordered applied).trans
+    (a_served_page_is_changes cs answers heldRight ordered applied).symm
+  have batchesEq : lb = rb :=
+    congrArg Prod.snd (Except.ok.inj (hL.symm.trans (same.trans hR)))
+  exact ⟨pagesL.trans ((congrArg flat batchesEq).trans pagesR.symm), same⟩
+
 end Slots
 
 /-- The premise `answers` for a classifier that withholds nothing: a delivery is shown when it is visible and no erase

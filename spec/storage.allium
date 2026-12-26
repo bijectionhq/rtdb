@@ -27,8 +27,14 @@
 -- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
 -- Independently opened copies share no mutable histories or obligations.
 -- One encrypted journal binds family membership, live keys, histories, obligations and opaque host metadata in each generation.
+-- Every opening mints a fresh publication identity for the directory and all live members.
+-- A publication requires this exact predecessor on the roster, host projection and every continuing member, even if its timed cut did not advance.
+-- A new member enters without an earlier publication binding. Removed members must have an explicit retirement.
+-- A detached candidate inherits its own copy of the old identity and cannot publish after another candidate commits.
+-- The manifest distinguishes deletion from an empty record and commits the ordered keys and record digests.
+-- Unchanged immutable history records and host frames can be reused. A replacement checkpoint includes every surviving record.
 -- A family marker authenticates its checkpoint slot, generation interval, receipt flag, exact committed extent, final record and reconstructed image digest.
--- A record authenticates its predecessor, scope, slot, kind and generation. All copy spans address only the prior complete image.
+-- A record authenticates its predecessor, scope, slot, kind and generation. Each copy span addresses the predecessor record of the same kind, member and cut.
 -- An incomplete or divergent committed prefix prevents opening. Bytes after the marker's committed end are discarded before serving.
 -- The local profile bounds a reconstructed image at 128 MiB and a checkpoint suffix at 64 turns and 64 MiB.
 -- Compaction preserves the selected sequence. Each new decision increases it once, including a decision without a head advance.
@@ -43,6 +49,14 @@
 -- A slot switch also waits for durable removal of the old slot before sampling an erasure witness.
 -- Uncertain publication fences the entire family until reopening. A family purge cannot be reported complete before this barrier.
 -- Recovery repeats pending work once per affected lineage before exposing any live handle and retains deferred work under the same mask.
+-- The durable session owns the decoded database and its journal together and exposes observations without a mutable replacement operation.
+-- Its shared observation cannot register the journaled root as a family member or fork a linked child.
+-- A detached memory snapshot can fork independently without changing the durable erasure ledger.
+-- A grouped turn may defer its reply once, before the next turn begins and only after folding its pending clock.
+-- Polling checkpoint eligibility never collects live history. The caller separately admits any incoming clock witness.
+-- Each bounded floor advance during rotation is a journaled decision even when copying subsequently fails.
+-- Capture requires a trimmed projection and either a binding hold or a request that has reached the head.
+-- Only the session that issued the outstanding rotation can retire its covered prefix.
 -- Single-database standalone and installation writers use one incremental decision format.
 -- Each entry binds its entire payload and any host metadata to the database, key and WAL sequence.
 -- The live and recovering writer decode the same record and check the same position and ancestry.

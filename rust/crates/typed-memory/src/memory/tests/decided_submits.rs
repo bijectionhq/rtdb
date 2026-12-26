@@ -333,7 +333,7 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     other_form[0] ^= 1;
     assert!(DecidedSubmit::decode(&other_form).is_err());
     let mut older = bytes.clone();
-    older[FORM_VERSION] = b'2';
+    older[FORM_VERSION] = b'5';
     assert_eq!(DecidedSubmit::decode(&older).unwrap_err().code, rtdb_typed::errors::EMBEDDED_FORMAT);
     // The record names its request once, and the fingerprint is taken from what it names.
     let mut renamed = decided.clone();

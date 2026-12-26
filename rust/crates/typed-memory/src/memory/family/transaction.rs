@@ -334,7 +334,7 @@ impl Families {
         &mut self, database: Id, requested: Version, members: &mut BTreeMap<K, T>, ledger: &Arc<Mutex<purge::Family>>,
     ) -> Result<(Collection, bool), Anomaly> {
         let member = members.get_mut(&K::from(database)).ok_or_else(|| invalid("Missing purge history"))?;
-        let db = member.database();
+        let db = member.family_database()?;
         let same_ledger = Arc::ptr_eq(ledger, &db.erasures);
         if !transaction_step::is_purge_history(u128::from_be_bytes(db.id), u128::from_be_bytes(database), same_ledger) {
             return Err(invalid("Wrong purge history"));

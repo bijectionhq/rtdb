@@ -57,6 +57,7 @@ pub use snapshot::MaterializedSnapshot;
 
 mod ancestry;
 pub mod family;
+pub mod feeds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod family_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -175,6 +176,51 @@ impl MemoryRead {
 
 pub struct RegisteredWitness(WitnessInterest);
 
+/// One decision for a feed cursor. A restore always carries its surviving
+/// cap and an expired cursor carries only the evidence allowed to its reader.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FeedSpan<T> {
+    Covered(T),
+    Restored(LastRestore),
+    Expired(ExpiredFeed),
+}
+
+impl<T> FeedSpan<T> {
+    fn map<U>(self, project: impl FnOnce(T) -> U) -> FeedSpan<U> {
+        match self {
+            Self::Covered(value) => FeedSpan::Covered(project(value)),
+            Self::Restored(marker) => FeedSpan::Restored(marker),
+            Self::Expired(ended) => FeedSpan::Expired(ended),
+        }
+    }
+}
+
+/// Catalog at the end of one uninterrupted native feed interval.
+pub struct FeedCatalog<'a> {
+    through: TimedCut,
+    state: &'a State,
+}
+
+impl FeedCatalog<'_> {
+    pub fn through(&self) -> TimedCut { self.through }
+
+    /// The catalog retains dropped names until their next definition.
+    /// This covers the table that ended inside the page, even if its
+    /// definition predates retention. The commit judge's private bounds
+    /// ledgers have no public row feed. Charge before copying each name.
+    pub fn tables(
+        &self, work: &mut rtdb_typed::changes::assembly::Work,
+    ) -> Result<BTreeSet<TableName>, rtdb_typed::changes::assembly::Refused> {
+        let mut tables = BTreeSet::new();
+        for table in self.state.tables.keys().chain(self.state.dropped.keys()) {
+            if rtdb_typed::bound::is_bound_table(table) { continue; }
+            work.charge(std::mem::size_of::<TableName>().saturating_add(table.schema.len()).saturating_add(table.name.len()), 1)?;
+            tables.insert(table.clone());
+        }
+        Ok(tables)
+    }
+}
+
 /// A live witness judged at one observation time: the version at which it was first invalidated, or the first instant at
 /// which time alone can invalidate it with no commit (`recheck_at`), the embedded twin of the hosted
 /// `rtdb_tx::transact::LiveWitness`. A live feed with no commit wakes at the earliest `recheck_at` of its interests.
@@ -246,6 +292,7 @@ pub enum ForkShare<'a> {
 /// The caller supplies database identity, time and private token key material.
 /// A fork shares the family's monotone erase ledger and takes a copy-on-write snapshot at its birth cut.
 pub struct MemoryDatabase {
+    pub(crate) publication: family::Publication,
     id: [u8; 16],
     key: [u8; 32],
     row_iids: Arc<RowIidKey>,
@@ -1240,6 +1287,7 @@ impl MemoryDatabase {
         }))].into_iter().collect();
         member.remember(birth, &history[&birth]);
         Self {
+            publication: family::Publication::default(),
             id, key, row_iids, head: birth, birth, retention: retention::Retention::at(birth), state, history, erasures,
             binding_proposal_window: None,
             keyed_history: KeyedHistory::default(),
@@ -1374,6 +1422,10 @@ impl MemoryDatabase {
     fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>,
         retained: &Arc<State>, family: &mut purge::Family,
     ) -> Result<Self> {
+        if !self.publication.may_link() {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Detach the single-writer snapshot before adding a family member"));
+        }
         if family.terminal(DatabaseId(self.id)).is_some_and(|cut| at > cut.basis.position()) {
             return Err(basis_ahead());
         }
@@ -1858,22 +1910,22 @@ impl MemoryDatabase {
         })
     }
 
-    /// `opened` is the head at which a reader who held nothing opened its feed.
-    #[allow(clippy::too_many_arguments)]
-    fn read_change_page(
-        &self, opened: Option<u64>, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
-        selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ReaderScope,
-    ) -> Result<Changes> {
+    /// One authority for row pages, witness-only advancement and registration
+    /// catch-up. Check expiry before selecting a restore, and test its erases
+    /// before granting permission to resume after the marker.
+    fn admit_feed_span(
+        &self, opened: Option<u64>, cursor: ChangeCursor, through: Option<u64>, window: u64,
+        rows: Option<&Selection>, scope: &ReaderScope,
+    ) -> Result<FeedSpan<u64>> {
         self.check_fault("changes")?;
         self.require_live()?;
         let after = cursor.version().0;
-        let ended = || Ok(Changes::Expired(self.expired_feed(cursor, scope, WhyEnded::Erased)));
         let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
         let upper = match memory_step::decide_feed_bounds(
-            after, self.head, self.is_feed_expired(after), self.is_told_no_more(cursor), through, CHANGE_WINDOW,
+            after, self.head, self.is_feed_expired(after), self.is_told_no_more(cursor), through, window,
         ) {
             memory_step::FeedBoundsVerdict::Expired => {
-                return Ok(Changes::Expired(self.expired_feed(cursor, scope, WhyEnded::Unread { readable: self.retention.floor })));
+                return Ok(FeedSpan::Expired(self.expired_feed(cursor, scope, WhyEnded::Unread { readable: self.retention.floor })));
             }
             memory_step::FeedBoundsVerdict::Ahead => return Err(basis_ahead()),
             memory_step::FeedBoundsVerdict::InvalidBound => return Err(invalid()),
@@ -1883,14 +1935,73 @@ impl MemoryDatabase {
             FeedWindow::Restored(restore) if restore.cap.0 == after && cursor.ordinal().is_some() => restore.cap.0,
             FeedWindow::Restored(&restore) => {
                 let starts_empty = after == 0 && cursor.ordinal().is_none();
-                let Some(past) = self.past_restore(after, (restore.cap.0, restore.marker.0), starts_empty, opened, selection.map(FeedSelection::rows), scope) else {
-                    return ended();
+                let Some(past) = self.past_restore(after, (restore.cap.0, restore.marker.0), starts_empty, opened, rows, scope) else {
+                    return Ok(FeedSpan::Expired(self.expired_feed(cursor, scope, WhyEnded::Erased)));
                 };
                 let cap_time = if past.cap() == restore.cap.0 { restore.cap_time } else { self.history.get(&past.cap()).and_then(|entry| entry.state.time) };
-                return Ok(Changes::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time });
+                return Ok(FeedSpan::Restored(LastRestore { cap: Version(past.cap()), at: Version(past.at()), cap_time }));
             }
             FeedWindow::Through(through) => through,
         };
+        Ok(FeedSpan::Covered(through))
+    }
+
+    /// A witness-only cursor and an all-table reader can depend on any
+    /// table. Both ask about the same interval before inspecting its catalog.
+    /// Only readers starting empty may supply the head at which they opened.
+    pub fn feed_span(
+        &self, after: Version, through: Option<Version>, opened_empty: Option<Version>, scope: &ReaderScope,
+    ) -> Result<FeedSpan<FeedCatalog<'_>>> {
+        if opened_empty.is_some_and(|opened| opened.0 > self.head) { return Err(basis_ahead()); }
+        let span = self.admit_feed_span(
+            opened_empty.map(|at| at.0), ChangeCursor::Commit(after), through.map(|at| at.0), CHANGE_WINDOW, None, scope,
+        )?;
+        Ok(span.map(|at| {
+            let state = &self.history[&at].state;
+            FeedCatalog { through: self.timed_cut(at, state), state }
+        }))
+    }
+
+    /// Certify the entire registration gap, even if longer than a page.
+    /// A cap inside the gap is itself the next cursor to judge. A restore
+    /// at a cap equal to the inclusive end is left for the live page.
+    /// The returned first touch, if present, lies in `(basis, cursor]`.
+    pub fn witness_gap(
+        &self, registration: &RegisteredWitness, basis: Version, cursor: Version, scope: &ReaderScope, now: Timestamp,
+    ) -> Result<FeedSpan<Option<Version>>> {
+        registration.0.evidence.check_context(self.id, self.state.incarnation, scope)?;
+        if basis.0 < registration.0.evidence.cut().basis.position() { return Err(DerivedReadToken::invalid()); }
+        let span = |from| self.admit_feed_span(None, ChangeCursor::Commit(Version(from)), Some(cursor.0), u64::MAX, None, scope);
+        let boundary = match span(basis.0)? {
+            FeedSpan::Covered(cap) if cap < cursor.0 => span(cap)?,
+            other => other,
+        };
+        match boundary {
+            FeedSpan::Expired(ended) => Ok(FeedSpan::Expired(ended)),
+            FeedSpan::Restored(marker) => Ok(FeedSpan::Restored(marker)),
+            FeedSpan::Covered(end) => {
+                if end != cursor.0 { return Err(DerivedReadToken::invalid()); }
+                let touch = self.witness_changes(registration, scope, now)?;
+                if touch.is_some_and(|at| at <= basis) { return Err(DerivedReadToken::invalid()); }
+                Ok(FeedSpan::Covered(touch.filter(|at| *at <= cursor)))
+            }
+        }
+    }
+
+    /// `opened` is the head at which a reader who held nothing opened its feed.
+    #[allow(clippy::too_many_arguments)]
+    fn read_change_page(
+        &self, opened: Option<u64>, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
+        selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ReaderScope,
+    ) -> Result<Changes> {
+        let through = match self.admit_feed_span(opened, cursor, through, CHANGE_WINDOW, selection.map(FeedSelection::rows), scope)? {
+            FeedSpan::Covered(through) => through,
+            FeedSpan::Restored(LastRestore { cap, at, cap_time }) => return Ok(Changes::Restored { cap, at, cap_time }),
+            FeedSpan::Expired(ended) => return Ok(Changes::Expired(ended)),
+        };
+        let after = cursor.version().0;
+        let ended = || Ok(Changes::Expired(self.expired_feed(cursor, scope, WhyEnded::Erased)));
+        let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
         let start = match cursor.ordinal() {
             Some(ordinal) => {
                 let entry = self.history.get(&after);

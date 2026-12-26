@@ -504,7 +504,8 @@ Both readers apply the typed member-answer predicate to fixed ceilings and check
 Copy a linked simulation with Families::fork_members under the same lock.
 This creates one independent ledger per family, rebinding every member history and outstanding purge obligation.
 Copies and full directory images also rebind live parent holds at the original fork cuts without overwriting later child witnesses.
-Family image version 2 and individual snapshot version 12 reject older images. Preserve the prior reader when migrating existing data.
+Family image version 4 and individual snapshot version 13 reject older images.
 The directory image alone contains no engine history.
 The memory snapshot file format for an individual engine and the local WAL directory remain single-database formats.
-A family turn is not a distributed transaction or a persistent multi-database journal.
+For atomic local persistence use the [family journal](storage.md#local-durable-families) under one directory lock.
+Its publication does not span machines.

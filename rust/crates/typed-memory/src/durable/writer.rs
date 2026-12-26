@@ -204,27 +204,17 @@ pub enum Installed {
 /// The target under construction on open. A failed projection discards the entire opening.
 pub trait Recovery {
     type Error: From<io::Error>;
-    fn engine(&mut self) -> &mut MemoryDatabase;
     /// Check the end of the supplied image before a repair can extend it.
     fn replayed(&mut self, _sequence: u64) -> Result<(), Self::Error> { Ok(()) }
-    fn project(&mut self, transition: Transition, installed: Installed, host: &[u8]) -> Result<(), Self::Error>;
+    fn project(&mut self, database: &MemoryDatabase, transition: Transition, installed: Installed, host: &[u8]) -> Result<(), Self::Error>;
 }
 
-impl Recovery for MemoryDatabase {
+impl Recovery for () {
     type Error = io::Error;
-    fn engine(&mut self) -> &mut MemoryDatabase { self }
-    fn project(&mut self, _: Transition, _: Installed, host: &[u8]) -> io::Result<()> {
+    fn project(&mut self, _: &MemoryDatabase, _: Transition, _: Installed, host: &[u8]) -> io::Result<()> {
         require!(!writer_step::states(host), "unexpected metadata on a standalone database");
         Ok(())
     }
-}
-
-fn project_recovered<T: Recovery>(
-    target: &mut T, transition: Transition, installed: Installed, host: &[u8],
-) -> Result<(), T::Error> {
-    target.project(transition, installed, host)?;
-    require!(target.engine().cut() == transition.after(), "projection changed the recovered cut");
-    Ok(())
 }
 
 enum Decision<'a> {
@@ -323,6 +313,11 @@ fn install_stated_clock(database: &mut MemoryDatabase, clock: &[u8]) -> io::Resu
 /// no-op groups ending at the same sequence have different identities.
 struct Group { start: u64 }
 
+/// One exclusive turn, opened before invoking the host. Even a stationary
+/// reply must come back to this same turn of this same writer opening.
+#[must_use]
+pub struct ReplyTurn(Arc<()>);
+
 /// The only route from a grouped turn to its reply. This carries the value,
 /// not a transferable permission to acknowledge an arbitrary answer.
 #[must_use]
@@ -346,9 +341,17 @@ impl GroupCompletion {
     }
 }
 
+/// A single passive owner of the materialized state and its durable prefix.
+/// Neither the engine nor the writer may be replaced independently. Even a
+/// same-key, same-head snapshot is a separate opening with no publication rights.
+///
 /// A clock is folded before judging a turn. Flush it with the first effect, or on its own
 /// before returning even a refusal. A group can contain several such turns.
-pub struct SingleWriter<F> {
+pub struct DurableSession<F, D = ()> {
+    pub(super) destination: D,
+    pub(super) database: MemoryDatabase,
+    pub(super) rotation: Option<Arc<()>>,
+    turn: Option<Arc<()>>,
     pub(super) log: Log<F>,
     group: Option<Arc<Group>>,
     pending: Option<Vec<u8>>,
@@ -356,7 +359,7 @@ pub struct SingleWriter<F> {
     /// Last checkpoint head. A later erase still needs a replacement to
     /// remove payload even while pins prevent its key settlement.
     pub(super) replaced: Version,
-    outstanding: BTreeMap<Version, [u8; 16]>,
+    pub(super) outstanding: BTreeMap<Version, [u8; 16]>,
 }
 
 fn record_erases(owed: &mut BTreeMap<Version, [u8; 16]>, at: Version, installed: &Installed) {
@@ -381,23 +384,33 @@ fn stopped(error: Stop<io::Error>) -> io::Error {
     }
 }
 
-impl<F: Medium<Error = io::Error>> SingleWriter<F> {
-    pub(super) fn created(file: F) -> Self {
-        Self { log: Log::opened(file, 0), group: None, pending: None, checkpoint: 0, replaced: Version(0), outstanding: BTreeMap::new() }
+impl<F: Medium<Error = io::Error>> DurableSession<F> {
+    pub(super) fn created(file: F, mut database: MemoryDatabase) -> Self {
+        database.publication = crate::memory::family::Publication::independent();
+        Self {
+            database, destination: (), rotation: None, turn: None, log: Log::opened(file, 0), group: None,
+            pending: None, checkpoint: 0, replaced: Version(0), outstanding: BTreeMap::new(),
+        }
     }
+}
 
-    pub fn recover<T: Recovery>(
-        directory: &impl Directory<File = F>, file: F, length: u64, checkpoint: u64, target: &mut T,
+impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
+    /// Host projections can observe but never replace the installed root.
+    pub fn database(&self) -> &MemoryDatabase { &self.database }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn recover<T: Recovery>(
+        directory: &impl Directory<File = F>, file: F, length: u64, checkpoint: u64, mut database: MemoryDatabase, destination: D, target: &mut T,
         now: impl FnOnce() -> Timestamp,
     ) -> Result<Self, T::Error> {
         // Only erases already clean in the checkpoint can be discharged by
         // recovery's barrier. A later WAL collection still needs a checkpoint.
-        let replaced = target.engine().cut().basis.version();
-        let captured = target.engine().ready_for_publication();
+        let replaced = database.cut().basis.version();
+        let captured = database.ready_for_publication();
         let mut sequence = checkpoint;
         let log = directory.recover::<T::Error>(file, length, checkpoint, |entry| {
             sequence = writer_step::following(sequence).ok_or_else(|| invalid("WAL sequence exhausted"))?;
-            let db = target.engine();
+            let db = &mut database;
             let before = db.cut();
             let bytes = db.open_entry(sequence, entry).map_err(io::Error::other)?;
             let (decision, clock, host) = Decision::decode(bytes)?;
@@ -405,19 +418,21 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
             let installed = decision.install(db)?;
             let observed = stamp(db);
             let transition = Transition::installed(before, db.cut(), sequence, &installed)?;
-            project_recovered(target, transition, installed, host)?;
+            target.project(db, transition, installed, host)?;
             Ok(observed)
         })?;
         require!(log.sequence() == sequence && !log.stopped(), "recovered WAL coverage mismatch");
         target.replayed(sequence)?;
-        let db = target.engine();
-        let outstanding = db.checkpoint_erases();
+        let outstanding = database.checkpoint_erases();
         let retired = captured.into_iter().filter(|at| outstanding.contains_key(at)).collect();
-        let mut writer = Self { log, group: None, pending: None, checkpoint, replaced, outstanding };
+        let mut writer = Self {
+            database, destination, rotation: None, turn: None, log, group: None,
+            pending: None, checkpoint, replaced, outstanding,
+        };
         // A recovery repair is itself a committed decision. A host that
         // tracks WAL coverage must observe that extra stationary record too.
-        if let Some((transition, installed)) = writer.record_barrier(db, retired, now)? {
-            project_recovered(target, transition, installed, &[])?;
+        if let Some((transition, installed)) = writer.record_barrier(retired, now)? {
+            target.project(writer.database(), transition, installed, &[])?;
         }
         Ok(writer)
     }
@@ -426,7 +441,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     /// sealed stationary record must be synced before any receipt can leave.
     /// A torn record leaves the checkpoint eligible for a new recovery stamp.
     pub(super) fn record_barrier(
-        &mut self, db: &mut MemoryDatabase, retired: Vec<Version>, now: impl FnOnce() -> Timestamp,
+        &mut self, retired: Vec<Version>, now: impl FnOnce() -> Timestamp,
     ) -> io::Result<Option<(Transition, Installed)>> {
         if retired.is_empty() { return Ok(None); }
         if !self.idle() || retired.iter().any(|at| !self.outstanding.contains_key(at)) {
@@ -434,7 +449,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
             return Err(invalid("publication outside the captured erase ledger"));
         }
         let bytes = bincode::serialize(&(&retired, now())).map_err(io::Error::other)?;
-        let installed = self.publish(db, Decision::Publication(&bytes), &[])?;
+        let installed = self.publish(Decision::Publication(&bytes), &[])?;
         for at in retired { self.outstanding.remove(&at); }
         Ok(Some(installed))
     }
@@ -446,25 +461,34 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
 
     /// A replacement can remove a newly erased payload or discharge
     /// the remaining obligation after key retention ended.
-    pub fn erase_checkpoint_due(&self, db: &MemoryDatabase) -> bool {
+    pub(super) fn erase_checkpoint_due(&self) -> bool {
         self.newest_outstanding_erase().is_some_and(|at| at > self.replaced)
-            || self.checkpointable_erases(db).next().is_some()
+            || self.checkpointable_erases().next().is_some()
     }
 
-    pub(super) fn checkpointable_erases<'a>(&'a self, db: &'a MemoryDatabase) -> impl Iterator<Item = Version> + 'a {
+    pub(super) fn checkpointable_erases(&self) -> impl Iterator<Item = Version> + '_ {
         self.outstanding.iter().filter_map(|(&at, id)| {
-            matches!(db.erase_status(id), Ok(ErasureState::Purged { .. })).then_some(at)
+            matches!(self.database.erase_status(id), Ok(ErasureState::Purged { .. })).then_some(at)
         })
     }
 
     /// The memory ledger accounts for live roots. Older durable roots also have to disappear.
-    pub fn erase_status(&self, db: &MemoryDatabase, id: &[u8; 16]) -> Result<ErasureState, Anomaly> {
-        db.durable_erase_status(id)
+    pub fn erase_status(&self, id: &[u8; 16]) -> Result<ErasureState, Anomaly> {
+        if self.stopped() {
+            use rtdb_value::error::{Kind, UnavailableKind};
+            return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
+                "Reopen the database after an uncertain turn"));
+        }
+        self.database.durable_erase_status(id)
     }
 
     pub fn sequence(&self) -> u64 { self.log.sequence() }
     pub fn since_checkpoint(&self) -> u64 { writer_step::decisions_since(self.sequence(), self.checkpoint) }
-    pub fn stopped(&self) -> bool { self.log.stopped() }
+    /// The capture and this session are the only two holders. Losing the
+    /// capture before finishing leaves the physical publication uncertain.
+    pub fn stopped(&self) -> bool {
+        self.log.stopped() || self.rotation.as_ref().is_some_and(|id| Arc::strong_count(id) == 1)
+    }
     pub fn stop(&mut self) { self.log.stop(); }
     pub fn idle(&self) -> bool { self.log.between_turns(&self.pending) }
     pub fn copying(&self) -> bool { self.log.mirrored() }
@@ -481,23 +505,35 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
 
     pub fn grouping(&self) -> bool { self.group.is_some() }
 
+    /// Begin the next host operation under the group lock. An abandoned
+    /// operation can no longer defer a reply after the next operation begins.
+    pub fn begin_reply(&mut self) -> io::Result<ReplyTurn> {
+        require!(self.group.is_some() && !self.stopped(), "no active WAL group");
+        let turn = Arc::new(());
+        self.turn = Some(Arc::clone(&turn));
+        Ok(ReplyTurn(turn))
+    }
+
     /// Require the same prefix for every admitted answer. In particular,
     /// refusal and retry variants cannot opt out by claiming no new write.
-    pub fn defer<T>(&self, value: T) -> io::Result<PendingReply<T>> {
+    pub fn defer<T>(&mut self, turn: ReplyTurn, value: T) -> io::Result<PendingReply<T>> {
         let group = self.group.as_ref().ok_or_else(|| invalid("no active WAL group"))?;
+        require!(self.turn.as_ref().is_some_and(|active| Arc::ptr_eq(active, &turn.0)), "reply outside its WAL turn");
+        self.turn = None;
         require!(!self.stopped() && self.pending.is_none(), "unfinished WAL turn");
         Ok(PendingReply { group: Arc::clone(group), required: self.sequence(), value })
     }
 
     /// Only a synchronous, ungrouped turn can answer here. A grouped turn
     /// must settle its clock, defer under the lock and await end_group.
-    pub fn finish_reply<T>(&mut self, db: &mut MemoryDatabase, value: T) -> io::Result<T> {
+    pub fn finish_reply<T>(&mut self, value: T) -> io::Result<T> {
         require!(!self.grouping() && !self.stopped(), "cannot answer outside a WAL barrier");
-        self.flush(db)?;
+        self.flush()?;
         Ok(value)
     }
 
     pub fn end_group(&mut self) -> io::Result<GroupCompletion> {
+        self.turn = None;
         let group = self.group.take().ok_or_else(|| invalid("no active WAL group"))?;
         self.log.finish_turn(&self.pending).map_err(|error| match error {
             FinishError::UnfinishedClock => invalid("unfinished clock decision"),
@@ -519,20 +555,21 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
 
     // Stage installation on a detached root, then expose the result only once the log took it.
     // The identical decoder runs on reopen. A group holds the serialization lock until end_group.
-    fn publish(&mut self, db: &mut MemoryDatabase, decision: Decision<'_>, host: &[u8]) -> io::Result<(Transition, Installed)> {
+    fn publish(&mut self, decision: Decision<'_>, host: &[u8]) -> io::Result<(Transition, Installed)> {
         let result = (|| {
             let sequence = self.log.next().ok_or_else(|| invalid("WAL sequence exhausted"))?;
             let mut entry = decision.encode(writer_step::pending_clock(&self.pending), host)?;
             let length = entry.len();
-            db.seal_entry(sequence, &mut entry).map_err(io::Error::other)?;
+            self.database.seal_entry(sequence, &mut entry).map_err(io::Error::other)?;
             let (effect, _, _) = Decision::decode(writer_step::before_seal(&entry, length))?;
-            let mut next = db.fork_snapshot();
+            let mut next = self.database.fork_snapshot();
             let installed = effect.install(&mut next)?;
-            let transition = Transition::installed(db.cut(), next.cut(), sequence, &installed)?;
+            let transition = Transition::installed(self.database.cut(), next.cut(), sequence, &installed)?;
             self.log.decide(stamp(&next), &entry).map_err(stopped)?;
             require!(self.sequence() == sequence && !self.stopped(), "WAL publication sequence mismatch");
             record_erases(&mut self.outstanding, next.cut().basis.version(), &installed);
-            *db = next;
+            next.publication = crate::memory::family::Publication::independent();
+            self.database = next;
             self.pending = None;
             Ok((transition, installed))
         })();
@@ -540,26 +577,28 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         result
     }
 
-    pub fn witness(&mut self, db: &mut MemoryDatabase, lower: WitnessedLower) -> io::Result<bool> {
-        let Some(clock) = db.journal_clock(lower.as_timestamp()).map_err(io::Error::other)? else { return Ok(false) };
-        self.flush(db)?;
-        db.install_clock(&clock).map_err(io::Error::other)?;
+    pub fn witness(&mut self, lower: WitnessedLower) -> io::Result<bool> {
+        require!(!self.stopped(), "stopped WAL writer");
+        let Some(clock) = self.database.journal_clock(lower.as_timestamp()).map_err(io::Error::other)? else { return Ok(false) };
+        self.flush()?;
+        self.database.install_clock(&clock).map_err(io::Error::other)?;
         self.pending = Some(clock);
         Ok(true)
     }
 
-    pub fn flush(&mut self, db: &mut MemoryDatabase) -> io::Result<()> {
-        self.settle(db, None).map(drop)
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.settle(None).map(drop)
     }
 
     /// Writes what the turn owes before its answer leaves.
-    fn settle(&mut self, db: &mut MemoryDatabase, effect: Option<Decision<'_>>) -> io::Result<Transition> {
+    fn settle(&mut self, effect: Option<Decision<'_>>) -> io::Result<Transition> {
+        require!(!self.stopped(), "stopped WAL writer");
         let decision = match writer_step::owed(self.pending.is_some(), effect) {
-            Owed::Nothing => return db.unchanged_since(db.cut()),
+            Owed::Nothing => return self.database.unchanged_since(self.database.cut()),
             Owed::Clock => Decision::Witness,
             Owed::Effect(decision) => decision,
         };
-        let (step, _) = self.publish(db, decision, &[])?;
+        let (step, _) = self.publish(decision, &[])?;
         if step.advanced() {
             self.stop();
             return Err(invalid("stationary settlement took a position"));
@@ -571,21 +610,21 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     /// host supplies policy only for a new position. No replay or refusal
     /// bypasses a pending witness or the settlement of an armed pin.
     pub fn submit<T>(
-        &mut self, db: &mut MemoryDatabase, input: LocalSubmission<'_>,
+        &mut self, input: LocalSubmission<'_>,
         project: impl FnOnce(&Submission) -> io::Result<Projection<T>>,
     ) -> io::Result<Result<Published<T>, EpochRefusal>> {
         require!(!self.stopped(), "cannot submit on a stopped writer");
         let (principal, prepared, after) = (input.principal, input.prepared, input.witness);
-        let mut proposal = db.fork_snapshot();
+        let mut proposal = self.database.fork_snapshot();
         let (answer, record) = match writer_step::judged(input.order(&mut proposal)) {
             Judged::Refused(epoch) => {
-                self.flush(db)?;
+                self.flush()?;
                 return Ok(Err(epoch));
             }
             Judged::Settled(answer) => {
-                let effect = db.journal_refused_pins(&proposal, &principal, &prepared.request().retry_key)
+                let effect = self.database.journal_refused_pins(&proposal, &principal, &prepared.request().retry_key)
                     .map_err(io::Error::other)?;
-                let transition = self.settle(db, effect.as_deref().map(Decision::Register))?;
+                let transition = self.settle(effect.as_deref().map(Decision::Register))?;
                 return Ok(Ok(Published { answer, transition, projection: None }));
             }
             Judged::Decided(answer, record) => (answer, record),
@@ -595,15 +634,15 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         let projection = match project(&turn.decision) {
             Ok(projection) => projection,
             Err(error) => {
-                self.flush(db)?;
+                self.flush()?;
                 return Err(error);
             }
         };
-        self.publish_turn(db, turn, projection).map(Ok)
+        self.publish_turn(turn, projection).map(Ok)
     }
 
     fn publish_turn<T>(
-        &mut self, db: &mut MemoryDatabase, turn: PreparedTurn, projection: Projection<T>,
+        &mut self, turn: PreparedTurn, projection: Projection<T>,
     ) -> io::Result<Published<T>> {
         let PreparedTurn { mut proposal, decision: proposed, after } = turn;
         let clock = writer_step::following_clock(match after {
@@ -617,7 +656,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         let encoded = proposed.record.encode().map_err(io::Error::other)?;
         let decision = Decision::Submit { record: &encoded, after: &clock, collection: &collection };
         let (transition, Installed::Submission { decision, answer, raised }) =
-            self.publish(db, decision, &projection.metadata)? else { unreachable!() };
+            self.publish(decision, &projection.metadata)? else { unreachable!() };
         if decision.kind != proposed.kind || decision.record != proposed.record {
             self.stop();
             return Err(invalid("published submission differs from proposal"));
@@ -626,42 +665,51 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     }
 
     pub fn register<T>(
-        &mut self, db: &mut MemoryDatabase, host: &[u8], apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>,
+        &mut self, host: &[u8], apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>,
     ) -> io::Result<(Result<T, Anomaly>, Transition)> {
-        let before = db.cut();
-        let basis = db.register_basis().map_err(io::Error::other)?;
-        let mut candidate = db.fork_snapshot();
+        require!(!self.stopped(), "stopped WAL writer");
+        let before = self.database.cut();
+        let basis = self.database.register_basis().map_err(io::Error::other)?;
+        let mut candidate = self.database.fork_snapshot();
+        // The register callback gets a mutable working copy. A detached
+        // replacement can have the same head, clock and ancestry but different pins.
+        let turn = Arc::new(());
+        candidate.publication = crate::memory::family::Publication::independent_for(Arc::clone(&turn));
         let reply = apply(&mut candidate);
+        require!(candidate.publication.belongs_to(&turn), "register callback replaced its candidate");
         let change = candidate.journal_register(basis).map_err(io::Error::other)?;
         drop(candidate);
         let transition = match change {
-            Some(record) => self.publish(db, Decision::Register(&record), host)?.0,
-            None => db.unchanged_since(before)?,
+            Some(record) => self.publish(Decision::Register(&record), host)?.0,
+            None => self.database.unchanged_since(before)?,
         };
         Ok((reply, transition))
     }
 
-    pub fn answers(&mut self, db: &mut MemoryDatabase, read: &MemoryRead) -> io::Result<()> {
-        if let Some(record) = db.journal_answers(read).map_err(io::Error::other)? {
-            self.publish(db, Decision::Answers(&record), &[])?;
+    pub fn answers(&mut self, read: &MemoryRead) -> io::Result<()> {
+        require!(!self.stopped(), "stopped WAL writer");
+        if let Some(record) = self.database.journal_answers(read).map_err(io::Error::other)? {
+            self.publish(Decision::Answers(&record), &[])?;
         }
         Ok(())
     }
 
-    pub fn fire(&mut self, db: &mut MemoryDatabase) -> io::Result<Result<(), Anomaly>> {
-        match db.journal_firing() {
-            Ok(Some(record)) => self.publish(db, Decision::Firing(&record), &[]).map(|_| Ok(())),
+    pub fn fire(&mut self) -> io::Result<Result<(), Anomaly>> {
+        require!(!self.stopped(), "stopped WAL writer");
+        match self.database.journal_firing() {
+            Ok(Some(record)) => self.publish(Decision::Firing(&record), &[]).map(|_| Ok(())),
             Ok(None) => Ok(Ok(())),
             Err(error) => Ok(Err(error)),
         }
     }
 
-    pub fn collect(&mut self, db: &mut MemoryDatabase, target: Version) -> io::Result<Result<Collection, Anomaly>> {
-        let record = match db.journal_collection(target) {
+    pub fn collect(&mut self, target: Version) -> io::Result<Result<Collection, Anomaly>> {
+        require!(!self.stopped(), "stopped WAL writer");
+        let record = match self.database.journal_collection(target) {
             Ok(record) => record,
             Err(error) => return Ok(Err(error)),
         };
-        let (_, Installed::Collection(raised)) = self.publish(db, Decision::Collection(&record), &[])? else { unreachable!() };
+        let (_, Installed::Collection(raised)) = self.publish(Decision::Collection(&record), &[])? else { unreachable!() };
         Ok(Ok(raised))
     }
 }
@@ -744,6 +792,35 @@ mod tests {
     }
 
     #[test]
+    fn only_a_detached_session_snapshot_can_acquire_linked_children() -> io::Result<()> {
+        use crate::memory::ForkShare;
+
+        struct Sink;
+        impl Medium for Sink {
+            type Error = io::Error;
+            fn append(&mut self, _: &[u8]) -> io::Result<()> { Ok(()) }
+            fn barrier(&mut self) -> io::Result<()> { Ok(()) }
+        }
+        let mut session = DurableSession::created(Sink, MemoryDatabase::create([1; 16], [9; 32]));
+        assert!(session.register(&[], |candidate| {
+            *candidate = candidate.fork_snapshot();
+            Ok(())
+        }).is_err());
+        assert_eq!(session.sequence(), 0);
+        for lower in [17, 18] {
+            let view = session.database();
+            assert!(view.fork([2; 16], 0, [8; 32], ForkShare::Continue).is_err());
+            assert!(view.fork_with_birth([2; 16], 0, [8; 32], ForkShare::Continue).is_err());
+            let snapshot = view.fork_snapshot();
+            assert!(snapshot.fork([2; 16], 0, [8; 32], ForkShare::Continue).is_ok());
+            session.witness(WitnessedLower::from_persisted_widened(Timestamp(lower)))?;
+            session.flush()?;
+        }
+        assert_eq!(session.sequence(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn a_group_cannot_acknowledge_a_clock_that_was_never_flushed() -> io::Result<()> {
         struct NoFile;
         impl Medium for NoFile {
@@ -752,15 +829,14 @@ mod tests {
             fn barrier(&mut self) -> io::Result<()> { panic!("no record was offered") }
         }
         for clock_inside_group in [true, false] {
-            let mut writer = SingleWriter::created(NoFile);
-            let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+            let mut writer = DurableSession::created(NoFile, MemoryDatabase::create([1; 16], [9; 32]));
             assert!(writer.idle());
             assert!(writer.begin_group());
             assert!(!writer.idle());
             writer.end_group()?;
             assert!(writer.idle());
             if clock_inside_group { assert!(writer.begin_group()); }
-            assert!(writer.witness(&mut db, WitnessedLower::from_persisted_widened(Timestamp(17)))?);
+            assert!(writer.witness(WitnessedLower::from_persisted_widened(Timestamp(17)))?);
             assert!(!writer.idle());
             if !clock_inside_group { assert!(writer.begin_group()); }
             assert!(matches!(writer.end_group(), Err(error) if error.kind() == io::ErrorKind::InvalidData));

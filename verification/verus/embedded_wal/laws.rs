@@ -3,6 +3,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Collection either reaches a binding hold or advances to its target.
+/// A projection that still holds retired frames always needs another turn.
+fn capture_respects_clamp(trimmed: bool, floor: u64, target: u64, head: u64)
+    requires floor <= target, target <= head,
+{
+    let ready = crate::checkpoint_step::capture_ready(trimmed, floor, target, head);
+    assert(ready == (trimmed && (floor < target || target == head)));
+    assert(!ready && trimmed ==> floor == target && floor < head);
+}
+
 /// A register accepted at the recorded instant precludes repeating that clock step.
 fn installed_clock_cannot_repeat(prior: Option<i64>, offered: i64, snapshot: Option<i64>) {
     if let Some(time) = crate::clock_step::clock_move(prior, offered) {

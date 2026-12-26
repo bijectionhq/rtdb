@@ -9,7 +9,7 @@ use super::{*, ancestry::{Ancestry, Step}, decided_step};
 use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, WindowSide};
 use rtdb_value::{epochs::StructuralMask, retry_identity::RetryIdentity};
 
-const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v5\0\0\0";
+const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v6\0\0\0";
 /// What the names of all its forms begin with.
 const FORMS: &[u8] = b"rtdb.memory/decided-submit/v";
 
@@ -129,9 +129,6 @@ impl DecidedSubmit {
     /// The digests of the units it closed, those no stored row carried included.
     pub fn closed_units(&self) -> &BTreeSet<UnitDigest> { &self.arm.closed }
 
-    /// The tables it defined or dropped, with those whose definition it left as it was.
-    pub fn schemas(&self) -> &BTreeSet<TableName> { &self.arm.schemas }
-
     /// What the live decision answered.
     pub fn answer(&self) -> SubmitOrder {
         match &self.recorded {
@@ -175,7 +172,7 @@ impl DecidedSubmit {
         let (form, mut input) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
         if form != FORM {
             if !form.starts_with(FORMS) { return Err(invalid()); }
-            return Err(super::snapshot::other_format("another form of a decided submission", "form v3 of a decided submission"));
+            return Err(super::snapshot::other_format("another form of a decided submission", "form v6 of a decided submission"));
         }
         let input = &mut input;
         type Window = (Option<Timestamp>, Option<Timestamp>);

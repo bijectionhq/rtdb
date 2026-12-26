@@ -968,6 +968,7 @@ entity TypedRecord {
     -- So a comparison that is newer than a record never keeps its database closed, and what every build refused stays refused.
     -- A decision that moves to a later position passes it again there, and one that fails is decided afresh.
     -- The journal of an embedded engine installs a recorded decision in the same way.
+    -- The v6 decided submission carries the native changes once. A host schema directory is never a second source of events.
     -- A record holds no predicate of a guard, only a commitment to it, so a predicate that admission refuses since changes no replay, and its retry key still answers.
     -- The canonical fingerprint is the ordered submission fingerprint of what the record keeps of its request: the submit, manifest and intent, fence premises, custody dependency and client admission commitment.
     -- The submit enters it through one commitment for its guards and condition and one for each arm, so a record that keeps one arm and commits to the rest yields the fingerprint of the whole request.

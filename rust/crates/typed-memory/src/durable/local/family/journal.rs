@@ -10,7 +10,7 @@ use bincode::Options;
 use rtdb_crypto::symmetric::Aes256Siv;
 use sha2::{Digest as _, Sha256};
 
-use super::{DOMAIN, Directory, Id, Locked, NAME, delta, family_step, invalid};
+use super::{DOMAIN, Directory, Id, Locked, NAME, family_step, invalid, manifest::Image};
 use super::super::clear_staging;
 
 pub(super) const IMAGE_LIMIT: usize = 128 * 1024 * 1024;
@@ -85,7 +85,7 @@ pub(super) struct Journal {
     scope: Id,
     cipher: Aes256Siv,
     head: Head,
-    image: Vec<u8>,
+    image: Image,
 }
 
 struct Frame {
@@ -103,8 +103,8 @@ impl Frame {
     }
 
     fn read(
-        &self, stream: &mut impl Read, cipher: &mut Aes256Siv, scope: Id, previous: &[u8],
-    ) -> io::Result<(Vec<u8>, Digest)> {
+        &self, stream: &mut impl Read, cipher: &mut Aes256Siv, scope: Id, previous: Option<&Image>,
+    ) -> io::Result<(Image, Digest)> {
         let mut size = [0; 8];
         stream.read_exact(&mut size)?;
         let size = u64::from_le_bytes(size);
@@ -117,9 +117,9 @@ impl Frame {
         let image = match self.kind {
             Kind::Checkpoint => {
                 require!(data.len() <= IMAGE_LIMIT, "oversize family checkpoint");
-                data.to_vec()
+                Image::read(&data, None)?
             }
-            Kind::Receipt | Kind::Turn => delta::apply(previous, &data, IMAGE_LIMIT)?,
+            Kind::Receipt | Kind::Turn => Image::read(&data, previous)?,
         };
         Ok((image, Sha256::digest(&bytes).into()))
     }
@@ -147,16 +147,17 @@ fn retire(directory: &Locked, slot: Slot) -> io::Result<()> {
 }
 
 fn checkpoint(
-    directory: &Locked, cipher: &mut Aes256Siv, scope: Id, slot: Slot, sequence: u64, image: &[u8],
+    directory: &Locked, cipher: &mut Aes256Siv, scope: Id, slot: Slot, sequence: u64, image: &Image,
 ) -> io::Result<Head> {
-    require!(image.len() <= IMAGE_LIMIT, "oversize family checkpoint");
+    let payload = image.checkpoint();
+    require!(payload.len() <= IMAGE_LIMIT, "oversize family checkpoint");
     let frame = Frame { kind: Kind::Checkpoint, slot, sequence, prior: [0; 32] };
-    let bytes = frame.seal(cipher, scope, image)?;
+    let bytes = frame.seal(cipher, scope, &payload)?;
     require!(bytes.len() <= FRAME_LIMIT, "oversize family frame");
     let committed = 8 + bytes.len() as u64;
     let head = Head {
         slot, base: sequence, sequence, dated: false, checkpoint_bytes: committed, committed,
-        tail: Sha256::digest(&bytes).into(), image: Sha256::digest(image).into(),
+        tail: Sha256::digest(&bytes).into(), image: image.digest(),
     };
     directory.replace(slot.name(), |file| write_record(file, &bytes))?;
     commit(directory, cipher, scope, head)?;
@@ -165,7 +166,7 @@ fn checkpoint(
 }
 
 impl Journal {
-    pub(super) fn create(directory: Locked, scope: Id, mut cipher: Aes256Siv, sequence: u64, image: Vec<u8>) -> io::Result<Self> {
+    pub(super) fn create(directory: Locked, scope: Id, mut cipher: Aes256Siv, sequence: u64, image: Image) -> io::Result<Self> {
         let head = checkpoint(&directory, &mut cipher, scope, Slot::A, sequence, &image)?;
         Ok(Self { directory, scope, cipher, head, image })
     }
@@ -177,17 +178,17 @@ impl Journal {
         require!(length >= head.committed && length <= FILE_LIMIT, "invalid family file length");
         let mut stream = (&file).take(head.committed);
         let base = Frame { kind: Kind::Checkpoint, slot: head.slot, sequence: head.base, prior: [0; 32] };
-        let (mut image, mut prior) = base.read(&mut stream, &mut cipher, scope, &[])?;
+        let (mut image, mut prior) = base.read(&mut stream, &mut cipher, scope, None)?;
         require!(head.committed - stream.limit() == head.checkpoint_bytes, "invalid family checkpoint boundary");
         if head.dated {
             let frame = Frame { kind: Kind::Receipt, slot: head.slot, sequence: head.base, prior };
-            (image, prior) = frame.read(&mut stream, &mut cipher, scope, &image)?;
+            (image, prior) = frame.read(&mut stream, &mut cipher, scope, Some(&image))?;
         }
         for previous in head.base..head.sequence {
             let frame = Frame { kind: Kind::Turn, slot: head.slot, sequence: previous + 1, prior };
-            (image, prior) = frame.read(&mut stream, &mut cipher, scope, &image)?;
+            (image, prior) = frame.read(&mut stream, &mut cipher, scope, Some(&image))?;
         }
-        require!(stream.limit() == 0 && prior == head.tail && Digest::from(Sha256::digest(&image)) == head.image,
+        require!(stream.limit() == 0 && prior == head.tail && image.digest() == head.image,
             "family publication disagrees with marker");
         // Resolve an uncertain rename before dropping either possible root.
         // Bytes outside the selected prefix have no committed effect.
@@ -203,10 +204,12 @@ impl Journal {
 
     pub(super) fn scope(&self) -> Id { self.scope }
     pub(super) fn sequence(&self) -> u64 { self.head.sequence }
-    pub(super) fn image(&self) -> &[u8] { &self.image }
+    pub(super) fn image(&self) -> &Image { &self.image }
+    pub(super) fn restore(&mut self) -> io::Result<(super::Families, super::Members, super::FamilyMetadata)> { self.image.restore() }
     pub(super) fn undated_base(&self) -> bool {
         family_step::receipt_due(self.head.sequence, self.head.base, self.head.dated)
     }
+
 
     pub(super) fn compact(&mut self) -> io::Result<()> {
         if self.head.committed != self.head.checkpoint_bytes {
@@ -215,27 +218,26 @@ impl Journal {
         Ok(())
     }
 
-    pub(super) fn publish(&mut self, sequence: u64, image: Vec<u8>, replace: bool) -> io::Result<()> {
+    pub(super) fn publish(&mut self, sequence: u64, image: Image, replace: bool) -> io::Result<()> {
         require!(family_step::next_sequence(self.head.sequence) == Some(sequence), "nonconsecutive family publication");
         self.install(sequence, image, replace, Kind::Turn)
     }
 
-    pub(super) fn date(&mut self, image: Vec<u8>) -> io::Result<()> {
+    pub(super) fn date(&mut self, image: Image) -> io::Result<()> {
         require!(self.undated_base(), "family receipt outside its checkpoint");
         self.install(self.head.sequence, image, false, Kind::Receipt)
     }
 
-    fn install(&mut self, sequence: u64, image: Vec<u8>, replace: bool, kind: Kind) -> io::Result<()> {
-        require!(image.len() <= IMAGE_LIMIT, "oversize family image");
+    fn install(&mut self, sequence: u64, image: Image, replace: bool, kind: Kind) -> io::Result<()> {
         let head = self.head;
         if !replace && sequence - head.base <= MAX_TURNS {
-            let delta = delta::encode(&self.image, &image);
+            let delta = image.changes(&self.image);
             // Bound the entire delta suffix, even when it contains a receipt.
             let room = JOURNAL_LIMIT - (head.committed - head.checkpoint_bytes);
             if delta.len() as u64 + 1024 <= room {
                 // Refuse to acknowledge a checkpoint that the actual reader
                 // would reconstruct differently, even if a copy hint is wrong.
-                require!(delta::apply(&self.image, &delta, IMAGE_LIMIT)? == image, "family delta disagrees with source image");
+                require!(Image::read(&delta, Some(&self.image))?.digest() == image.digest(), "family delta disagrees with source image");
                 let frame = Frame { kind, slot: head.slot, sequence, prior: head.tail };
                 let bytes = frame.seal(&mut self.cipher, self.scope, &delta)?;
                 let increment = 8 + bytes.len() as u64;
@@ -246,7 +248,7 @@ impl Journal {
                 file.sync_all()?;
                 let next = Head {
                     sequence, dated: head.dated || matches!(kind, Kind::Receipt), committed: head.committed + increment,
-                    tail: Sha256::digest(&bytes).into(), image: Sha256::digest(&image).into(), ..head
+                    tail: Sha256::digest(&bytes).into(), image: image.digest(), ..head
                 };
                 commit(&self.directory, &mut self.cipher, self.scope, next)?;
                 self.head = next;

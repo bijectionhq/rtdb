@@ -31115,13 +31115,10 @@ rust/crates/tx/src/values.rs	width	shell	reads the number of columns of a row
 rust/crates/typed-memory/src/durable.rs	install	shell	delegates checkpoint serialization to Checkpoint::write inside Directory::replace
 rust/crates/typed-memory/src/durable.rs	write	shell	streams the derived checkpoint prefix, metadata and image in order and appends their incremental CRC
 rust/crates/typed-memory/src/durable/checkpoint.rs	checkpoint	shell	Stops the idle writer before saving and opens the new WAL only after replacement, in the order checked by embedded-wal.
-rust/crates/typed-memory/src/durable/checkpoint.rs	finish_rotation	shell	Installs the checkpoint and clears exactly the erases returned by complete_publication or reports the required reopen.
 rust/crates/typed-memory/src/durable/checkpoint.rs	initialize	shell	Exports the host image and forwards the initial sequence and host metadata to save.
-rust/crates/typed-memory/src/durable/checkpoint.rs	install	shell	Applies may_install and records uncertainty at the directory switch until publication returns.
 rust/crates/typed-memory/src/durable/checkpoint.rs	read	shell	Restores the derived sequence and dispatches by opening profile, using local_checkpoint and same_database for admission.
 rust/crates/typed-memory/src/durable/checkpoint.rs	save	shell	Prefixes host metadata with the WAL sequence and passes the checkpoint to the directory.
 rust/crates/typed-memory/src/durable/checkpoint.rs	save_full	shell	Exports a full snapshot and delegates standalone checkpoint encoding to save.
-rust/crates/typed-memory/src/durable/checkpoint.rs	start_rotation	shell	Checks idle and require_collected before attaching the mirror and returning the captured sequence and roots.
 rust/crates/typed-memory/src/durable/local.rs	acquire	shell	canonicalizes the directory and takes the exclusive writer file lock
 rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	stages the advance through register and keeps the caller's pin when it is refused; open callees: advance_cursor_pin (typed-memory/src/memory)
 rust/crates/typed-memory/src/durable/local.rs	checkpoint	shell	Checks readiness and forwards a durable database and its directory to the single writer, rejecting the in-memory case.
@@ -31157,7 +31154,6 @@ rust/crates/typed-memory/src/durable/maintenance.rs	expiry_page	shell	Reads expi
 rust/crates/typed-memory/src/durable/writer.rs	answers	shell	publishes the journal record of the newly recorded answers, if the engine gives one
 rust/crates/typed-memory/src/durable/writer.rs	collect	shell	publishes the collection that the engine planned and hands back the raised floor; a refusal of the engine is the answer
 rust/crates/typed-memory/src/durable/writer.rs	encode	shell	Writes the derived decision tag and the five borrowed fields in journal order.
-rust/crates/typed-memory/src/durable/writer.rs	end_group	shell	Maps the two finish_turn refusal kinds to the existing journal diagnostics.
 rust/crates/typed-memory/src/durable/writer.rs	fire	shell	publishes the due firing, if the engine gives one; a refusal of the engine is the answer
 rust/crates/typed-memory/src/durable/writer.rs	flush	shell	settles a turn without an effect
 rust/crates/typed-memory/src/durable/writer.rs	install	shell	hands each kind of decision to the engine method of its kind
@@ -31165,14 +31161,8 @@ rust/crates/typed-memory/src/durable/writer.rs	install_stated_clock	shell	instal
 rust/crates/typed-memory/src/durable/writer.rs	install_submission	shell	installs the record, its clock and its collection in journal order
 rust/crates/typed-memory/src/durable/writer.rs	order	shell	one ordered submission at the time that the engine derives from the stamp and the witness
 rust/crates/typed-memory/src/durable/writer.rs	project	shell	refuses host metadata that writer_step::states finds on a standalone database
-rust/crates/typed-memory/src/durable/writer.rs	publish	shell	encodes, seals, decodes and installs one decision on a fork, and swaps it in once the log took it; any error stops the writer
-rust/crates/typed-memory/src/durable/writer.rs	publish_turn	shell	plans the clock and the collection behind a decided submission and publishes the three as one decision
-rust/crates/typed-memory/src/durable/writer.rs	recover	shell	installs each entry that the directory replays, under the sequence that writer_step::following gives
-rust/crates/typed-memory/src/durable/writer.rs	register	shell	applies an edit to a fork and publishes the register change that the engine finds
-rust/crates/typed-memory/src/durable/writer.rs	settle	shell	publishes what writer_step::owed names
 rust/crates/typed-memory/src/durable/writer.rs	stamp	shell	reads the position and the ancestry of the engine
 rust/crates/typed-memory/src/durable/writer.rs	stopped	shell	maps each kind of log stop to its diagnostic
-rust/crates/typed-memory/src/durable/writer.rs	submit	shell	orders a submission on a fork and settles or publishes it as writer_step::judged says
 rust/crates/typed-memory/src/durable/writer.rs	witness	shell	flushes the pending clock and holds the next one that the engine derives
 rust/crates/typed-memory/src/memory.rs	admit	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	admit_group	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -38687,16 +38677,12 @@ rust/crates/tx/src/unexplained.rs	report_early	shell	uses the separate early rec
 rust/crates/tx/src/unexplained.rs	totals	shell	reads the four labelled counters under the report mutex
 rust/crates/typed-memory/src/durable/local/family.rs	checkpoint	shell	Compacts the committed journal between staged and landed states after require_certain admits the owner.
 rust/crates/typed-memory/src/durable/local/family.rs	cipher	shell	Derives the cipher of a scope that names_scope takes.
-rust/crates/typed-memory/src/durable/local/family.rs	create	shell	Locks a new directory and publishes its first turn.
 rust/crates/typed-memory/src/durable/local/family.rs	create_root	shell	Creates a database, registers it as a root and keeps it under its id.
 rust/crates/typed-memory/src/durable/local/family.rs	detached	shell	Copies the state once each member is identified.
-rust/crates/typed-memory/src/durable/local/family.rs	encoded	shell	Encodes a roster that roster_is_whole takes, in the form of roster_form.
-rust/crates/typed-memory/src/durable/local/family.rs	erase_status	shell	Forwards the member's durable_erase_status under may_go_on or require_certain for directory reads and maps lookup and availability errors.
 rust/crates/typed-memory/src/durable/local/family.rs	fork	shell	Forks the named parent through the membership and keeps the copy under its id.
 rust/crates/typed-memory/src/durable/local/family.rs	identified	shell	Hands the two ids to is_identified.
 rust/crates/typed-memory/src/durable/local/family.rs	member	shell	Borrows the member under the supplied database identifier.
 rust/crates/typed-memory/src/durable/local/family.rs	observe	shell	Lends a detached snapshot to the read callback.
-rust/crates/typed-memory/src/durable/local/family.rs	open	shell	Reopens the committed journal image, calls date_removals and publishes any changes from recover_pending.
 rust/crates/typed-memory/src/durable/local/family.rs	pending_root	shell	Reads the lineage of a database that has pending work, and refuses one that is not registered.
 rust/crates/typed-memory/src/durable/local/family.rs	progress	shell	Lends the live members to Families::progress and maps its error.
 rust/crates/typed-memory/src/durable/local/family.rs	reclaim	shell	Trims the family at the member's retained floor after the member completes reclamation.
@@ -38704,7 +38690,6 @@ rust/crates/typed-memory/src/durable/local/family.rs	reclaim_window	shell	Forwar
 rust/crates/typed-memory/src/durable/local/family.rs	recover_pending	shell	Progresses one member for each lineage of pending_root and answers owes_turn.
 rust/crates/typed-memory/src/durable/local/family.rs	require_certain	shell	Turns the answer of may_go_on into the typed refusal.
 rust/crates/typed-memory/src/durable/local/family.rs	restore	shell	Lends the selected member to Families::restore and installs any returned copy under its database identifier.
-rust/crates/typed-memory/src/durable/local/family.rs	restored	shell	Reads the form that roster_form gives, and refuses a membership without its keys by needs_no_key.
 rust/crates/typed-memory/src/durable/local/family.rs	retire	shell	Drops the named member from the membership and then from the map.
 rust/crates/typed-memory/src/durable/local/family.rs	root	shell	Projects the root reported by Families::root for the supplied identifier.
 rust/crates/typed-memory/src/durable/local/family.rs	snapshot	shell	Copies the state of an owner that require_certain takes.

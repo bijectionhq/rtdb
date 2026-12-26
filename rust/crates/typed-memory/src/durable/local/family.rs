@@ -6,8 +6,9 @@ use std::fs;
 
 mod delta;
 mod journal;
+mod manifest;
 
-use bincode::Options;
+use manifest::Image;
 use rtdb_crypto::symmetric::{Aes256Siv, hkdf_sha256};
 
 use rtdb_typed::{purge::ErasureState, submit::Submit};
@@ -24,10 +25,30 @@ mod family_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v3\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v4\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
+
+/// The installation's current projection and immutable evidence per
+/// member and position. Only records in this exact generation are live.
+#[derive(Clone, Default)]
+pub struct FamilyMetadata {
+    predecessor: crate::memory::family::Publication,
+    directory: Vec<u8>,
+    timeline: BTreeMap<(Id, u64), Arc<[u8]>>,
+}
+
+impl FamilyMetadata {
+    /// Freeze the opaque host projection against the directory that produced it.
+    pub fn capture(families: &Families, directory: Vec<u8>, timeline: BTreeMap<(Id, u64), Arc<[u8]>>) -> Self {
+        Self { predecessor: families.publication.clone(), directory, timeline }
+    }
+
+    pub fn into_parts(self) -> (Vec<u8>, BTreeMap<(Id, u64), Arc<[u8]>>) {
+        (self.directory, self.timeline)
+    }
+}
 
 /// Each database and the host projection at exactly the same committed turn.
 /// The metadata is opaque to RTDB. Use a host schema version in it.
@@ -36,6 +57,7 @@ pub struct FamilyState {
     pub(crate) families: Families,
     pub(crate) members: Members,
     pub metadata: Vec<u8>,
+    timeline: BTreeMap<(Id, u64), Arc<[u8]>>,
     // Detect a callback installing an older or foreign snapshot wholesale.
     identity: Arc<()>,
 }
@@ -43,8 +65,13 @@ pub struct FamilyState {
 impl FamilyState {
     /// Rebuild the enclosing installation once, consuming the entire recovered
     /// image. An ordinary transaction cannot mutate the raw member map.
-    pub fn into_parts(self) -> (Families, Members, Vec<u8>) {
-        (self.families, self.members, self.metadata)
+    pub fn into_parts(self) -> (Families, Members, FamilyMetadata) {
+        let metadata = FamilyMetadata::capture(&self.families, self.metadata, self.timeline);
+        (self.families, self.members, metadata)
+    }
+
+    fn projection(&self) -> FamilyMetadata {
+        FamilyMetadata::capture(&self.families, self.metadata.clone(), self.timeline.clone())
     }
 
     /// A memory view. Use this state's erase_status for durable evidence.
@@ -123,6 +150,7 @@ impl FamilyState {
             families: self.families.clone(),
             members: self.families.fork_members(self.members.values()).map_err(io::Error::other)?,
             metadata: self.metadata.clone(),
+            timeline: self.timeline.clone(),
             identity: Arc::new(()),
         })
     }
@@ -162,6 +190,7 @@ impl Families {
 /// before publish returns. After an error discard that candidate and reopen.
 pub struct FamilyDirectory {
     journal: journal::Journal,
+    generation: Arc<()>,
     roster: Published,
     stopped: bool,
 }
@@ -244,47 +273,36 @@ fn cipher(scope: Id, storage_key: &[u8; 32]) -> io::Result<Aes256Siv> {
 
 fn uncertain() -> io::Error { io::Error::other("reopen the family directory after an uncertain turn") }
 
-/// One canonical body. The encrypted journal frames carry the generation.
-fn encoded(families: &Families, members: &[&MemoryDatabase], metadata: &[u8]) -> io::Result<Vec<u8>> {
-    require!(metadata.len() <= journal::IMAGE_LIMIT, "oversize family metadata");
-    let keys: Opening = members.iter().map(|db| db.family_opening()).collect();
-    require!(family_step::roster_is_whole(members.len(), keys.len(), families.len()), "incomplete family roster");
-    let image = match family_step::roster_form(keys.len()) {
-        Roster::Directory => families.snapshot(),
-        Roster::Members => families.export_full_snapshot_bytes(members.iter().copied()),
-    }.map_err(io::Error::other)?;
-    bincode::DefaultOptions::new().with_fixint_encoding().with_limit(journal::IMAGE_LIMIT as u64)
-        .serialize(&(keys, image, metadata)).map_err(|_| invalid("invalid or oversize family checkpoint"))
-}
-
-fn restored(keys: &Opening, image: &[u8]) -> io::Result<(Families, Members)> {
-    match family_step::roster_form(keys.len()) {
-        Roster::Directory => {
-            let directory = Families::reopen(image).map_err(io::Error::other)?;
-            require!(family_step::needs_no_key(directory.len()), "missing member tokens");
-            Ok((directory, BTreeMap::new()))
-        }
-        Roster::Members => Families::from_full_snapshot_bytes(keys, image).map_err(io::Error::other),
-    }
-}
-
 impl FamilyDirectory {
+    /// A generation is minted only after the commit marker and any
+    /// replacement receipt are durable. Every detached copy retains its
+    /// own predecessor. A reopen issues a fresh identity even at the
+    /// same sequence, so a candidate cannot survive a writer handoff.
+    fn admit_generation(&mut self, families: &Families, members: &[&MemoryDatabase]) {
+        self.generation = Arc::new(());
+        families.publication.install(&self.generation);
+        for db in members { db.publication.install(&self.generation); }
+    }
+
     /// Create a new durable directory. Supply the same externally retained
     /// namespace and secret on open, independently of any member or founder.
     pub fn create<'a>(
         path: impl AsRef<Path>, scope: Id, storage_key: &[u8; 32],
-        families: &Families, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &[u8],
+        families: &Families, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &FamilyMetadata,
         now: impl FnOnce() -> Timestamp,
     ) -> io::Result<Self> {
         let cipher = cipher(scope, storage_key)?;
         let members = named(members)?;
         let roster = Published::capture(families, &members)?;
-        let image = encoded(families, &members, metadata)?;
+        require!(families.publication.matches(None) && metadata.predecessor.matches(None) && members.iter().all(|db| db.publication.matches(None)),
+            "family is already bound to a directory");
+        let image = Image::capture(families, &members, metadata, None)?;
         let sequence = family_step::next_sequence(family_step::first_sequence()).ok_or_else(|| invalid("missing initial sequence"))?;
         let directory = Locked::create(path.as_ref())?;
         let journal = journal::Journal::create(directory, scope, cipher, sequence, image)?;
-        let mut owner = Self { journal, roster, stopped: family_step::stops_at(Moment::Staged) };
+        let mut owner = Self { journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
         owner.date_removals(families, &members, metadata, now)?;
+        owner.admit_generation(families, &members);
         owner.stopped = family_step::stops_at(Moment::Opened);
         Ok(owner)
     }
@@ -294,18 +312,15 @@ impl FamilyDirectory {
     pub fn open(path: impl AsRef<Path>, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<(Self, FamilyState)> {
         let cipher = cipher(scope, storage_key)?;
         let directory = Locked::acquire(path.as_ref(), false)?;
-        let journal = journal::Journal::open(directory, scope, cipher)?;
-        let bytes = journal.image();
-        let (keys, image, metadata): (Opening, Vec<u8>, Vec<u8>) =
-            bincode::DefaultOptions::new().with_fixint_encoding().with_limit(bytes.len() as u64).reject_trailing_bytes()
-                .deserialize(bytes).map_err(|_| invalid("invalid family checkpoint"))?;
-        let (families, members) = restored(&keys, &image)?;
+        let mut journal = journal::Journal::open(directory, scope, cipher)?;
+        let (families, members, metadata) = journal.restore()?;
         let live: Vec<_> = members.values().collect();
         let roster = Published::capture(&families, &live)?;
-        let mut owner = Self { journal, roster, stopped: family_step::stops_at(Moment::Staged) };
+        let mut owner = Self { journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
         owner.date_removals(&families, &live, &metadata, now)?;
+        owner.admit_generation(&families, &live);
         owner.stopped = family_step::stops_at(Moment::Opened);
-        Ok((owner, FamilyState { families, members, metadata, identity: Arc::new(()) }))
+        Ok((owner, FamilyState { families, members, metadata: metadata.directory, timeline: metadata.timeline, identity: Arc::new(()) }))
     }
 
     pub fn scope(&self) -> Id { self.journal.scope() }
@@ -329,7 +344,8 @@ impl FamilyDirectory {
                 "Reopen the family directory after an uncertain turn"));
         }
         let (id, key) = db.family_opening();
-        if self.roster.live.get(&id).is_none_or(|member| member.key != key || member.cut != db.cut()) {
+        if !db.publication.matches(Some(&self.generation))
+            || self.roster.live.get(&id).is_none_or(|member| member.key != key || member.cut != db.cut()) {
             return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
                 "Erasure inquiry does not name the published member"));
         }
@@ -349,7 +365,7 @@ impl FamilyDirectory {
     /// Commit all member effects and host metadata as one journal turn.
     /// The caller names the slots from its authoritative installation map.
     pub fn publish<'a>(
-        &mut self, families: &Families, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &[u8],
+        &mut self, families: &Families, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &FamilyMetadata,
         now: impl FnOnce() -> Timestamp,
     ) -> io::Result<()> {
         let sequence = match family_step::begin_family(&mut self.stopped, self.journal.sequence()) {
@@ -358,12 +374,19 @@ impl FamilyDirectory {
             FamilyTurn::Write(sequence) => sequence,
         };
         let members = named(members)?;
+        require!(families.publication.matches(Some(&self.generation)), "stale family predecessor");
+        require!(metadata.predecessor.matches(Some(&self.generation)), "stale family projection");
+        for db in &members {
+            let prior = self.roster.live.get(&db.cut().basis.database_id()).map(|_| &self.generation);
+            require!(db.publication.matches(prior), "stale family member");
+        }
         let roster = Published::capture(families, &members)?;
         let replace = roster.follows(&self.roster)? || members.iter().any(|db| !db.ready_for_publication().is_empty());
-        let image = encoded(families, &members, metadata)?;
+        let image = Image::capture(families, &members, metadata, Some(self.journal.image()))?;
         self.journal.publish(sequence, image, replace)?;
         self.roster = roster;
         self.date_removals(families, &members, metadata, now)?;
+        self.admit_generation(families, &members);
         self.stopped = family_step::stops_at(Moment::Landed);
         Ok(())
     }
@@ -372,7 +395,7 @@ impl FamilyDirectory {
     /// A crash before committing this same-generation receipt leaves an
     /// undated base, which the opener repairs only after its own barrier.
     fn date_removals(
-        &mut self, families: &Families, members: &[&MemoryDatabase], metadata: &[u8], now: impl FnOnce() -> Timestamp,
+        &mut self, families: &Families, members: &[&MemoryDatabase], metadata: &FamilyMetadata, now: impl FnOnce() -> Timestamp,
     ) -> io::Result<()> {
         let retired: Vec<_> = members.iter().filter_map(|db| {
             let positions = db.ready_for_publication();
@@ -384,7 +407,8 @@ impl FamilyDirectory {
         for (db, positions) in retired {
             db.record_publication(&positions, observed).map_err(io::Error::other)?;
         }
-        self.journal.date(encoded(families, members, metadata)?)?;
+        let dated = Image::capture(families, members, metadata, Some(self.journal.image()))?;
+        self.journal.date(dated)?;
         self.roster = Published::capture(families, members)?;
         Ok(())
     }
@@ -408,13 +432,13 @@ impl LocalFamily {
     pub fn create(path: impl AsRef<Path>, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<Self> {
         let state = FamilyState::default();
         let owner = FamilyDirectory::create(path, scope, &standalone_key(scope, storage_key)?,
-            &state.families, state.members.iter().map(|(&id, db)| (id, db)), &state.metadata, now)?;
+            &state.families, state.members.iter().map(|(&id, db)| (id, db)), &state.projection(), now)?;
         Ok(Self { owner, state })
     }
 
     pub fn open(path: impl AsRef<Path>, scope: Id, storage_key: &[u8; 32], mut now: impl FnMut() -> Timestamp) -> io::Result<Self> {
         let (mut owner, mut state) = FamilyDirectory::open(path, scope, &standalone_key(scope, storage_key)?, &mut now)?;
-        if state.families.recover_pending(&mut state.members)? { owner.publish(&state.families, state.members.iter().map(|(&id, db)| (id, db)), &state.metadata, now)?; }
+        if state.families.recover_pending(&mut state.members)? { owner.publish(&state.families, state.members.iter().map(|(&id, db)| (id, db)), &state.projection(), now)?; }
         Ok(Self { owner, state })
     }
 
@@ -448,7 +472,7 @@ impl LocalFamily {
         let answer = apply(&mut candidate)?;
         require!(Arc::ptr_eq(&identity, &candidate.identity), "family candidate replaced during transaction");
         let next = candidate.detached()?;
-        self.owner.publish(&next.families, next.members.iter().map(|(&id, db)| (id, db)), &next.metadata, now)?;
+        self.owner.publish(&next.families, next.members.iter().map(|(&id, db)| (id, db)), &next.projection(), now)?;
         self.state = next;
         Ok(answer)
     }
@@ -601,18 +625,62 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_heads_do_not_authorize_an_older_directory_member_or_projection() -> io::Result<()> {
+        for stale in ["directory", "member", "projection", "previous opening"] {
+            let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let (scope, key) = ([1; 16], [2; 32]);
+            let db = MemoryDatabase::create(scope, [3; 32]);
+            let mut families = Families::default();
+            families.register_root(&db).map_err(io::Error::other)?;
+            let empty = FamilyMetadata::capture(&families, vec![], BTreeMap::new());
+            let mut writer = FamilyDirectory::create(&path, scope, &key, &families, [(scope, &db)], &empty, || Timestamp(1))?;
+            let old = families.clone();
+            let detached = db.fork_snapshot();
+            let old_metadata = FamilyMetadata::capture(&families, vec![], BTreeMap::new());
+            let record = Arc::<[u8]>::from(&b"receipt"[..]);
+            let update = FamilyMetadata::capture(&families, vec![1], [((scope, 0), record.clone())].into());
+            writer.publish(&families, [(scope, &db)], &update, || Timestamp(2))?;
+            let sequence = writer.sequence();
+            assert_eq!(db.cut(), detached.cut());
+            let projection = FamilyMetadata::capture(&families, vec![2], BTreeMap::new());
+            let rejected = match stale {
+                "directory" => writer.publish(&old, [(scope, &db)], &projection, || Timestamp(3)),
+                "member" => writer.publish(&families, [(scope, &detached)], &projection, || Timestamp(3)),
+                "projection" => writer.publish(&families, [(scope, &db)], &old_metadata, || Timestamp(3)),
+                _ => {
+                    drop(writer);
+                    (writer, _) = FamilyDirectory::open(&path, scope, &key, || Timestamp(3))?;
+                    writer.publish(&families, [(scope, &db)], &projection, || Timestamp(4))
+                }
+            };
+            assert!(rejected.is_err(), "{stale}");
+            assert!(writer.stopped());
+            drop(writer);
+            let (owner, state) = FamilyDirectory::open(&path, scope, &key, || Timestamp(5))?;
+            assert_eq!(owner.sequence(), sequence);
+            let (_, _, metadata) = state.into_parts();
+            let (directory, timeline) = metadata.into_parts();
+            assert_eq!(directory, [1]);
+            assert_eq!(timeline.get(&(scope, 0)), Some(&record));
+            drop(owner);
+            fs::remove_dir_all(path)?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn swapped_slots_and_a_missing_retirement_fence_the_whole_directory() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key) = ([1; 16], [2; 32]);
         let db = MemoryDatabase::create(scope, [3; 32]);
         let mut directory = Families::default();
         directory.register_root(&db).map_err(io::Error::other)?;
-        let mut owner = FamilyDirectory::create(&path, scope, &key, &directory, [(scope, &db)], &[], || Timestamp(1))?;
-        assert!(owner.publish(&directory, [([8; 16], &db)], &[], || Timestamp(2)).is_err());
+        let mut owner = FamilyDirectory::create(&path, scope, &key, &directory, [(scope, &db)], &FamilyMetadata::default(), || Timestamp(1))?;
+        assert!(owner.publish(&directory, [([8; 16], &db)], &FamilyMetadata::capture(&directory, vec![], BTreeMap::new()), || Timestamp(2)).is_err());
         assert!(owner.stopped());
         drop(owner);
         let (mut owner, _) = FamilyDirectory::open(&path, scope, &key, || Timestamp(3))?;
-        assert!(owner.publish(&Families::default(), [], &[], || Timestamp(4)).is_err());
+        assert!(owner.publish(&Families::default(), [], &FamilyMetadata::default(), || Timestamp(4)).is_err());
         assert!(owner.stopped());
         drop(owner);
         let (_, state) = FamilyDirectory::open(&path, scope, &key, || Timestamp(5))?;

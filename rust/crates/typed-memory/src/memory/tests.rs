@@ -1757,6 +1757,56 @@ fn a_reader_learns_that_a_row_left_his_label_by_a_put_that_an_erase_removed() {
     assert_eq!(selected(&reopened), [left, Some(Vec::new())]);
 }
 
+#[test]
+fn the_native_feed_catalog_names_retained_drops_and_excludes_private_ledgers() {
+    use rtdb_typed::changes::assembly::{ASSEMBLY_ITEMS, Refused, Work};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let scope = ReaderScope::Unrestricted;
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "one", b"unit/one")]);
+    db.reclaim(Version(2)).unwrap();
+    apply(&mut db, 3, vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
+    let reopened = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
+    for db in [&db, &reopened] {
+        assert!(matches!(db.feed_span(Version(1), None, None, &scope).unwrap(), FeedSpan::Expired(_)));
+        let FeedSpan::Covered(catalog) = db.feed_span(Version(2), None, None, &scope).unwrap() else { panic!("catalog") };
+        assert_eq!(catalog.through(), db.cut());
+        assert_eq!(catalog.tables(&mut Work::default()).unwrap(), [table(), legal_hold_definition().table].into());
+        let mut exhausted = Work::default();
+        exhausted.charge(0, ASSEMBLY_ITEMS).unwrap();
+        assert_eq!(catalog.tables(&mut exhausted), Err(Refused::Items));
+    }
+}
+
+#[test]
+fn whole_feeds_drain_split_commits_in_receipt_order_before_releasing_ranges() {
+    use feeds::{Source, Window};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "one", b"unit/one"), put(2, "two", b"unit/two")]);
+    apply(&mut db, 3, vec![put(3, "three", b"unit/three")]);
+    let rows = || Source::Rows(Selection {
+        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter: None, projection: ChangeProjection::Full,
+    });
+    let window = Window {
+        after: Version(1), through: Version(3), sources: vec![rows(), rows()],
+        limits: ChangeLimits { groups: 1, events: 1, ..ChangeLimits::default() }, work: Default::default(),
+        scope: &ReaderScope::Unrestricted, now: Timestamp(3), holds_nothing: false,
+    };
+    let merged = db.whole_changes(window, |source, stamp, event| {
+        assert_eq!(stamp.basis, event.receipt.commit);
+        Ok::<_, ()>(Some((event.receipt.ordinal.get(), source)))
+    }).unwrap();
+    let FeedSpan::Covered(page) = merged else { panic!("whole prefix") };
+    assert_eq!(page.through.basis.version(), Version(2));
+    assert_eq!(page.groups.len(), 1);
+    assert_eq!(page.groups[0].events, [(1, 0), (1, 1), (2, 0), (2, 1)]);
+    assert_eq!(page.ranges.len(), 2);
+    assert!(page.ranges.iter().all(|(_, range)| range.complete_through == Version(2)));
+}
+
 /// A definition that changes what a reader is shown is told to every reader, before the rows of its commit and on every
 /// kind of page. A page ends before a drop, so a feed reads each table that took the name under its own definition.
 #[test]
@@ -1969,12 +2019,28 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
             db.restore(2, Timestamp(time)).unwrap();
             for holder in [ReaderScope::Unrestricted, scoped(b"one")] {
                 let page = follow(&db, 2, b"one", &holder);
+                let witness_only = db.feed_span(Version(2), None, None, &holder).unwrap();
+                let mut sources = Vec::new();
+                for place in [b"two", b"one"] {
+                    sources.push(feeds::Source::Rows(Selection {
+                        table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(),
+                        filter: None, projection: ChangeProjection::Full,
+                    }));
+                }
+                let merged = db.whole_changes(feeds::Window {
+                    after: Version(2), through: Version(marker), limits: ChangeLimits::default(), sources,
+                    scope: &holder, now: Timestamp(time), holds_nothing: false, work: Default::default(),
+                }, |_, _, _| Ok::<_, ()>(Some(()))).unwrap();
                 if erases {
                     let Changes::Expired(ended) = page.unwrap() else { panic!("the reader may hold the erased row") };
+                    assert!(matches!(witness_only, FeedSpan::Expired(reason) if reason == ended));
+                    assert!(matches!(merged, FeedSpan::Expired(reason) if reason == ended));
                     let told = if holder == ReaderScope::Unrestricted { FeedEnd::Cut { head: marker } } else { FeedEnd::Anew { at: marker } };
                     assert_eq!((ended.end, ended.last_restore.map(|restore| (restore.cap, restore.at))),
                         (told, Some((Version(2), Version(marker)))));
                 } else {
+                    assert!(matches!(witness_only, FeedSpan::Restored(last) if last.at == Version(marker)));
+                    assert!(matches!(merged, FeedSpan::Restored(last) if last.at == Version(marker)));
                     restored(page.unwrap(), marker);
                 }
             }
@@ -9201,6 +9267,10 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
 
     apply(&mut db, 2, vec![put(1, "match", b"unit/one"), put(2, "excluded", b"unit/two"), put(3, "match", b"unit/three")]);
     let watch = db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, true).unwrap();
+    assert_eq!(db.witness_gap(&watch, Version(1), Version(2), &scope, Timestamp(2)).unwrap(),
+        FeedSpan::Covered(Some(Version(2))));
+    assert!(db.witness_gap(&watch, Version(0), Version(2), &scope, Timestamp(2)).is_err());
+    assert!(db.witness_gap(&watch, Version(1), Version(2), &ReaderScope::PublicOnly, Timestamp(2)).is_err());
     let one = ChangeLimits { events: 1, ..ChangeLimits::default() };
     let page = |cursor| db.positioned_witness_changes(&watch, cursor, one, &scope, Timestamp(2)).unwrap();
     let WitnessChanges::Page(Changes::Page { cursor, groups, .. }) = page(ChangeCursor::Commit(Version(1)))

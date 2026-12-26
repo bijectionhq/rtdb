@@ -154,6 +154,13 @@
     "theorem": "link_floor_agrees"
   },
   {
+    "name": "capture_without_trimming",
+    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "find": "out == (trimmed && (floor != target || target >= head))",
+    "replace": "out == (floor != target || target >= head)",
+    "theorem": "link_capture_ready"
+  },
+  {
     "name": "install_after_rename",
     "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "find": "out == (publication is Copying)",

@@ -25,17 +25,18 @@ macro_rules! require {
 }
 
 mod checkpoint;
-pub use checkpoint::{MirrorDirectory, Opening, Restored, Rotation, initialize};
+pub use checkpoint::{Mirror, MirrorDirectory, Rotation, initialize};
+use checkpoint::{Opening, Restored};
 mod writer;
 pub use writer::{
-    GroupCompletion, Installed, LocalSubmission, PendingReply, Projection, Published, Recovery, SingleWriter,
+    GroupCompletion, Installed, LocalSubmission, PendingReply, Projection, Published, Recovery, DurableSession, ReplyTurn,
     Submission, SubmissionKind, Transition,
 };
 mod maintenance;
 pub use maintenance::{ExpiryPage, SweepFailure, Swept};
 mod local;
 pub use local::LocalDatabase;
-pub use local::family::{FamilyDirectory, FamilyState, LocalFamily};
+pub use local::family::{FamilyDirectory, FamilyMetadata, FamilyState, LocalFamily};
 
 // IEEE CRC-32. Protect the length independently so a flipped length cannot
 // turn a complete record into an apparently incomplete final write.

@@ -53,17 +53,6 @@ impl<T> WholeWindow<T> {
         None
     }
 
-    /// Project a host control once at a covered position. Its bytes have
-    /// already been accounted for by the reader's aggregate work budget.
-    pub fn control(&mut self, at: u64, entry: T, same: impl Fn(&T, &T) -> bool) {
-        if !self.contributed || at > self.through || self.first_omitted.is_some_and(|stop| at >= stop) { return; }
-        if let Some(group) = self.groups.get_mut(&at) {
-            if !group.entries.iter().any(|prior| same(prior, &entry)) { group.entries.insert(0, entry); }
-        } else {
-            self.push(at, entry, 0);
-        }
-    }
-
     /// Sources may arrive in any order. Drop only a suffix, since another
     /// source can still deliver earlier commits and more pieces of a group.
     /// The first whole commit always fits the merge target. Its individual

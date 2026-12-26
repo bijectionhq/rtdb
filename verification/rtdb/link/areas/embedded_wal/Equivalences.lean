@@ -164,6 +164,10 @@ def publicationOf : Publication → EmbeddedWal.Publication
   | .Uncertain => .uncertain
   | .Settled => .settled
 
+theorem link_capture_ready (trimmed : Bool) (floor target head : Nat) :
+    capture_ready trimmed floor target head ↔ EmbeddedWal.captureReady trimmed floor target head := by
+  simp [capture_ready, EmbeddedWal.captureReady, ge_iff_le]
+
 theorem link_may_install (phase : Publication) :
     may_install phase ↔ EmbeddedWal.mayInstall (publicationOf phase) := by
   cases phase <;> simp [may_install, EmbeddedWal.mayInstall, publicationOf]
@@ -253,6 +257,7 @@ theorem link_recovered_sequence_spec (previous : Option Nat) (checkpoint : Nat) 
     recovered_sequence_spec previous checkpoint = EmbeddedWal.head previous checkpoint := by
   cases previous <;> simp [recovered_sequence_spec, EmbeddedWal.head] <;> split <;> omega
 
+#print axioms link_capture_ready
 #print axioms link_may_install
 #print axioms link_switches
 #print axioms link_must_stop

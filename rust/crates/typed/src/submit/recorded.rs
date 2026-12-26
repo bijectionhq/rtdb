@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::{Branch, Mutation, Refusal, RowDeadlineEdit, RowDeadlineEdited, Submit, new_units, reaction::ReactionMutation};
-use crate::{generation_floor::{GenerationFloor, GenerationFloors}, judge::BatchOutcome, model::TableName};
+use crate::{generation_floor::{GenerationFloor, GenerationFloors}, judge::BatchOutcome};
 
 /// A requester's value, one for each retry key, that nobody can compute from what the log and the receipts hold. It is random,
 /// or a keyed hash of the retry key under a secret RTDB never sees. It hides nothing where the retry key itself can be
@@ -133,8 +133,6 @@ pub struct ArmEffects {
     pub erase_requested: Option<Timestamp>,
     /// The generation floors it raises.
     pub floors: BTreeMap<[u8; 32], GenerationFloor>,
-    /// The tables it defines or drops, with those whose definition it leaves as it was.
-    pub schemas: BTreeSet<TableName>,
 }
 
 /// The deadline edit that a receipt names by its ordinal in the arm, or the place where the arm has none.
@@ -162,10 +160,6 @@ impl ArmEffects {
         match op {
             Mutation::Reaction(edit) => self.reactions.push(edit.clone()),
             Mutation::Erase(erase) => self.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit))),
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
-                self.schemas.insert(def.table.clone());
-            }
-            Mutation::DropTable { table, .. } => { self.schemas.insert(table.clone()); }
             _ => {}
         }
     }
@@ -197,6 +191,7 @@ impl Submit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::TableName;
     use super::super::{BoundGroup, Capacity, CapacityDisclosure, HeldUnit, Hold, HoldAt, EraseUnits, Alternative, AssertionGroup, Condition, GlobalRef, Guard};
     use rtdb_value::coord::Version;
 
@@ -278,14 +273,16 @@ mod tests {
     }
 
     #[test]
-    fn an_arm_s_effects_name_every_unit_it_closes_and_every_schema_it_touches() {
+    fn an_arm_records_closed_units_and_leaves_schema_changes_to_the_writes() {
         let unit = b"unit/of-no-row".to_vec();
         let effects = ArmEffects::of(&[
             Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], hold: Some(Hold { id: vec![1; 16], at: HoldAt::Source, on: [(unit.clone(), HeldUnit::MayBeGone)].into(), rows: [].into() }), requested_at: None }),
             Mutation::DropTable { table: TableName::new("app", "gone").unwrap(), permit: [7; 32] },
         ], &[]).unwrap();
         assert_eq!(effects.closed, [UnitDigest::of(&unit)].into());
-        assert_eq!(effects.schemas, [TableName::new("app", "gone").unwrap()].into());
+        assert_eq!(ArmEffects::of(&[Mutation::DropTable {
+            table: TableName::new("app", "gone").unwrap(), permit: [7; 32],
+        }], &[]).unwrap(), ArmEffects::default());
         assert_eq!(bincode::deserialize::<ArmEffects>(&bincode::serialize(&effects).unwrap()).unwrap(), effects);
     }
 

@@ -142,6 +142,7 @@ impl MemoryDatabase {
     ) -> Self {
         let answers = self.answers.lock().expect("memory answer holds").clone();
         Self {
+            publication: self.publication.detached(),
             id: self.id,
             key: self.key,
             row_iids: Arc::clone(&self.row_iids),
@@ -241,6 +242,14 @@ impl MemoryDatabase {
 
     /// A cohort encodes the ledger once. A standalone image carries its own detached ledger.
     pub(super) fn encode_member(&self, family: &purge::Family, out: &mut Vec<u8>, write_ledger: bool) -> Result<()> {
+        self.encode_member_controls(family, out, write_ledger)?;
+        for at in self.retention.floor..=self.head {
+            encode_full_entry(self.history.get(&at).ok_or_else(invalid)?, out)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn encode_member_controls(&self, family: &purge::Family, out: &mut Vec<u8>, write_ledger: bool) -> Result<()> {
         let answers = self.answers.lock().expect("memory answer holds").clone();
         let floor = self.retention.floor;
         snapshot_write!(out, (
@@ -262,9 +271,6 @@ impl MemoryDatabase {
             .map(|(handle, held)| (handle.position, &held.body, &held.erasure))
             .collect();
         snapshot_write!(out, held_answers);
-        for at in floor..=self.head {
-            encode_entry_with_mode(self.history.get(&at).ok_or_else(invalid)?, out, SnapshotMode::Full)?;
-        }
         Ok(())
     }
 
@@ -316,6 +322,7 @@ impl MemoryDatabase {
         let state = Arc::clone(&entry.state);
         lineage.validate_keys(id, head, &history)?;
         Ok(Self {
+            publication: family::Publication::default(),
             id, key, row_iids: lineage.row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
             reservations: Shared(Arc::new(book)), reservation_limits: limits, restores: Shared(Arc::new(restores)), inherited_restore,
@@ -578,6 +585,10 @@ fn decode_turn(input: &mut &[u8], book: &mut reservation::Book, sequence: u64) -
     let footprint = reservation::Footprint::decode_all(&bytes).map_err(|_| invalid())?;
     if !book.restore(turn, reservation::Reservation { principal, lapse, footprint }) { return Err(invalid()); }
     Ok(())
+}
+
+pub(super) fn encode_full_entry(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
+    encode_entry_with_mode(entry, out, SnapshotMode::Full)
 }
 
 fn encode_entry(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {

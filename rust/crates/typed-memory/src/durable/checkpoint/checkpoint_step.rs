@@ -42,6 +42,16 @@ pub(super) fn after(size: usize, matching_format: bool) -> Option<usize> {
     if size < 68 || !matching_format { None } else { Some(size - 4) }
 }
 
+/// A held floor can end collection early. Reaching an intermediate
+/// stride requires another turn, even if all host frames are current.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (trimmed && (floor != target || target >= head)),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.captureReady
+pub(super) fn capture_ready(trimmed: bool, floor: u64, target: u64, head: u64) -> bool {
+    trimmed && (floor != target || target >= head)
+}
+
 /// Once a rename can take effect the mirror owns subsequent writes.
 /// Only successful publication changes the checkpoint sequence.
 #[derive(Clone, Copy)]

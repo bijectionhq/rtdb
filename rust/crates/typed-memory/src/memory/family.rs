@@ -23,7 +23,7 @@ use stored::CursorHeader;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
-mod image;
+pub(crate) mod image;
 
 pub mod transition;
 pub mod transaction;
@@ -32,8 +32,65 @@ type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
 type Snapshot = (u64, Vec<(Id, Option<Id>)>, Vec<(Id, Id, u64, Vec<Id>, Heads)>);
 
+/// A live WAL owns one independent root. Even shared views cannot attach
+/// another member to that root, since the WAL has no family journal.
+#[derive(Clone, Default)]
+enum Binding {
+    #[default]
+    Free,
+    Independent(std::sync::Arc<()>),
+    Directory(std::sync::Arc<()>),
+}
+
+/// Only the directory can advance this identity. A detached snapshot takes
+/// the current identity by value so publishing its sibling makes it stale.
+/// No serialized or caller-supplied sequence can confer this authority.
+#[derive(Default)]
+pub(crate) struct Publication(std::sync::Mutex<Binding>);
+
+impl Clone for Publication {
+    fn clone(&self) -> Self {
+        Self(std::sync::Mutex::new(self.0.lock().expect("publication identity").clone()))
+    }
+}
+
+impl Publication {
+    pub(crate) fn independent() -> Self {
+        Self::independent_for(std::sync::Arc::new(()))
+    }
+
+    pub(crate) fn independent_for(turn: std::sync::Arc<()>) -> Self {
+        Self(std::sync::Mutex::new(Binding::Independent(turn)))
+    }
+
+    pub(crate) fn belongs_to(&self, turn: &std::sync::Arc<()>) -> bool {
+        matches!(&*self.0.lock().expect("publication identity"), Binding::Independent(id) if std::sync::Arc::ptr_eq(id, turn))
+    }
+
+    pub(super) fn may_link(&self) -> bool {
+        !matches!(&*self.0.lock().expect("publication identity"), Binding::Independent(_))
+    }
+
+    pub(super) fn detached(&self) -> Self {
+        if self.may_link() { self.clone() } else { Self::default() }
+    }
+
+    pub(crate) fn matches(&self, generation: Option<&std::sync::Arc<()>>) -> bool {
+        match (&*self.0.lock().expect("publication identity"), generation) {
+            (Binding::Free, None) => true,
+            (Binding::Directory(current), Some(expected)) => std::sync::Arc::ptr_eq(current, expected),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn install(&self, generation: &std::sync::Arc<()>) {
+        *self.0.lock().expect("publication identity") = Binding::Directory(generation.clone());
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Families {
+    pub(crate) publication: Publication,
     epoch: u64,
     members: BTreeMap<Id, Member>,
     roots: BTreeMap<Id, BTreeMap<u64, Id>>,

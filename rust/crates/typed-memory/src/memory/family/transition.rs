@@ -213,12 +213,12 @@ impl Families {
     pub fn control<T: FamilyMember, R>(
         &mut self, member: &mut T, apply: impl FnOnce(&mut T) -> R,
     ) -> Result<R, Anomaly> {
-        let db = member.database();
+        let db = member.view();
         self.check_member(db)?;
         self.check_turn()?;
         let (id, before) = (db.id, db.head);
         let reply = apply(member);
-        let db = member.database();
+        let db = member.view();
         match transition_step::after_control(db.id == id, before, db.head) {
             Control::Reject => return Err(invalid("Control changed the database identity")),
             Control::Observe => self.begin()?.observe(id, db.head, db.retention.floor)?,
@@ -275,7 +275,9 @@ pub trait FamilyMember {
     /// Persist the clock reading of a stationary retry through the storage protocol.
     /// No stamp, receipt or head may be issued by this operation.
     fn witness(&mut self, lower: rtdb_value::lapse::WitnessedLower) -> Result<(), Anomaly>;
-    fn database(&mut self) -> &mut MemoryDatabase;
+    /// Only members committed by the family directory admit direct mutation.
+    /// A separately journaled root supplies a view and persists its own turns.
+    fn family_database(&mut self) -> Result<&mut MemoryDatabase, Anomaly>;
     fn record_resolution(&mut self, cut: TimedCut);
 }
 
@@ -286,7 +288,7 @@ impl FamilyMember for MemoryDatabase {
         self.reclaim_expired_receipts();
         Ok(())
     }
-    fn database(&mut self) -> &mut MemoryDatabase { self }
+    fn family_database(&mut self) -> Result<&mut MemoryDatabase, Anomaly> { Ok(self) }
     fn record_resolution(&mut self, _cut: TimedCut) {}
 }
 
@@ -322,7 +324,7 @@ impl Turn<'_> {
     pub fn settle<K: Ord + From<Id>, T: FamilyMember>(
         &mut self, participant: Id, members: &mut BTreeMap<K, T>,
     ) -> Result<SettlementReport, Anomaly> {
-        let member = members.get_mut(&K::from(participant)).ok_or_else(|| invalid("Unknown participant"))?.database();
+        let member = members.get(&K::from(participant)).ok_or_else(|| invalid("Unknown participant"))?.view();
         if member.id != participant { return Err(invalid("Wrong participant")); }
         member.require_live()?;
         self.observe(participant, member.head, member.retention.floor)?;
@@ -332,7 +334,7 @@ impl Turn<'_> {
         for id in pending {
             let result = (|| {
                 let owner = members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing purge member"))?;
-                let db = owner.database();
+                let db = owner.family_database()?;
                 if !transition_step::owes_here(db.id == id, Arc::ptr_eq(&ledger, &db.erasures)) {
                     return Err(invalid("Wrong purge member"));
                 }
