@@ -1150,8 +1150,8 @@ rust/crates/database/src/transaction.rs	rust/crates/database	kernel+test	25	0	0	
 rust/crates/database/src/transaction/native_request.rs	rust/crates/database	kernel+test	8	0	0	1	0	1	0	4	2	0	0	0	-
 rust/crates/database/src/view_cache.rs	rust/crates/database	kernel+test	8	0	0	1	0	2	1	0	4	0	0	0	-
 rust/crates/database/src/view_cache/turns.rs	rust/crates/database	kernel	5	5	0	0	0	0	0	0	0	0	5	0	fresh_cut
-rust/crates/database/src/visibility.rs	rust/crates/database	kernel+test	14	0	0	0	0	10	0	0	4	0	0	0	-
-rust/crates/database/src/visibility/visibility_step.rs	rust/crates/database	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w21_c08_steps
+rust/crates/database/src/visibility.rs	rust/crates/database	kernel+test	18	0	0	0	0	2	0	11	5	0	0	0	-
+rust/crates/database/src/visibility/visibility_step.rs	rust/crates/database	kernel	10	7	2	0	0	0	0	0	0	1	9	0	w21_c08_steps
 rust/crates/database/src/writes.rs	rust/crates/database	kernel	10	0	0	0	0	4	0	6	0	0	0	0	-
 rust/crates/delivery/src/delivery.rs	rust/crates/delivery	kernel+test	67	0	0	11	0	0	8	28	20	0	0	0	-
 rust/crates/delivery/src/delivery_step.rs	rust/crates/delivery	kernel	9	7	0	0	0	0	0	0	0	2	7	0	small_crates_rules

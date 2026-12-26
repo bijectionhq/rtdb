@@ -116,8 +116,12 @@ pub fn project_event_at_cut(head: &CapturedHead, table: &TableRef, at: Basis, ev
 
 /// Authorizes a winning row image using the declaration at the admitted cut.
 pub fn readable_row_image(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &rtdb_value::labels::ReaderScope) -> bool {
-    let Some(visibility) = visibility_step::image_rule(declared_rule(head, table, head.cut().basis)) else { return false };
-    let StoredOperation::Put(cells) = &event.operation else { return false };
+    let rule = declared_rule(head, table, head.cut().basis);
+    let put = match &event.operation {
+        StoredOperation::Put(cells) => Some(cells),
+        StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
+    };
+    let Some((cells, visibility)) = visibility_step::image_candidate(rule, put) else { return false };
     readable_cells(cells, scope, visibility)
 }
 
@@ -166,6 +170,29 @@ mod tests {
         assert_eq!(visibility.column, "hold");
         let scope = rtdb_value::labels::ReaderScope::PublicOnly;
         assert_eq!(scope.for_table(visibility_at(&head, &table, Timestamp::MIN).is_some()), rtdb_value::labels::RowAccess::Hidden);
+    }
+
+    #[test]
+    fn row_images_require_a_declared_put_and_scoped_images_require_a_label_column() {
+        let head = CapturedHead::empty_in_memory([1; 16]);
+        let held = TableRef::new("sys", "held");
+        let scoped = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() });
+        let cells = StructFields::from([("hold".into(), Value::Binary(vec![1]))]);
+        assert!(!readable_cells(&cells, &scoped, None));
+        assert!(readable_cells(&cells, &ReaderScope::Unrestricted, None));
+        let mut event = StoredEvent {
+            admission: None,
+            position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(1),
+            commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(cells),
+        };
+        assert!(readable_row_image(&head, &held, &event, &scoped));
+        assert!(!readable_row_image(&head, &held, &event, &ReaderScope::PublicOnly));
+        assert!(!readable_row_image(&head, &TableRef::new("public", "missing"), &event, &ReaderScope::Unrestricted));
+        for operation in [StoredOperation::Erase, StoredOperation::Redacted] {
+            event.operation = operation;
+            assert!(!readable_row_image(&head, &held, &event, &ReaderScope::Unrestricted));
+        }
     }
 
     #[test]

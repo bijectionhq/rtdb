@@ -75,6 +75,15 @@ proof fn a_held_floor_stays_held<F>(position: u64, later: u64, least: u64, lower
 {
 }
 
+/// A scoped image that reaches the label lookup carries the original cells and the declaring column.
+fn scoped_image_keeps_its_cells_and_column<V, C>(rule: visibility_step::RowRule<V>, put: Option<C>) {
+    if let Some((cells, column)) = visibility_step::image_candidate(rule, put) {
+        let hidden = visibility_step::hides_unlabelled(column.is_some(), true);
+        assert(put == Some(cells));
+        assert(!hidden ==> (rule matches visibility_step::RowRule::Governed(label) && column == Some(label)));
+    }
+}
+
 /// A dropped declaration shows no image, whatever label column it named.
 proof fn a_dropped_table_shows_no_image<V>(label: Option<V>)
     ensures visibility_step::image_label(visibility_step::rule(None, Some((true, label)))) is None,

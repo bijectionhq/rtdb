@@ -18851,6 +18851,7 @@
         "rtdb_database::delivery::egress::egress_step::while_live": "rust/crates/database/src/delivery/egress_step.rs",
         "rtdb_database::visibility::visibility_step::governing": "rust/crates/database/src/visibility/visibility_step.rs",
         "rtdb_database::visibility::visibility_step::hides_unlabelled": "rust/crates/database/src/visibility/visibility_step.rs",
+        "rtdb_database::visibility::visibility_step::image_candidate": "rust/crates/database/src/visibility/visibility_step.rs",
         "rtdb_database::visibility::visibility_step::image_rule": "rust/crates/database/src/visibility/visibility_step.rs",
         "rtdb_database::visibility::visibility_step::missed_floor": "rust/crates/database/src/visibility/visibility_step.rs",
         "rtdb_database::visibility::visibility_step::reply_basis": "rust/crates/database/src/visibility/visibility_step.rs",
@@ -19891,6 +19892,12 @@
           "file": "rust/crates/database/src/visibility/visibility_step.rs",
           "find": "    scoped && !governed\n",
           "replace": "    scoped && governed\n"
+        },
+        "w21_c08_visibility_image_candidate": {
+          "function": "rtdb_database::visibility::visibility_step::image_candidate",
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "(Some(cells), Some(column)) => Some((cells, column)),",
+          "replace": "(Some(cells), Some(_)) => Some((cells, None)),"
         },
         "w21_c08_visibility_image_rule": {
           "function": "rtdb_database::visibility::visibility_step::image_rule",

@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/database/src/visibility.rs"
+      ],
+      "require": {
+        "the image declaration uses the version at the admitted head": "let definition = head\\.fold\\(\\)\\.meta\\.definition_at_version\\(table, at\\.version\\(\\)\\);\\s*visibility_step::row_rule\\(\\s*Visibility::builtin\\(table\\), definition\\.map\\(\\|definition\\| \\(definition\\.dropped, definition\\.visibility\\.as_ref\\(\\)\\)\\),\\s*\\)",
+        "only put cells and the declared column reach the image check": "let rule = declared_rule\\(head, table, head\\.cut\\(\\)\\.basis\\);\\s*let put = match &event\\.operation \\{\\s*StoredOperation::Put\\(cells\\) => Some\\(cells\\),\\s*StoredOperation::Delete\\(_\\) \\| StoredOperation::Erase \\| StoredOperation::Redacted => None,\\s*\\};\\s*let Some\\(\\(cells, visibility\\)\\) = visibility_step::image_candidate\\(rule, put\\) else \\{ return false \\};\\s*readable_cells\\(cells, scope, visibility\\)",
+        "a scoped image requires a column and the reader must admit its label": "if visibility_step::hides_unlabelled\\(visibility\\.is_some\\(\\), matches!\\(scope, rtdb_value::labels::ReaderScope::Scoped \\{ \\.\\. \\}\\)\\) \\{\\s*return false;\\s*\\}\\s*scope\\.for_table\\(visibility\\.is_some\\(\\)\\)\\.admits\\(visibility\\.and_then\\(\\|column\\| column\\.label\\(cells\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/effects/src/lib.rs"
       ],
       "require": {

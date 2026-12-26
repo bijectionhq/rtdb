@@ -1944,6 +1944,22 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("read-consistency", law, original, ("",))
 
+    def test_row_image_scope_mutants(self):
+        for law, original, replacement in (
+            ("the image declaration uses the version at the admitted head",
+             "(definition.dropped, definition.visibility.as_ref())", "(false, definition.visibility.as_ref())"),
+            ("only put cells and the declared column reach the image check",
+             "visibility_step::image_candidate(rule, put) else { return false }",
+             "visibility_step::image_candidate(rule, put) else { return true }"),
+            ("only put cells and the declared column reach the image check",
+             "readable_cells(cells, scope, visibility)", "readable_cells(cells, scope, None)"),
+            ("a scoped image requires a column and the reader must admit its label",
+             "visibility_step::hides_unlabelled(visibility.is_some(),", "visibility_step::hides_unlabelled(true,"),
+            ("a scoped image requires a column and the reader must admit its label",
+             "scope.for_table(visibility.is_some()).admits(visibility.and_then(|column| column.label(cells)))", "true"),
+        ):
+            self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
+
     def test_capability_proof_cutoff_mutants(self):
         for law, original, replacement in (
             ("capability proof lifetime advances from the retained monotonic wall sample",

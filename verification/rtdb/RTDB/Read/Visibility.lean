@@ -70,6 +70,33 @@ theorem protected_winner_requires_label (reader : ReadScope) (restricted : reade
 
 #print axioms protected_winner_requires_label
 
+/-- A winning image needs both a live declaration and cells from a put. -/
+def imageCandidate (declared put : Bool) : Bool := declared && put
+
+/-- Row images have an additional guard before the ordinary per-table label check. -/
+def hidesUnlabelled (governed byLabel : Bool) : Bool := byLabel && !governed
+
+def imageAllowed (reader : ReadScope) (declared put governed named held : Bool) : Bool :=
+  let byLabel := match reader with
+    | .scoped => true
+    | .publicOnly | .unrestricted => false
+  imageCandidate declared put && !hidesUnlabelled governed byLabel &&
+    allowsLabel (scopeFor reader governed) named held
+
+theorem scoped_image_requires_a_declared_put_and_a_held_label
+    (declared put governed named held : Bool) (version : Version) :
+    project version (imageAllowed .scoped declared put governed named held) = some version ↔
+      declared = true ∧ put = true ∧ governed = true ∧ named = true ∧ held = true := by
+  have kept (allowed : Bool) : project version allowed = some version ↔ allowed = true := by
+    cases allowed <;> simp [project]
+  rw [kept]
+  cases governed <;> simp [imageAllowed, imageCandidate, hidesUnlabelled, scopeFor, allowsLabel, and_assoc]
+
+theorem missing_declarations_hide_even_unrestricted_images (put governed named held : Bool)
+    (version : Version) :
+    project version (imageAllowed .unrestricted false put governed named held) = none := by
+  simp [project, imageAllowed, imageCandidate]
+
 theorem hidden_payload_noninterference (allows : Label → Bool)
     (preceding remaining : List (Winner Label Version)) (leftLabel rightLabel : Label)
     (left right : Version) (leftHidden : allows leftLabel = false)

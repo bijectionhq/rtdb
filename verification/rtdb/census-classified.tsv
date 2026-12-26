@@ -34472,19 +34472,17 @@ rust/crates/database/src/delivery/egress.rs	install	shell	stands and admits_cuto
 rust/crates/database/src/delivery/egress.rs	is_live	shell	stands and admits_egress decide; asks each cutoff and grant
 rust/crates/database/src/delivery/egress.rs	routed_answer_cutoff	shell	meeting decides which cutoffs hold; opens the window and joins two
 rust/crates/database/src/delivery/egress.rs	state	shell	takes the lock and closes the stream after a panic under it
-rust/crates/database/src/visibility.rs	admit_scoped	shell	refuse_before_floor and visibility_step::reply_basis decide; admits the read and checks its hold
 rust/crates/database/src/visibility.rs	check_hold	shell	visibility_step::sought_publication decides whether a publication is read; the fold judges the hold
 rust/crates/database/src/visibility.rs	declared_rule	shell	visibility_step::row_rule decides; reads the declaration at the cut
 rust/crates/database/src/visibility.rs	event_visible	shell	visibility_step::governing gives the label; visible_to_labels judges the event
 rust/crates/database/src/visibility.rs	project_event_at_cut	shell	ReaderScope::for_table gives the access; projects the event under it
 rust/crates/database/src/visibility.rs	readable_cells	shell	visibility_step::hides_unlabelled decides, and then the row access of the scope
-rust/crates/database/src/visibility.rs	readable_row_image	shell	visibility_step::image_rule decides; hands the cells of a put to readable_cells
+rust/crates/database/src/visibility.rs	readable_row_image	shell	projects the operation and declaration at the admitted head into image_candidate and passes its cells and column to readable_cells
 rust/crates/database/src/visibility.rs	refuse_before_floor	shell	visibility_step::missed_floor decides; words the refusal
 rust/crates/database/src/visibility.rs	scoped_floor	shell	visibility_step::undone_floor decides what the refusal names; one translation of the floor
 rust/crates/database/src/visibility.rs	scoped_hold_publication	shell	finds the table and its label, and makes one point read; scoped_publication_version picks the version
 rust/crates/database/src/visibility.rs	scoped_selector	shell	refuse_before_floor decides; translates an exact point after its floor
 rust/crates/database/src/visibility.rs	visibility_at	shell	one lookup in the fold
-rust/crates/database/src/visibility.rs	visibility_at_cut	shell	the builtin label, or else that of the declaration at the cut
 rust/crates/deploy/src/iam/register_access.rs	bindings	shell	Lists the two register resources used to bind a pool.
 rust/crates/deploy/src/iam/register_access.rs	break_glass	shell	Builds the domain rebind deletion grant.
 rust/crates/deploy/src/iam/register_access.rs	bucket_denials	shell	Combines the fixed bucket guards and per-family register denials.

@@ -7,6 +7,7 @@
 use vstd::prelude::*;
 
 /// What the catalog says of a table's rows at a cut.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RowRule<V> {
     Governed(V),
     /// The table is declared without a label column.
@@ -17,6 +18,16 @@ pub enum RowRule<V> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: row_image = RTDB.Read.Visibility.imageCandidate
+pub open spec fn image_candidate_spec(declared: bool, put: bool) -> bool {
+    declared && put
+}
+
+// lean-link: row_image = RTDB.Read.Visibility.hidesUnlabelled
+pub open spec fn hides_unlabelled_spec(governed: bool, scoped: bool) -> bool {
+    !governed && scoped
+}
 
 pub open spec fn missed<F>(position: u64, floor: Option<(u64, F)>) -> Option<F> {
     match floor {
@@ -128,9 +139,22 @@ pub(crate) fn image_rule<V>(rule: RowRule<V>) -> Option<Option<V>> {
     }
 }
 
+/// Only a put on a declared table reaches the reader's label check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == both(put, image_label(rule)),
+        out is Some <==> image_candidate_spec(!(rule is Undeclared), put is Some),
+))]
+pub(crate) fn image_candidate<V, C>(rule: RowRule<V>, put: Option<C>) -> Option<(C, Option<V>)> {
+    match (put, image_rule(rule)) {
+        (Some(cells), Some(column)) => Some((cells, column)),
+        _ => None,
+    }
+}
+
 /// A reader of some labels sees no row of a table without a label column.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (scoped && !governed),
+    ensures out == hides_unlabelled_spec(governed, scoped),
 ))]
 pub(crate) fn hides_unlabelled(governed: bool, scoped: bool) -> bool {
     scoped && !governed

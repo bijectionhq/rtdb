@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_put_needs_no_declaration",
+    "file": "rust/crates/database/src/visibility/visibility_step.rs",
+    "find": "    declared && put",
+    "replace": "    put",
+    "theorem": "link_image_candidate_spec"
+  },
+  {
+    "name": "only_unscoped_readers_lose_unlabelled_images",
+    "file": "rust/crates/database/src/visibility/visibility_step.rs",
+    "find": "    !governed && scoped",
+    "replace": "    !governed && !scoped",
+    "theorem": "link_hides_unlabelled_spec"
+  }
+]
