@@ -21576,12 +21576,16 @@ rust/crates/log/src/unread.rs	lost_segments_stored_nowhere	shell	asks the member
 rust/crates/log/src/unread.rs	open_recorded	shell	reads the genesis on record; unread_step::same_segment judges its id
 rust/crates/log/src/unread.rs	open_sealed	shell	reads the last seal; unread_step::recorded_end gives the end
 rust/crates/log/src/unread.rs	predecessor_answer	shell	maps one predecessor read; unread_step::asks_key decides which release asks for the key
-rust/crates/log/src/unread.rs	probe_stored_nowhere	shell	refuses another segment or database, then asks for the proof and probes the key
+rust/crates/log/src/unread.rs	probe_empty_segment	shell	empty_restore checks the extent, then empty_genesis and probe_stored_nowhere supply the evidence for that base
+rust/crates/log/src/unread.rs	probe_stored_nowhere	shell	checks genesis identity and replication before giving one store_evidence inspection to the proof checker
+rust/crates/log/src/unread.rs	probe_unheld_retirement	shell	checks database identity and forwards the proved segment to retirement_after_description for a fresh key observation
+rust/crates/log/src/unread.rs	prove	shell	projects signed absences and destroyed keeper and store identities into the Logkeeper proof checker
 rust/crates/log/src/unread.rs	release_kind	shell	the variant of a release, without its positions
 rust/crates/log/src/unread.rs	retired	shell	one read of the gone key
 rust/crates/log/src/unread.rs	retired_or_closed	shell	one key read; a segment without a gone key is told as closed
 rust/crates/log/src/unread.rs	statement	shell	answers no statement for each member
-rust/crates/log/src/unread.rs	stored_nowhere	shell	drives the verified plan of nowhere::begin over the answers of members
+rust/crates/log/src/unread.rs	store_evidence	shell	drives nowhere::begin over one inspection, preserving signed replies and each outstanding answer under disposal-tombstone
+rust/crates/log/src/unread.rs	stored_nowhere	shell	projects the destroyed stores from the completed store_evidence inspection
 rust/crates/log/src/unread.rs	uncovered_extent	shell	drives the verified plan of extent_read::begin over the record of keepers
 rust/crates/log/src/unread.rs	walk_uncovered	shell	reads the head and drives the verified plan of walk::begin
 rust/crates/log/src/version_ceiling.rs	raise_version_ceiling	shell	passes the call to raise_version_ceiling_over; SealSends::conclude decides what an error says; open callees: raise_version_ceiling_over (this file)

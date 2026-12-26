@@ -5347,7 +5347,7 @@ rust/crates/log/src/unread.rs	asked_history	verus	keep	r-w1-core	Every uncovered
 rust/crates/log/src/unread.rs	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	inferred	active
 rust/crates/log/src/unread.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 rust/crates/log/src/unread.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
-rust/crates/log/src/unread.rs	stored_nowhere	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+rust/crates/log/src/unread.rs	stored_nowhere	verus	keep	r-w1-core	Each member without a signed absence has an exact statement in the completed inspection. Only a silent member may be excused.	design	active
 rust/crates/log/src/unread.rs	uncovered_extent	verus	keep	r-w1-core	The extent that holds an uncovered position is found on the chain or on record, and a position is given up only when nothing on record can serve it (uncovered_extent)	design	active
 rust/crates/log/src/unread.rs	uncovered_walk	verus	keep	r-w1-core	Every asked position ends as opened, below the own log or listed as lost (uncovered_walk)	design	active
 rust/crates/log/src/unread.rs	w16_c08_steps	verus	keep	r-w1-core	W16-C08: Pure decisions for unread log history, live witnesses, census pages, Arrow output, retirement passes and span budgets. (w16_c08_steps)	inferred	active

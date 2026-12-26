@@ -15,10 +15,16 @@
     "proof::nowhere::still_excused": "rust/crates/log/src/unread/nowhere.rs",
     "proof::nowhere::first_taken": "rust/crates/log/src/unread/nowhere.rs",
     "proof::nowhere::NowhereRead::next": "rust/crates/log/src/unread/nowhere.rs",
+    "proof::laws::exact_statement": "verification/verus/stored_nowhere/laws.rs",
     "proof::laws::an_answer_outranks_a_statement": "verification/verus/stored_nowhere/laws.rs",
     "proof::nowhere::NowhereRead::step": "rust/crates/log/src/unread/nowhere.rs"
   },
   "controls": {
+    "a_statement_is_taken_from_the_next_member": {
+      "defect": "The witness for a silent store instead names the following entry.",
+      "mutate": [{"file": "verification/verus/stored_nowhere/laws.rs", "find": "    index\n}", "replace": "    index + 1\n}"}],
+      "expect": [{"file": "verification/verus/stored_nowhere/laws.rs", "function": "exact_statement", "category": "postcondition not satisfied"}]
+    },
     "the_first_request_waits_for_a_statement": {
       "defect": "The run asks for the members and waits for the answer about a statement.",
       "mutate": [

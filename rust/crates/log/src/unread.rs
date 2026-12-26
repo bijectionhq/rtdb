@@ -461,7 +461,7 @@ impl DatabaseLog {
     pub async fn probe_empty_segment(
         &self, id: SegmentId, base: Lsn, end: Lsn, destroyed: &dyn DestroyedStores,
     ) -> ReadResult<Option<UnheldSegment>> {
-        if end.next() != Some(base) { return Err(Refusal::InvalidBasis); }
+        if !crate::scoped_head::empty_restore(base.0, end.0) { return Err(Refusal::InvalidBasis); }
         let Some(heads) = &self.scoped_heads else { return Ok(None) };
         let Some(genesis) = heads.empty_genesis(&self.db, id).await? else { return Ok(None) };
         if genesis.base != base { return Err(Refusal::Corrupted); }
