@@ -60887,7 +60887,10 @@
         "rtdb_lang::decimal_shape::remainder_shape": "rust/crates/lang/src/decimal_shape.rs",
         "rtdb_lang::decimal_shape::rounded_shape": "rust/crates/lang/src/decimal_shape.rs",
         "rtdb_lang::declared_integers::leg::integer_leg": "rust/crates/lang/src/declared_integers/leg.rs",
+        "rtdb_lang::declared_integers::leg::members": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::declared_integers::leg::preferred_leg": "rust/crates/lang/src/declared_integers/leg.rs",
+        "rtdb_lang::declared_integers::leg::restore": "rust/crates/lang/src/declared_integers/leg.rs",
+        "rtdb_lang::declared_integers::leg::rewrite_leg": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::declared_integers::leg::short_integer": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::declared_integers::leg::signed_width": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::env::env_step::anonymous": "rust/crates/lang/src/env_step.rs",
@@ -63410,6 +63413,36 @@
           "file": "rust/crates/lang/src/arrow_kernel_step.rs",
           "find": "        Some(i8_value) => Some(i8_value as i64),\n",
           "replace": "        Some(_) => None,\n"
+        },
+        "declared_shape_skips_rewrite": {
+          "function": "rtdb_lang::declared_integers::leg::rewrite_leg",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "Leg::Shape(leg) | Leg::Integer(_, leg) => Some(leg),",
+          "replace": "Leg::Shape(_) => None, Leg::Integer(_, leg) => Some(leg),"
+        },
+        "declared_wrong_storage_width": {
+          "function": "rtdb_lang::declared_integers::leg::restore",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "Width::W16 => Restored::I16(number as i16),",
+          "replace": "Width::W16 => Restored::I32(number as i32),"
+        },
+        "declared_swallows_overflow": {
+          "function": "rtdb_lang::declared_integers::leg::restore",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "Err(why) => return Err(why),",
+          "replace": "Err(_) => return Ok(Restored::Keep),"
+        },
+        "declared_reuses_wrong_members": {
+          "function": "rtdb_lang::declared_integers::leg::members",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "if same_element { return Some(Members::Keep(values)); }",
+          "replace": "if !same_element { return Some(Members::Keep(values)); }"
+        },
+        "declared_underfunds_members": {
+          "function": "rtdb_lang::declared_integers::leg::members",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "match count.checked_mul(size) {",
+          "replace": "match count.checked_mul(size / 2) {"
         },
         "declared_width_collapses_integer": {
           "function": "rtdb_lang::declared_integers::leg::signed_width",

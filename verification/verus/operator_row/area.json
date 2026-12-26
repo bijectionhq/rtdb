@@ -1,5 +1,5 @@
 {
-  "summary": "left op right over the values of one row, from the values to the value. The kinds of the two are read (kind_held), the table of operator_type is asked, and whole numbers, durations and intervals are computed: the result has the kind that the table gives (agrees), an integer that its planned type is too short for has a longer one and holds its number, and the number, the ticks and the parts are the exact ones (exact). A result that no type of the table holds is refused, and only such a one (result_fits). Floats, decimals, moved timestamps and the days between two dates go to the caller with the type of the table. The column that / and % fill over integers has the type of the table, and the one beside a float the planned REAL or DOUBLE (quotient_column); laws.rs binds both to the table of columns (scalar_table). A declared union preserves an exact leg or the first matching structural form, and signed alternatives keep the wider type and its payload. The caller projects type equality and shape. Read and tested, not proved: that Value::held shows a value truly and that functions/arithmetic.rs stores what was computed as the value that shows it; that the four kernels of the caller build the type that they are given; that each arm over a ColumnKind fills Arrow's type of that name.",
+  "summary": "The kinds of both operands select the operation and planned result. A whole number, duration or interval has the exact number, ticks and parts and agrees with the plan. A signed answer may widen when it exceeds the planned range. Writing it in its declared type refuses exactly those widened answers as overflow. A result that no type of the table holds is refused, and only such a one (result_fits). Floats, decimals, moved timestamps and the days between two dates go to the caller with the type of the table. Integer division and remainder and arithmetic beside a float select the planned columns (quotient_column). The laws bind these columns to scalar_table. A declared union preserves an exact leg or the first matching structural form, and signed alternatives keep the wider type and its payload. Changing the element type of a list requires the exact member charge or an overflow refusal. Caller obligations include type equality and shape, Value::held, recursive container traversal and reconstruction, storing a computed value, and building the requested Arrow column in each kernel.",
   "caller_sources": [
     "rust/crates/lang/src/declared_integers.rs",
     "rust/crates/lang/src/functions/arithmetic.rs"
@@ -12,6 +12,9 @@
     "proof::declared_leg::short_integer": "rust/crates/lang/src/declared_integers/leg.rs",
     "proof::declared_leg::integer_leg": "rust/crates/lang/src/declared_integers/leg.rs",
     "proof::declared_leg::preferred_leg": "rust/crates/lang/src/declared_integers/leg.rs",
+    "proof::declared_leg::members": "rust/crates/lang/src/declared_integers/leg.rs",
+    "proof::declared_leg::restore": "rust/crates/lang/src/declared_integers/leg.rs",
+    "proof::declared_leg::rewrite_leg": "rust/crates/lang/src/declared_integers/leg.rs",
     "proof::operator_row::the_steps_between_units": "rust/crates/lang/src/operator_row.rs",
     "proof::operator_row::width": "rust/crates/lang/src/operator_row.rs",
     "proof::operator_row::kind_held": "rust/crates/lang/src/operator_row.rs",
@@ -32,9 +35,75 @@
     "proof::operator_row::compute": "rust/crates/lang/src/operator_row.rs",
     "proof::operator_row::quotient_column": "rust/crates/lang/src/operator_row.rs",
     "proof::laws::a_column_of_numbers_has_their_type": "verification/verus/operator_row/laws.rs",
-    "proof::laws::only_an_integer_leaves_its_plan": "verification/verus/operator_row/laws.rs"
+    "proof::laws::only_an_integer_leaves_its_plan": "verification/verus/operator_row/laws.rs",
+    "proof::laws::storing_refuses_exactly_a_widened_integer": "verification/verus/operator_row/laws.rs"
   },
   "controls": {
+    "declared_shape_skips_rewrite": {
+      "defect": "A matching structural alternative is discarded when the selected leg is applied.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "Leg::Shape(leg) | Leg::Integer(_, leg) => Some(leg),",
+        "replace": "Leg::Shape(_) => None, Leg::Integer(_, leg) => Some(leg),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "rewrite_leg",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "declared_wrong_storage_width": {
+      "defect": "A signed SMALLINT is returned in a wider integer type.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "Width::W16 => Restored::I16(number as i16),",
+        "replace": "Width::W16 => Restored::I32(number as i32),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "restore",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "declared_swallows_overflow": {
+      "defect": "An out-of-range signed integer escapes the common overflow refusal.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "Err(why) => return Err(why),",
+        "replace": "Err(_) => return Ok(Restored::Keep),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "restore",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "declared_reuses_wrong_members": {
+      "defect": "Only lists requiring a change of element type bypass rewriting.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "if same_element { return Some(Members::Keep(values)); }",
+        "replace": "if !same_element { return Some(Members::Keep(values)); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "members",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "declared_underfunds_members": {
+      "defect": "A rewritten list reserves half the bytes needed for its members.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "match count.checked_mul(size) {",
+        "replace": "match count.checked_mul(size / 2) {"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "members",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "declared_width_collapses_integer": {
       "defect": "INTEGER ties with SMALLINT when selecting a union leg.",
       "mutate": [{

@@ -1,8 +1,9 @@
 // What a plan and a page rely on.
 
 use crate::{
-    common_type::Number, coercion::Width, logical::ScalarType, operator_row::{agrees, column_of, kind_shown, planned},
-    held::Shown, operator_type::Arithmetic, scalar_table::plain,
+    common_type::Number, coercion::{Refusal, Width, fits}, declared_leg::{bits, restored}, logical::ScalarType,
+    operator_row::{agrees, column_of, kind_shown, planned, width_of},
+    held::{Held, Shown}, operator_type::{Arithmetic, Kind}, scalar_table::plain,
 };
 use vstd::prelude::*;
 
@@ -38,6 +39,23 @@ proof fn only_an_integer_leaves_its_plan(op: Arithmetic, left: Shown, right: Sho
     requires agrees(op, left, right, out), !(out is Signed),
     ensures planned(op, left, right) == kind_shown(out), kind_shown(out) is Some,
 {
+}
+
+/// OPERATOR-ROW-3. Storing an arithmetic answer in the declared integer type refuses precisely a widened answer.
+proof fn storing_refuses_exactly_a_widened_integer(
+    op: Arithmetic, left: Shown, right: Shown, plan: Width, actual: u8, value: i64,
+)
+    requires
+        planned(op, left, right) == Some(Kind::Number(Number::Signed(plan))),
+        agrees(op, left, right, Shown::Signed(actual, value)),
+    ensures
+        restored(Held::Signed { bits: actual, value }, scalar_of(Number::Signed(plan))) is Err
+            <==> width_of(actual) != Some(plan),
+        restored(Held::Signed { bits: actual, value }, scalar_of(Number::Signed(plan))) matches Err(why)
+            ==> why == Refusal::Overflow,
+{
+    assert(bits(scalar_of(Number::Signed(plan))) == Some(plan));
+    assert(fits(value as int, plan) <==> width_of(actual) == Some(plan));
 }
 
 }

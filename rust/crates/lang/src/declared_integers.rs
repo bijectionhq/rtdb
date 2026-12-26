@@ -3,9 +3,9 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod leg;
 
-use leg::{Leg, integer_leg, preferred_leg, short_integer};
+use leg::{Leg, Members, Restored, integer_leg, members, preferred_leg, restore, rewrite_leg, short_integer};
 use rtdb_value::{
-    error::Result, list_value::ListValue, logical::{ListKind, LogicalType}, numeric::{integer, integer_cell}, value::Value,
+    error::Result, list_value::ListValue, logical::{ListKind, LogicalType}, value::Value,
 };
 
 /// Whether a value of `ty` can hold an integer of a type shorter than BIGINT, itself or within.
@@ -35,14 +35,22 @@ pub fn with_declared_integers(value: Value, declared: &LogicalType, fund: &mut d
     };
     if !has_short_integer(leg) { return Ok(value); }
     let mut listed = |values: ListValue, element: &LogicalType| -> Result<ListValue> {
-        if values.element_type() == *element { return Ok(values); }
-        fund(values.len().checked_mul(std::mem::size_of::<Value>()).ok_or_else(rtdb_columnar::size_error)?)?;
+        let plan = members(values.element_type() == *element, values.len(), size_of::<Value>(), values);
+        let values = match plan.ok_or_else(rtdb_columnar::size_error)? {
+            Members::Keep(values) => return Ok(values),
+            Members::Rebuild { values, bytes } => {
+                fund(bytes)?;
+                values
+            }
+        };
         Ok(values.into_values().into_iter().map(|value| with_declared_integers(value, element, fund)).collect::<Result<Vec<_>>>()?.into())
     };
     Ok(match (leg, value) {
-        (LogicalType::Scalar(scalar), value) => match integer(&value) {
-            Some(number) if crate::is_signed_integer(&value.logical_type()) => integer_cell(number, scalar)?.into_value(),
-            _ => value,
+        (LogicalType::Scalar(scalar), value) => match restore(value.held(), scalar)? {
+            Restored::Keep => value,
+            Restored::I8(number) => Value::I8(number),
+            Restored::I16(number) => Value::I16(number),
+            Restored::I32(number) => Value::I32(number),
         },
         (LogicalType::List { kind: ListKind::List, element }, Value::List(values)) => Value::List(listed(values, element)?),
         (LogicalType::List { kind: ListKind::FixedSizeList(_), element }, Value::FixedSizeList(values)) => Value::FixedSizeList(listed(values, element)?),
@@ -84,10 +92,7 @@ fn declared_leg<'a>(value: &Value, legs: impl Iterator<Item = &'a LogicalType>) 
         best = preferred_leg(best, candidate);
         if matches!(best, Leg::Exact) { break; }
     }
-    match best {
-        Leg::Exact | Leg::Missing => None,
-        Leg::Shape(leg) | Leg::Integer(_, leg) => Some(leg),
-    }
+    rewrite_leg(best)
 }
 
 #[cfg(test)]
@@ -101,4 +106,52 @@ fn exact_membership_overrides_a_wider_fallback_in_any_union_order() {
         assert_eq!(declared_leg(&Value::U32(1), legs.into_iter()), None);
     }
     assert_eq!(declared_leg(&Value::I16(1), [&large, &medium].into_iter()), None);
+}
+
+#[cfg(test)]
+#[test]
+fn narrow_members_are_funded_once_and_refuse_before_a_truncated_write() {
+    use rtdb_value::logical::{RunEndWidth, ScalarType};
+    let narrow = LogicalType::Scalar(ScalarType::I8);
+    let ty = LogicalType::RunEndEncoded { width: RunEndWidth::I16, value: Box::new(LogicalType::list(narrow.clone()).maybe()) };
+    let input = Value::list(vec![Value::I64(-128), Value::I64(127)]);
+    let expected = Value::list(vec![Value::I8(-128), Value::I8(127)]);
+    let mut charges = vec![];
+    let mut fund = |bytes| { charges.push(bytes); Ok(()) };
+    assert_eq!(with_declared_integers(input, &ty, &mut fund), Ok(expected.clone()));
+    assert_eq!(with_declared_integers(expected.clone(), &ty, &mut fund), Ok(expected));
+    assert_eq!(charges, [2 * size_of::<Value>()]);
+
+    let overflow = Value::list(vec![Value::I64(128)]);
+    let refusal = rtdb_columnar::size_error();
+    assert_eq!(with_declared_integers(overflow.clone(), &ty, &mut |_| Err(refusal.clone())), Err(refusal));
+    assert_eq!(with_declared_integers(overflow, &ty, &mut |_| Ok(())).unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR);
+    for value in [Value::U64(u64::MAX), Value::Null, Value::Bool(true)] {
+        assert_eq!(with_declared_integers(value.clone(), &narrow, &mut |_| Ok(())), Ok(value));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn record_and_map_members_use_their_own_declarations_and_sets_collapse_after_narrowing() {
+    use rtdb_value::logical::ScalarType as S;
+    let ty = LogicalType::List {
+        kind: ListKind::Map { sorted: true },
+        element: Box::new(LogicalType::Struct([
+            ("key".into(), LogicalType::Scalar(S::I8)),
+            ("value".into(), LogicalType::Scalar(S::I16)),
+        ].into())),
+    };
+    let record = LogicalType::Struct([("amounts".into(), ty)].into());
+    let entry = |key, value| Value::Struct([
+        ("amounts".into(), Value::Map { entries: vec![(key, value)], sorted: true }),
+        ("other".into(), Value::I64(400)),
+    ].into());
+    assert_eq!(
+        with_declared_integers(entry(Value::I64(-1), Value::I64(400)), &record, &mut |_| Ok(())),
+        Ok(entry(Value::I8(-1), Value::I16(400))),
+    );
+    let ty = LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::Scalar(S::I32)) };
+    let input = Value::Set(vec![Value::I64(3), Value::I16(3), Value::I8(1)]);
+    assert_eq!(with_declared_integers(input, &ty, &mut |_| Ok(())), Ok(Value::Set(vec![Value::I32(3), Value::I32(1)])));
 }
