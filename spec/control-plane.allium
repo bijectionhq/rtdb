@@ -2470,6 +2470,10 @@ rule AttachPublishesAReservedFork {
     -- Discarding and Discarded retain the exact order and target: the parent, the cut, the birth feed key and whether the fork has a filter.
     -- They and the terminal envelope of a discarded fork never hold the filter or a digest of it, since no erase reaches them and a filter can name row ids.
     -- A discard of a filtered fork may name another filter, but it must name one.
+    -- The v2 commitment binds the length-delimited cell and pool, exact parent database, position, time presence and value,
+    -- filter presence, child, requested feed before defaulting and original retry key. The v2 decision commits to that reservation.
+    -- Admission also opens the exact canonical unborn head receipt or validates the end against the authenticated birth.
+    -- A resolution excludes publication only for the same target, including filter presence, and only for NeverAdmitted or NeverAttached.
     -- A staging or expiry due observing Discarding resumes the same discard under the child turn.
     -- A generic unbound drop or an unrelated terminal head cannot supply the selected discard evidence.
     -- Physical settlement of a staging attempt confers no disposition or head authority.

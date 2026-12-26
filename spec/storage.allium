@@ -42,6 +42,9 @@
 -- Every birth path rejects a retired identity, including after the last live member has gone.
 -- The same directory replacement publishes the fence, the native disposition and the host's matching order.
 -- The directory records the original reservation key when one was supplied.
+-- A keyed unborn retirement carries its requested parent, exact cut and timestamp, filter presence and optional feed.
+-- A born retirement gets the same fields from the immutable birth and control frame. Only the matching claim opens the closure.
+-- An unborn local fence comes from the directory itself and has no hosted head receipt.
 -- A timer retirement retains and rechecks the witnessed lower bound against the original key or preparation clock on reopening.
 -- An unborn expiry proves non-admission, whereas a prepared expiry proves an unattached birth.
 -- A manual discard retains no expiry witness.

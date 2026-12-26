@@ -796,7 +796,9 @@ Its high 64 bits come from the name binding, and its low 64 bits are zero before
 The read confirms that the same name generation still binds the database before releasing the head and its writer epoch.
 A prepared fork holds its signed birth and reservation without a route.
 Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
-Both peers use `rtdb_adapter_api::evidence::fork_discard::Order` to derive the reservation and discard decision from the authenticated cell, reservation pool, child, requested feed key and original fork retry key.
+Both peers use `rtdb_history::fence_evidence::DiscardOrder` to bind the authenticated cell and reservation pool, parent database, exact position and optional timestamp, filter presence, child, requested feed and original retry key.
+The v2 reservation length-prefixes the cell and pool and distinguishes no timestamp from a zero timestamp. It forgets the filter contents and their digest.
+The v2 decision commits to this reservation. A hosted unborn answer must open the corresponding Logkeeper receipt. A local vacancy is established by its family directory and carries no simulated receipt bytes.
 On replay the reservation pool still names the order even if the parent moved.
 A reader of the parent asks `Cell.Route` with the child id, exact parent cut and feed key.
 RTDB checks the parent audience and birth key, then reads the matching child's immutable reservation pool.

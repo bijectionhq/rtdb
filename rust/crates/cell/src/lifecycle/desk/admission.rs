@@ -250,7 +250,7 @@ impl LifecycleDesk {
         disposition: &ForkDisposition,
     ) -> Result<bool> {
         use rtdb_cell_records::records::{ForkDiscardFence, ForkRetryKey};
-        use rtdb_history::fence_evidence::{discard_digests, verify_unborn};
+        use rtdb_history::fence_evidence::{Digests, DiscardFence, DiscardOrder, ForkSource};
 
         let LifecycleRequest::PrepareFork { pool, parent_db, child, cut, filter, feed_key, reservation, .. } = request
             else { return Ok(false) };
@@ -259,14 +259,18 @@ impl LifecycleDesk {
         let Some(retry) = ForkRetryKey::of_reservation(key) else { return Ok(false) };
         let id = child.0.as_bytes();
         let effective = rtdb_value::birth::feed_key(feed_key, id);
+        let requested = DiscardOrder {
+            cell: self.cell.as_str(), pool: pool.as_str(), child: *id, feed_key, retry_key: retry.wire_bytes(),
+            source: ForkSource { parent: *parent_db.0.as_bytes(), cut: *cut, filtered: filter.is_some() },
+        };
         if retry.receipt_key(&key.principal) != *key
             || named.statement.is_some() || named.preparation.is_some() || named.birth_access.is_some()
             || named.fork_reservation_pool.as_ref() != Some(pool) || another_reservation(named, *order, target, effective)
             || target.parent != *parent_db || target.cut != *cut || target.filtered != filter.is_some()
             || &target.feed_key != feed_key || order.reservation != *reservation
-            || discard_digests(self.cell.as_str(), pool.as_str(), *id, feed_key, retry.wire_bytes())
-                != (order.reservation, order.decision)
-            || verify_unborn(bytes, self.cell.as_str(), pool.as_str(), *id, effective, order.reservation, order.decision).is_err()
+            || requested.admit(
+                Digests { reservation: order.reservation, decision: order.decision }, DiscardFence::RetiredUnborn(bytes),
+            ).is_err()
         {
             return Ok(false);
         }

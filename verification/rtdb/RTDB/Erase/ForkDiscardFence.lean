@@ -83,6 +83,47 @@ theorem an_unborn_end_carries_the_expected_receipt {Db Key : Type} [DecidableEq 
   · rw [ite_eq_right same] at unborn
     cases unborn
 
+/-- The non-erased inputs of the v2 reservation. The requested feed precedes defaulting.
+The filter has no surviving contents or digest. -/
+structure Target where
+  cell : Nat
+  pool : Nat
+  parent : Nat
+  position : Nat
+  time : Option Int
+  filtered : Bool
+  child : Nat
+  requestedFeed : Option Nat
+  retryKey : Nat
+  deriving DecidableEq
+
+/-- For the two commitments under consideration, assume equal commitments imply equal
+targets. This is a premise about the encoding and digest, not a proof of hash injectivity. -/
+theorem one_retirement_cannot_answer_crossed_targets
+    (commit decide : Target → Nat) (feed : Target → Nat) (a b : Target) (stored : Receipt Nat Nat)
+    (binding : commit a = commit b → a = b)
+    (first : retiredUnborn a.child (feed a) (commit a) (decide a) stored = some a.child)
+    (second : retiredUnborn b.child (feed b) (commit b) (decide b) stored = some b.child) :
+    a = b := by
+  have one := (an_unborn_end_carries_the_expected_receipt first).1
+  have two := (an_unborn_end_carries_the_expected_receipt second).1
+  exact binding (congrArg (fun r => r.reservation) (one.symm.trans two))
+
+inductive Disposition where
+  | neverAdmitted | discarded | spent
+  deriving DecidableEq
+
+def excludesPublication (expected actual : Target) (answer : Disposition) : Prop :=
+  actual = expected ∧ (answer = .neverAdmitted ∨ answer = .discarded)
+
+theorem a_spent_child_alone_never_excludes_publication (expected actual : Target) :
+    ¬ excludesPublication expected actual .spent := by
+  simp [excludesPublication]
+
+theorem filter_presence_survives_resolution {expected actual : Target} {answer : Disposition}
+    (excluded : excludesPublication expected actual answer) : actual.filtered = expected.filtered :=
+  congrArg Target.filtered excluded.1
+
 /-- The mutant that rebuilds the retirement from the decoded receipt alone. -/
 def retiredUnbornFromReceipt {Db Key : Type} [DecidableEq Db] [DecidableEq Key] (stored : Receipt Db Key) :
     Option Db :=

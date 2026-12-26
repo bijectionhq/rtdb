@@ -1,7 +1,7 @@
 //! A discard names the original fork key, child and feed in the reservation pool.
 //! These inputs come from the request and its authenticated route, including on replay.
 
-use rtdb_history::{certificate::Invalid, fence_evidence::verify_unborn};
+use rtdb_history::{certificate::Invalid, fence_evidence::{DiscardOrder, Digests, verify_unborn}};
 use rtdb_value::error::Result;
 
 use crate::cell::v1::{ForkDiscarded, ForkRequest, ForkReservationQuery, RouteReply, RouteRequest, fork_discarded::Fence, route_reply::Outcome};
@@ -114,49 +114,25 @@ impl ForkReservationQuery {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct Order<'a> {
-    pub cell: &'a str,
-    pub pool: &'a str,
-    pub child: [u8; 16],
-    pub feed_key: &'a [u8],
-    pub retry_key: [u8; 32],
-}
-
-pub struct Digests {
-    pub reservation: [u8; 32],
-    pub decision: [u8; 32],
-}
-
-impl Order<'_> {
-    /// What the Cell puts in its discard claim and the Logkeeper retirement.
-    pub fn digests(&self) -> Digests {
-        let (reservation, decision) = rtdb_history::fence_evidence::discard_digests(
-            self.cell, self.pool, self.child, self.feed_key, self.retry_key,
-        );
-        Digests { reservation, decision }
+/// Bind the answer to this order before opening either kind of fence.
+/// For an ended head the caller still authenticates its birth against the parent cut.
+pub fn verify(order: DiscardOrder<'_>, receipt: ForkDiscarded) -> Result<(Digests, Fence)> {
+    let expected = order.digests();
+    if order.cell.is_empty() || order.pool.is_empty()
+        || receipt.cell != order.cell || receipt.pool != order.pool
+        || receipt.database_id.as_ref() != order.child || receipt.feed_key.as_ref() != order.feed_key
+        || receipt.reservation.as_ref() != expected.reservation || receipt.decision.as_ref() != expected.decision
+    {
+        return Err(Invalid::Identity.anomaly());
     }
-
-    /// Bind the answer to this order before opening either kind of fence.
-    /// For an ended head the caller still authenticates its birth against the parent cut.
-    pub fn verify(&self, receipt: ForkDiscarded) -> Result<(Digests, Fence)> {
-        let expected = self.digests();
-        if self.cell.is_empty() || self.pool.is_empty()
-            || receipt.cell != self.cell || receipt.pool != self.pool
-            || receipt.database_id.as_ref() != self.child || receipt.feed_key.as_ref() != self.feed_key
-            || receipt.reservation.as_ref() != expected.reservation || receipt.decision.as_ref() != expected.decision
-        {
-            return Err(Invalid::Identity.anomaly());
-        }
-        let fence = receipt.fence.ok_or_else(|| Invalid::Malformed.anomaly())?;
-        if let Fence::RetiredUnborn(bytes) = &fence {
-            // An omitted wire key becomes the database id at birth.
-            let key = rtdb_value::birth::feed_key(self.feed_key, &self.child);
-            verify_unborn(bytes, self.cell, self.pool, self.child, key, expected.reservation, expected.decision)
-                .map_err(Invalid::anomaly)?;
-        }
-        Ok((expected, fence))
+    let fence = receipt.fence.ok_or_else(|| Invalid::Malformed.anomaly())?;
+    if let Fence::RetiredUnborn(bytes) = &fence {
+        // An omitted wire key becomes the database id at birth.
+        let key = rtdb_value::birth::feed_key(order.feed_key, &order.child);
+        verify_unborn(bytes, order.cell, order.pool, order.child, key, expected.reservation, expected.decision)
+            .map_err(Invalid::anomaly)?;
     }
+    Ok((expected, fence))
 }
 
 #[cfg(test)]
@@ -280,7 +256,7 @@ mod tests {
         assert!(fork.reservation_pool(reply).is_err());
     }
 
-    fn answer(order: Order<'_>) -> ForkDiscarded {
+    fn answer(order: DiscardOrder<'_>) -> ForkDiscarded {
         let expected = order.digests();
         ForkDiscarded {
             database_id: Bytes::copy_from_slice(&order.child),
@@ -300,31 +276,38 @@ mod tests {
 
     #[test]
     fn a_consistent_discard_under_another_fork_key_is_no_receipt_for_this_order() {
-        let order = Order { cell: "cell", pool: "pool", child: [7; 16], feed_key: b"feed", retry_key: [1; 32] };
-        assert!(order.verify(answer(order)).is_ok());
+        use rtdb_history::fence_evidence::ForkSource;
+        let cut = rtdb_value::coord::TerminalCut { position: 7, time_micros: Some(12) };
+        let source = ForkSource { parent: [8; 16], cut, filtered: false };
+        let order = DiscardOrder { source, cell: "cell", pool: "pool", child: [7; 16], feed_key: b"feed", retry_key: [1; 32] };
+        assert!(verify(order, answer(order)).is_ok());
         for other in [
-            Order { retry_key: [2; 32], ..order },
-            Order { cell: "other", ..order },
-            Order { pool: "other", ..order },
-            Order { child: [8; 16], ..order },
-            Order { feed_key: b"other", ..order },
+            DiscardOrder { source: ForkSource { parent: [4; 16], ..source }, ..order },
+            DiscardOrder { source: ForkSource { filtered: true, ..source }, ..order },
+            DiscardOrder { source: ForkSource { cut: rtdb_value::coord::TerminalCut { position: 6, ..cut }, ..source }, ..order },
+            DiscardOrder { source: ForkSource { cut: rtdb_value::coord::TerminalCut { time_micros: Some(13), ..cut }, ..source }, ..order },
+            DiscardOrder { retry_key: [2; 32], ..order },
+            DiscardOrder { cell: "other", ..order },
+            DiscardOrder { pool: "other", ..order },
+            DiscardOrder { child: [8; 16], ..order },
+            DiscardOrder { feed_key: b"other", ..order },
         ] {
-            assert!(order.verify(answer(other)).is_err());
+            assert!(verify(order, answer(other)).is_err());
         }
         let mut redirected = answer(order);
         redirected.pool = "other".to_owned();
-        assert!(order.verify(redirected).is_err());
+        assert!(verify(order, redirected).is_err());
         let mut substituted = answer(order);
         substituted.reservation = Bytes::from_static(&[0; 32]);
-        assert!(order.verify(substituted).is_err());
+        assert!(verify(order, substituted).is_err());
         let mut missing = answer(order);
         missing.fence = None;
-        assert!(order.verify(missing).is_err());
+        assert!(verify(order, missing).is_err());
         let mut malformed = answer(order);
         malformed.fence = Some(Fence::RetiredUnborn(Bytes::from_static(b"bad")));
-        assert!(order.verify(malformed).is_err());
+        assert!(verify(order, malformed).is_err());
         let mut wrong = answer(order);
         wrong.decision = Bytes::from_static(&[0; 32]);
-        assert!(order.verify(wrong).is_err());
+        assert!(verify(order, wrong).is_err());
     }
 }

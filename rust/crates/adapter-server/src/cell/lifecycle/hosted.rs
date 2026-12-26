@@ -528,7 +528,7 @@ impl LifecycleApi {
                 let now = self.now_millis();
                 let key = req.retry_key.receipt_key(caller.principal());
                 let cell_req = LifecycleRequest::PrepareFork {
-                    reservation: fork_discard_order(self.desk.cell(), &self.pool, child, &req.feed_key, req.retry_key.wire_bytes()).reservation,
+                    reservation: fork_discard_order(self.desk.cell(), &self.pool, &req).reservation,
                     parent: None,
                     parent_db,
                     child,
@@ -630,7 +630,7 @@ impl LifecycleApi {
                 let now = self.now_millis();
                 let key = req.retry_key.discard_receipt_key(caller.principal());
                 let (parent, cut) = (req.parent, req.cut);
-                let order = fork_discard_order(self.desk.cell(), &self.pool, child, &req.feed_key, req.retry_key.wire_bytes());
+                let order = fork_discard_order(self.desk.cell(), &self.pool, &req);
                 let target = ForkDiscardTarget {
                     parent: req.parent,
                     cut: req.cut,
@@ -1225,9 +1225,12 @@ fn render_terminal_sealed(db: Db, evidence: &TerminalSealEvidenceRecord) -> Resu
     })
 }
 
-fn fork_discard_order(cell: &Cell, pool: &Pool, child: Db, feed_key: &[u8], retry_key: [u8; 32]) -> ForkDiscard {
-    let order = rtdb_adapter_api::evidence::fork_discard::Order {
-        cell: cell.as_str(), pool: pool.as_str(), child: *child.0.as_bytes(), feed_key, retry_key,
+fn fork_discard_order(cell: &Cell, pool: &Pool, req: &crate::protocol::decode::cell::DecodedFork) -> ForkDiscard {
+    use rtdb_history::fence_evidence::{DiscardOrder, ForkSource};
+    let order = DiscardOrder {
+        cell: cell.as_str(), pool: pool.as_str(), child: *req.child.0.as_bytes(),
+        feed_key: &req.feed_key, retry_key: req.retry_key.wire_bytes(),
+        source: ForkSource { parent: *req.parent.0.as_bytes(), cut: req.cut, filtered: req.filter.is_some() },
     };
     let digests = order.digests();
     ForkDiscard { reservation: digests.reservation, decision: digests.decision }

@@ -1268,6 +1268,16 @@ mod tests {
         assert!(directory.fork(&branch, cut.position, next_copy(), ForkShare::Branch(None)).is_ok());
     }
 
+    fn genesis_claim(key: [u8; 32]) -> rtdb_history::fence_evidence::ForkClaim {
+        rtdb_history::fence_evidence::ForkClaim {
+            key, feed_key: Some([9; 32]),
+            source: rtdb_history::fence_evidence::ForkSource {
+                parent: [1; 16], filtered: false,
+                cut: rtdb_value::coord::TerminalCut { position: 0, time_micros: None },
+            },
+        }
+    }
+
     #[test]
     fn an_invalid_unborn_key_cannot_become_an_unkeyed_discard() {
         use transition::ForkReservation;
@@ -1276,15 +1286,32 @@ mod tests {
         let child = [2; 16];
         let malformed = lifecycle_key(u64::MAX, [5; 24]);
         let mut directory = Families::default();
-        assert!(directory.discard_fork(child, Some(malformed), ForkReservation::Unborn).is_err());
+        assert!(directory.discard_fork(child, Some(genesis_claim(malformed)), ForkReservation::Unborn).is_err());
         assert!(directory.fresh(child));
         assert_eq!(directory.fork_order_count(), 0);
         let key = lifecycle_key(0, [5; 24]);
-        directory.discard_fork(child, Some(key), ForkReservation::Unborn).unwrap();
+        directory.discard_fork(child, Some(genesis_claim(key)), ForkReservation::Unborn).unwrap();
         let bytes = directory.snapshot().unwrap();
-        assert_eq!(Families::reopen(&bytes).unwrap().fork_order_count(), 1);
+        let opened = Families::reopen(&bytes).unwrap();
+        assert_eq!(opened.fork_order_count(), 1);
+        let claim = genesis_claim(key);
+        assert_eq!(opened.fork_closure(child, Some(claim)).unwrap().unborn_discard(), Some(claim));
+        let mut wrong = claim;
+        wrong.source.filtered = true;
+        assert!(opened.fork_closure(child, Some(wrong)).is_none());
+        wrong = claim;
+        wrong.source.parent = [4; 16];
+        assert!(opened.fork_closure(child, Some(wrong)).is_none());
+        wrong = claim;
+        wrong.source.cut = rtdb_value::coord::TerminalCut { position: 1, time_micros: Some(0) };
+        assert!(opened.fork_closure(child, Some(wrong)).is_none());
+        assert!(opened.fork_closure(child, Some(rtdb_history::fence_evidence::ForkClaim { feed_key: None, ..claim })).is_none());
         let mut image: Snapshot = bincode::deserialize(&bytes).unwrap();
-        let (_, (_, _, Some((stored, _, _)))) = &mut image.1[0] else { panic!("missing retirement") };
+        let mut missing = image.clone();
+        let (_, (_, _, Some((_, _, _, target)))) = &mut missing.1[0] else { panic!("missing retirement") };
+        *target = None;
+        assert!(Families::reopen(&bincode::serialize(&missing).unwrap()).is_err());
+        let (_, (_, _, Some((stored, _, _, _)))) = &mut image.1[0] else { panic!("missing retirement") };
         *stored = Some(malformed);
         assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
     }
@@ -1310,22 +1337,27 @@ mod tests {
         assert!(prepare(&mut directory, i64::MIN).is_err());
         let mut hidden = prepare(&mut directory, horizon - 1).unwrap();
         let due = directory.next_reservation().unwrap().0;
-        assert!(directory.expire_fork(child, Some(key), ForkReservation::Born(&mut hidden), lower(due - 1)).is_err());
-        assert!(directory.discard_fork(child, Some([7; 32]), ForkReservation::Born(&mut hidden)).is_err());
-        let result = directory.expire_fork(child, Some(key), ForkReservation::Born(&mut hidden), lower(due)).unwrap();
+        assert!(directory.expire_fork(child, Some(genesis_claim(key)), ForkReservation::Born(&mut hidden), lower(due - 1)).is_err());
+        assert!(directory.discard_fork(child, Some(genesis_claim([7; 32])), ForkReservation::Born(&mut hidden)).is_err());
+        let mut wrong = genesis_claim(key);
+        wrong.source.filtered = true;
+        assert!(directory.discard_fork(child, Some(wrong), ForkReservation::Born(&mut hidden)).is_err());
+        let result = directory.expire_fork(child, Some(genesis_claim(key)), ForkReservation::Born(&mut hidden), lower(due)).unwrap();
         let Discard::Closed(expiry) = result else { panic!("missing prepared expiry") };
         assert_eq!(expiry.expired_at(), Some(Timestamp(due)));
         assert!(!expiry.never_admitted());
-        let other = Some(lifecycle_key(0, [9; 24]));
+        let other = Some(genesis_claim(lifecycle_key(0, [9; 24])));
         assert!(directory.expire_fork(vacant, other, ForkReservation::Unborn, lower(horizon * 1_000 - 1)).is_err());
         directory.expire_fork(vacant, other, ForkReservation::Unborn, lower(horizon * 1_000)).unwrap();
         let bytes = directory.snapshot().unwrap();
         let opened = Families::reopen(&bytes).unwrap();
-        assert_eq!(opened.replay_fork(child, None, Some(key), None::<u8>).unwrap(), ForkReplay::Closed(expiry));
+        assert_eq!(opened.replay_fork(child, None, Some(genesis_claim(key)), None::<u8>).unwrap(), ForkReplay::Closed(expiry));
+        assert!(opened.fork_closure(child, Some(wrong)).is_none());
         assert!(opened.matches_retired_fork(child, db.family_cut(), Some([9; 32])));
         assert!(!opened.matches_retired_fork(child, db.family_cut(), None));
         assert!(opened.fork_closure(vacant, other).unwrap().never_admitted());
-        assert_eq!(opened.fork_closure(vacant, Some(key)), None);
+        assert_eq!(opened.fork_closure(vacant, other).unwrap().unborn_discard(), None);
+        assert_eq!(opened.fork_closure(vacant, Some(genesis_claim(key))), None);
 
         let mut image: Snapshot = bincode::deserialize(&bytes).unwrap();
         for wrong in [child, [4; 16]] {
@@ -1334,7 +1366,7 @@ mod tests {
             source.0 = wrong;
             assert!(Families::reopen(&bincode::serialize(&changed).unwrap()).is_err());
         }
-        let (_, (_, _, Some((_, _, expired)))) = &mut image.1[0] else { panic!("missing retirement") };
+        let (_, (_, _, Some((_, _, expired, _)))) = &mut image.1[0] else { panic!("missing retirement") };
         *expired = Some(Timestamp(due - 1));
         assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
     }
@@ -1372,9 +1404,9 @@ mod tests {
         assert_eq!(opened.fork_window(child, key), Ok(ForkWindow::Attached));
         assert_eq!(opened.fork_order_count(), 1);
         assert_eq!(opened.fork_admission(child), Some(ForkAdmission { preparation, attached_at: Some(Timestamp(1_000)) }));
-        assert_eq!(opened.replay_fork(child, members.get(&child), Some(key), Some(1)).unwrap(), ForkReplay::Born(1));
-        assert!(opened.replay_fork(child, members.get(&child), Some([7; 32]), Some(1)).is_err());
-        assert!(opened.discard_fork(vacant, Some(key), ForkReservation::Unborn).is_err());
+        assert_eq!(opened.replay_fork(child, members.get(&child), Some(genesis_claim(key)), Some(1)).unwrap(), ForkReplay::Born(1));
+        assert!(opened.replay_fork(child, members.get(&child), Some(genesis_claim([7; 32])), Some(1)).is_err());
+        assert!(opened.discard_fork(vacant, Some(genesis_claim(key)), ForkReservation::Unborn).is_err());
         for stamp in [999, reservation_end(1) * 1_000] {
             let mut image: Snapshot = bincode::deserialize(&opened.snapshot().unwrap()).unwrap();
             let entry = image.2.iter_mut().find(|row| row.0 == child).unwrap();
@@ -1390,8 +1422,8 @@ mod tests {
         assert!(dropped.matches_retired_fork(child, db.family_cut(), Some([9; 32])));
         assert!(!dropped.matches_retired_fork(child, db.family_cut(), None));
         assert!(dropped.retired_by_drop(child));
-        assert_eq!(dropped.replay_fork(child, None, Some(key), None::<u8>).unwrap(), ForkReplay::Spent);
-        assert!(dropped.discard_fork(vacant, Some(key), ForkReservation::Unborn).is_err());
+        assert_eq!(dropped.replay_fork(child, None, Some(genesis_claim(key)), None::<u8>).unwrap(), ForkReplay::Spent);
+        assert!(dropped.discard_fork(vacant, Some(genesis_claim(key)), ForkReservation::Unborn).is_err());
     }
 
     #[test]
@@ -1422,7 +1454,7 @@ mod tests {
         assert_eq!(directory.replay_fork(child, Some(&branch), None, Some(1)).unwrap(), ForkReplay::Spent);
         directory.drop_member(&mut branch).unwrap();
         let key = rtdb_value::retry_identity::lifecycle_key(0, [8; 24]);
-        directory.discard_fork(vacant, Some(key), ForkReservation::Unborn).unwrap();
+        directory.discard_fork(vacant, Some(genesis_claim(key)), ForkReservation::Unborn).unwrap();
 
         let bytes = directory.export_full_snapshot_bytes([&db, &successor]).unwrap();
         let keys = BTreeMap::from([(root, [7; 32]), (next, [9; 32])]);
@@ -1432,11 +1464,11 @@ mod tests {
             assert_eq!(opened.discard_fork(id, None, ForkReservation::Unborn).unwrap(), Discard::Spent);
         }
         assert_eq!(opened.replay_fork(child, None, None, Some(1)).unwrap(), ForkReplay::Spent);
-        let closed = opened.fork_closure(vacant, Some(key)).unwrap();
+        let closed = opened.fork_closure(vacant, Some(genesis_claim(key))).unwrap();
         assert!(closed.birth.is_none() && closed.expired_at().is_none() && !closed.never_admitted());
-        assert_eq!(opened.replay_fork(vacant, None, Some(key), None::<u8>).unwrap(), ForkReplay::Closed(closed));
-        assert_eq!(opened.replay_fork(vacant, None, Some(key), Some(1)).unwrap(), ForkReplay::Closed(closed));
-        assert_eq!(opened.replay_fork(vacant, None, Some([9; 32]), None::<u8>).unwrap(), ForkReplay::Spent);
+        assert_eq!(opened.replay_fork(vacant, None, Some(genesis_claim(key)), None::<u8>).unwrap(), ForkReplay::Closed(closed));
+        assert_eq!(opened.replay_fork(vacant, None, Some(genesis_claim(key)), Some(1)).unwrap(), ForkReplay::Closed(closed));
+        assert_eq!(opened.replay_fork(vacant, None, Some(genesis_claim([9; 32])), None::<u8>).unwrap(), ForkReplay::Spent);
     }
 
     #[test]

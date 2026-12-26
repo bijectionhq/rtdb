@@ -3,7 +3,11 @@
 //! resolution remains in the same erase ledger that masks it on every read.
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_history::{basis::RestoreLink, lineage::{fork_filter_digest, fork_filter_salt}};
+use rtdb_history::{
+    basis::RestoreLink,
+    fence_evidence::{ForkClaim, ForkDisposition, ForkSource},
+    lineage::{fork_filter_digest, fork_filter_salt},
+};
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
 use super::{Birth, Families, ForkAdmission, ForkKind, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
@@ -280,12 +284,28 @@ pub struct ControlBirth {
     began_millis: i64,
 }
 
+fn claim_parent(claim: ForkClaim) -> FamilyCut {
+    FamilyCut {
+        database: claim.source.parent, position: claim.source.cut.position,
+        time: claim.source.cut.time_micros.map(Timestamp),
+    }
+}
+
+fn matches_live(claim: ForkClaim, directory: &Families, id: Id) -> bool {
+    directory.fork_source(id) == Some(claim_parent(claim))
+        && directory.feed_key(id) == claim.feed_key
+        && directory.filter_digest(id).is_some() == claim.source.filtered
+}
+
+type VacantTarget = (ForkSource, Option<[u8; 32]>);
+
 /// The native retirement is the only replay authority. No timer evidence
 /// means an explicit discard. No birth means a fence on an unused slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForkClosure {
     key: Option<[u8; 32]>,
     pub birth: Option<ControlBirth>,
+    vacancy: Option<VacantTarget>,
     expired_at: Option<Timestamp>,
 }
 
@@ -294,8 +314,25 @@ impl ForkClosure {
 
     pub fn never_admitted(self) -> bool { self.birth.is_none() && self.expired_at.is_some() }
 
-    fn valid(self) -> bool {
+    /// Only a keyed, explicitly retired vacancy produces local discard evidence.
+    pub fn unborn_discard(self) -> Option<ForkClaim> {
+        if self.expired_at.is_some() { return None; }
+        let (source, feed_key) = self.vacancy?;
+        Some(ForkClaim { key: self.key?, source, feed_key })
+    }
+
+    pub fn disposition(self) -> ForkDisposition {
+        if self.never_admitted() { ForkDisposition::NeverAdmitted } else { ForkDisposition::Discarded }
+    }
+
+    fn valid(self, id: Id) -> bool {
         use rtdb_value::lapse::{ForkWindow, WitnessedLower};
+        if self.vacancy.is_some() != (self.birth.is_none() && self.key.is_some()) { return false; }
+        if let Some((source, _)) = self.vacancy {
+            if source.parent == [0; 16] || source.parent == id
+                || (source.cut.position == 0) != source.cut.time_micros.is_none()
+            { return false; }
+        }
         let window = match self.birth {
             Some(birth) => {
                 let began = birth.began_millis;
@@ -322,9 +359,9 @@ pub(crate) enum Retirement {
     DroppedFork { root: Id, source: FamilyCut, feed_key: Option<[u8; 32]>, key: [u8; 32] },
 }
 
-// The closure gets its source from the retired fork's immutable birth.
+// A keyed vacancy alone needs a target. A control frame borrows its retired birth.
 type StoredControl = (u64, u64, bool, i64);
-type StoredClosure = (Option<[u8; 32]>, Option<StoredControl>, Option<Timestamp>);
+type StoredClosure = (Option<[u8; 32]>, Option<StoredControl>, Option<Timestamp>, Option<VacantTarget>);
 pub(super) type StoredRetirement = (Option<(Id, super::StoredOrigin<()>)>, Option<[u8; 32]>, Option<StoredClosure>);
 
 impl Retirement {
@@ -356,7 +393,7 @@ impl Retirement {
         let dropped = if let Self::DroppedFork { key, .. } = self { Some(key) } else { None };
         (member, dropped, self.closure().map(|closed| {
             let control = closed.birth.map(|b| (b.first_frame, b.end, b.filtered, b.began_millis));
-            (closed.key, control, closed.expired_at)
+            (closed.key, control, closed.expired_at, closed.vacancy)
         }))
     }
 
@@ -370,7 +407,7 @@ impl Retirement {
             if id == [0; 16] || stored.is_some() || super::fork_issue(&key).is_none() { return None; }
             return Some(Self::DroppedFork { root, source, feed_key, key });
         }
-        let Some((key, control, expired_at)) = stored else {
+        let Some((key, control, expired_at, vacancy)) = stored else {
             let (root, birth) = member?;
             return Some(Self::Member { root, birth, closure: None });
         };
@@ -380,8 +417,8 @@ impl Retirement {
             (None, None) => None,
             _ => return None,
         };
-        let closed = ForkClosure { key, birth, expired_at };
-        if id == [0; 16] || !closed.valid() { return None; }
+        let closed = ForkClosure { key, birth, expired_at, vacancy };
+        if id == [0; 16] || !closed.valid(id) { return None; }
         Some(match member {
             Some((root, birth)) => Self::Member { root, birth, closure: Some(closed) },
             None => Self::Unborn(closed),
@@ -415,21 +452,31 @@ pub enum Discard {
 
 impl Families {
     /// A different operation learns only that the identity is spent.
-    pub fn fork_closure(&self, id: Id, key: Option<[u8; 32]>) -> Option<ForkClosure> {
-        self.retired.get(&id)?.closure().filter(|closed| closed.key == key)
+    pub fn fork_closure(&self, id: Id, claim: Option<ForkClaim>) -> Option<ForkClosure> {
+        let closed = self.retired.get(&id)?.closure()?;
+        if closed.key != claim.map(|q| q.key) { return None; }
+        if let Some(q) = claim {
+            let exact = match closed.birth {
+                None => closed.vacancy == Some((q.source, q.feed_key)),
+                Some(birth) => birth.filtered == q.source.filtered && self.matches_retired_fork(id, claim_parent(q), q.feed_key),
+            };
+            if !exact { return None; }
+        }
+        Some(closed)
     }
 
     /// The host matches a live birth against its order. It cannot supply
     /// any expiry or discard conclusion, even when the member has gone.
     pub fn replay_fork<T>(
-        &self, id: Id, child: Option<&MemoryDatabase>, key: Option<[u8; 32]>, birth: Option<T>,
+        &self, id: Id, child: Option<&MemoryDatabase>, claim: Option<ForkClaim>, birth: Option<T>,
     ) -> Result<ForkReplay<T>, Anomaly> {
+        let key = claim.map(|q| q.key);
         if key.is_some_and(|key| self.fork_key_conflicts(id, key)) {
             return Err(invalid("Retry key belongs to a different fork"));
         }
         if self.retired.contains_key(&id) {
             if child.is_some() { return Err(invalid("Retired fork still has a live member")); }
-            return Ok(self.fork_closure(id, key).map_or(ForkReplay::Spent, ForkReplay::Closed));
+            return Ok(self.fork_closure(id, claim).map_or(ForkReplay::Spent, ForkReplay::Closed));
         }
         let Some(child) = child else {
             if birth.is_none() && self.fresh(id) { return Ok(ForkReplay::Vacant); }
@@ -438,29 +485,31 @@ impl Families {
         if child.id != id { return Err(invalid("Wrong child for fork replay")); }
         self.check_member(child)?;
         if birth.is_some() && (self.route(id) == Some(MemberRoute::Direct)
-            || self.fork_admission(id).is_none_or(|a| a.preparation.key != key))
+            || self.fork_admission(id).is_none_or(|a| a.preparation.key != key)
+            || claim.is_some_and(|q| !matches_live(q, self, id)))
         { return Err(invalid("Wrong reservation for fork replay")); }
         if child.is_terminal() { return Ok(ForkReplay::Spent); }
         Ok(birth.map_or(ForkReplay::Occupied, ForkReplay::Born))
     }
 
     pub fn discard_fork(
-        &mut self, id: Id, key: Option<[u8; 32]>, reservation: ForkReservation<'_>,
+        &mut self, id: Id, claim: Option<ForkClaim>, reservation: ForkReservation<'_>,
     ) -> Result<Discard, Anomaly> {
-        self.close_fork(id, key, reservation, None)
+        self.close_fork(id, claim, reservation, None)
     }
 
     /// Expiry is a different decision from explicit discard. Re-evaluate the
     /// clock against the selected native preparation under the exclusive turn.
     pub fn expire_fork(
-        &mut self, id: Id, key: Option<[u8; 32]>, reservation: ForkReservation<'_>, lower: rtdb_value::lapse::WitnessedLower,
+        &mut self, id: Id, claim: Option<ForkClaim>, reservation: ForkReservation<'_>, lower: rtdb_value::lapse::WitnessedLower,
     ) -> Result<Discard, Anomaly> {
-        self.close_fork(id, key, reservation, Some(lower.as_timestamp()))
+        self.close_fork(id, claim, reservation, Some(lower.as_timestamp()))
     }
 
     fn close_fork(
-        &mut self, id: Id, key: Option<[u8; 32]>, reservation: ForkReservation<'_>, expired_at: Option<Timestamp>,
+        &mut self, id: Id, claim: Option<ForkClaim>, reservation: ForkReservation<'_>, expired_at: Option<Timestamp>,
     ) -> Result<Discard, Anomaly> {
+        let key = claim.map(|q| q.key);
         if key.is_some_and(|key| self.fork_key_conflicts(id, key)) {
             return Err(invalid("Retry key belongs to a different fork"));
         }
@@ -470,8 +519,9 @@ impl Families {
         let child = match reservation {
             ForkReservation::Unborn => match transition_step::unborn_slot(self.fresh(id), self.retired.contains_key(&id)) {
                 UnbornSlot::Vacant => {
-                    let closed = ForkClosure { key, birth: None, expired_at };
-                    if !closed.valid() { return Err(invalid("Invalid fork key or expiry witness")); }
+                    let vacancy = claim.map(|q| (q.source, q.feed_key));
+                    let closed = ForkClosure { key, birth: None, expired_at, vacancy };
+                    if !closed.valid(id) { return Err(invalid("Invalid fork key or expiry witness")); }
                     if let Some(key) = key { self.orders.insert(key, id); }
                     self.retired.insert(id, Retirement::Unborn(closed));
                     return Ok(Discard::Closed(closed));
@@ -482,6 +532,9 @@ impl Families {
             ForkReservation::Born(child) => child,
         };
         self.check_member(child)?;
+        if claim.is_some_and(|q| !matches_live(q, self, id) || self.fork_admission(id).is_none_or(|a| a.preparation.key != Some(q.key))) {
+            return Err(invalid("Wrong fork retirement target"));
+        }
         let attached = match self.route(id) {
             Some(MemberRoute::Reserved) => Some(false),
             Some(MemberRoute::Attached) => Some(true),
@@ -501,8 +554,8 @@ impl Families {
                     first_frame: child.first_frame_position().ok_or_else(|| invalid("Missing birth control frame"))?,
                     end: child.head, filtered: self.filter_digest(id).is_some(), began_millis: prepared.began_millis,
                 };
-                let closed = ForkClosure { key, birth: Some(birth), expired_at };
-                if !closed.valid() { return Err(invalid("Invalid fork retirement")); }
+                let closed = ForkClosure { key, birth: Some(birth), expired_at, vacancy: None };
+                if !closed.valid(id) { return Err(invalid("Invalid fork retirement")); }
                 self.retire_member(child, Some(closed))?;
                 Ok(Discard::Closed(closed))
             }
