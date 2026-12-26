@@ -45751,6 +45751,7 @@
         "rtdb_query_operators::window::window_step::heap_growth": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::is_short": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::last_row": "rust/crates/query-operators/src/window/window_step.rs",
+        "rtdb_query_operators::window::window_step::order_storage": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::page_capacity": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::reading_rows": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::rows_after": "rust/crates/query-operators/src/window/window_step.rs",
@@ -47560,6 +47561,12 @@
           "find": "    held && total != 0\n",
           "replace": "    held\n",
           "defect": "Counts a window without rows as a sort that was spared."
+        },
+        "w18_c06_window_order_storage": {
+          "function": "rtdb_query_operators::window::window_step::order_storage",
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "if width == 0 { None } else { storage(width, each, 256) }",
+          "replace": "storage(width, each, 256)"
         },
         "w18_c06_window_storage": {
           "function": "rtdb_query_operators::window::window_step::storage",

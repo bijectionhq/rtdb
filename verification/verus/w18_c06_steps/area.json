@@ -7,6 +7,7 @@
     "rust/crates/format/src/event_file.rs",
     "rust/crates/typed/src/read/work.rs",
     "rust/crates/query-operators/src/window.rs",
+    "rust/crates/query-operators/src/window/order.rs",
     "rust/crates/query-operators/src/window/top_k.rs"
   ],
   "flags": [
@@ -47,6 +48,7 @@
     "proof::work_step::first_named": "rust/crates/typed/src/read/work/work_step.rs",
     "proof::work_step::disagree_after": "rust/crates/typed/src/read/work/work_step.rs",
     "proof::work_step::reason_stands": "rust/crates/typed/src/read/work/work_step.rs",
+    "proof::window_step::order_storage": "rust/crates/query-operators/src/window/window_step.rs",
     "proof::window_step::storage": "rust/crates/query-operators/src/window/window_step.rs",
     "proof::window_step::storage_with_next": "rust/crates/query-operators/src/window/window_step.rs",
     "proof::window_step::breaks_pages": "rust/crates/query-operators/src/window/window_step.rs",
@@ -581,6 +583,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w18_c06_window_order_storage": {
+      "defect": "Admit an empty ordering as evidence for bypassing a sort.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/window/window_step.rs",
+        "find": "if width == 0 { None } else { storage(width, each, 256) }",
+        "replace": "storage(width, each, 256)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/window/window_step.rs",
+        "function": "order_storage",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w18_c06_window_storage": {
       "defect": "Leaves the spare bytes out.",

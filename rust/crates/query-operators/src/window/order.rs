@@ -14,13 +14,7 @@ pub struct InputOrder {
 impl InputOrder {
     /// Materializes a planner-decided [`WindowInputOrder`] under `memory`.
     pub fn from_plan(plan: &WindowInputOrder, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        let width = plan.keys.len();
-        if width == 0 {
-            return None;
-        }
-        let bytes = width
-            .checked_mul(size_of::<(usize, WindowKeyLayout)>())?
-            .checked_add(256)?;
+        let bytes = super::window_step::order_storage(plan.keys.len(), size_of::<(usize, WindowKeyLayout)>())?;
         let reservation = memory.try_reserve(bytes)?;
         Some(Self {
             keys: plan.keys.clone(),

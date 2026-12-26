@@ -3183,7 +3183,7 @@ rust/crates/query-operators/src/window.rs	rust/crates/query-operators	kernel	38	
 rust/crates/query-operators/src/window/order.rs	rust/crates/query-operators	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/query-operators/src/window/page_tests.rs	rust/crates/query-operators	test	29	0	0	0	0	0	0	0	29	0	0	0	-
 rust/crates/query-operators/src/window/top_k.rs	rust/crates/query-operators	kernel	14	0	0	1	0	8	0	4	0	1	0	0	-
-rust/crates/query-operators/src/window/window_step.rs	rust/crates/query-operators	kernel+test	18	15	0	0	0	0	0	0	2	1	15	0	w18_c06_steps
+rust/crates/query-operators/src/window/window_step.rs	rust/crates/query-operators	kernel+test	20	16	0	0	0	0	0	0	3	1	16	0	w18_c06_steps
 rust/crates/query-operators/src/window_target.rs	rust/crates/query-operators	kernel+test	11	0	7	0	0	0	0	0	4	0	7	0	-
 rust/crates/query-scan/src/basis.rs	rust/crates/query-scan	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/query-scan/src/bound_merge.rs	rust/crates/query-scan	kernel+test	27	0	0	2	0	5	0	1	19	0	0	0	-

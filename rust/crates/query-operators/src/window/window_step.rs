@@ -42,6 +42,16 @@ pub(crate) fn storage(count: usize, each: usize, spare: usize) -> Option<usize> 
     }
 }
 
+/// An order requires at least one key and room for every key and the reservation header.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (width > 0 && width * each + 256 <= usize::MAX),
+        out matches Some(bytes) ==> bytes == width * each + 256,
+))]
+pub(crate) fn order_storage(width: usize, each: usize) -> Option<usize> {
+    if width == 0 { None } else { storage(width, each, 256) }
+}
+
 /// The bytes for the entries held and one more, with a fixed head of 256 bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -190,6 +200,15 @@ pub(crate) fn page_capacity(selected: usize, page_rows: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod policy_tests {
     use super::*;
+
+    #[test]
+    fn input_order_requires_a_nonempty_funded_key_layout() {
+        assert_eq!(order_storage(0, 8), None);
+        assert_eq!(order_storage(3, 8), Some(280));
+        assert_eq!(order_storage(1, usize::MAX - 256), Some(usize::MAX));
+        assert_eq!(order_storage(1, usize::MAX - 255), None);
+        assert_eq!(order_storage(usize::MAX, 2), None);
+    }
 
     #[test]
     fn heap_admission_includes_exact_limits() {
