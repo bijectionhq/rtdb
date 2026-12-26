@@ -25,6 +25,7 @@
     "proof::selection_step::mask_fits": "rust/crates/columnar/src/selection_step.rs",
     "proof::selection_step::null_slots_clear": "rust/crates/columnar/src/selection_step.rs",
     "proof::selection_step::selects_all": "rust/crates/columnar/src/selection_step.rs",
+    "proof::selection_step::selects_none": "rust/crates/columnar/src/selection_step.rs",
     "proof::laws::all_set_with_hidden_bits": "verification/verus/picked_rows/laws.rs",
     "proof::selection_step::indices_fit": "rust/crates/columnar/src/selection_step.rs",
     "proof::selection_step::single_span": "rust/crates/columnar/src/selection_step.rs",
@@ -45,6 +46,11 @@
     "proof::laws::absent_rows_read_as_null": "verification/verus/picked_rows/laws.rs"
   },
   "controls": {
+    "selection_step_selects_none": {
+      "defect": "A singleton selection is discarded as empty.",
+      "mutate": [{"file": "rust/crates/columnar/src/selection_step.rs", "find": "    selected == 0\n}", "replace": "    selected <= 1\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/selection_step.rs", "function": "selects_none", "category": "postcondition not satisfied"}]
+    },
     "selection_step_mask_fits": {
       "defect": "A short predicate omits input rows.",
       "mutate": [{"file": "rust/crates/columnar/src/selection_step.rs", "find": "    rows == bits", "replace": "    rows >= bits"}],

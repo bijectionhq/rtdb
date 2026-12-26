@@ -41,7 +41,7 @@ impl PredicateSelection {
         Ok(selection)
     }
 
-    pub fn is_empty(&self) -> bool { self.count == 0 }
+    pub fn is_empty(&self) -> bool { crate::selection_step::selects_none(self.count) }
 
     pub fn is_all(&self) -> bool { crate::selection_step::selects_all(self.count, self.mask.len()) }
 

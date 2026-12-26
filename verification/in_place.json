@@ -15810,6 +15810,7 @@
         "rtdb_columnar::selection_step::mask_fits": "rust/crates/columnar/src/selection_step.rs",
         "rtdb_columnar::selection_step::null_slots_clear": "rust/crates/columnar/src/selection_step.rs",
         "rtdb_columnar::selection_step::selects_all": "rust/crates/columnar/src/selection_step.rs",
+        "rtdb_columnar::selection_step::selects_none": "rust/crates/columnar/src/selection_step.rs",
         "rtdb_columnar::selection_step::single_span": "rust/crates/columnar/src/selection_step.rs",
         "rtdb_columnar::under_null::cells_are_clear": "rust/crates/columnar/src/under_null.rs",
         "rtdb_columnar::under_null::ends_clean": "rust/crates/columnar/src/under_null.rs",
@@ -16178,6 +16179,30 @@
           "file": "rust/crates/columnar/src/charge_step.rs",
           "find": "!is_null || !after_null",
           "replace": "!after_null"
+        },
+        "selection_step_mask_fits": {
+          "function": "rtdb_columnar::selection_step::mask_fits",
+          "file": "rust/crates/columnar/src/selection_step.rs",
+          "find": "    rows == bits",
+          "replace": "    rows >= bits"
+        },
+        "selection_step_null_slots_clear": {
+          "function": "rtdb_columnar::selection_step::null_slots_clear",
+          "file": "rust/crates/columnar/src/selection_step.rs",
+          "find": "    set_bits == selected",
+          "replace": "    set_bits >= selected"
+        },
+        "selection_step_selects_all": {
+          "function": "rtdb_columnar::selection_step::selects_all",
+          "file": "rust/crates/columnar/src/selection_step.rs",
+          "find": "    rows == selected",
+          "replace": "    rows >= selected"
+        },
+        "selection_step_selects_none": {
+          "function": "rtdb_columnar::selection_step::selects_none",
+          "file": "rust/crates/columnar/src/selection_step.rs",
+          "find": "    selected == 0\n}",
+          "replace": "    selected <= 1\n}"
         },
         "span_omits_selection_charge": {
           "function": "rtdb_columnar::charge_step::single_span_charge",

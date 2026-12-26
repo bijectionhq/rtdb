@@ -25,21 +25,30 @@ pub fn indices_fit(indices: &[u32], rows: usize) -> bool {
 }
 
 /// For a nullable predicate, a set bit behind a null would select an extra row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (selected == set_bits)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (selected == set_bits)))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.sameExtent
 pub fn null_slots_clear(selected: usize, set_bits: usize) -> bool {
     set_bits == selected
 }
 
 /// A mask must have one bit per input row even if it selects no rows.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (bits == rows)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bits == rows)))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.sameExtent
 pub fn mask_fits(bits: usize, rows: usize) -> bool {
     rows == bits
 }
 
 /// In a mask with no nulls every true bit represents exactly one selected row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (selected == rows)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (selected == rows)))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.sameExtent
 pub fn selects_all(selected: usize, rows: usize) -> bool {
     rows == selected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (selected == 0)))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.noSelection
+pub fn selects_none(selected: usize) -> bool {
+    selected == 0
 }
 
 /// A single slice can stand for the predicate only when its first run accounts for every selected row.
@@ -71,6 +80,14 @@ mod tests {
         assert!(indices_fit(&[1, 0, 1], 2));
         assert!(!indices_fit(&[1, 0, 2], 2));
         assert!(!indices_fit(&[u32::MAX], u32::MAX as usize));
+    }
+
+    #[test]
+    fn an_empty_batch_selects_every_row_and_no_rows() {
+        assert!(mask_fits(0, 0) && selects_all(0, 0) && selects_none(0));
+        assert!(!selects_none(1));
+        assert!(!null_slots_clear(0, 1));
+        assert!(null_slots_clear(usize::MAX, usize::MAX));
     }
 
     #[test]

@@ -50,6 +50,44 @@ theorem binary_payload {rows : List V} {row : Nat} {same nullType nullSlot binar
     cases nullType <;> cases nullSlot <;> simp [absentCell] at present ⊢
   exact ⟨⟨rows[row], List.getElem?_eq_getElem inside⟩, data.2, plain.2⟩
 
+/-- Two counts cover the same positions, including the empty case. -/
+def sameExtent (a b : Nat) : Prop := ∀ i, i < a ↔ i < b
+
+def noSelection (count : Nat) : Prop := ¬ ∃ i, i < count
+
+theorem extent_eq (a b : Nat) : sameExtent a b ↔ a = b := by
+  constructor
+  · intro h
+    have left := h a
+    have right := h b
+    omega
+  · rintro rfl i
+    exact Iff.rfl
+
+/-- A bit paired with validity contributes to the raw population even when it is hidden. -/
+def countSet (p : Bool → Bool → Bool) : List (Bool × Bool) → Nat
+  | [] => 0
+  | (bit, valid) :: rest => (if p bit valid then 1 else 0) + countSet p rest
+
+theorem split_set_bits (mask : List (Bool × Bool)) :
+    countSet (fun bit _ => bit) mask =
+      countSet (fun bit valid => bit && valid) mask + countSet (fun bit valid => bit && !valid) mask := by
+  induction mask with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨bit, valid⟩ := pair
+    cases bit <;> cases valid <;> simp [countSet, ih] <;> omega
+
+theorem empty_and_full {selected rows : Nat} (full : sameExtent selected rows) :
+    noSelection selected ↔ rows = 0 := by
+  rw [(extent_eq _ _).mp full]
+  constructor
+  · intro empty
+    have bound : ¬ 0 < rows := fun pos => empty ⟨0, pos⟩
+    omega
+  · rintro rfl ⟨i, hi⟩
+    exact Nat.not_lt_zero i hi
+
 /-- How a column is built from the values of its rows, and what a row of it reads as. -/
 structure Column (V W C : Type) where
   build : List V → C

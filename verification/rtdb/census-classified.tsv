@@ -7030,7 +7030,9 @@ rust/crates/columnar/src/schema.rs	validate_map_entries	shell	adapts Arrow metad
 rust/crates/columnar/src/schema.rs	with_extension	shell	translates column storage to Arrow types and attaches extension metadata
 rust/crates/columnar/src/selection.rs	build	shell	reserves mask space, invokes the supplied builder, settles its storage and validates the emitted length
 rust/crates/columnar/src/selection.rs	contiguous_span	shell	projects the first Arrow run and hands the contiguity decision to single_span
+rust/crates/columnar/src/selection.rs	from_arrow	shell	reuses null-free masks or those admitted by null_slots_clear and asks Arrow to clear hidden bits otherwise
 rust/crates/columnar/src/selection.rs	from_bits	shell	reserves bitmap_bound bytes and settles the collected Arrow mask
+rust/crates/columnar/src/selection.rs	settled	shell	settles Arrow's reported allocation and records the mask's true count
 rust/crates/columnar/src/selection.rs	validate_len	shell	maps mask_fits to the fixed column filter error
 rust/crates/columnar/src/spans.rs	lend_column_span	shell	reserves single_span_charge and retains the source owner for the resolved contiguous span
 rust/crates/columnar/src/text.rs	binary_cell	shell	borrows the selected Arrow bytes after ordinary_binary checks the field and extension

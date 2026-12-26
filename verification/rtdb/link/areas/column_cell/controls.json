@@ -19,5 +19,33 @@
     "find": "out == (binary && !extended)",
     "replace": "out == binary",
     "theorem": "link_ordinary_binary"
+  },
+  {
+    "name": "a_hidden_set_bit_charges_as_visible",
+    "file": "rust/crates/columnar/src/selection_step.rs",
+    "find": "out == (selected == set_bits)",
+    "replace": "out == (selected <= set_bits)",
+    "theorem": "link_null_slots_clear"
+  },
+  {
+    "name": "a_short_mask_covers_a_batch",
+    "file": "rust/crates/columnar/src/selection_step.rs",
+    "find": "out == (bits == rows)",
+    "replace": "out == (bits <= rows)",
+    "theorem": "link_mask_fits"
+  },
+  {
+    "name": "a_partial_selection_covers_all_rows",
+    "file": "rust/crates/columnar/src/selection_step.rs",
+    "find": "out == (selected == rows)",
+    "replace": "out == (selected <= rows)",
+    "theorem": "link_selects_all"
+  },
+  {
+    "name": "a_singleton_is_empty",
+    "file": "rust/crates/columnar/src/selection_step.rs",
+    "find": "out == (selected == 0)",
+    "replace": "out == (selected <= 1)",
+    "theorem": "link_selects_none"
   }
 ]

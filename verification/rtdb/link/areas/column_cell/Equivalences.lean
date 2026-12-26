@@ -17,6 +17,34 @@ theorem link_ordinary_binary (binary extended : Bool) :
     ordinary_binary binary extended ↔ ordinaryBinary binary extended := by
   cases binary <;> cases extended <;> simp [ordinary_binary, ordinaryBinary]
 
+theorem link_null_slots_clear (selected setBits : Nat) :
+    null_slots_clear selected setBits ↔ sameExtent selected setBits := by
+  simp [null_slots_clear, extent_eq]
+
+theorem link_mask_fits (bits rows : Nat) :
+    mask_fits bits rows ↔ sameExtent bits rows := by
+  simp [mask_fits, extent_eq]
+
+theorem link_selects_all (selected rows : Nat) :
+    selects_all selected rows ↔ sameExtent selected rows := by
+  simp [selects_all, extent_eq]
+
+theorem link_selects_none (selected : Nat) :
+    selects_none selected ↔ noSelection selected := by
+  unfold selects_none noSelection
+  constructor
+  · rintro h ⟨i, hi⟩
+    omega
+  · intro h
+    have empty : ¬ 0 < selected := fun pos => h ⟨0, pos⟩
+    omega
+
+theorem mask_reuse_iff_no_hidden_bits (mask : List (Bool × Bool)) :
+    null_slots_clear (countSet (fun bit valid => bit && valid) mask) (countSet (fun bit _ => bit) mask) ↔
+      countSet (fun bit valid => bit && !valid) mask = 0 := by
+  rw [link_null_slots_clear, extent_eq, split_set_bits]
+  omega
+
 theorem admitted_cell_reads {V W C : Type} (c : Column V W C) (fits : V → Prop)
     (norm : V → W) (reads : Reads c fits norm) (vs : List V) (all : ∀ v ∈ vs, fits v)
     (row : Nat) (admitted : cell_layout_valid true row vs.length) :
@@ -28,6 +56,11 @@ theorem admitted_cell_reads {V W C : Type} (c : Column V W C) (fits : V → Prop
 #print axioms link_cell_layout_valid
 #print axioms link_cell_is_null_value
 #print axioms link_ordinary_binary
+#print axioms link_null_slots_clear
+#print axioms link_mask_fits
+#print axioms link_selects_all
+#print axioms link_selects_none
+#print axioms mask_reuse_iff_no_hidden_bits
 #print axioms admitted_cell_reads
 
 end RTDB.Link.column_cell
