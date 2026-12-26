@@ -246,18 +246,26 @@ pub fn single_snapshot_allowed(members_len: usize, has_parent: bool) -> bool {
 
 /// A single-member image can owe only the issuing commit's keys.
 /// A published erase has already discharged that obligation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> match target {
-            None => true,
-            Some(position) => position == at && !published,
-        },
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (target == None || (target == Some(at) && !published)),
 ))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.snapshotTarget
 pub fn snapshot_key_matches(at: u64, target: Option<u64>, published: bool) -> bool {
     match target {
         None => true,
         Some(position) => position == at && !published,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_an_unpublished_erase_can_restore_its_own_key_target() {
+    assert!(snapshot_key_matches(7, None, true));
+    assert!(snapshot_key_matches(7, None, false));
+    assert!(snapshot_key_matches(7, Some(7), false));
+    assert!(!snapshot_key_matches(7, Some(7), true));
+    assert!(!snapshot_key_matches(7, Some(6), false));
+    assert!(!snapshot_key_matches(7, Some(8), false));
 }
 
 /// Validates a decoded erase record in `Family::decode_snapshot`.

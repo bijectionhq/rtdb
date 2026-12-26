@@ -18,18 +18,15 @@ fn writing_a_firing_keeps_the_deadline_event_generation_and_certificate(firing: 
     ticket_step::read_firing(times, ids, certificate, true)
 }
 
-/// A retained terminal cut with a mismatched time rules out both forms of the snapshot.
+/// A named target must survive in history even if the terminal cut agrees.
 fn terminal_time_is_binding(head: u64, closing: snapshot_step::Closing, retained: i64, target: Option<bool>)
     requires closing.kept == Some(Some(retained)),
 {
     let agrees = snapshot_step::time_agrees(Some(Some(retained)), Some(closing.recorded));
-    let materialized = snapshot_step::admitted_keys(head, Some(closing), snapshot_step::KeyEvidence::Materialized);
-    let full = snapshot_step::admitted_keys(head, Some(closing), snapshot_step::KeyEvidence::Full { target_present: target });
-    assert(!agrees ==> materialized is None && full is None);
-    assert(full is Some <==> materialized is Some && target != Some(false));
-    if let Some(action) = full {
-        assert(action is Keep && closing.position <= head && closing.same_database);
-    }
+    let admitted = snapshot_step::admitted_keys(head, Some(closing), target);
+    assert(admitted <==> agrees && closing.position <= head && closing.same_database && target != Some(false));
+    let without_close = snapshot_step::admitted_keys(head, None, target);
+    assert(without_close <==> target != Some(false));
 }
 
 /// A restore before the child was born can only be inherited, never a local restore.

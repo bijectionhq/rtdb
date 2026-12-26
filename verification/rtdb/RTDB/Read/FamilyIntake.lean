@@ -239,6 +239,20 @@ def erasePending (live keys : Bool) : Prop := live = true ∨ keys = true
 
 def latestKeyTarget (prior next : Nat) : Nat := max prior next
 
+def snapshotTarget (issuer : Nat) (target : Option Nat) (published : Bool) : Prop :=
+  match target with
+  | none => True
+  | some position => position = issuer ∧ published = false
+
+theorem publication_discharges_target (issuer : Nat) (target : Option Nat) :
+    snapshotTarget issuer target true ↔ target = none := by
+  cases target <;> simp [snapshotTarget]
+
+theorem surviving_target_is_local {issuer position told : Nat} {published : Bool}
+    (restored : snapshotTarget issuer (some position) published) (kept : told ≤ position) :
+    told ≤ issuer ∧ published = false :=
+  ⟨restored.1 ▸ kept, restored.2⟩
+
 /-- Collecting past the latest local resolution drops exactly the keys of both resolutions. -/
 theorem both_keys_released (prior next told : Nat) :
     latestKeyTarget prior next < told ↔ prior < told ∧ next < told := by

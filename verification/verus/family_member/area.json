@@ -326,8 +326,8 @@
       "defect": "A later live binding overwrites a different basis.",
       "mutate": [{
         "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "Some(false) => None,",
-        "replace": "Some(false) => Some(observed),"
+        "find": "match prior_agrees {\n        Some(false) => None,",
+        "replace": "match prior_agrees {\n        Some(false) => Some(observed),"
       }],
       "expect": [{
         "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",

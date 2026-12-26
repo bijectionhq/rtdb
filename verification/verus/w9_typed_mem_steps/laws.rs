@@ -192,9 +192,17 @@ fn purge_family_and_snapshot_invariants_hold(
     assert(next_shared <= shared && next_shared <= birth);
     let origin = purge_step::erase_deadline_origin(requested, system_time);
     assert(origin <= system_time);
-    if let Some(pos) = purge_step::recall_issuer_commit(at, told) {
-        assert(pos >= told);
-    }
+    let expired = purge_step::release_key_expired(Some(at), told);
+    assert(!expired <==> at >= told);
+}
+
+/// A surviving key belongs to this issuer and cannot survive its publication.
+fn snapshot_target_is_local(at: u64, target: u64, published: bool, told: u64) {
+    let accepted = purge_step::snapshot_key_matches(at, Some(target), published);
+    let expired = purge_step::release_key_expired(Some(target), told);
+    let settled = purge_step::snapshot_key_matches(at, None, published);
+    assert(settled);
+    assert((accepted && !expired) <==> target == at && !published && at >= told);
 }
 
 } // verus!

@@ -43,6 +43,10 @@ theorem link_erase_status_is_pending (live keys : Bool) :
     erase_status_is_pending live keys ↔ RTDB.Read.FamilyIntake.erasePending live keys := by
   simp [erase_status_is_pending, RTDB.Read.FamilyIntake.erasePending]
 
+theorem link_snapshot_key_matches (issuer : Nat) (target : Option Nat) (published : Bool) :
+    snapshot_key_matches issuer target published ↔ RTDB.Read.FamilyIntake.snapshotTarget issuer target published := by
+  cases target <;> cases published <;> simp [snapshot_key_matches, RTDB.Read.FamilyIntake.snapshotTarget]
+
 theorem link_latest_key_target (prior next : Nat) :
     latest_key_target prior next = RTDB.Read.FamilyIntake.latestKeyTarget prior next := by
   unfold latest_key_target RTDB.Read.FamilyIntake.latestKeyTarget
@@ -52,6 +56,7 @@ theorem link_latest_key_target (prior next : Nat) :
 #print axioms link_awaiting_member
 #print axioms link_erase_status_is_pending
 #print axioms link_latest_key_target
+#print axioms link_snapshot_key_matches
 #print axioms RTDB.Read.FamilyIntake.both_keys_released
 #print axioms RTDB.Read.FamilyIntake.live_debt
 #print axioms RTDB.Read.FamilyIntake.keys_outlast_settlement

@@ -104,8 +104,9 @@
     "proof::purge_step::member_is_open": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::detach_is_singleton": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::release_key_expired": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::recall_issuer_commit": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::recall_keeps_names_keys": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::snapshot_key_matches": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::laws::snapshot_target_is_local": "verification/verus/w9_typed_mem_steps/laws.rs",
+    "proof::laws::purge_family_and_snapshot_invariants_hold": "verification/verus/w9_typed_mem_steps/laws.rs",
     "proof::purge_step::inherits_decision_step": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::shared_birth_min": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::reached_since_erase": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -1687,36 +1688,36 @@
         }
       ]
     },
-    "w9_prg_recall_issuer_drops_equal": {
-      "defect": "Drops issuer commit exactly at told.",
+    "w9_prg_snapshot_accepts_another_issuer": {
+      "defect": "The snapshot assigns a key target to a different erase.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "    if at >= told {\n        Some(at)\n    } else {",
-          "replace": "    if at > told {\n        Some(at)\n    } else {"
+          "find": "Some(position) => position == at && !published,",
+          "replace": "Some(position) => position <= at && !published,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "recall_issuer_commit",
+          "function": "snapshot_key_matches",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w9_prg_recall_keeps_drops_purged": {
-      "defect": "Drops names_keys even when purged flag is set.",
+    "w9_prg_snapshot_revives_published_keys": {
+      "defect": "A published erase can regain a key obligation at its issuing position.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn recall_keeps_names_keys(purged: bool, erased_by_table_nonempty: bool) -> bool {\n    purged || erased_by_table_nonempty\n}",
-          "replace": "pub fn recall_keeps_names_keys(purged: bool, erased_by_table_nonempty: bool) -> bool {\n    erased_by_table_nonempty\n}"
+          "find": "Some(position) => position == at && !published,",
+          "replace": "Some(position) => position == at,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "recall_keeps_names_keys",
+          "function": "snapshot_key_matches",
           "category": "postcondition not satisfied"
         }
       ]

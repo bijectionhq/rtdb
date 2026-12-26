@@ -1,5 +1,12 @@
 [
   {
+    "name": "publication_does_not_discharge_the_snapshot_target",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "target == None || (target == Some(at) && !published)",
+    "replace": "target == None || target == Some(at)",
+    "theorem": "link_snapshot_key_matches"
+  },
+  {
     "name": "retired_names_are_free",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "(retired as int) + (live as int) <= epoch",

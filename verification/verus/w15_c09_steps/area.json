@@ -106,8 +106,8 @@
       "expect": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "function": "complete_cuts", "category": "postcondition not satisfied"}]
     },
     "keep_a_missing_key_target": {
-      "defect": "A full image accepts a key target that names a missing cut.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "find": "KeyEvidence::Full { target_present: Some(false) } => None,", "replace": "KeyEvidence::Full { target_present: Some(false) } => Some(Keys::Keep),"}],
+      "defect": "A snapshot accepts a key target that names a missing cut.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "find": "!matches!(target_present, Some(false))", "replace": "true"}],
       "expect": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "function": "admitted_keys", "category": "postcondition not satisfied"}]
     },
     "w15_c09_snapshot_step_format_read": {
