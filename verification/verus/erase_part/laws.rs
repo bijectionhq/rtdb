@@ -4,6 +4,20 @@ use vstd::slice::slice_subrange;
 
 verus! {
 
+/// A digest is retired exactly when neither the loaded suffix nor a later version needs it.
+fn retirement_checks_both_suffixes(
+    carried: &[Vec<usize>], later: &[usize], named: usize, units: usize, unit: usize,
+)
+    requires
+        named <= carried@.len(),
+        numbered(carried@, units),
+        forall|i: int| 0 <= i < later@.len() ==> #[trigger] later@[i] < units,
+{
+    let left = units_left(carried, later, named, units);
+    let retired = crate::part_room::retire_numbered_posting(left.as_slice(), unit);
+    assert(retired <==> (unit < units && !carried_from(carried@, named as int, unit) && !later@.contains(unit)));
+}
+
 /// Only ordinary, unchanged rows can take the bounded names-only path.
 fn history_limit_requires_an_ordinary_row(copies: bool, hold: bool, changed: bool, system: bool) {
     let image = crate::part_room::image_required(copies, hold);

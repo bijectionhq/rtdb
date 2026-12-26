@@ -660,6 +660,8 @@ class TransactionShellTests(ShellCase):
 
     def test_an_erase_by_unit_reaches_the_rows_that_no_live_table_shows(self):
         for shell, law, original, mutants in (
+            ("erased-units", "each digest checks its own carrier bit across both suffixes",
+             "retire_numbered_posting(&left, *number)", ("retire_numbered_posting(&left, 0)", "true")),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              "image_required(copies, name.is_legal_hold())", ("image_required(copies, false)", "image_required(false, name.is_legal_hold())")),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",

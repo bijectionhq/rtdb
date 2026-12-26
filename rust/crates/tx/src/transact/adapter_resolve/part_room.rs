@@ -273,6 +273,15 @@ pub(super) fn remove_posting(remaining: Option<bool>) -> bool {
     matches!(remaining, Some(false))
 }
 
+/// Use only the carrier bit for this digest. An unmapped number keeps its posting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (unit < left@.len() && !left@[unit as int]),
+))]
+pub(super) fn retire_numbered_posting(left: &[bool], unit: usize) -> bool {
+    let remaining = if unit < left.len() { Some(left[unit]) } else { None };
+    remove_posting(remaining)
+}
+
 /// A full prefix can still leave versions for the next part.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == row_complete_spec(named, loaded, beyond)))]
 pub(super) fn row_complete(named: usize, loaded: usize, beyond: usize) -> bool {
@@ -285,6 +294,10 @@ mod tests {
 
     #[test]
     fn a_missing_carrier_number_never_retires_a_posting() {
+        assert!(!retire_numbered_posting(&[], 0));
+        assert!(retire_numbered_posting(&[false, true], 0));
+        assert!(!retire_numbered_posting(&[false, true], 1));
+        assert!(!retire_numbered_posting(&[false, true], 2));
         assert!(!remove_posting(None));
         assert!(!remove_posting(Some(true)));
         assert!(remove_posting(Some(false)));

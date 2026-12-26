@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::retirement_checks_both_suffixes": "verification/verus/erase_part/laws.rs",
+    "proof::part_room::retire_numbered_posting": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::laws::history_limit_requires_an_ordinary_row": "verification/verus/erase_part/laws.rs",
     "proof::laws::a_part_finishes_only_the_entire_row": "verification/verus/erase_part/laws.rs",
     "proof::part_room::image_required": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
@@ -24,6 +26,19 @@
     "proof::part_room::remove_posting": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
   },
   "controls": {
+    "another_digest_supplies_the_carrier_bit": {
+      "defect": "The first digest authorizes removal of a different unit that a later version needs.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+        "find": "if unit < left.len() { Some(left[unit]) } else { None }",
+        "replace": "if unit < left.len() { Some(left[0]) } else { None }"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+        "function": "retire_numbered_posting",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "wrong_image_required": {
       "defect": "A hold without a lift reads only names.",
       "mutate": [

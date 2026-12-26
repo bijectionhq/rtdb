@@ -3829,7 +3829,7 @@ rust/crates/tx/src/transact/adapter_resolve/licence.rs	rust/crates/tx	kernel	8	3
 rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs	rust/crates/tx	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	live_verdict
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	rust/crates/tx	kernel	19	0	0	2	0	11	0	3	0	3	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/page_step.rs	rust/crates/tx	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	page_step
-rust/crates/tx/src/transact/adapter_resolve/part_room.rs	rust/crates/tx	kernel+test	12	5	4	0	0	0	0	0	3	0	9	0	erase_part
+rust/crates/tx/src/transact/adapter_resolve/part_room.rs	rust/crates/tx	kernel+test	13	6	4	0	0	0	0	0	3	0	10	0	erase_part
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	rust/crates/tx	kernel+test	97	0	0	16	0	0	0	78	1	2	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs	rust/crates/tx	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w10_wte_steps
 rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs	rust/crates/tx	kernel+test	19	6	4	0	0	0	0	0	6	3	10	0	predecessor_step
