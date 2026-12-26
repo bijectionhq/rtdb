@@ -85,7 +85,7 @@ impl RowOrder<'_> {
     #[inline]
     fn offer<T: Copy>(&self, kept: &mut Vec<T>, limit: usize, item: T, whole: impl Fn(T) -> HeapItem + Copy) -> Offer<T> {
         if kept.len() < limit && kept.len() == kept.capacity() {
-            let target = limit.min(kept.len().saturating_mul(2).max(16));
+            let target = top_rows::selection_capacity(kept.len(), limit);
             kept.reserve_exact(target - kept.len());
         }
         top_rows::offer(kept, limit, item, whole, |left, right| self.compare(left, right) == Ordering::Greater)
@@ -190,9 +190,7 @@ impl TopKHeap {
         };
 
         let workers = config.effective_threads(batch.len);
-        let use_parallel = workers > 1
-            && self.limit <= 65_536
-            && self.limit.saturating_mul(workers) <= batch.len;
+        let use_parallel = top_rows::parallel_selection(workers, self.limit, batch.len);
         let worker_heaps = if use_parallel {
             let limit = self.limit;
             let order = RowOrder {
@@ -280,8 +278,7 @@ impl TopKHeap {
             self.retained_bytes = self.retained_bytes.saturating_add(batch_bytes);
             // Compact if retained batches hold far more rows/bytes than `limit`.
             let mem_limit = context.options().memory_bytes;
-            if self.retained_bytes > mem_limit / 2
-                || (self.live_sources > 4 && self.source_rows > self.limit.saturating_mul(4))
+            if top_rows::needs_compaction(self.retained_bytes, mem_limit, self.live_sources, self.source_rows, self.limit)
             {
                 self.compact(plan)?;
             }

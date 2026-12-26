@@ -41298,6 +41298,9 @@
         "rtdb_query_operators::sort::bound_cutoff::iid_precedes": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
         "rtdb_query_operators::sort::bound_cutoff::iid_tie": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
         "rtdb_query_operators::sort::bound_cutoff::precedes": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+        "rtdb_query_operators::sort::top_rows::needs_compaction": "rust/crates/query-operators/src/sort/top_rows.rs",
+        "rtdb_query_operators::sort::top_rows::parallel_selection": "rust/crates/query-operators/src/sort/top_rows.rs",
+        "rtdb_query_operators::sort::top_rows::selection_capacity": "rust/crates/query-operators/src/sort/top_rows.rs",
         "rtdb_query_operators::sort::top_rows::offer": "rust/crates/query-operators/src/sort/top_rows.rs",
         "rtdb_query_operators::spill_frames::body": "rust/crates/query-operators/src/spill_frames.rs",
         "rtdb_query_operators::spill_frames::extent": "rust/crates/query-operators/src/spill_frames.rs",
@@ -41406,6 +41409,24 @@
         "rtdb_query_operators::window_target::run_span": "rust/crates/query-operators/src/window_target.rs"
       },
       "controls": {
+        "needs_compaction_defect": {
+          "function": "rtdb_query_operators::sort::top_rows::needs_compaction",
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "sources > 4 && rows > bound",
+          "replace": "sources >= 4 && rows > bound"
+        },
+        "parallel_selection_defect": {
+          "function": "rtdb_query_operators::sort::top_rows::parallel_selection",
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "Some(count) => count <= rows,",
+          "replace": "Some(count) => count < rows,"
+        },
+        "selection_capacity_defect": {
+          "function": "rtdb_query_operators::sort::top_rows::selection_capacity",
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "if limit <= 16 { return limit; }",
+          "replace": "if limit <= 16 { return 16; }"
+        },
         "row_batch_policy_merge": {
           "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::merge",
           "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",

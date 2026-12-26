@@ -9,7 +9,10 @@
   "required_functions": {
     "proof::top_rows::offer": "rust/crates/query-operators/src/sort/top_rows.rs",
     "proof::laws::an_offer_keeps_the_split": "verification/verus/top_rows/laws.rs",
-    "proof::laws::first_rows": "verification/verus/top_rows/laws.rs"
+    "proof::laws::first_rows": "verification/verus/top_rows/laws.rs",
+    "proof::top_rows::selection_capacity": "rust/crates/query-operators/src/sort/top_rows.rs",
+    "proof::top_rows::parallel_selection": "rust/crates/query-operators/src/sort/top_rows.rs",
+    "proof::top_rows::needs_compaction": "rust/crates/query-operators/src/sort/top_rows.rs"
   },
   "controls": {
     "no_first_row_is_kept": {
@@ -81,6 +84,57 @@
         {
           "file": "rust/crates/query-operators/src/sort/top_rows.rs",
           "function": "offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selection_capacity_defect": {
+      "defect": "Ignore a small limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "if limit <= 16 { return limit; }",
+          "replace": "if limit <= 16 { return 16; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "function": "selection_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parallel_selection_defect": {
+      "defect": "Reject exact fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "Some(count) => count <= rows,",
+          "replace": "Some(count) => count < rows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "function": "parallel_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "needs_compaction_defect": {
+      "defect": "Compact at four sources.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "sources > 4 && rows > bound",
+          "replace": "sources >= 4 && rows > bound"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "function": "needs_compaction",
           "category": "postcondition not satisfied"
         }
       ]

@@ -126,6 +126,47 @@ pub fn offer<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>
     Offer::Replaced(gone)
 }
 
+/// Grow the selection geometrically, with room for at least sixteen rows unless the limit is smaller.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= limit,
+        used < limit ==> used < out,
+        out == if limit <= 16 || limit <= used * 2 { limit as int }
+            else if used < 8 { 16int } else { used * 2 },
+))]
+pub(crate) fn selection_capacity(used: usize, limit: usize) -> usize {
+    if limit <= 16 { return limit; }
+    if used < 8 { return 16; }
+    match used.checked_mul(2) {
+        Some(next) if next < limit => next,
+        _ => limit,
+    }
+}
+
+/// A full set of worker heaps must fit the input, using the saturating product at the address bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> workers > 1 && limit <= 65536 && (rows == usize::MAX || limit * workers <= rows),
+))]
+pub(crate) fn parallel_selection(workers: usize, limit: usize, rows: usize) -> bool {
+    if workers <= 1 || limit > 65_536 { return false; }
+    match limit.checked_mul(workers) {
+        Some(count) => count <= rows,
+        None => rows == usize::MAX,
+    }
+}
+
+/// Compact above half the budget or when more than four sources hold more than four heaps of rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> bytes > budget / 2 || (sources > 4 && rows > limit * 4),
+))]
+pub(crate) fn needs_compaction(bytes: usize, budget: usize, sources: usize, rows: usize, limit: usize) -> bool {
+    if bytes > budget / 2 { return true; }
+    match limit.checked_mul(4) {
+        Some(bound) => sources > 4 && rows > bound,
+        None => false,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -150,5 +191,26 @@ mod tests {
             assert_eq!(kept, expected[..limit.min(rows.len())]);
             assert_eq!(kept.len() + gone.len(), rows.len());
         }
+    }
+
+    #[test]
+    fn growth_and_worker_cost_saturate_at_the_address_bound() {
+        assert_eq!(selection_capacity(0, 9), 9);
+        assert_eq!(selection_capacity(7, 17), 16);
+        assert_eq!(selection_capacity(9, 20), 18);
+        assert_eq!(selection_capacity(usize::MAX - 1, usize::MAX), usize::MAX);
+        assert!(parallel_selection(2, 65_536, 131_072));
+        assert!(!parallel_selection(2, 65_536, 131_071));
+        assert!(!parallel_selection(usize::MAX, 2, usize::MAX - 1));
+        assert!(parallel_selection(usize::MAX, 2, usize::MAX));
+    }
+
+    #[test]
+    fn compaction_thresholds_are_strict() {
+        assert!(!needs_compaction(4, 9, 5, 16, 4));
+        assert!(needs_compaction(5, 9, 0, 0, 4));
+        assert!(!needs_compaction(4, 9, 4, 17, 4));
+        assert!(needs_compaction(4, 9, 5, 17, 4));
+        assert!(!needs_compaction(4, 9, 5, usize::MAX, usize::MAX));
     }
 }
