@@ -94060,6 +94060,7 @@
         "rtdb_typed::read::read_step::join_resume_mode": "rust/crates/typed/src/read/read_step.rs",
         "rtdb_typed::read::read_step::opens_candidate_directly": "rust/crates/typed/src/read/read_step.rs",
         "rtdb_typed::read::read_step::ranked_meta_admitted": "rust/crates/typed/src/read/read_step.rs",
+        "rtdb_typed::read::read_step::restricts_primary": "rust/crates/typed/src/read/read_step.rs",
         "rtdb_typed::read::read_step::seek_outcome_kind": "rust/crates/typed/src/read/read_step.rs",
         "rtdb_typed::read::read_step::seek_stops_early": "rust/crates/typed/src/read/read_step.rs",
         "rtdb_typed::read::read_step::stage_failure_replaces": "rust/crates/typed/src/read/read_step.rs",
@@ -96284,6 +96285,12 @@
           "file": "rust/crates/typed/src/read/read_step.rs",
           "find": ") -> bool {\n    placed && !is_legal_hold && has_closed_places && is_row_shape\n}",
           "replace": ") -> bool {\n    placed && has_closed_places && is_row_shape\n}"
+        },
+        "read_primary_admits_an_unchanged_window": {
+          "function": "rtdb_typed::read::read_step::restricts_primary",
+          "file": "rust/crates/typed/src/read/read_step.rs",
+          "find": "points || matches!(narrowed, Some(true))",
+          "replace": "points || narrowed.is_some()"
         },
         "read_ranked_meta_allows_staged": {
           "function": "rtdb_typed::read::read_step::ranked_meta_admitted",

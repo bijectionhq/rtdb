@@ -4,6 +4,19 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_primary_restrictions_use_the_actual_filter_and_first_place(self):
+        points = "placed point admission receives the whole row conjunction only for eligible reads"
+        window = "the primary plan compares the actual first place window when no point set exists"
+        for law, original, mutant in (
+            (points, "predicate.closed_places().is_some(), rows", "true, rows"),
+            (points, "Filter::And(terms) => terms.as_slice(),", "Filter::And(terms) => &terms[1..],"),
+            (window, "point_ids_for(predicate, placed, true)", "point_ids_for(predicate, true, true)"),
+            (window, "primary::place_range(predicate, place) !=", "primary::place_range(predicate, place) =="),
+            (window, "read_step::restricts_primary(points, narrowed)", "read_step::restricts_primary(points, Some(true))"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("placed-typed-reads", law, original, (mutant,))
+
     def test_absence_uses_the_authorized_history_and_keeps_its_lower_version(self):
         gate = "every validated query passes through the absence authority gate"
         scope = "only complete row authority permits the empty range shape"

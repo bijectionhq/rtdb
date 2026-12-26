@@ -194,9 +194,11 @@ fn point_ids_for(predicate: &Predicate, placed: bool, rows: bool) -> Option<Vec<
 
 /// Use exactly the point-key and place-window rules that execute a single-place row page.
 pub(crate) fn primary_is_restricted(predicate: &Predicate, placed: bool) -> bool {
-    point_ids_for(predicate, placed, true).is_some() || predicate.places.first().is_some_and(|place| {
-        primary::place_range(predicate, place) != crate::seek::place_rows(place)
-    })
+    let points = point_ids_for(predicate, placed, true).is_some();
+    let narrowed = if points { None } else {
+        predicate.places.first().map(|place| primary::place_range(predicate, place) != crate::seek::place_rows(place))
+    };
+    read_step::restricts_primary(points, narrowed)
 }
 
 /// One logical row key and the R57 cell the pool binds it to at the read cut.

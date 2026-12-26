@@ -9,6 +9,18 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_admits_point_key_query (placed legalHold closed rows : Bool) :
+    admits_point_key_query placed legalHold closed rows ↔ PageLaws.pointEligible placed legalHold closed rows := by
+  cases legalHold <;> simp [admits_point_key_query, PageLaws.pointEligible, and_assoc]
+
+theorem link_restricts_primary (points : Bool) (narrowed : Option Bool) :
+    restricts_primary points narrowed ↔ PageLaws.restrictedPrimary points narrowed := by
+  simp [restricts_primary, PageLaws.restrictedPrimary]
+
+#print axioms link_admits_point_key_query
+#print axioms link_restricts_primary
+#print axioms PageLaws.points_required
+
 theorem link_admits_vector_exactness (full precise approximate maximum outside : Bool) :
     admits_vector_exactness full precise approximate maximum outside ↔
       PageLaws.vectorExactness full precise approximate maximum outside := by

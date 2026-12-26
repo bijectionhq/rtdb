@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_family_is_counted_as_a_closed_place_set",
+    "file": "rust/crates/typed/src/read/read_step.rs",
+    "find": "out == (placed && !is_legal_hold && has_closed_places && is_row_shape)",
+    "replace": "out == (placed && !is_legal_hold && is_row_shape)",
+    "theorem": "link_admits_point_key_query"
+  },
+  {
+    "name": "a_whole_place_counts_as_restricted",
+    "file": "rust/crates/typed/src/read/read_step.rs",
+    "find": "out == (points || narrowed == Some(true))",
+    "replace": "out == (points || narrowed == Some(false))",
+    "theorem": "link_restricts_primary"
+  },
+  {
     "name": "full_recall_forgets_prior_approximation",
     "file": "rust/crates/typed/src/query/answer_admission.rs",
     "find": "        (!recall_is_one || (served_exact && !after_approximate))\n",

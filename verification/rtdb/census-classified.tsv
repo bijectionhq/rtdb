@@ -33827,7 +33827,9 @@ rust/crates/typed/src/read.rs	page_candidates	shell	offers each row to first_row
 rust/crates/typed/src/read.rs	page_order	shell	one projection of the shape
 rust/crates/typed/src/read.rs	page_rows	shell	copies the rows that page_bytes takes
 rust/crates/typed/src/read.rs	page_takes	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	point_ids_for	shell	passes the placed row and closed-place facts to admits_point_key_query and the full row conjunction to point_ids
 rust/crates/typed/src/read.rs	point_keys	shell	delegates point-key admission to read_step::admits_point_key_query and point_ids
+rust/crates/typed/src/read.rs	primary_is_restricted	shell	reads the first place window only without a point set and forwards both observations to restricts_primary
 rust/crates/typed/src/read.rs	query_unit	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/read.rs	range	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	range_footprint	shell	thin forwarding shell delegating to its underlying helper or verified rule

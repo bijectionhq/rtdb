@@ -103,6 +103,7 @@
     "proof::read_step::join_resume_mode": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::opens_candidate_directly": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::ranked_meta_admitted": "rust/crates/typed/src/read/read_step.rs",
+    "proof::read_step::restricts_primary": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::seek_outcome_kind": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::seek_stops_early": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::stage_failure_replaces": "rust/crates/typed/src/read/read_step.rs",
@@ -951,6 +952,15 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "read_primary_admits_an_unchanged_window": {
+      "defect": "A first place with an unchanged window is treated as a restricted primary seek.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/read/read_step.rs",
+        "find": "points || matches!(narrowed, Some(true))",
+        "replace": "points || narrowed.is_some()"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/read/read_step.rs", "function": "restricts_primary", "category": "postcondition not satisfied"}]
     },
     "read_ranked_meta_allows_staged": {
       "defect": "A query with staged edits emits RankedPageMeta.",

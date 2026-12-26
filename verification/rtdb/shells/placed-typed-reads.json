@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
+        "placed point admission receives the whole row conjunction only for eligible reads": "if !read_step::admits_point_key_query\\(placed, predicate\\.table\\.is_legal_hold\\(\\), predicate\\.closed_places\\(\\)\\.is_some\\(\\), rows\\) \\{\\s*return None;\\s*\\}\\s*point_ids\\(match predicate\\.row_filter\\(\\)\\? \\{\\s*Filter::And\\(terms\\) => terms\\.as_slice\\(\\),\\s*term => std::slice::from_ref\\(term\\),\\s*\\}\\)",
+        "the primary plan compares the actual first place window when no point set exists": "let points = point_ids_for\\(predicate, placed, true\\)\\.is_some\\(\\);\\s*let narrowed = if points \\{ None \\} else \\{\\s*predicate\\.places\\.first\\(\\)\\.map\\(\\|place\\| primary::place_range\\(predicate, place\\) != crate::seek::place_rows\\(place\\)\\)\\s*\\};\\s*read_step::restricts_primary\\(points, narrowed\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/persisted/read_set.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"

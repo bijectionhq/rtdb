@@ -89,6 +89,7 @@ pub fn admits_ordered_operator(needs_ordered: bool, is_ordered: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (placed && !is_legal_hold && has_closed_places && is_row_shape),
 ))]
+// lean-link: served_page = RTDB.Read.PageLaws.pointEligible
 pub fn admits_point_key_query(
     placed: bool,
     is_legal_hold: bool,
@@ -96,6 +97,15 @@ pub fn admits_point_key_query(
     is_row_shape: bool,
 ) -> bool {
     placed && !is_legal_hold && has_closed_places && is_row_shape
+}
+
+/// A point set suffices on its own. Otherwise the first place must have a narrower window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (points || narrowed == Some(true)),
+))]
+// lean-link: served_page = RTDB.Read.PageLaws.restrictedPrimary
+pub fn restricts_primary(points: bool, narrowed: Option<bool>) -> bool {
+    points || matches!(narrowed, Some(true))
 }
 
 /// Whether a binding-candidate page request satisfies its system-table and single-place preconditions.
@@ -267,4 +277,22 @@ pub fn coverage_is_unbounded(windows_empty: bool, contains_all: bool) -> bool {
 ))]
 pub fn aggregate_batch_splits(next_bytes: usize, byte_limit: usize, batch_empty: bool) -> bool {
     next_bytes > byte_limit && !batch_empty
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_restricted_primary_plan_needs_points_or_a_narrower_window() {
+        assert!(admits_point_key_query(true, false, true, true));
+        assert!(!admits_point_key_query(false, false, true, true));
+        assert!(!admits_point_key_query(true, true, true, true));
+        assert!(!admits_point_key_query(true, false, false, true));
+        assert!(!admits_point_key_query(true, false, true, false));
+        assert!(restricts_primary(true, None));
+        assert!(restricts_primary(false, Some(true)));
+        assert!(!restricts_primary(false, Some(false)));
+        assert!(!restricts_primary(false, None));
+    }
 }
