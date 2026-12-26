@@ -17,6 +17,16 @@ publish = false
 repository = "https://github.com/bijectionhq/rtdb"
 
 [workspace.dependencies]
+rtdb-bitrot-scrubber = { path = "rust/crates/bitrot-scrubber" }
+rtdb-buffer-pool = { path = "rust/crates/buffer-pool" }
+rtdb-group-commit = { path = "rust/crates/group-commit" }
+rtdb-lsm-compactor = { path = "rust/crates/lsm-compactor" }
+rtdb-shadow-pager = { path = "rust/crates/shadow-pager" }
+rtdb-sstable = { path = "rust/crates/sstable" }
+rtdb-uring-shell = { path = "rust/crates/uring-shell" }
+rtdb-vlog = { path = "rust/crates/vlog" }
+rtdb-zone-maps = { path = "rust/crates/zone-maps" }
+rtdb-fact-store = { path = "rust/crates/fact-store" }
 rtdb-reclaim = { path = "rust/crates/reclaim" }
 rtdb-budget = { path = "rust/crates/budget" }
 rtdb-crypto = { path = "rust/crates/crypto" }

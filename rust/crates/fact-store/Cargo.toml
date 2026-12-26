@@ -1,0 +1,33 @@
+[package]
+name = "rtdb-fact-store"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Embedded labelled facts with grouped WAL or shadow paging and immutable sorted tables"
+
+[lib]
+doctest = false
+
+[dependencies]
+libc = "0.2"
+logkeeper-durable = { workspace = true }
+rustix = { version = "1", features = ["process"] }
+sha2 = { workspace = true }
+anyhow = "1"
+rtdb-bitrot-scrubber = { workspace = true }
+rtdb-buffer-pool = { workspace = true }
+rtdb-group-commit = { workspace = true }
+rtdb-lsm-compactor = { workspace = true }
+rtdb-shadow-pager = { workspace = true }
+rtdb-sstable = { workspace = true }
+rtdb-uring-shell = { workspace = true }
+rtdb-vlog = { workspace = true }
+rtdb-zone-maps = { workspace = true }
+postcard = { version = "1.2.0", default-features = false, features = ["use-std"] }
+serde = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "rtdb-vlog"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Segmented value log with SHA-256 pointers and live-record collection for LSM trees"
+
+[lib]
+doctest = false
+
+[dependencies]
+anyhow = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
