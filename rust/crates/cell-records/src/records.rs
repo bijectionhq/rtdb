@@ -407,6 +407,15 @@ pub struct CensusFenceRecord {
     pub as_of_micros: i64,
 }
 
+/// The immutable order and audience of a two-phase fork. The digest binds the issuing principal, retry key and
+/// original request without retaining the request or the principal after the receipt is collected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForkPreparation {
+    pub retry_digest: [u8; 32],
+    pub audience: AdmittedDigest,
+}
+
 /// Birth name and reservation (`ControlFamily::NameBinding`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -426,9 +435,9 @@ pub struct NamedRecord {
     /// founder entry, or of this record where it reserved the id before that entry stood.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audience_seed: Option<AudienceSeed>,
-    /// The digest of the audience that a reserved fork was prepared for. Attach binds only an audience with this digest.
+    /// The reservation that owns this birth. Attach binds only its admitted audience.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prepared_audience: Option<AdmittedDigest>,
+    pub preparation: Option<ForkPreparation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioned: Option<Provisioned>,
     /// Tenant access decided with an ordinary named birth.
@@ -468,7 +477,7 @@ impl NamedRecord {
             class: DatabaseClass::Data,
             statement,
             audience_seed: None,
-            prepared_audience: None,
+            preparation: None,
             provisioned: None,
             birth_access: None,
             fork_source: None,
@@ -482,8 +491,8 @@ impl NamedRecord {
     /// A prepared fork stores no access yet, and signs the digest its caller sent.
     pub fn terms(&self, db: Db) -> Result<BirthTerms> {
         let statement = self.statement.ok_or_else(|| unrecorded_statement(db))?;
-        let admitted = match self.prepared_audience {
-            Some(audience) => AdmittedTerms { statement, audience },
+        let admitted = match self.preparation {
+            Some(ForkPreparation { audience, .. }) => AdmittedTerms { statement, audience },
             None => statement.admitting(TenantAccess::stored(self.birth_access.as_ref())),
         };
         Ok(admitted.signed(self.seed(db)?.salt()))

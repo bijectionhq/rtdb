@@ -308,7 +308,8 @@ enum LifecycleMode {
 
 // Fork. The reserved child is parked and has no route until Attach.
 // Replay returns the original receipt until the Store expires the retry key.
-// Replay requires the original request, including feed_key, and can recover a receipt from an already sealed birth.
+// Replaying a live birth requires the original principal, retry key and complete order, including feed_key, filter and purpose.
+// The preparation binds that identity even after receipt collection. A sealed birth alone cannot establish it.
 // An admitted request still awaiting a birth seal returns Unavailable on replay. Replay never orders or wakes the child.
 // A replay answers NoDecision only if no fork of the parent under this child id stands or ever stood, in any pool, and no
 // unfinished order holds the key in the pool that was asked. A child that another pool holds, a birth that could not be

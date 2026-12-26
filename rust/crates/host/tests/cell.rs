@@ -3804,6 +3804,7 @@ async fn a_prepared_fork_of_a_dropped_parent_is_listed_and_discarded() {
     let cut = rtdb_value::coord::TerminalCut { position, time_micros: Some(time) };
     let child = Db(uuid::Uuid::new_v4());
     node.acts().prepare_fork(child, PreparedFork {
+        retry_digest: [1; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
         seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
@@ -3966,6 +3967,7 @@ async fn a_fork_of_a_closed_parent_is_refused_for_good_and_every_retry_says_so()
     node.park(parent).await.unwrap();
     let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
     let fork = PreparedFork {
+        retry_digest: [1; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
         seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
@@ -4213,6 +4215,7 @@ async fn a_fork_and_the_copy_a_restore_keeps_take_the_window_of_their_parent() {
     let evidence = node.seats().cut_seal_for(parent, Lsn(first)).await.unwrap().unwrap().bytes().unwrap();
     let hosted = Db(uuid::Uuid::new_v4());
     let order = PreparedFork {
+        retry_digest: [1; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
         seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
@@ -4383,6 +4386,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     ).unwrap()]).unwrap();
     let desk = cell.fork_desk(&node).await.unwrap();
     let (outcome, reservation) = desk.prepare("parent", child, PreparedFork {
+        retry_digest: [1; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
         seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
@@ -4778,6 +4782,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
 
     let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
     let fork = |cut, evidence| PreparedFork {
+        retry_digest: [1; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
         seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
@@ -4819,6 +4824,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
 
     let end_child = Db(uuid::Uuid::new_v4());
     let LifecycleOutcome::Forked { child: prepared_end, birth_bytes: end_birth_bytes, .. } = node.acts().prepare_fork(end_child, PreparedFork {
+        retry_digest: [1; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
         seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
@@ -4854,6 +4860,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
     assert!(matches!(node.drop_db(parent, "parent").await.unwrap(), LifecycleOutcome::Dropped { .. }));
 
     let refused = node.acts().prepare_fork(Db(uuid::Uuid::new_v4()), PreparedFork {
+        retry_digest: [1; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
         seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
@@ -4879,6 +4886,7 @@ async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
     node.park(parent).await.unwrap();
     let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
     let fork = PreparedFork {
+        retry_digest: [1; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
         seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),

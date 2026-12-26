@@ -102,7 +102,7 @@ The disposal of a database takes the seed off both records. The founder entry it
 RTDB computes it from the access it stores, and a regional replacement computes it over the keys renamed to its Cell, without any selector that named that Cell before.
 A fork's birth is signed at `PrepareFork`, before Attach binds its audience, so its caller states the digest there; an absent one means the parent's audience.
 A fork for its parent's audience is born with its parent's statement, and one for another audience must send its statement.
-`PrepareFork` refuses other combinations `rtdb.multi/fork-statement` before the fork exists, and `NamedRecord.prepared_audience` keeps the digest without the salt.
+`PrepareFork` refuses other combinations `rtdb.multi/fork-statement` before the fork exists, and `ForkPreparation.audience` keeps the digest without the salt.
 Attach refuses `rtdb.multi/fork-audience` when the audience and ceilings it would bind have another digest.
 A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's statement, and the certified image carries it beside the birth access.
 A fork keeps its parent's history window, and so do the copy that a restore keeps and the successor of a declared loss: the birth reads the window with the parent's image.
@@ -112,7 +112,10 @@ It binds only an order that sets a window. A database that already keeps a short
 The default of the policy is for a new database that names none.
 No operation changes the audience or the statement of an existing database, and a destroyed database's id is never born again (`RTDB.Cell.FixedAudience`).
 A refused fork answers `rtdb.multi/fork-id-spent` (`ForkIdSpent`) once no fork can exist under its child id any more, and every retry answers the same.
-A replay keeps three cases apart. `ForkIdSpent`: no fork exists under the id and none will. `Gone` with `Dropped`, `Ended` or `Lost`: the fork was born and ended so. `NoDecision`: nothing tells of such a fork.
+The preparation in the child's birth record holds the audience and a digest of the principal, retry key and complete request fingerprint.
+An ordered retry must match it before adopting an existing image.
+Replaying a live birth compares the retained receipt when present and requires the same preparation even after receipt collection.
+A replay without a live birth keeps three cases apart. `ForkIdSpent`: no fork exists under the id and none will. `Gone` with `Dropped`, `Ended` or `Lost`: the fork was born and ended so. `NoDecision`: nothing tells of such a fork.
 `NoDecision` is a statement and not a gap in what is known, because a caller whose key has expired forgets the child on it and drops nothing. The birth record, the disposition, the lineage registers of the parent and the child, and the receipt each have to be silent (`LifecycleActs::fork_told`, `receipt_step::no_fork_step`). A child in another pool, a birth that could not be read, a lost child that nothing ties to the caller and an unfinished order are `Unavailable`.
 A hosted caller gets that `Gone` only when the child's birth record, signed birth, recorded end or the caller's own receipt says that it was a fork of the parent it asks about. When nothing does, it gets `ForkIdSpent` for a dropped or ended child, so an id tells nobody how another tenant's database ended.
 If the parent is disposed of as well and the receipt has expired, the replay is refused. The child's own end is still told to its audience, under a grant that names its id and birth key.

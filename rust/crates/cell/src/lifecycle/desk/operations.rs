@@ -523,7 +523,7 @@ impl LifecycleDesk {
                     None
                 };
                 let bound = rtdb_history::lineage::Audience::Restricted { identities: audience, ceilings: &ceilings }.digest();
-                if !child_birth.prepared_audience.is_some_and(|signed| signed.admits(bound)) {
+                if !child_birth.preparation.is_some_and(|order| order.audience.admits(bound)) {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_AUDIENCE,
                         "The audience and its explicit ceilings are not those the fork's birth signed"));
                 }

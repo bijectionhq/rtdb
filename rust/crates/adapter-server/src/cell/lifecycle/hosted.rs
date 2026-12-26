@@ -522,7 +522,7 @@ impl LifecycleApi {
                     child,
                     pool: self.pool.clone(),
                     cut: req.cut,
-                    evidence: req.evidence.clone(),
+                    evidence: req.evidence,
                     filter: req.filter,
                     feed_key: req.feed_key.clone(),
                     history_window: None,
@@ -535,8 +535,7 @@ impl LifecycleApi {
                 self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let recorded = self.recorded_source(capability, child, parent_db, req.cut, &req.feed_key).await.map_err(before)?;
-                    let log_cut = (parent_db, req.cut, req.evidence);
-                    return match self.desk.replay_fork(caller, &key, now, &self.pool, child, log_cut).await {
+                    return match self.desk.replay_fork(caller, &key, now, &cell_req).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
                             let birth = SealedBirth::decode_with_replication(&bytes, self.replication).map_err(|e| before(refusal(&e)))?;
                             let forked = birth.forked(self.frame_facts).map_err(|e| before(refusal(&e)))?;
@@ -588,6 +587,9 @@ impl LifecycleApi {
                             }
                         }
                         Ok(_) => Err(Refused::open(unavailable())),
+                        Err(error) if error.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) => {
+                            Err(self.refused_birth(capability, creator, child, &OrderRefused::from(error)).await)
+                        }
                         Err(error) => Err(replay_refusal(&error)),
                     };
                 }

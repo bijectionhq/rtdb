@@ -41,7 +41,7 @@ pub(super) fn birth_conflict(db: Db) -> Anomaly {
 /// Another preparation has `child`. It may have been refused, and its record stands until the timer of its reservation.
 fn fork_conflict(child: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!(
-        "{child} is already bound to a fork with another source, cut, statement or audience. If that fork is not attached, its \
+        "{child} is already bound to another fork order. If that fork is not attached, its \
          reservation ends by itself at most {} minutes after it was made, and the id is spent then. Fork under another id",
         crate::lifecycle::desk::FORK_RESERVATION_MILLIS / 60_000,
     ))
@@ -695,7 +695,7 @@ impl LifecycleActs {
             bound.feed_key == named.feed_key,
             bound.fork_reservation_pool == named.fork_reservation_pool,
             bound.custody == named.custody && bound.statement == named.statement,
-            bound.prepared_audience == named.prepared_audience,
+            bound.preparation == named.preparation,
             bound.audience_seed == named.audience_seed,
         )
     }
@@ -764,7 +764,10 @@ impl LifecycleActs {
             feed_key: rtdb_log::feed_key::at_birth(&fork.feed_key, child.0),
             fork_source: Some(ForkSource { parent, cut: fork.cut }),
             fork_reservation_pool: Some(self.pool.clone()),
-            prepared_audience: Some(fork.admitted.audience),
+            preparation: Some(rtdb_cell_records::records::ForkPreparation {
+                retry_digest: fork.retry_digest,
+                audience: fork.admitted.audience,
+            }),
             audience_seed: Some(fork.seed),
             ..NamedRecord::at_birth(None, Some(fork.admitted.statement))
         };

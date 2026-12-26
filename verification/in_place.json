@@ -14081,8 +14081,8 @@
         "w12_bir_prepared_ignores_seed": {
           "function": "rtdb_cell::lifecycle::acts::birth::birth_step::prepared_record_matches",
           "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "find": "    has_bound && same_source && same_feed_key && same_pool && same_statement && same_audience && same_seed\n}",
-          "replace": "    has_bound && same_source && same_feed_key && same_pool && same_statement && same_audience\n}"
+          "find": "    has_bound && same_source && same_feed_key && same_pool && same_statement && same_preparation && same_seed\n}",
+          "replace": "    has_bound && same_source && same_feed_key && same_pool && same_statement && same_preparation\n}"
         },
         "w12_bir_standing_pub_drops_left_pool": {
           "function": "rtdb_cell::lifecycle::acts::birth::birth_step::standing_publish_ignores_error",

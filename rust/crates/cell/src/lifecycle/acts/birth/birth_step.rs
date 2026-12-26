@@ -247,7 +247,7 @@ pub fn fork_precheck(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (has_bound && same_source && same_feed_key && same_pool
-            && same_statement && same_audience && same_seed),
+            && same_statement && same_preparation && same_seed),
 ))]
 pub fn prepared_record_matches(
     has_bound: bool,
@@ -255,10 +255,10 @@ pub fn prepared_record_matches(
     same_feed_key: bool,
     same_pool: bool,
     same_statement: bool,
-    same_audience: bool,
+    same_preparation: bool,
     same_seed: bool,
 ) -> bool {
-    has_bound && same_source && same_feed_key && same_pool && same_statement && same_audience && same_seed
+    has_bound && same_source && same_feed_key && same_pool && same_statement && same_preparation && same_seed
 }
 
 /// Whether a conflict in `record_prepared` reports `fork_conflict` rather than `birth_conflict`.

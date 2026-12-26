@@ -640,6 +640,7 @@ pub enum LifecycleAct {
         /// `None` keeps the parent's window.
         window: Option<Duration>,
         expires_at: Millis,
+        retry_digest: [u8; 32],
         /// As the request sent them. The act reads the parent's, so that a parent whose birth record is gone is refused
         /// where the refusal can be made final.
         statement: Option<rtdb_history::lineage::BirthStatement>,

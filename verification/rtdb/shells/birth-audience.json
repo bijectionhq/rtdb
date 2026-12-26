@@ -28,7 +28,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a birth record signs the access it stores, or the digest a prepared fork was sent, under its salt": "Some\\(audience\\)\\s+=>\\s+AdmittedTerms\\s+\\{\\s+statement,\\s+audience\\s+\\},\\s+None\\s+=>\\s+statement\\.admitting\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\),\\s+\\};\\s+Ok\\(admitted\\.signed\\(self\\.seed\\(db\\)\\?\\.salt\\(\\)\\)\\)"
+        "a birth record signs the access it stores, or the digest a prepared fork was sent, under its salt": "Some\\(ForkPreparation\\s+\\{\\s+audience,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+AdmittedTerms\\s+\\{\\s+statement,\\s+audience\\s+\\},\\s+None\\s+=>\\s+statement\\.admitting\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\),\\s+\\};\\s+Ok\\(admitted\\.signed\\(self\\.seed\\(db\\)\\?\\.salt\\(\\)\\)\\)"
       }
     },
     {
@@ -61,7 +61,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "Attach binds only the audience and ceilings the birth signed": "let\\s+bound\\s+=\\s+rtdb_history::lineage::Audience::Restricted\\s+\\{\\s+identities:\\s+audience,\\s+ceilings:\\s+\\&ceilings\\s+\\}\\.digest\\(\\);\\s+if\\s+!child_birth\\.prepared_audience\\.is_some_and\\(\\|signed\\|\\s+signed\\.admits\\(bound\\)\\)\\s+\\{"
+        "Attach binds only the audience and ceilings the birth signed": "let\\s+bound\\s+=\\s+rtdb_history::lineage::Audience::Restricted\\s+\\{\\s+identities:\\s+audience,\\s+ceilings:\\s+\\&ceilings\\s+\\}\\.digest\\(\\);\\s+if\\s+!child_birth\\.preparation\\.is_some_and\\(\\|order\\|\\s+order\\.audience\\.admits\\(bound\\)\\)\\s+\\{"
       }
     },
     {

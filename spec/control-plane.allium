@@ -2340,6 +2340,10 @@ rule AttachPublishesAReservedFork {
     -- A parent cut uses an Exact batch seal checked at its authenticated physical position.
     -- A retired certified parent cut is refused before fork dispatch.
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
+    -- The preparation records its admitted audience together with a digest of the principal, retry identity and full order fingerprint before writing a child image.
+    -- Repeating the order or replaying a live birth requires that exact preparation, including the filter, feed key, custody dependency, seal, terms and purpose.
+    -- A retained receipt with another fingerprint conflicts. After collection the original order can still prove its birth from the preparation.
+    -- A live birth without its record remains unsettled. Another order cannot adopt the child or treat the conflict as absence.
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
     -- Cell.Route under Read on the parent returns the original preparation pool for the exact child, parent cut and effective feed key, within the grant ceiling.
     -- Only a replay whose parent is established may disclose an ended child in ForkReply.ended_child.

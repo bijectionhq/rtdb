@@ -2873,6 +2873,7 @@ async fn a_terminal_seal_and_a_fork_settle_the_restore_another_caller_left() {
     let (trace, acts) = hidden().await;
     *trace.lost_restore_keepers.lock() = vec![8, 9];
     let prepared = || super::PreparedFork {
+        retry_digest: [1; 32],
         custody_edep: None, parent: db, cut: TerminalCut { position: 6, time_micros: None }, evidence: Vec::new(), filter: None,
         feed_key: b"orders".to_vec(), admitted: statement.admitting(Audience::Closed), seed: AudienceSeed::new([0x5c; 32]), window: None, expires_at: 1,
         purpose: super::ForkPurpose::Branch,

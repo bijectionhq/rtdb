@@ -691,7 +691,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     };
     desk.admit(&caller, &fork, 1_000, request).await.unwrap();
     let prepared = records.named(&cell, child).await.unwrap().unwrap().value;
-    assert_eq!((prepared.statement.unwrap().bytes(), prepared.prepared_audience), ([0x5b; 32], Some(alice.audience().digest())));
+    assert_eq!((prepared.statement.unwrap().bytes(), prepared.preparation.map(|order| order.audience)), ([0x5b; 32], Some(alice.audience().digest())));
     assert!(records.read_route(&cell, child).await.unwrap().is_none());
     assert!(records.binding(&cell, child).await.unwrap().unwrap().access.is_hidden());
 
@@ -790,7 +790,7 @@ async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
         }
         prepared.unwrap();
         let born = records.named(&cell, child).await.unwrap().unwrap().value;
-        assert_eq!((born.statement, born.prepared_audience), (Some(statement.unwrap_or(stated(0x5a))), Some(signed)), "case {at}");
+        assert_eq!((born.statement, born.preparation.map(|order| order.audience)), (Some(statement.unwrap_or(stated(0x5a))), Some(signed)), "case {at}");
         let of_parent = records.named(&cell, parent).await.unwrap().unwrap().value.audience_seed.unwrap();
         assert_eq!(born.audience_seed, Some(of_parent.of_fork(child.0.into())), "the seed of a fork follows from its parent's");
         let order = ReceiptKey { key: format!("attach-{at}"), ..reservation.clone() };
@@ -880,8 +880,9 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
                 assert_eq!(*heads.unborn_disposals.lock(), if fenced { vec![child] } else { Vec::new() }, "{case:?}: one disposal");
             }
             Case::ImageStands => {
-                assert!(matches!(lost, Ok(LifecycleOutcome::Forked { child: born, .. }) if born == child), "a born child is adopted");
-                assert_eq!(retried.unwrap(), renewed.unwrap());
+                assert!(matches!(&lost, Ok(LifecycleOutcome::Forked { child: born, .. }) if *born == child), "a born child is adopted");
+                assert_eq!(retried.unwrap(), lost.unwrap());
+                assert_eq!(renewed.unwrap_err().code, rtdb_cell_records::errors::CLAIMED_ID_BOUND);
                 assert!(heads.retired_unborn.lock().is_empty());
             }
             Case::Open | Case::OtherBirth | Case::OtherFork | Case::HeadStands => {
@@ -947,6 +948,58 @@ async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_s
     }
 }
 
+#[tokio::test]
+async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_collection() {
+    use rtdb_cell_records::errors::{CLAIMED_ID_TAKEN, RETRY_CONFLICT};
+    use rtdb_history::lineage::ForkPurpose;
+
+    let (records, heads, _, dispatcher, desk) = harness();
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let (parent, child) = (Db(Uuid::from_u128(235)), Db(Uuid::from_u128(236)));
+    records.create_named(&cell, parent, &NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    heads.insert_live(parent, 3, 12, 1);
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
+    let request = LifecycleRequest::PrepareFork {
+        purpose: ForkPurpose::Branch, statement: None, audience: None, custody_edep: None,
+        parent: None, parent_db: parent, child, pool: pool.clone(),
+        cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: b"seal".to_vec(),
+        filter: None, feed_key: b"feed".to_vec(), history_window: None,
+    };
+    let LifecycleOutcome::Forked { birth_bytes, .. } = desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap() else { unreachable!() };
+    let born = LifecycleReadAnswer::ForkBirth(Some(birth_bytes));
+    let before = dispatcher.dispatches.lock().len();
+    let mut continuation = request.clone();
+    let LifecycleRequest::PrepareFork { purpose, .. } = &mut continuation else { unreachable!() };
+    *purpose = ForkPurpose::Continue;
+    let mut filtered = request.clone();
+    let LifecycleRequest::PrepareFork { filter, .. } = &mut filtered else { unreachable!() };
+    *filter = Some(ForkFilter::new(vec![
+        ForkFilterEntry::new(TableRef::new("app", "rows"), Selector::Family(vec![b'a']), None).unwrap(),
+    ]).unwrap());
+    let mut covered = request.clone();
+    let LifecycleRequest::PrepareFork { custody_edep, .. } = &mut covered else { unreachable!() };
+    *custody_edep = Some(7);
+    let other_key = ReceiptKey { key: "other".into(), ..key.clone() };
+    let bob = CallerScope::Pool { principal: "bob".into(), pool: pool.clone() };
+    let bob_key = ReceiptKey { principal: "bob".into(), ..key.clone() };
+    for collected in [false, true] {
+        if collected {
+            records.receipt_watermarks().create(&records.receipt_watermark_key(&pool).unwrap(), &1_000).await.unwrap();
+            let stored = records.receipts().read(&records.receipt_key(&pool, &key).unwrap()).await.unwrap().unwrap();
+            assert!(records.receipts().delete_tagged(&stored.tag).await.unwrap().is_deleted());
+        }
+        assert_eq!(desk.replay_fork(&caller, &key, 1_001, &request).await.unwrap(), born);
+        assert_eq!(desk.replay_fork(&caller, &other_key, 1_001, &request).await.unwrap_err().code, CLAIMED_ID_TAKEN);
+        assert_eq!(desk.replay_fork(&bob, &bob_key, 1_001, &request).await.unwrap_err().code, CLAIMED_ID_TAKEN);
+        for changed in [&continuation, &filtered, &covered] {
+            let refused = desk.replay_fork(&caller, &key, 1_001, changed).await.unwrap_err();
+            assert_eq!(refused.code, if collected { CLAIMED_ID_TAKEN } else { RETRY_CONFLICT });
+        }
+    }
+    assert_eq!(dispatcher.dispatches.lock().len(), before);
+}
+
 /// A caller may forget the child of a fork that no replay knows, so an absent head and an absent receipt are not enough.
 #[tokio::test]
 async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
@@ -959,7 +1012,12 @@ async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
     let cut = TerminalCut { position: 9, time_micros: None };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "range".into() };
     let (none, unsettled) = (LifecycleReadAnswer::ForkBirth(None), LifecycleReadAnswer::ForkUnsettled);
-    let ask = async |desk: &LifecycleDesk, now| desk.replay_fork(&caller, &key, now, &pool, child, (parent, cut, b"seal".to_vec())).await.unwrap();
+    let request = LifecycleRequest::PrepareFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        cut, evidence: b"seal".to_vec(), filter: None, feed_key: b"feed".to_vec(), history_window: None,
+    };
+    let ask = async |desk: &LifecycleDesk, now| desk.replay_fork(&caller, &key, now, &request).await.unwrap();
 
     let (records, heads, _, _, desk) = harness();
     assert_eq!(ask(&desk, 1_000).await, none);
@@ -973,13 +1031,13 @@ async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
     }).await.unwrap();
     assert_eq!(ask(&desk, 1_000).await, unsettled);
 
+    let (_, heads, _, _, desk) = harness();
+    heads.births.lock().insert(child, b"sealed".to_vec());
+    assert_eq!(ask(&desk, 1_000).await, unsettled, "the birth alone cannot establish the original order");
+
     // The order began and was refused because the parent has no birth record yet, so a repeat can still fork it.
     let (records, _, _, _, desk) = harness();
-    desk.admit(&caller, &key, 1_000, LifecycleRequest::PrepareFork {
-        purpose: rtdb_history::lineage::ForkPurpose::Branch,
-        statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
-        cut, evidence: b"seal".to_vec(), filter: None, feed_key: b"feed".to_vec(), history_window: None,
-    }).await.unwrap_err();
+    desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
     assert_eq!(ask(&desk, i64::MAX).await, unsettled, "the key still admits the order");
     records.receipt_watermarks().create(&records.receipt_watermark_key(&pool).unwrap(), &1_000).await.unwrap();
     assert_eq!(ask(&desk, 1_000).await, unsettled, "the reservation of the attempt still runs");

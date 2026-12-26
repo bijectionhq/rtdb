@@ -44,6 +44,14 @@ pub enum OwnOrder<'a> {
     Fork { parent: Db, child: Db },
 }
 
+/// The reservation outlives its retry receipt. Keep the same request fingerprint as receipt admission, bound to the
+/// complete receipt key so even another caller sending the same request and nonce cannot reopen the child.
+fn fork_retry_digest(key: &ReceiptKey, fingerprint: [u8; 32]) -> Result<[u8; 32]> {
+    let identity = serde_json::to_vec(key)
+        .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
+    Ok(Sha256::new_with_prefix(b"rtdb.fork-order/v1\0").chain_update(identity).chain_update(fingerprint).finalize().into())
+}
+
 impl LifecycleDesk {
     pub(crate) async fn raise_stale_work_bound(
         &self, caller: &CallerScope, founder: Db, request: rtdb_cell_records::records::FounderRaise,
@@ -176,18 +184,38 @@ impl LifecycleDesk {
         Ok(())
     }
 
-    /// What became of the fork that `request` ordered under `receipt_key`, as the child's head, the records and the lineage
-    /// registers tell it. `ForkBirth(None)` says that no such fork stands ([`no_fork_step`]): none was made in any pool, and
-    /// none is under way under a key that still admits its Attach. The receipt is read after them, because an attempt writes
-    /// it first and it stays until the order is finished. Writes nothing.
+    /// Only the exact preparation can reopen a live birth. A terminal answer concerns the child id and is still subject
+    /// to the caller's authority over its origin. Read the receipt after looking for the child: a preparation records its
+    /// receipt first, so an absence can only settle when no unfinished order still admits Attach.
     pub async fn replay_fork(
-        &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, pool: &Pool,
-        child: Db, log_cut: (Db, rtdb_value::coord::TerminalCut, Vec<u8>),
+        &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, request: &LifecycleRequest,
     ) -> Result<LifecycleReadAnswer> {
-        let read = LifecycleReadRequest { pool: pool.clone(), read: LifecycleRead::ForkBirth { child, log_cut: Some(log_cut) } };
+        self.authorize(caller, receipt_key, request)?;
+        let LifecycleRequest::PrepareFork { pool, parent_db, child, cut, evidence, .. } = request else {
+            return Err(rtdb_cell_records::extension::unsupported());
+        };
+        let child = *child;
+        let log_cut = Some((*parent_db, *cut, evidence.clone()));
+        let read = LifecycleReadRequest { pool: pool.clone(), read: LifecycleRead::ForkBirth { child, log_cut } };
         let answer = self.read(caller, read).await?;
-        if answer != LifecycleReadAnswer::ForkBirth(None) { return Ok(answer); }
-        let receipt = match self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|record| record.value) {
+        let LifecycleReadAnswer::ForkBirth(birth) = &answer else { return Ok(answer) };
+        let fingerprint = request.fingerprint()?;
+        let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|record| record.value);
+        if receipt.as_ref().is_some_and(|held| held.request_fingerprint != fingerprint) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request"));
+        }
+        if birth.is_some() {
+            let Some(record) = self.records.named(&self.cell, child).await? else {
+                // Disposal may have removed the record since the read. A birth alone cannot prove this order.
+                return Ok(LifecycleReadAnswer::ForkUnsettled);
+            };
+            let digest = fork_retry_digest(receipt_key, fingerprint)?;
+            if !record.value.preparation.is_some_and(|order| order.retry_digest == digest) {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child belongs to another birth order"));
+            }
+            return Ok(answer);
+        }
+        let receipt = match receipt {
             Some(ReceiptRecord { outcome: Some(outcome), .. }) if outcome.admits_fork(child) => ForkReceipt::Forked,
             Some(ReceiptRecord { outcome: None, fork_expires_at, .. }) => ForkReceipt::Unfinished { expires_at: fork_expires_at },
             Some(ReceiptRecord { outcome: Some(_), .. }) | None => ForkReceipt::Absent,
@@ -317,10 +345,12 @@ impl LifecycleDesk {
                 }
             }
             let window = self.policy.asked(*history_window)?;
+            let retry_digest = fork_retry_digest(receipt_key, fingerprint)?;
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, home, ReceiptClaim::Ordinary(planned),
                 |_, _| async move {
                     let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint, budget).await?;
                     self.dispatch(pool_ref, LifecycleAct::PrepareFork {
+                        retry_digest,
                         custody_edep: *custody_edep,
                         parent: *parent_db,
                         child: *child,

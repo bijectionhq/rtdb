@@ -107,7 +107,7 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     records.create_named(&cell, child, &rtdb_cell_records::records::NamedRecord {
         fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
         fork_reservation_pool: Some(source.clone()),
-        prepared_audience: Some(admin.audience().digest()),
+        preparation: Some(rtdb_cell_records::records::ForkPreparation { retry_digest: [1; 32], audience: admin.audience().digest() }),
         ..rtdb_cell_records::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let request = LifecycleRequest::Attach {
@@ -212,7 +212,7 @@ async fn prepared_fork(source_does: ForkSourceDoes) -> (LifecycleDesk, ControlRe
     records.create_named(&cell, child, &rtdb_cell_records::records::NamedRecord {
         fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
         fork_reservation_pool: Some(source.clone()),
-        prepared_audience: Some(admin.audience().digest()),
+        preparation: Some(rtdb_cell_records::records::ForkPreparation { retry_digest: [1; 32], audience: admin.audience().digest() }),
         ..rtdb_cell_records::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let nodes = Arc::new(ForkNodes { records: records.clone(), cell: cell.clone(), source_does });
