@@ -1,5 +1,33 @@
 [
   {
+    "name": "spec_short_committed_file",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "committed <= length && length <= limit",
+    "replace": "committed < length && length <= limit",
+    "theorem": "link_file_covers"
+  },
+  {
+    "name": "spec_zero_frame",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "size > 0 && size <= limit",
+    "replace": "size > 0 && size < limit",
+    "theorem": "link_sealed_size"
+  },
+  {
+    "name": "spec_misplaced_boundary",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "checkpoint as nat + remaining as nat == committed as nat",
+    "replace": "checkpoint as nat == committed as nat",
+    "theorem": "link_checkpoint_end"
+  },
+  {
+    "name": "spec_ignore_rebuilt_image",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "remaining == 0 && same_tail && same_image",
+    "replace": "remaining == 0 && same_image",
+    "theorem": "link_replay_complete"
+  },
+  {
     "name": "unpublished_generation",
     "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "find": "base > 0 && base <= sequence",

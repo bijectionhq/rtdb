@@ -105348,6 +105348,10 @@
         "rtdb_typed_memory::durable::local::family::family_step::journal_generation": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::journal_lengths": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::receipt_due": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::file_covers": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::sealed_size": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::checkpoint_end": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::replay_complete": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::names_scope": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::needs_no_key": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -107472,6 +107476,30 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
           "find": "!dated && base == sequence",
           "replace": "base == sequence"
+        },
+        "family_short_committed_file": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::file_covers",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "length >= committed && limit >= length",
+          "replace": "limit >= length"
+        },
+        "family_zero_frame": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::sealed_size",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "size != 0 && limit >= size",
+          "replace": "limit >= size"
+        },
+        "family_misplaced_boundary": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::checkpoint_end",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "committed - remaining == checkpoint",
+          "replace": "committed - remaining <= checkpoint"
+        },
+        "family_ignore_rebuilt_image": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::replay_complete",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "same_tail && same_image && remaining == 0",
+          "replace": "same_tail && remaining == 0"
         },
         "family_journal_ignores_prior_run": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::delta_extent",

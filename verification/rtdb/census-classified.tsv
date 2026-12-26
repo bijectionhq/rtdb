@@ -38728,12 +38728,13 @@ rust/crates/typed-memory/src/durable/local/family.rs	stop	shell	Stores the answe
 rust/crates/typed-memory/src/durable/local/family.rs	submit	shell	Forwards the request, visibility and clock to Families::submit with the live members and maps its error.
 rust/crates/typed-memory/src/durable/local/family.rs	uncertain	shell	Words the error of an owner that has to be opened again.
 rust/crates/typed-memory/src/durable/local/family/delta.rs	word	shell	Consumes a four-byte little-endian word and propagates a short input as an invalid delta.
-rust/crates/typed-memory/src/durable/local/family/journal.rs	name	shell	Projects the selected slot to its fixed file name.
-rust/crates/typed-memory/src/durable/local/family/journal.rs	label	shell	Projects the frame kind to its fixed authentication label.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	encode	shell	Serializes the marker fields and seals them under the supplied scope and head label.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	seal	shell	Binds the frame to its supplied scope, slot name, kind label, sequence and predecessor in the cipher call.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	write_record	shell	Writes the little-endian length and the sealed bytes, propagating each write failure.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	commit	shell	Passes the sealed head and its domain to directory replacement and propagates publication failure.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	retire	shell	Clears the named slot and requests a directory sync, propagating errors from both operations.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	restore	shell	Forwards the selected image to manifest recovery.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	create	shell	Initializes the owner with the head returned by the first checkpoint in slot A.
-rust/crates/typed-memory/src/durable/local/family/journal.rs	undated_base	shell	Projects the current sequence, base and receipt bit into receipt_due.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	publish	shell	Checks the supplied sequence against next_sequence and requests a turn from install.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	date	shell	Requests a receipt at the current sequence only after undated_base accepts it.
 rust/crates/typed-memory/src/memory/family/image.rs	ancestor_set	shell	Traverses the stored parent links and refuses cycles or missing ancestors.

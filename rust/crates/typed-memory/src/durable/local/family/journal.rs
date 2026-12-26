@@ -108,7 +108,7 @@ impl Frame {
         let mut size = [0; 8];
         stream.read_exact(&mut size)?;
         let size = u64::from_le_bytes(size);
-        require!(size > 0 && size <= FRAME_LIMIT as u64, "invalid family frame length");
+        require!(family_step::sealed_size(size, FRAME_LIMIT as u64), "invalid family frame length");
         let mut bytes = vec![0; size as usize];
         stream.read_exact(&mut bytes)?;
         let data = cipher.open(&[
@@ -175,11 +175,12 @@ impl Journal {
         let head = Head::read(&directory, &mut cipher, scope)?;
         let file = OpenOptions::new().read(true).write(true).open(directory.root.join(head.slot.name()))?;
         let length = file.metadata()?.len();
-        require!(length >= head.committed && length <= FILE_LIMIT, "invalid family file length");
+        require!(family_step::file_covers(length, head.committed, FILE_LIMIT), "invalid family file length");
         let mut stream = (&file).take(head.committed);
         let base = Frame { kind: Kind::Checkpoint, slot: head.slot, sequence: head.base, prior: [0; 32] };
         let (mut image, mut prior) = base.read(&mut stream, &mut cipher, scope, None)?;
-        require!(head.committed - stream.limit() == head.checkpoint_bytes, "invalid family checkpoint boundary");
+        require!(family_step::checkpoint_end(head.committed, stream.limit(), head.checkpoint_bytes),
+            "invalid family checkpoint boundary");
         if head.dated {
             let frame = Frame { kind: Kind::Receipt, slot: head.slot, sequence: head.base, prior };
             (image, prior) = frame.read(&mut stream, &mut cipher, scope, Some(&image))?;
@@ -188,7 +189,7 @@ impl Journal {
             let frame = Frame { kind: Kind::Turn, slot: head.slot, sequence: previous + 1, prior };
             (image, prior) = frame.read(&mut stream, &mut cipher, scope, Some(&image))?;
         }
-        require!(stream.limit() == 0 && prior == head.tail && image.digest() == head.image,
+        require!(family_step::replay_complete(stream.limit(), prior == head.tail, image.digest() == head.image),
             "family publication disagrees with marker");
         // Resolve an uncertain rename before dropping either possible root.
         // Bytes outside the selected prefix have no committed effect.

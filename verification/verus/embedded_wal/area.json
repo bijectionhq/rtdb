@@ -26,6 +26,11 @@
     "proof::family_step::journal_generation": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::family_step::journal_lengths": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::family_step::receipt_due": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::file_covers": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::sealed_size": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::checkpoint_end": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::replay_complete": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::laws::selected_prefix": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::family_retry_needs_reopen": "verification/verus/embedded_wal/laws.rs",
     "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
@@ -93,6 +98,26 @@
       "defect": "A dated base can acquire another removal receipt.",
       "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"!dated && base == sequence","replace":"base == sequence"}],
       "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"receipt_due","category":"postcondition not satisfied"}]
+    },
+    "short_committed_file": {
+      "defect": "A file shorter than the committed extent is read as complete.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"length >= committed && limit >= length","replace":"limit >= length"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"file_covers","category":"postcondition not satisfied"}]
+    },
+    "zero_frame": {
+      "defect": "A zero-byte frame is admitted.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"size != 0 && limit >= size","replace":"limit >= size"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"sealed_size","category":"postcondition not satisfied"}]
+    },
+    "misplaced_boundary": {
+      "defect": "The first record can end before the marker boundary.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"committed - remaining == checkpoint","replace":"committed - remaining <= checkpoint"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"checkpoint_end","category":"postcondition not satisfied"}]
+    },
+    "ignore_rebuilt_image": {
+      "defect": "The tail digest alone authenticates an incorrect reconstruction.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"same_tail && same_image && remaining == 0","replace":"same_tail && remaining == 0"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"replay_complete","category":"postcondition not satisfied"}]
     },
     "forget_copied_bytes": {
       "defect": "Every delta run receives the entire output capacity.",

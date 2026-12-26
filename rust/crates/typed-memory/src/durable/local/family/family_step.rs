@@ -98,6 +98,38 @@ pub(super) fn journal_lengths(checkpoint: u64, committed: u64, frame: u64, suffi
         && committed >= checkpoint && committed - checkpoint <= suffix
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (committed <= length && length <= limit),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.fileCovers
+pub(super) fn file_covers(length: u64, committed: u64, limit: u64) -> bool {
+    length >= committed && limit >= length
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (size > 0 && size <= limit)))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.sealedSize
+pub(super) fn sealed_size(size: u64, limit: u64) -> bool {
+    size != 0 && limit >= size
+}
+
+/// Only the marker-selected prefix enters the reader. A physical tail
+/// cannot count as part of the checkpoint or of the remaining suffix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (checkpoint as nat + remaining as nat == committed as nat),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.checkpointEnd
+pub(super) fn checkpoint_end(committed: u64, remaining: u64, checkpoint: u64) -> bool {
+    remaining <= committed && committed - remaining == checkpoint
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (remaining == 0 && same_tail && same_image),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.replayComplete
+pub(super) fn replay_complete(remaining: u64, same_tail: bool, same_image: bool) -> bool {
+    same_tail && same_image && remaining == 0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (sequence == base && !dated)))]
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.receiptDue
 pub(super) fn receipt_due(sequence: u64, base: u64, dated: bool) -> bool {
@@ -166,6 +198,25 @@ pub(crate) fn is_identified(named: u128, held: u128) -> bool { named == held }
 /// Whether a recovery changed a projection that the owner then has to publish.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> lineages > 0))]
 pub(crate) fn owes_turn(lineages: usize) -> bool { lineages != 0 }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_physical_tail_cannot_complete_a_divergent_committed_prefix() {
+    assert!(!file_covers(17, 18, 19));
+    assert!(file_covers(18, 18, 19));
+    assert!(file_covers(19, 18, 19));
+    assert!(!file_covers(20, 18, 19));
+    assert!(!sealed_size(0, 8));
+    assert!(sealed_size(8, 8));
+    assert!(!sealed_size(9, 8));
+    assert!(checkpoint_end(18, 8, 10));
+    assert!(!checkpoint_end(18, 9, 10));
+    assert!(!checkpoint_end(0, 1, u64::MAX));
+    assert!(!replay_complete(1, true, true));
+    assert!(!replay_complete(0, false, true));
+    assert!(!replay_complete(0, true, false));
+    assert!(replay_complete(0, true, true));
+}
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]

@@ -1032,6 +1032,18 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 
+    def test_family_marker_selects_the_exact_prefix_and_reconstruction(self):
+        prefix = "only the selected prefix is available to the checkpoint reader"
+        finish = "the published prefix must finish on the exact sealed record and reconstructed image"
+        for law, original, mutant in (
+            (prefix, "(&file).take(head.committed)", "(&file).take(length)"),
+            (prefix, "checkpoint_end(head.committed,", "checkpoint_end(length,"),
+            (finish, "replay_complete(stream.limit(),", "replay_complete(0,"),
+            (finish, "prior == head.tail", "true"),
+            (finish, "image.digest() == head.image", "true"),
+        ):
+            self.check_rejected_replacements("format-tags", law, original, (mutant,))
+
     def test_catalog_names_and_stored_sketches(self):
         for law, original, mutant in (
             ("catalog relation names keep stable UTF16 code unit order",

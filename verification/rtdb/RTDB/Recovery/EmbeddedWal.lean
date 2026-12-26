@@ -81,6 +81,33 @@ def journalGeneration (base sequence turns : Nat) : Prop :=
 def journalLengths (checkpoint committed frame suffix : Nat) : Prop :=
   8 < checkpoint ∧ checkpoint ≤ frame + 8 ∧ checkpoint ≤ committed ∧ committed ≤ checkpoint + suffix
 
+def fileCovers (length committed limit : Nat) : Prop :=
+  committed ≤ length ∧ length ≤ limit
+
+def sealedSize (size limit : Nat) : Prop := 0 < size ∧ size ≤ limit
+
+def checkpointEnd (committed remaining checkpoint : Nat) : Prop :=
+  checkpoint + remaining = committed
+
+def replayComplete (remaining : Nat) (sameTail sameImage : Bool) : Prop :=
+  remaining = 0 ∧ sameTail = true ∧ sameImage = true
+
+theorem selected_prefix {length committed limit checkpoint frame suffix remaining : Nat}
+    (file : fileCovers length committed limit)
+    (marker : journalLengths checkpoint committed frame suffix)
+    (boundary : checkpointEnd committed remaining checkpoint) :
+    sealedSize (checkpoint - 8) frame ∧ remaining ≤ suffix ∧
+      length = checkpoint + remaining + (length - committed) := by
+  unfold fileCovers at file
+  unfold journalLengths at marker
+  unfold checkpointEnd at boundary
+  unfold sealedSize
+  omega
+
+theorem no_extra_committed_byte (n : Nat) (tail image : Bool) :
+    ¬ replayComplete (n + 1) tail image := by
+  simp [replayComplete]
+
 def receiptDue (sequence base : Nat) (dated : Bool) : Prop :=
   sequence = base ∧ dated = false
 

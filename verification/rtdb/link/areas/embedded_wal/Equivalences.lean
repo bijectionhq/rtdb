@@ -110,6 +110,29 @@ theorem link_journal_lengths (checkpoint committed frame suffix : Nat) :
     journal_lengths checkpoint committed frame suffix ↔ EmbeddedWal.journalLengths checkpoint committed frame suffix := by
   simp [journal_lengths, EmbeddedWal.journalLengths, and_assoc]
 
+theorem link_file_covers (length committed limit : Nat) :
+    file_covers length committed limit ↔ EmbeddedWal.fileCovers length committed limit := by
+  simp [file_covers, EmbeddedWal.fileCovers]
+
+theorem link_sealed_size (size limit : Nat) :
+    sealed_size size limit ↔ EmbeddedWal.sealedSize size limit := by
+  simp [sealed_size, EmbeddedWal.sealedSize]
+
+theorem link_checkpoint_end (committed remaining checkpoint : Nat) :
+    checkpoint_end committed remaining checkpoint ↔ EmbeddedWal.checkpointEnd committed remaining checkpoint := by
+  simp [checkpoint_end, EmbeddedWal.checkpointEnd]
+
+theorem link_replay_complete (remaining : Nat) (sameTail sameImage : Bool) :
+    replay_complete remaining sameTail sameImage ↔ EmbeddedWal.replayComplete remaining sameTail sameImage := by
+  simp [replay_complete, EmbeddedWal.replayComplete, and_assoc]
+
+#print axioms link_file_covers
+#print axioms link_sealed_size
+#print axioms link_checkpoint_end
+#print axioms link_replay_complete
+#print axioms EmbeddedWal.selected_prefix
+#print axioms EmbeddedWal.no_extra_committed_byte
+
 theorem link_receipt_due (sequence base : Nat) (dated : Bool) :
     receipt_due sequence base dated ↔ EmbeddedWal.receiptDue sequence base dated := by
   cases dated <;> simp [receipt_due, EmbeddedWal.receiptDue]
