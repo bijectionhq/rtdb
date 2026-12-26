@@ -111,6 +111,8 @@
         "rust/crates/log/src/segment_log/sealed.rs"
       ],
       "require": {
+        "sealed sends pair each record with the supplied position": "fn one\\(at: Lsn, record: SealedRecord\\) -> Self \\{ Self\\(sealed_step::one\\(at, record\\.0\\)\\) \\}\\s*pub fn push\\(&mut self, at: Lsn, record: SealedRecord\\) \\{ sealed_step::push\\(&mut self\\.0, at, record\\.0\\) \\}",
+        "the selected slice alone supplies each ordered claim": "fn group\\(&self, range: Range<usize>\\) -> SealedGroup<'_> \\{ SealedGroup\\(&self\\.0\\[range\\]\\) \\}[\\s\\S]*?fn claim\\(self\\) -> Option<\\(Lsn, Claimed\\)> \\{\\s*claim_rows\\(self\\.0, Record::clone\\)\\.map\\(\\|\\(at, records\\)\\| \\(at, Claimed\\(records\\)\\)\\)\\s*\\}",
         "a sealed record holds a frame under the commitment of its own opening": "pub\\(super\\) fn of_frame\\(frame: &StoredFrame<'_>, plain: &\\[u8\\], masking: bool\\) -> Result<\\(Self, Bytes\\)> \\{\\s+let commit = frame\\.opening\\.commitment\\(\\)\\?;\\s+let \\(sealed, accepted\\) = frame\\.encode_pair\\(plain\\)\\?;\\s+let record = if masking \\{ Record::masking\\(sealed, commit\\) \\} else \\{ Record::plain\\(sealed, commit\\) \\};\\s+Ok\\(\\(Self\\(record\\), accepted\\)\\)\\s+\\}",
         "only a test makes a sealed record from raw bytes": "#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s+pub fn raw\\(record: Record\\)[\\s\\S]*?#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s+pub fn raw\\(rows: Vec<\\(Lsn, Record\\)>\\)[\\s\\S]*?#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s+pub fn raw\\(rows: &'a \\[\\(Lsn, Record\\)\\]\\)[\\s\\S]*?#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s+pub\\(crate\\) fn raw\\(records: Vec<Record>\\)"
       }

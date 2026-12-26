@@ -5500,6 +5500,7 @@ rust/crates/log/src/segment_log/scan.rs	w23_c19_steps	verus	keep	r-w1-core	W23-C
 rust/crates/log/src/segment_log/scan_step.rs	w23_c19_steps	verus	keep	r-w1-core	W23-C19: Pure steps for point page caching, retry receipts, loss declarations, recovery claims, log scans and Arrow scalars. (w23_c19_steps)	design	active
 rust/crates/log/src/segment_log/sealed.rs	append_groups	verus	keep	r-w1-log-link	Production grouping against the mounted keeper claim	inferred	active
 rust/crates/log/src/segment_log/sealed.rs	w26_c09_steps	verus	keep	r-w1-core	W26-C09: Pure decisions for BM25 corpus numbers, held plaintext, stored damage, sealed rows, source versions and recorded refusals. (w26_c09_steps)	inferred	active
+rust/crates/log/src/segment_log/sealed_step.rs	append_groups	verus	keep	r-w1-log-link	Single positioned records and contiguous extensions give back the original first position and every descriptor in order.	design	active
 rust/crates/log/src/segment_log/sealed_step.rs	w26_c09_steps	verus	keep	r-w1-core	W26-C09: Pure decisions for BM25 corpus numbers, held plaintext, stored damage, sealed rows, source versions and recorded refusals. (w26_c09_steps)	design	active
 rust/crates/log/src/segment_log/send_step.rs	batch_send	verus	keep	r-w1-core	The groups of one batch on the seat	design	active
 rust/crates/log/src/segment_log/served_step.rs	served_claim	verus	keep	r-w1-core	Which segment a served claim names	design	active
@@ -12091,7 +12092,7 @@ verification/rtdb/dependencies/append_groups/area.json	append_groups	verus	keep	
 verification/rtdb/dependencies/append_groups/positioned.rs	-	verus	keep	r-w1-log-link	Exact sender and reconstructed receipt claims for every selected group	design	active
 verification/rtdb/dependencies/append_groups/positioned.rs	append_groups	verus	keep	r-w1-log-link	Exact sender and reconstructed receipt claims for every selected group	design	active
 verification/rtdb/dependencies/append_groups/proof.rs	-	verus	keep	r-w1-log-link	Greedy uniqueness and minimum count under both limits	design	active
-verification/rtdb/dependencies/append_groups/proof.rs	append_groups	verus	keep	r-w1-log-link	Greedy uniqueness and minimum count under both limits	design	active
+verification/rtdb/dependencies/append_groups/proof.rs	append_groups	verus	keep	r-w1-log-link	Greedy uniqueness and minimum count under both limits. Contiguous extension preserves the complete ordered claim.	design	active
 verification/rtdb/dependencies/landed_batch/area.json	-	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
 verification/rtdb/dependencies/landed_batch/area.json	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
 verification/rtdb/dependencies/landed_batch/laws.rs	-	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active

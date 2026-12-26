@@ -30,6 +30,10 @@
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
   ],
   "required_functions": {
+    "proof::sealed_step::one": "rust/crates/log/src/segment_log/sealed_step.rs",
+    "proof::sealed_step::push": "rust/crates/log/src/segment_log/sealed_step.rs",
+    "proof::singleton_claim": "verification/rtdb/dependencies/append_groups/proof.rs",
+    "proof::extended_claim": "verification/rtdb/dependencies/append_groups/proof.rs",
     "proof::subrange": "verification/rtdb/dependencies/append_groups/proof.rs",
     "proof::dominates": "verification/rtdb/dependencies/append_groups/proof.rs",
     "proof::minimum": "verification/rtdb/dependencies/append_groups/proof.rs",
@@ -64,6 +68,16 @@
     "proof::append_claim::AppendExpectation::last": "verification/rtdb/dependencies/append_groups/append_claim.rs"
   },
   "controls": {
+    "a_singleton_is_claimed_at_zero": {
+      "defect": "The position is replaced before the claim sees the row.",
+      "mutate": [{"file":"verification/rtdb/dependencies/append_groups/proof.rs","find":"let rows = sealed_step::one(at, record);","replace":"let rows = sealed_step::one(Lsn(0), record);"}],
+      "expect": [{"file":"verification/rtdb/dependencies/append_groups/proof.rs","function":"singleton_claim","category":"assertion failed"}]
+    },
+    "a_gap_is_a_valid_extension": {
+      "defect": "The acceptance law admits the record after the next one.",
+      "mutate": [{"file":"verification/rtdb/dependencies/append_groups/proof.rs","find":"assert((claim is Some) == (at.0 == before[0].0.0 + before.len()));","replace":"assert((claim is Some) == (at.0 == before[0].0.0 + before.len() + 1));"}],
+      "expect": [{"file":"verification/rtdb/dependencies/append_groups/proof.rs","function":"extended_claim","category":"assertion failed"}]
+    },
     "a_sent_group_is_claimed_as_none": {
       "defect": "A group that was sent gives no expectation.",
       "mutate": [

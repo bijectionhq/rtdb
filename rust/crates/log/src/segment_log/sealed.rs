@@ -107,3 +107,22 @@ impl Deref for Claimed {
 
     fn deref(&self) -> &[Record] { &self.0 }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_claim_preserves_order_through_the_last_position_and_refuses_wraparound() {
+        let start = Lsn(u64::MAX - 1);
+        let mut rows = sealed_step::one(start, 7u8);
+        assert_eq!(claim_rows(&rows, u8::clone), Some((start, vec![7])));
+        sealed_step::push(&mut rows, Lsn(u64::MAX), 3);
+        assert_eq!(claim_rows(&rows, u8::clone), Some((start, vec![7, 3])));
+        sealed_step::push(&mut rows, Lsn(0), 9);
+        assert_eq!(claim_rows(&rows, u8::clone), None);
+        let mut gap = sealed_step::one(Lsn(4), 7u8);
+        sealed_step::push(&mut gap, Lsn(6), 3);
+        assert_eq!(claim_rows(&gap, u8::clone), None);
+    }
+}
