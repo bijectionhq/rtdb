@@ -5475,8 +5475,9 @@ rust/crates/query-operators/src/keys/mod.rs	key_purpose	verus	keep	r-w4-query	Th
 rust/crates/query-operators/src/keys/mod.rs	w17_c05_steps	verus	keep	r-w4-query	Each row folds the full signed cell word into its running hash (combine_cell_hash)	design	active
 rust/crates/query-operators/src/keys/number_word.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
 rust/crates/query-operators/src/keys/purpose.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
-rust/crates/query-operators/src/keys/selection.rs	batch_shape	verus	keep	r-w4-query	Key slices compact above twice their visible size plus 4096 bytes.	design	active
+rust/crates/query-operators/src/keys/selection.rs	batch_shape	verus	keep	r-w4-query	Project ordered source positions and compact key slices above twice their visible size plus 4096 bytes.	design	active
 rust/crates/query-operators/src/keys/selection.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/query-operators/src/keys/selection/selection_step.rs	batch_shape	verus	keep	r-w4-query	Selection preserves projected positions, charges borrowed slice descriptors through compaction and retries only memory refusals.	design	active
 rust/crates/query-operators/src/lib.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.Decorrelate refusesMatch, single_refuses, a_page_refuses (link join_sides)	design	active
 rust/crates/query-operators/src/list.rs	row_slice	verus	keep	r-w4-query	Complete-page skips stay before the offset and skipped rows advance ordinality exactly as emitted rows do.	design	active
 rust/crates/query-operators/src/list.rs	w23_c14_steps	verus	keep	r-w1-core	W23-C14: Cache replay, numeric sum admission, key-watch retention, grouped counts, Arrow inputs and list pages. (w23_c14_steps)	inferred	active

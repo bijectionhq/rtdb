@@ -68671,6 +68671,14 @@
         "rtdb_query_operators::keys::number_word::NumberWord::read": "rust/crates/query-operators/src/keys/number_word.rs",
         "rtdb_query_operators::keys::purpose::KeyPurpose::nulls": "rust/crates/query-operators/src/keys/purpose.rs",
         "rtdb_query_operators::keys::purpose::groups_absent": "rust/crates/query-operators/src/keys/purpose.rs",
+        "rtdb_query_operators::keys::selection::selection_step::compact_first": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::extend_charge": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::gather_positions": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::positions_bytes": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::projected_width": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::retained_bytes": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::retry_after": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::source_column": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::list::list_step::after_page": "rust/crates/query-operators/src/list_step.rs",
         "rtdb_query_operators::list::list_step::base_bytes": "rust/crates/query-operators/src/list_step.rs",
         "rtdb_query_operators::list::list_step::initial_rows": "rust/crates/query-operators/src/list_step.rs",
@@ -69578,6 +69586,54 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "parent.checked_add(dependent)",
           "replace": "Some(parent)"
+        },
+        "key_compact_equal_size": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::compact_first",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "    picked < available",
+          "replace": "    picked <= available"
+        },
+        "key_slice_descriptor_missing": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::extend_charge",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "if whole { 0 } else { descriptor }",
+          "replace": "if whole { descriptor } else { 0 }"
+        },
+        "key_gather_dense_input": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::gather_positions",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "Some(order) => order,",
+          "replace": "Some(order) => dense,"
+        },
+        "key_position_charge_is_width": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::positions_bytes",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "width.checked_mul(entry)",
+          "replace": "Some(width)"
+        },
+        "key_projection_takes_source_width": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::projected_width",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "Some(order) => order.len(),",
+          "replace": "Some(order) => columns,"
+        },
+        "key_charge_compacted_descriptors": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::retained_bytes",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "if compacted { Some(metadata) } else { metadata.checked_add(descriptors) }",
+          "replace": "metadata.checked_add(descriptors)"
+        },
+        "key_retry_every_refusal": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::retry_after",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "if exhausted { Ok(()) } else { Err(error) }",
+          "replace": "Ok(())"
+        },
+        "key_slice_at_output_position": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::source_column",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "            order[at]",
+          "replace": "            at"
         },
         "key_inventory_defect": {
           "function": "rtdb_query_operators::batch_shape::key_inventory",

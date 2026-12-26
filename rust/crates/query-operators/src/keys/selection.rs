@@ -8,28 +8,29 @@ use rtdb_columnar::{
     gather::{SelectionCustody, project_columns},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selection_step;
+
 pub(super) fn select_keys(batch: &ColumnBatch, rows: &[(usize, usize)], memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
     if let Some(span) = crate::batch_shape::key_span(rtdb_columnar::picks::run_of(rows), batch.len) {
         match select_key_span(batch, None, span, memory) {
             Ok(Some(keys)) => return Ok(keys),
             Ok(None) => {}
-            Err(error) if error.is_memory_exhausted() => {}
-            Err(error) => return Err(error),
+            Err(error) => selection_step::retry_after(error.is_memory_exhausted(), error)?,
         }
     }
     let positions: Vec<_> = (0..batch.columns.len()).collect();
-    if rows.len() < batch.len {
+    if selection_step::compact_first(rows.len(), batch.len) {
         match gather_rows(&[batch], rows, &positions, GatherCustody::Compact, memory) {
             Ok(output) => return Ok(output),
-            Err(error) if error.is_memory_exhausted() => {}
-            Err(error) => return Err(error),
+            Err(error) => selection_step::retry_after(error.is_memory_exhausted(), error)?,
         }
     }
     gather_rows(&[batch], rows, &positions, GatherCustody::RetainSources, memory)
 }
 
 fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
-    let width = positions.map_or(batch.columns.len(), <[usize]>::len);
+    let width = selection_step::projected_width(positions, batch.columns.len());
     let entry = size_of::<Column>() + size_of::<Arc<MemoryReservation>>();
     let (base, scratch) = crate::batch_shape::key_inventory(width, entry).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(scratch)?;
@@ -40,8 +41,7 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
     let mut appended = Vec::with_capacity(width);
     let mut views = Vec::with_capacity(width);
     for index in 0..width {
-        let position = positions.map_or(Some(index), |positions| positions.get(index).copied());
-        let Some((position, column)) = position.and_then(|position| Some((position, batch.columns.get(position)?))) else {
+        let Some((position, column)) = selection_step::source_column(&batch.columns, positions, index) else {
             return Ok(None);
         };
         let owner = batch.column_reservation(position);
@@ -60,9 +60,10 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
         let descriptor = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
         let whole = span.len() == array.len();
         let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-        metadata = metadata.checked_add(logical_bytes).ok_or_else(size_error)?;
-        descriptors = descriptors.checked_add(if whole { 0 } else { descriptor }).ok_or_else(size_error)?;
-        let scratch = crate::batch_shape::key_scratch(descriptor, logical_bytes).ok_or_else(size_error)?;
+        let scratch;
+        (metadata, descriptors, scratch) = selection_step::extend_charge(
+            metadata, descriptors, logical_bytes, descriptor, whole,
+        ).ok_or_else(size_error)?;
         lease.extend(scratch)?;
         let view = if whole { Arc::clone(array) } else { array.slice(span.start, span.len()) };
         views.push(Arc::clone(&view));
@@ -76,7 +77,8 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
     let backing = distinct_charges(&appended, memory)?
         .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
     drop(views);
-    if crate::batch_shape::excess_backing(backing, visible) {
+    let compacted = crate::batch_shape::excess_backing(backing, visible);
+    if compacted {
         for (column, owner) in columns.iter_mut().zip(&mut appended) {
             let Column::Arrow { array, field, .. } = column else { return Ok(None) };
             if !can_interleave_layout(array.as_ref(), true) { return Ok(None); }
@@ -86,9 +88,8 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
             *array = compact;
             *owner = custody;
         }
-        descriptors = 0;
     }
-    lease.settle_to(metadata.checked_add(descriptors).ok_or_else(size_error)?)?;
+    lease.settle_to(selection_step::retained_bytes(metadata, descriptors, compacted).ok_or_else(size_error)?)?;
     Ok(Some(ColumnBatch::from_funded_parts(columns, rows.len(), reservation, appended)))
 }
 
@@ -98,10 +99,11 @@ pub fn compact_group_key_columns(batch: &ColumnBatch, rows: &[(usize, usize)], p
     {
         return Ok(keys);
     }
-    let width = positions.map_or(batch.columns.len(), <[usize]>::len);
-    let _positions = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
+    let width = selection_step::projected_width(positions, batch.columns.len());
+    let _positions = memory.reserve(selection_step::positions_bytes(width, size_of::<usize>()).ok_or_else(size_error)?)?;
     let output_positions: Vec<_> = (0..width).collect();
-    let picked = gather_rows(&[batch], rows, positions.unwrap_or(&output_positions), GatherCustody::RetainSources, memory)?;
+    let sources = selection_step::gather_positions(positions, &output_positions);
+    let picked = gather_rows(&[batch], rows, sources, GatherCustody::RetainSources, memory)?;
     project_columns(&picked, &output_positions, SelectionCustody::Detach, memory)
 }
 

@@ -18,6 +18,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::selection_step::compact_first": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+    "proof::selection_step::extend_charge": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+    "proof::selection_step::gather_positions": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+    "proof::selection_step::positions_bytes": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+    "proof::selection_step::projected_width": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+    "proof::selection_step::retained_bytes": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+    "proof::selection_step::retry_after": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+    "proof::selection_step::source_column": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
     "proof::funding::needs_page_backing": "rust/crates/query-operators/src/result/funding.rs",
     "proof::funding::width_matches": "rust/crates/query-operators/src/result/funding.rs",
     "proof::funding::schema_bound": "rust/crates/query-operators/src/result/funding.rs",
@@ -44,6 +52,46 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "compact_equal_size": {
+      "defect": "Try compact gathering even when it would not reduce the row count.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "    picked < available", "replace": "    picked <= available"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "compact_first", "category": "postcondition not satisfied"}]
+    },
+    "slice_descriptor_missing": {
+      "defect": "Charge the shared array descriptor and omit the sliced one.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "if whole { 0 } else { descriptor }", "replace": "if whole { descriptor } else { 0 }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "extend_charge", "category": "postcondition not satisfied"}]
+    },
+    "gather_dense_input": {
+      "defect": "Gather the first columns instead of the requested projection.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "Some(order) => order,", "replace": "Some(order) => dense,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "gather_positions", "category": "postcondition not satisfied"}]
+    },
+    "position_charge_is_width": {
+      "defect": "Reserve a byte per position regardless of the index size.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "width.checked_mul(entry)", "replace": "Some(width)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "positions_bytes", "category": "postcondition not satisfied"}]
+    },
+    "projection_takes_source_width": {
+      "defect": "A projection with repeated positions gets truncated at the source width.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "Some(order) => order.len(),", "replace": "Some(order) => columns,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "projected_width", "category": "postcondition not satisfied"}]
+    },
+    "charge_compacted_descriptors": {
+      "defect": "Keep charging descriptors after replacing all borrowed views with compact arrays.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "if compacted { Some(metadata) } else { metadata.checked_add(descriptors) }", "replace": "metadata.checked_add(descriptors)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "retained_bytes", "category": "postcondition not satisfied"}]
+    },
+    "retry_every_refusal": {
+      "defect": "Lose a non-memory failure by retrying with retained sources.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "if exhausted { Ok(()) } else { Err(error) }", "replace": "Ok(())"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "retry_after", "category": "postcondition not satisfied"}]
+    },
+    "slice_at_output_position": {
+      "defect": "Borrow the column at the output position even when a projection names a different source.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "            order[at]", "replace": "            at"}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "function": "source_column", "category": "postcondition not satisfied"}]
+    },
     "release_borrowed_page": {
       "defect": "Drop a reservation with borrowed buffers and no local bytes.",
       "mutate": [{
