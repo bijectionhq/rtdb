@@ -25,6 +25,37 @@ theorem terminal_survives (action : Disposition) (proved : Bool)
     action = .carry ∧ proved = true :=
   ⟨accepted.2, accepted.1⟩
 
+/-- The legacy inventory may be empty.
+Each successor must have an identified owner in strict order. -/
+def validPlan {Owner : Type} (named unscanned ordered witnessed : Bool)
+    (owners : List Owner) (sorted identified : Bool) : Prop :=
+  named = true ∧ unscanned = false ∧ ordered = true ∧ witnessed = true ∧
+  owners ≠ [] ∧ sorted = true ∧ identified = true
+
+def closesPlan {Item Owner : Type} (planned completed : List Item) (owners installed : List Owner)
+    (disposed supplied : Bool) : Prop :=
+  completed = planned ∧ installed = owners ∧ disposed = true ∧ supplied = true
+
+def bootstrap {Item Owner : Type} (legacy : List Item) (owners : List Owner)
+    (grantRoot : Owner) (emptyScans : Bool) : Prop :=
+  legacy = [] ∧ owners = [grantRoot] ∧ emptyScans = true
+
+theorem activation_installs_an_owner {Item Owner : Type} {planned completed : List Item}
+    {owners installed : List Owner} {named unscanned ordered witnessed sorted identified disposed supplied : Bool}
+    (plan : validPlan named unscanned ordered witnessed owners sorted identified)
+    (closure : closesPlan planned completed owners installed disposed supplied) :
+    installed ≠ [] ∧ supplied = true := by
+  rw [closure.2.1]
+  exact ⟨plan.2.2.2.2.1, closure.2.2.2⟩
+
+theorem bootstrap_excludes_a_legacy_item {Item Owner : Type} {legacy : List Item}
+    {owners : List Owner} {grantRoot : Owner} {emptyScans : Bool}
+    (fresh : bootstrap legacy owners grantRoot emptyScans) (item : Item) : item ∉ legacy := by
+  simp [fresh.1]
+
+#print axioms activation_installs_an_owner
+#print axioms bootstrap_excludes_a_legacy_item
+
 def mayAct (member revoked : Bool) : Bool := member && !revoked
 
 def completePage (unreadable : Nat) (missingNames : Bool) (prefixes : Nat) : Bool :=

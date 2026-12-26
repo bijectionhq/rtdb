@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_cut_has_no_successor_owner",
+    "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "find": "witnessed && owners > 0 && sorted",
+    "replace": "witnessed && sorted",
+    "theorem": "link_plan_stands_spec"
+  },
+  {
+    "name": "activation_installs_another_roster",
+    "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "find": "same_inventory && same_owners && disposed && installed",
+    "replace": "same_inventory && disposed && installed",
+    "theorem": "link_closure_stands"
+  },
+  {
+    "name": "a_nonempty_scan_bootstraps",
+    "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "find": "    legacy_count == 0 && sole_grant_root && empty_scans\n",
+    "replace": "    legacy_count == 0 && sole_grant_root\n",
+    "theorem": "link_can_bootstrap"
+  },
+  {
     "name": "another_caller_lifts_a_freeze",
     "file": "rust/crates/cell-records/src/records/restore_step.rs",
     "find": "by_cell || (!cell_freeze && !relied && same_caller)",

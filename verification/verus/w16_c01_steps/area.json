@@ -26,6 +26,7 @@
     "proof::cut_rule_step::any_set": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::can_bootstrap": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::closure_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::complete_item": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::plan_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::stands_at": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::next_separator": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
@@ -232,6 +233,40 @@
         {
           "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
           "function": "closure_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_accepts_an_unwitnessed_address": {
+      "defect": "The plan accepts a resource with no authenticated predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "any_set(owner) && any_set(resource) && any_set(predecessor)",
+          "replace": "any_set(owner) && any_set(resource)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "function": "complete_item",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_accepts_an_empty_roster": {
+      "defect": "An empty list is sorted and has no invalid owner, but installs nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "let owned = owners != 0 && sorted && identified;",
+          "replace": "let owned = sorted && identified;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "function": "plan_stands",
           "category": "postcondition not satisfied"
         }
       ]

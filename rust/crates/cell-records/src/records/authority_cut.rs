@@ -105,20 +105,16 @@ impl CutPlan {
     fn validate(&self, cell: &Cell) -> Result<()> {
         let named = self.cell.as_str() == cell.as_str() && !self.successor.is_nil();
         let unscanned = !Family::ALL.iter().all(|family| self.complete_scans.get(family).is_some_and(nonzero));
-        if cut_rule_step::plan_stands(named, unscanned, self.inventory_stands(), self.owners_stand()) { Ok(()) } else { Err(unavailable()) }
-    }
-
-    /// Whether the inventory names each item once, in order and with its evidence.
-    fn inventory_stands(&self) -> bool {
         let address = |item: &InventoryItem| (item.family, item.owner, item.resource);
-        self.legacy.is_sorted_by(|left, right| address(left) < address(right))
-            && self.legacy.iter().all(|item| nonzero(&item.owner) && nonzero(&item.resource) && nonzero(&item.predecessor))
-    }
-
-    /// Whether some owner succeeds, and each is named once and in order.
-    fn owners_stand(&self) -> bool {
-        !self.successor_owners.is_empty() && self.successor_owners.is_sorted_by(|left, right| left < right)
-            && self.successor_owners.iter().all(nonzero)
+        let valid = cut_rule_step::plan_stands(
+            named, unscanned,
+            self.legacy.is_sorted_by(|left, right| address(left) < address(right)),
+            self.legacy.iter().all(|item| cut_rule_step::complete_item(&item.owner, &item.resource, &item.predecessor)),
+            self.successor_owners.len(),
+            self.successor_owners.is_sorted_by(|left, right| left < right),
+            self.successor_owners.iter().all(nonzero),
+        );
+        if valid { Ok(()) } else { Err(unavailable()) }
     }
 }
 
@@ -501,6 +497,30 @@ mod tests {
             records.begin_authority_cut(&cell, &closing).await.unwrap();
             assert_eq!(records.open_authority_epoch(&cell).await.unwrap(), AuthorityEpoch::LegacyClosed);
             assert!(records.require_active_authority_cut(&cell).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cut_needs_one_predecessor_per_address_and_a_nonempty_ordered_roster() {
+        let cell = Cell::new("home");
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let mut plan = records.fresh_plan(&cell).await.unwrap().unwrap();
+        let item = InventoryItem { family: Family::Writers, owner: [1; 32], resource: [2; 32], predecessor: [3; 32] };
+        let later = InventoryItem { resource: [3; 32], ..item };
+        plan.legacy = vec![item, later];
+        plan.successor_owners = vec![[1; 32], [2; 32]];
+        assert!(plan.validate(&cell).is_ok());
+        for rows in [
+            vec![item, InventoryItem { predecessor: [4; 32], ..item }],
+            vec![later, item],
+            vec![InventoryItem { predecessor: [0; 32], ..item }],
+            vec![InventoryItem { resource: [0; 32], ..item }],
+            vec![InventoryItem { owner: [0; 32], ..item }],
+        ] {
+            assert!(CutPlan { legacy: rows, ..plan.clone() }.validate(&cell).is_err());
+        }
+        for owners in [vec![], vec![[0; 32]], vec![[1; 32], [1; 32]], vec![[2; 32], [1; 32]]] {
+            assert!(CutPlan { successor_owners: owners, ..plan.clone() }.validate(&cell).is_err());
         }
     }
 

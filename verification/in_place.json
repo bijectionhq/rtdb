@@ -18946,6 +18946,7 @@
         "rtdb_cell_records::records::authority_cut::cut_rule_step::any_set": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::can_bootstrap": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::closure_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+        "rtdb_cell_records::records::authority_cut::cut_rule_step::complete_item": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::holds_family": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::next_separator": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::plan_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
@@ -20545,6 +20546,18 @@
           "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
           "find": "same_inventory && same_owners && disposed && installed",
           "replace": "same_inventory && same_owners && disposed"
+        },
+        "cut_accepts_an_unwitnessed_address": {
+          "function": "rtdb_cell_records::records::authority_cut::cut_rule_step::complete_item",
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "any_set(owner) && any_set(resource) && any_set(predecessor)",
+          "replace": "any_set(owner) && any_set(resource)"
+        },
+        "cut_accepts_an_empty_roster": {
+          "function": "rtdb_cell_records::records::authority_cut::cut_rule_step::plan_stands",
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "let owned = owners != 0 && sorted && identified;",
+          "replace": "let owned = sorted && identified;"
         },
         "w16_c01_cut_rule_holds_family": {
           "function": "rtdb_cell_records::records::authority_cut::cut_rule_step::holds_family",

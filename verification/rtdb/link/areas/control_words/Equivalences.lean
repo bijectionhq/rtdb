@@ -45,6 +45,28 @@ theorem link_busy_read {Denial : Type} (denial : Option Denial) (unknown busy : 
     busy_read denial.isSome unknown busy ↔ Settlement.busyRead denial unknown busy := by
   cases denial <;> cases unknown <;> cases busy <;> simp [busy_read, Settlement.busyRead]
 
+theorem link_plan_stands_spec {Owner : Type} (named unscanned ordered witnessed : Bool)
+    (owners : List Owner) (sorted identified : Bool) :
+    plan_stands_spec named unscanned ordered witnessed owners.length sorted identified ↔
+      PrincipalRevocations.validPlan named unscanned ordered witnessed owners sorted identified := by
+  cases owners <;> cases unscanned <;> simp [plan_stands_spec, PrincipalRevocations.validPlan, and_assoc]
+
+theorem link_closure_stands {Item Owner : Type} [DecidableEq Item] [DecidableEq Owner]
+    (planned completed : List Item) (owners installed : List Owner) (disposed supplied : Bool) :
+    closure_stands (decide (completed = planned)) disposed (decide (installed = owners)) supplied ↔
+      PrincipalRevocations.closesPlan planned completed owners installed disposed supplied := by
+  simp [closure_stands, PrincipalRevocations.closesPlan, and_assoc]
+
+theorem link_can_bootstrap {Item Owner : Type} [DecidableEq Owner] (legacy : List Item)
+    (owners : List Owner) (grantRoot : Owner) (emptyScans : Bool) :
+    can_bootstrap legacy.length (decide (owners = [grantRoot])) emptyScans ↔
+      PrincipalRevocations.bootstrap legacy owners grantRoot emptyScans := by
+  cases legacy <;> simp [can_bootstrap, PrincipalRevocations.bootstrap, and_assoc]
+
+#print axioms link_plan_stands_spec
+#print axioms link_closure_stands
+#print axioms link_can_bootstrap
+
 private def cutRole : Family → PrincipalRevocations.CutRole
   | .Issuance | .Ingress | .Egress | .Relays | .Writers | .Homes | .Lifecycle => .holder
   | .Revocations | .RevocationFolds => .terminal

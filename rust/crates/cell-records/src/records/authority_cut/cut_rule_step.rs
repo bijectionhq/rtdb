@@ -9,6 +9,14 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: control_words = RTDB.Cell.PrincipalRevocations.validPlan
+pub(crate) open spec fn plan_stands_spec(
+    named: bool, unscanned: bool, ordered: bool, witnessed: bool,
+    owners: nat, sorted: bool, identified: bool,
+) -> bool {
+    named && !unscanned && ordered && witnessed && owners > 0 && sorted && identified
+}
+
 /// `part` stands in `text` from `at` on.
 pub(crate) open spec fn found(text: Seq<u8>, at: int, part: Seq<u8>) -> bool {
     &&& at + part.len() <= text.len()
@@ -47,12 +55,27 @@ pub(super) fn any_set(digest: &[u8; 32]) -> bool {
     false
 }
 
-/// Whether a plan can be recorded: it names its cell and a successor, no family was left out of the scans, and both its
-/// inventory and its owners stand.
+/// A predecessor is evidence for an address, never part of its identity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (named && !unscanned && inventoried && owned),
+    ensures out <==>
+        (exists|i: int| 0 <= i < 32 && #[trigger] owner@[i] != 0)
+        && (exists|i: int| 0 <= i < 32 && #[trigger] resource@[i] != 0)
+        && (exists|i: int| 0 <= i < 32 && #[trigger] predecessor@[i] != 0),
 ))]
-pub(super) fn plan_stands(named: bool, unscanned: bool, inventoried: bool, owned: bool) -> bool {
+pub(super) fn complete_item(owner: &[u8; 32], resource: &[u8; 32], predecessor: &[u8; 32]) -> bool {
+    any_set(owner) && any_set(resource) && any_set(predecessor)
+}
+
+/// The inventory may be empty, but a successor must have at least one identified owner.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == plan_stands_spec(named, unscanned, ordered, witnessed, owners as nat, sorted, identified),
+))]
+pub(super) fn plan_stands(
+    named: bool, unscanned: bool, ordered: bool, witnessed: bool,
+    owners: usize, sorted: bool, identified: bool,
+) -> bool {
+    let inventoried = ordered && witnessed;
+    let owned = owners != 0 && sorted && identified;
     named && !unscanned && inventoried && owned
 }
 
@@ -60,6 +83,7 @@ pub(super) fn plan_stands(named: bool, unscanned: bool, inventoried: bool, owned
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (same_inventory && disposed && same_owners && installed),
 ))]
+// lean-link: control_words = RTDB.Cell.PrincipalRevocations.closesPlan
 pub(super) fn closure_stands(same_inventory: bool, disposed: bool, same_owners: bool, installed: bool) -> bool {
     same_inventory && same_owners && disposed && installed
 }
@@ -68,6 +92,7 @@ pub(super) fn closure_stands(same_inventory: bool, disposed: bool, same_owners: 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (legacy_count == 0 && sole_grant_root && empty_scans),
 ))]
+// lean-link: control_words = RTDB.Cell.PrincipalRevocations.bootstrap
 pub(super) fn can_bootstrap(legacy_count: usize, sole_grant_root: bool, empty_scans: bool) -> bool {
     legacy_count == 0 && sole_grant_root && empty_scans
 }
