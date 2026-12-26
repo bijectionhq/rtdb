@@ -8273,6 +8273,7 @@ rust/crates/writer/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads d
 rust/crates/writer/src/image_export.rs	opening_step	verus	keep	r-w1-core	Records above the recovery root and exact cut tenure (opening_step)	design	active
 rust/crates/writer/src/image_export.rs	w19_c01_steps	verus	keep	r-w1-core	W19-C01: Pure decisions for erase windows, catalog page layouts, masked events, flush cuts and image exports. (w19_c01_steps)	inferred	active
 rust/crates/writer/src/image_export/cut_step.rs	opening_step	verus	keep	r-w1-core	Records above the recovery root and exact cut tenure (opening_step)	design	active
+rust/crates/writer/src/image_export/cut_step.rs	w19_c01_steps	verus	keep	r-w1-core	The replay range includes the cut record that supplies the recovery barrier epoch	design	active
 rust/crates/writer/src/image_export/export_step.rs	w19_c01_steps	verus	keep	r-w1-core	W19-C01: Pure decisions for erase windows, catalog page layouts, masked events, flush cuts and image exports. (w19_c01_steps)	design	active
 rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: client store adapter	design	retired
 rust/crates/writer/src/opener.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	inferred	active

@@ -26,6 +26,22 @@ fn placement_section_round_trip(count: usize, bytes: usize)
     assert(wrote == read);
 }
 
+/// The inclusive replay always sees the tenure record, including at the greatest root position.
+/// A record below the cut cannot supply that tenure even if its epoch matches the request.
+fn the_barrier_gets_its_epoch_only_at_the_cut(root: u64, cut: u64, record: u64, epoch: u64, time: i64)
+    requires root <= cut, record <= cut,
+{
+    let start = crate::export_step::scan_from(root, cut);
+    assert(start <= cut);
+    assert(root == cut ==> start == cut);
+    let part = crate::image_cut::contribution(root, record, cut);
+    let tenure = crate::export_step::tenure_of(None, part.epoch, epoch);
+    let result = crate::image_cut::certify(cut, time, tenure, cut, time, epoch);
+    assert((result is Exact) <==> (record == cut));
+    assert(record == root ==> !part.suffix);
+    assert(start <= record && root < cut ==> part.suffix);
+}
+
 /// While one cut is in flight, as much again can stay unpublished as the cut took.
 proof fn a_cut_leaves_room_for_another(unpublished: u64)
     requires unpublished >= 2,
