@@ -53,7 +53,7 @@ pub use rtdb_lang::{
 };
 pub use rtdb_text::Analyzer;
 pub use relation::*;
-pub use access_step::ScanPath;
+pub use access_step::{PlaceDemand, ScanPath};
 pub use physical::{
     EmissionMode, PhysicalNode, PhysicalOperator, WindowInputOrder, WindowKeyLayout,
     WindowNumericOrder, WindowRowNumberLimit,

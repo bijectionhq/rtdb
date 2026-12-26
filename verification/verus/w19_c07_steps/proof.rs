@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/plan/src/access_step.rs"]
+mod access_step;
 #[path = "../../../rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs"]
 mod ranges_step;
 #[path = "../../../rust/crates/adapter-server/src/protocol/status/write/write_step.rs"]

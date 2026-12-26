@@ -37,15 +37,18 @@
     "proof::ranges_step::may_be_tried": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
     "proof::ranges_step::learns": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
     "proof::ranges_step::earlier": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
-    "proof::access_step::fits": "rust/crates/plan/src/access/access_step.rs",
-    "proof::access_step::bounds": "rust/crates/plan/src/access/access_step.rs",
-    "proof::access_step::pairs_fit": "rust/crates/plan/src/access/access_step.rs",
-    "proof::access_step::has_room": "rust/crates/plan/src/access/access_step.rs",
-    "proof::access_step::reads_ended": "rust/crates/plan/src/access/access_step.rs",
-    "proof::access_step::claims_standing": "rust/crates/plan/src/access/access_step.rs",
-    "proof::access_step::reads_every_place": "rust/crates/plan/src/access/access_step.rs",
-    "proof::access_step::uuid_cell": "rust/crates/plan/src/access/access_step.rs",
-    "proof::access_step::id_cell": "rust/crates/plan/src/access/access_step.rs",
+    "proof::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::coverage": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::disjunction_fits": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::standing_claim": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::system_demand": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::uuid_cell": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::plain_run": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs",
+    "proof::laws::home_after_inventory_still_needs_all_places": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::parsed_uuid_requires_plain_nonnull_text": "verification/verus/w19_c07_steps/laws.rs",
     "proof::expression_step::element_demand": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
@@ -355,6 +358,91 @@
           "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
           "function": "earlier",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_home_hides_inventory": {
+      "defect": "The last home-only scan narrows an earlier request for all places.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "Some(PlaceDemand::EveryPlace) => PlaceDemand::EveryPlace,",
+          "replace": "Some(PlaceDemand::EveryPlace) => next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "system_demand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_parses_uncast_text": {
+      "defect": "Reads an ordinary string parameter as a UUID and ignores the cast.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "IdentityRead::Text if cast => UuidCell::Parse,",
+          "replace": "IdentityRead::Text if !cast => UuidCell::Parse,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "uuid_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_reads_null_uuid": {
+      "defect": "Reads a null UUID operand when no cast was present.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if null { return UuidCell::NoUuid; }",
+          "replace": "if null && cast { return UuidCell::NoUuid; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "uuid_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_inventory_loses_earlier_demand": {
+      "defect": "The composition forgets the earlier inventory scan.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "find": "system_demand(Some(inventory),",
+          "replace": "system_demand(None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "function": "home_after_inventory_still_needs_all_places",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "plan_uuid_law_erases_the_null_bit": {
+      "defect": "The path from physical metadata to UUID selection drops the null bit.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "find": "access_step::uuid_cell(read, cast, null)",
+          "replace": "access_step::uuid_cell(read, cast, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "function": "parsed_uuid_requires_plain_nonnull_text",
+          "category": "assertion failed"
         }
       ]
     },

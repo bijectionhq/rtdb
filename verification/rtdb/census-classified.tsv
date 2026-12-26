@@ -19221,8 +19221,10 @@ rust/crates/pg-codec/src/text.rs	zoned_timestamp_micros	shell	parses a timestamp
 rust/crates/plan/src/access.rs	arrow_identity_read	shell	Projects Arrow extension and physical metadata into access_step::identity_read
 rust/crates/plan/src/access.rs	arrow_parameter_id	shell	Reads the selected Arrow representation after the null check
 rust/crates/plan/src/access.rs	bounded	shell	Translates access_step::coverage into TableKeys
+rust/crates/plan/src/access.rs	constant	shell	Borrows the literal or looks up its parameter for UUID conversion
 rust/crates/plan/src/access.rs	identity_parameter_cell	shell	Requests a physical cell when access_step::plain_run accepts the metadata
 rust/crates/plan/src/access.rs	into_iids	shell	Extracts the row key payload from TableKeys
+rust/crates/plan/src/access.rs	places	shell	Projects selected place sets and collects them with the system demand already folded by access_step::system_demand
 rust/crates/plan/src/allocation.rs	add	shell	ByteSum::plus and bytes_or decide overflow and invoke the schema refusal
 rust/crates/plan/src/allocation.rs	expression_allocation_bound	shell	Grows the caller stack around expression_bound_at
 rust/crates/plan/src/allocation.rs	multiply	shell	ByteSum::times and bytes_or decide overflow and invoke the schema refusal

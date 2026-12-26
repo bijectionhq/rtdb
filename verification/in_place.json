@@ -44668,6 +44668,8 @@
         "rtdb_plan::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::standing_claim": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::system_demand": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::uuid_cell": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::apply_push::selection_moves": "rust/crates/plan/src/apply_push.rs",
         "rtdb_plan::apply_shapes::counted": "rust/crates/plan/src/apply_shapes.rs",
         "rtdb_plan::apply_shapes::fits": "rust/crates/plan/src/apply_shapes.rs",
@@ -45299,6 +45301,24 @@
           "file": "rust/crates/plan/src/sorted_prefix.rs",
           "find": "Some(0) | None => None,",
           "replace": "None => None,"
+        },
+        "plan_home_hides_inventory": {
+          "function": "rtdb_plan::access_step::system_demand",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "Some(PlaceDemand::EveryPlace) => PlaceDemand::EveryPlace,",
+          "replace": "Some(PlaceDemand::EveryPlace) => next,"
+        },
+        "plan_parses_uncast_text": {
+          "function": "rtdb_plan::access_step::uuid_cell",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "IdentityRead::Text if cast => UuidCell::Parse,",
+          "replace": "IdentityRead::Text if !cast => UuidCell::Parse,"
+        },
+        "plan_reads_null_uuid": {
+          "function": "rtdb_plan::access_step::uuid_cell",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if null { return UuidCell::NoUuid; }",
+          "replace": "if null && cast { return UuidCell::NoUuid; }"
         },
         "plan_identity_read": {
           "function": "rtdb_plan::access_step::identity_read",

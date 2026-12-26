@@ -4358,8 +4358,8 @@ rust/crates/pgwire/src/protocol.rs	transaction_basis	verus	keep	r-w1-core	Once a
 rust/crates/pgwire/src/wire.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
 rust/crates/plan/src/access.rs	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
 rust/crates/plan/src/access.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	inferred	active
-rust/crates/plan/src/access/access_step.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	design	active
 rust/crates/plan/src/access_step.rs	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
+rust/crates/plan/src/access_step.rs	w19_c07_steps	verus	keep	r-w4-query	Selection bounds, scan coverage, UUID candidates and system place demand (w19_c07_steps)	design	active
 rust/crates/plan/src/access_step.rs	w19_c16_steps	verus	keep	r-w4-query	Physical scan path precedence (w19_c16_steps)	design	active
 rust/crates/plan/src/allocation.rs	byte_sum	verus	keep	r-w2-fold	Caller of byte_sum: the sum of byte counts that an allocation is funded with is refused once it exceeds addressable memory	inferred	active
 rust/crates/plan/src/apply_push.rs	apply_push	verus	keep	r-w4-query	RTDB.Query.Semantics ApplyKind, applyAnswer (selection_on_apply_input, selection_on_apply_dependent): which selections move beneath an apply (apply_push).	design	active

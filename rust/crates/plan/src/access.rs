@@ -10,7 +10,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::access_step::{self, Coverage, IdentityRead, IdentityTag};
+use crate::access_step::{self, Coverage, IdentityRead, IdentityTag, UuidCell};
 use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, TemporalFilter, SystemCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
@@ -151,7 +151,7 @@ pub struct ScanKeys {
     stored: BTreeMap<QualifiedTable, TableKeys>,
     /// The tables of which a scan asks for ended versions.
     ended: BTreeSet<QualifiedTable>,
-    system_places: Option<TableKeys>,
+    system_places: Option<PlaceDemand>,
 }
 
 impl ScanKeys {
@@ -181,16 +181,10 @@ impl ScanKeys {
                             }
                         }
                     }
-                    TableSource::System(id) => match SystemCatalog::rtdb().place_demand(id) {
-                        PlaceDemand::EveryPlace => {
-                            keys.system_places = Some(TableKeys::Unbounded);
-                        }
-                        PlaceDemand::Home => {
-                            keys.system_places.get_or_insert_with(|| {
-                                TableKeys::Places(BTreeSet::from([Place::Home]))
-                            });
-                        }
-                    },
+                    TableSource::System(id) => {
+                        let demand = SystemCatalog::rtdb().place_demand(id);
+                        keys.system_places = Some(access_step::system_demand(keys.system_places, demand));
+                    }
                 }
             }
             pending.extend(relation.children().into_iter().map(|child| child.as_ref()));
@@ -223,8 +217,12 @@ impl ScanKeys {
     }
 
     pub fn places(&self) -> Option<BTreeSet<Place>> {
-        let mut places = BTreeSet::new();
-        for keys in self.stored.values().chain(self.system_places.as_ref()) {
+        let mut places = match self.system_places {
+            None => BTreeSet::new(),
+            Some(PlaceDemand::Home) => BTreeSet::from([Place::Home]),
+            Some(PlaceDemand::EveryPlace) => return None,
+        };
+        for keys in self.stored.values() {
             places.extend(keys.places()?.iter().copied());
         }
         Some(places)
@@ -413,23 +411,20 @@ fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -
         && let Some(cell) = parameters.arrow_cell(*index)
     {
         let cell = identity_parameter_cell(cell)?;
-        if cell.array.is_null(cell.row) {
-            return None;
-        }
-        return match arrow_identity_read(&cell) {
-            IdentityRead::Uuid => cell
+        return match access_step::uuid_cell(arrow_identity_read(&cell), cast, cell.array.is_null(cell.row)) {
+            UuidCell::Bytes => cell
                 .array
                 .as_fixed_size_binary()
                 .value(cell.row)
                 .try_into()
                 .ok(),
-            IdentityRead::Text if cast => {
+            UuidCell::Parse => {
                 match EntityId::uuid(cell.array.as_string::<i32>().value(cell.row)).ok()? {
                     EntityId::Uuid(bytes) => Some(bytes),
                     _ => None,
                 }
             }
-            _ => None,
+            UuidCell::NoUuid => None,
         };
     }
     let value = match expr {
@@ -520,6 +515,19 @@ mod tests {
         id::TableRef,
         logical::{LogicalType, ScalarType},
     };
+
+    #[test]
+    fn a_home_catalog_scan_cannot_narrow_an_inventory_scan() {
+        use PlaceDemand::{EveryPlace, Home};
+        let mut keys = ScanKeys::default();
+        assert_eq!(keys.places(), Some(BTreeSet::new()));
+        keys.system_places = Some(access_step::system_demand(None, Home));
+        assert_eq!(keys.places(), Some(BTreeSet::from([Place::Home])));
+        keys.system_places = Some(access_step::system_demand(keys.system_places, EveryPlace));
+        assert_eq!(keys.places(), None);
+        keys.system_places = Some(access_step::system_demand(keys.system_places, Home));
+        assert_eq!(keys.places(), None);
+    }
 
     #[test]
     fn an_id_equality_or_disjunction_narrows_the_scan_only_when_every_value_names_known_iids() {

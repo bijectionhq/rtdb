@@ -3,6 +3,29 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Routing demand declared by each entry in [`crate::SystemCatalog`] for [`crate::access::ScanKeys`].
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub enum PlaceDemand {
+    /// Reads only the catalog/home partition.
+    Home,
+    /// Lists every partition of the database.
+    EveryPlace,
+}
+
+/// Reading one storage inventory precludes narrowing the statement to the home partition.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is EveryPlace <==> (prior == Some(PlaceDemand::EveryPlace) || next is EveryPlace),
+    out is Home <==> (prior != Some(PlaceDemand::EveryPlace) && next is Home),
+))]
+pub(crate) fn system_demand(prior: Option<PlaceDemand>, next: PlaceDemand) -> PlaceDemand {
+    match prior {
+        Some(PlaceDemand::EveryPlace) => PlaceDemand::EveryPlace,
+        Some(PlaceDemand::Home) | None => next,
+    }
+}
+
 /// A side-index claim determines the path even when point restrictions remain on the scan.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -111,6 +134,26 @@ pub(crate) enum IdentityTag { Plain, Uuid, Keyword, Other }
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum IdentityRead { Uuid, Text, Keyword, TryInteger }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum UuidCell { Bytes, Parse, NoUuid }
+
+/// Plain text is a UUID candidate only under a cast to UUID.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Bytes <==> (!null && read is Uuid),
+    out is Parse <==> (!null && cast && read is Text),
+    out is NoUuid <==> (null || (!(read is Uuid) && !(cast && read is Text))),
+))]
+pub(crate) fn uuid_cell(read: IdentityRead, cast: bool, null: bool) -> UuidCell {
+    if null { return UuidCell::NoUuid; }
+    match read {
+        IdentityRead::Uuid => UuidCell::Bytes,
+        IdentityRead::Text if cast => UuidCell::Parse,
+        IdentityRead::Text | IdentityRead::Keyword | IdentityRead::TryInteger => UuidCell::NoUuid,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Uuid <==> (width == Some(16i32) && tag is Uuid),
     out is Text <==> (utf8 && tag is Plain),
@@ -130,6 +173,15 @@ pub(crate) fn identity_read(width: Option<i32>, utf8: bool, tag: IdentityTag) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn null_and_keyword_cells_cannot_supply_a_uuid() {
+        assert_eq!(uuid_cell(IdentityRead::Uuid, false, false), UuidCell::Bytes);
+        assert_eq!(uuid_cell(IdentityRead::Uuid, true, true), UuidCell::NoUuid);
+        assert_eq!(uuid_cell(IdentityRead::Text, true, false), UuidCell::Parse);
+        assert_eq!(uuid_cell(IdentityRead::Text, false, false), UuidCell::NoUuid);
+        assert_eq!(uuid_cell(IdentityRead::Keyword, true, false), UuidCell::NoUuid);
+    }
 
     #[test]
     fn a_claim_precedes_a_point_restriction() {

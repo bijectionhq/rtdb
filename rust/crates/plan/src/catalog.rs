@@ -2,7 +2,7 @@ use rtdb_format::SystemColumn;
 use crate::catalog_step::{self, LookupVerdict, MatchVerdict, ReachedAction, TableNameArity, ThreePartVerdict};
 use crate::names_once::{reaches, stays_missing};
 use rtdb_value::ordered::StructFields;
-use crate::{ColumnId, Expr};
+use crate::{ColumnId, Expr, PlaceDemand};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,
@@ -25,15 +25,6 @@ impl Identifier {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct QualifiedTable { pub database: String, pub table: TableRef }
-
-/// Routing demand declared by each entry in [`SystemCatalog`] for [`crate::access::ScanKeys`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum PlaceDemand {
-    /// Reads only the catalog/home partition.
-    Home,
-    /// Lists every partition of the database (`ScanKeys` yields `TableKeys::Unbounded`).
-    EveryPlace,
-}
 
 /// Fixed RTDB provider families in [`SystemCatalog`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
