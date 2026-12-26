@@ -20,6 +20,7 @@ pub open spec fn width(present: bool) -> usize {
     if !present { 1 } else { 33 }
 }
 
+// lean-link: anchored_request = RTDB.Writer.AnchoredReceipts.backsPayload
 pub open spec fn backed(tag: bool, admission: bool) -> bool {
     tag ==> admission
 }
@@ -98,6 +99,7 @@ pub(super) fn evidence_present(tag: bool, admission: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (recorded == supplied && (!recorded || equal)),
 ))]
+// lean-link: anchored_request = RTDB.Writer.AnchoredReceipts.sameAdmission
 pub(super) fn recorded_matches(recorded: bool, supplied: bool, equal: bool) -> bool {
     if recorded { supplied && equal } else { !supplied }
 }

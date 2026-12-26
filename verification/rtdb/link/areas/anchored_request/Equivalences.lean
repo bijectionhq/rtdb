@@ -83,6 +83,18 @@ theorem link_split (tag bytes : List UInt8) :
     · rw [ite_eq_right tagged]
       rfl
 
+theorem link_backed (tag admission : Bool) :
+    backed tag admission ↔ AnchoredReceipts.backsPayload tag admission := by
+  cases tag <;> cases admission <;> simp [backed, AnchoredReceipts.backsPayload]
+
+theorem link_recorded_matches (recorded supplied equal : Bool) :
+    recorded_matches recorded supplied equal ↔ AnchoredReceipts.sameAdmission recorded supplied equal := by
+  cases recorded <;> cases supplied <;> cases equal <;> simp [recorded_matches, AnchoredReceipts.sameAdmission]
+
+#print axioms link_backed
+#print axioms link_recorded_matches
+#print axioms AnchoredReceipts.forwarded_payload_is_recorded
+
 theorem link_occupied_spec {T E : Type} [Nonempty T] [Nonempty E]
     (selected : Except E (Option T)) :
     occupied_spec selected = AnchoredReceipts.occupancy selected := by

@@ -4360,8 +4360,9 @@ rust/crates/tx/src/transact/opened.rs	rust/crates/tx	kernel	12	0	0	3	0	0	0	9	0	0
 rust/crates/tx/src/transact/opened_step.rs	rust/crates/tx	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w22_c15_steps
 rust/crates/tx/src/transact/outcome.rs	rust/crates/tx	kernel+test	72	0	0	2	0	3	1	30	36	0	0	0	-
 rust/crates/tx/src/transact/outcome/outcome_step.rs	rust/crates/tx	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w14_c08_steps
-rust/crates/tx/src/transact/peer.rs	rust/crates/tx	kernel+test	10	0	0	0	0	3	0	0	7	0	0	0	-
+rust/crates/tx/src/transact/peer.rs	rust/crates/tx	kernel+test	12	0	0	0	0	0	0	4	8	0	0	0	-
 rust/crates/tx/src/transact/peer/part.rs	rust/crates/tx	kernel	2	2	0	0	0	0	0	0	0	0	2	0	forwarded_part
+rust/crates/tx/src/transact/peer_step.rs	rust/crates/tx	kernel	8	6	2	0	0	0	0	0	0	0	8	0	w26_c15_steps
 rust/crates/tx/src/transact/publication.rs	rust/crates/tx	kernel	2	1	1	0	0	0	0	0	0	0	1	0	apply_before_observe
 rust/crates/tx/src/transact/receipts.rs	rust/crates/tx	kernel	42	0	0	5	0	2	0	33	0	2	0	0	-
 rust/crates/tx/src/transact/receipts/body.rs	rust/crates/tx	kernel	5	1	4	0	0	0	0	0	0	0	5	0	receipt_lifetime;receipt_visibility

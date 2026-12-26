@@ -62,6 +62,12 @@ proof fn a_supplied_tag_needs_evidence(admission: bool)
 {
 }
 
+fn accepted_payload_is_recorded(admitted: bool, recorded: bool, equal: bool) {
+    let backed = peer_step::evidence_present(true, admitted);
+    let matches_record = peer_step::recorded_matches(recorded, true, equal);
+    assert(backed && (!admitted || matches_record) ==> admitted && recorded && equal);
+}
+
 proof fn a_positive_limit_observes_every_nonempty_bucket(available: usize, most: usize)
     requires most > 0,
     ensures

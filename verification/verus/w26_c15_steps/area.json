@@ -72,6 +72,7 @@
     "proof::laws::rejection_leaves_exactly_the_earlier_successors": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::an_empty_replacement_removes_the_leaf": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::a_digest_marker_round_trips": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::accepted_payload_is_recorded": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::a_supplied_tag_needs_evidence": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::a_positive_limit_observes_every_nonempty_bucket": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::a_full_prefix_leaves_only_the_excess": "verification/verus/w26_c15_steps/laws.rs"

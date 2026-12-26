@@ -25,6 +25,21 @@ Bytes, receipt keys and iids are opaque; `receipt_id` and the table's iid deriva
 
 namespace RTDB.Writer.AnchoredReceipts
 
+def backsPayload (supplied admitted : Bool) : Prop :=
+  supplied = true → admitted = true
+
+def sameAdmission (recorded supplied equal : Bool) : Prop :=
+  (recorded = false ∧ supplied = false) ∨ (recorded = true ∧ supplied = true ∧ equal = true)
+
+/-- The peer opens the supplied payload against the recorded permit before installing the request. -/
+theorem forwarded_payload_is_recorded (recorded admitted equal : Bool)
+    (evidence : backsPayload true admitted)
+    (checked : admitted = true → sameAdmission recorded true equal) :
+    admitted = true ∧ recorded = true ∧ equal = true := by
+  have present := evidence rfl
+  have agrees := checked present
+  exact ⟨present, by simpa [sameAdmission] using agrees⟩
+
 variable {B K Iid : Type} [DecidableEq B]
 
 /-- `rtdb_value::id::Place`; a place's bytes are 4 long (`[u8; 4]`), carried as `WellFormed`. -/
