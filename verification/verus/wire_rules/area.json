@@ -747,6 +747,23 @@
         }
       ]
     },
+    "footprint_contract_loses_absence": {
+      "defect": "The caller can no longer rule out an absent dependency on an unwitnessed read.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "ensures out == (unwitnessed == (dependency == Some(FootprintEvidence::Unwitnessed))),",
+          "replace": "ensures dependency is Some ==> out == (unwitnessed == (dependency == Some(FootprintEvidence::Unwitnessed))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "witness_modes_are_disjoint",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "marker_accepted_for_witnessed_read": {
       "defect": "A read that needs a witness accepts an explicit unwitnessed footprint.",
       "mutate": [

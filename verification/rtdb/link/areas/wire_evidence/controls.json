@@ -12,5 +12,19 @@
     "find": "ensures out == (!unwitnessed || !recorded),",
     "replace": "ensures out == (!unwitnessed || recorded),",
     "theorem": "link_permits_record"
+  },
+  {
+    "name": "place_wide_is_an_unwitnessed_marker",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "dependency == Some(FootprintEvidence::Unwitnessed)",
+    "replace": "dependency == Some(FootprintEvidence::PlaceWide)",
+    "theorem": "link_permits_footprint"
+  },
+  {
+    "name": "missing_dependency_is_an_unwitnessed_marker",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "dependency == Some(FootprintEvidence::Unwitnessed)",
+    "replace": "dependency == Some(FootprintEvidence::Unwitnessed) || dependency is None",
+    "theorem": "link_permits_footprint"
   }
 ]

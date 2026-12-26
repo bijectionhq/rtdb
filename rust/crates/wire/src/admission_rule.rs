@@ -236,6 +236,7 @@ pub fn permits_record(unwitnessed: bool, recorded: bool) -> bool {
 /// The dependency arm in a read footprint, before validating its contents.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: wire_evidence
 pub enum FootprintEvidence {
     Derived,
     PlaceWide,
@@ -245,8 +246,9 @@ pub enum FootprintEvidence {
 /// Only an explicit unwitnessed marker agrees with an unwitnessed request.
 /// Absence carries no such marker and leaves validation of required fields to the reader.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (unwitnessed == (dependency == Some(FootprintEvidence::Unwitnessed))),
+    ensures out == (unwitnessed == (dependency == Some(FootprintEvidence::Unwitnessed))),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.footprintPermitted
 pub fn permits_footprint(unwitnessed: bool, dependency: Option<FootprintEvidence>) -> bool {
     match dependency {
         Some(FootprintEvidence::Unwitnessed) => unwitnessed,
