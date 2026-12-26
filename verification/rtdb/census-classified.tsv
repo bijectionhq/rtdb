@@ -26676,16 +26676,23 @@ rust/crates/sql/src/types.rs	precision_unit	shell	thin SQL planner/AST shell del
 rust/crates/sql/src/types.rs	time_unit	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	aggregate_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	bind	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/window.rs	bind_function	shell	Binds the column and offset supplied by window_call in diagnostic order and constructs the directed plan node
+rust/crates/sql/src/window.rs	bind_specification	shell	Projects identifier syntax into bound partition columns, materializes order_flags keys, and assembles the typed output schema
+rust/crates/sql/src/window.rs	bind_window	shell	Resolves the named specification, runs modifier and argument admission, and allocates result symbols before projecting sort keys
+rust/crates/sql/src/window.rs	check_modifiers	shell	Maps the window_modifiers verdict to the corresponding grammar or unsupported diagnostic
 rust/crates/sql/src/window.rs	grammar_window_name	shell	Normalizes one identifier and passes quoting and function table membership to window_name_allowed
 rust/crates/sql/src/window.rs	inline	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	named	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	offset	shell	Parses an optional unsigned literal and maps either parser overflow or window_offset refusal to the signed position diagnostic
 rust/crates/sql/src/window.rs	offset_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/window.rs	order_flags	shell	Projects numeric syntax and subquery presence for window_order and renders its typed refusals
 rust/crates/sql/src/window.rs	output_schema	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	resolve	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	select_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	specification	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	try_append	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/window.rs	window_arguments	shell	Projects call syntax through window_argument and passes the admitted function and expressions to window_call
+rust/crates/sql/src/window.rs	window_refusal	shell	Renders each typed call refusal as the existing SQL anomaly
 rust/crates/store-fs/src/blob_store.rs	abort	shell	decodes token, revokes stage file via abort_stage, and inspects durable metadata
 rust/crates/store-fs/src/blob_store.rs	abort_stage	shell	unlinks one stage marker and syncs the stage directory
 rust/crates/store-fs/src/blob_store.rs	allocate_fork	shell	creates and syncs a fork stage marker file and mints its token

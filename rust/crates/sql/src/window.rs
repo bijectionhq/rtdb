@@ -6,7 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::bind::{error, grammar_rejected, identifier, identifiers, unsupported};
 use crate::expression::{ExpressionBinder, Replacements};
-use crate::sql_step::{self, DerivedWindowVerdict, LeadLagVerdict, WindowModifiers};
+use crate::sql_step::{self, DerivedWindowVerdict, Direction, OrderRefusal, WindowCall, WindowKind, WindowModifiers, WindowRefusal};
 use crate::subquery::ExpressionInput;
 
 pub(crate) struct BoundWindow {
@@ -181,7 +181,7 @@ pub(crate) fn bind_window(
     let name = grammar_window_name(fn_name)?;
     let aggregate = AGGREGATE_WINDOW_FUNCTIONS.contains(&name.as_str());
     let specification = definitions.specification(over.as_ref().ok_or_else(|| error("Expected an OVER clause"))?)?;
-    match sql_step::window_modifiers(
+    let modifiers = sql_step::window_modifiers(
         aggregate,
         specification.has_frame,
         filter.is_some(),
@@ -189,52 +189,99 @@ pub(crate) fn bind_window(
         distinct.is_some(),
         units.is_some(),
         !arg_order_by.is_empty(),
-    ) {
-        WindowModifiers::Frame => return Err(unsupported("Window frames are unsupported")),
-        WindowModifiers::UnsupportedCall => return Err(unsupported("Window function modifiers")),
-        WindowModifiers::InvalidCall => return Err(grammar_rejected(format!("Window function modifiers on {name}"))),
-        WindowModifiers::UnsupportedArguments => return Err(unsupported("Window argument modifiers")),
-        WindowModifiers::InvalidArguments => return Err(grammar_rejected(format!("Window argument modifiers on {name}"))),
-        WindowModifiers::Plain => {}
-    }
-    let arguments = args
-        .iter()
-        .map(|argument| match argument {
-            ast::CallArg::Expr(expr) => Ok(expr),
-            ast::CallArg::Wildcard if name == "count" => Err(unsupported("Window function count")),
-            _ => Err(grammar_rejected("A named or wildcard window function argument")),
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let function = match name.as_str() {
-        "row_number" if arguments.is_empty() && null_treatment.is_none() => WindowFunction::RowNumber,
-        "lead" | "lag" => {
-            match sql_step::lead_lag_arity_verdict(arguments.len(), null_treatment.is_some()) {
-                LeadLagVerdict::BadArity => return Err(grammar_rejected("LEAD/LAG without one to three arguments")),
-                LeadLagVerdict::HasDefault => return Err(Anomaly::from_code(crate::errors::LEAD_LAG_DEFAULT_EXPR, "LEAD/LAG default expressions are not currently supported")),
-                LeadLagVerdict::HasNullTreatment => return Err(Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported")),
-                LeadLagVerdict::Ok => {}
-            }
-            let Some(&value) = arguments.first() else {
-                return Err(grammar_rejected("LEAD/LAG without one to three arguments"));
-            };
-            let offset = offset(arguments.get(1).copied())?;
-            let Expr::Column { id: column, .. } = expressions.expr_in(value, input.scope(), replacements)? else {
-                return Err(Anomaly::from_code(crate::errors::LEAD_LAG_EXPR, "LEAD/LAG currently only supports column references, not arbitrary expressions"));
-            };
-            if name == "lead" {
-                WindowFunction::Lead { column, offset }
-            } else {
-                WindowFunction::Lag { column, offset }
-            }
-        }
-        _ if REFERENCE_WINDOW_FUNCTIONS.contains(&name.as_str()) || aggregate => {
-            return Err(unsupported(format!("Window function {name}")));
-        }
-        _ => return Err(grammar_rejected(format!("Window function {name}"))),
-    };
+    );
+    check_modifiers(&name, modifiers)?;
+    let application = window_arguments(&name, args, null_treatment.is_some())?;
+    let function = bind_function(expressions, input, replacements, application)?;
     let result_name = format!("xt${name}_{}", expressions.allocate_symbol()?);
     // Inline specifications occupy a symbol between the window result and the projected sort keys.
     expressions.allocate_symbol()?;
+    bind_specification(expressions, input, replacements, specification, result_name, function)
+}
+
+fn check_modifiers(name: &str, modifiers: WindowModifiers) -> Result<()> {
+    match modifiers {
+        WindowModifiers::Frame => Err(unsupported("Window frames are unsupported")),
+        WindowModifiers::UnsupportedCall => Err(unsupported("Window function modifiers")),
+        WindowModifiers::InvalidCall => Err(grammar_rejected(format!("Window function modifiers on {name}"))),
+        WindowModifiers::UnsupportedArguments => Err(unsupported("Window argument modifiers")),
+        WindowModifiers::InvalidArguments => Err(grammar_rejected(format!("Window argument modifiers on {name}"))),
+        WindowModifiers::Plain => Ok(()),
+    }
+}
+
+fn window_arguments<'a>(name: &str, args: &'a [ast::CallArg], treatment: bool) -> Result<WindowCall<&'a ast::Expr>> {
+    let arguments = args
+        .iter()
+        .map(|argument| {
+            let value = match argument {
+                ast::CallArg::Expr(expr) => Some(expr),
+                ast::CallArg::Wildcard => None,
+            };
+            sql_step::window_argument(value, name == "count").map_err(|refusal| window_refusal(name, refusal))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let kind = match name {
+        "row_number" => WindowKind::RowNumber,
+        "lead" => WindowKind::Offset(Direction::Lead),
+        "lag" => WindowKind::Offset(Direction::Lag),
+        _ => WindowKind::Unsupported,
+    };
+    sql_step::window_call(kind, &arguments, treatment).map_err(|refusal| window_refusal(name, refusal))
+}
+
+fn window_refusal(name: &str, refusal: WindowRefusal) -> Anomaly {
+    match refusal {
+        WindowRefusal::Wildcard => grammar_rejected("A named or wildcard window function argument"),
+        WindowRefusal::BadArity => grammar_rejected("LEAD/LAG without one to three arguments"),
+        WindowRefusal::HasDefault => Anomaly::from_code(crate::errors::LEAD_LAG_DEFAULT_EXPR, "LEAD/LAG default expressions are not currently supported"),
+        WindowRefusal::HasNullTreatment => Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported"),
+        WindowRefusal::RowNumberArguments => grammar_rejected(format!("Window function {name}")),
+        WindowRefusal::Unsupported => unsupported(format!("Window function {name}")),
+    }
+}
+
+fn bind_function(
+    expressions: &mut ExpressionBinder<'_, '_>,
+    input: &ExpressionInput<'_>,
+    replacements: &Replacements,
+    application: WindowCall<&ast::Expr>,
+) -> Result<WindowFunction> {
+    Ok(match application {
+        WindowCall::RowNumber => WindowFunction::RowNumber,
+        WindowCall::Offset { direction, value, offset: written } => {
+            let offset = offset(written)?;
+            let Expr::Column { id: column, .. } = expressions.expr_in(value, input.scope(), replacements)? else {
+                return Err(Anomaly::from_code(crate::errors::LEAD_LAG_EXPR, "LEAD/LAG currently only supports column references, not arbitrary expressions"));
+            };
+            match direction {
+                Direction::Lead => WindowFunction::Lead { column, offset },
+                Direction::Lag => WindowFunction::Lag { column, offset },
+            }
+        }
+    })
+}
+
+fn order_flags(order: &ast::OrderByExpr) -> Result<(bool, bool)> {
+    let ordinal = matches!(
+        &order.expr.kind,
+        ast::ExprKind::Literal(ast::Literal::Number(value)) if crate::types::numeric_shape(value) == sql_step::NumericShape::Integer
+    );
+    sql_step::window_order(ordinal, crate::expression::contains_subquery(&order.expr), order.descending, order.nulls_first)
+        .map_err(|refusal| match refusal {
+            OrderRefusal::Ordinal => error("Window ORDER BY has no output ordinal positions"),
+            OrderRefusal::Subquery => error("Subqueries are not allowed in this context"),
+        })
+}
+
+fn bind_specification(
+    expressions: &mut ExpressionBinder<'_, '_>,
+    input: &mut ExpressionInput<'_>,
+    replacements: &Replacements,
+    specification: WindowSpecification<'_>,
+    result_name: String,
+    function: WindowFunction,
+) -> Result<(Field, BoundWindow)> {
     let partition_by = specification
         .partition_by
         .iter()
@@ -253,17 +300,8 @@ pub(crate) fn bind_window(
         .order_by
         .iter()
         .map(|order| {
-            if matches!(
-                &order.expr.kind,
-                ast::ExprKind::Literal(ast::Literal::Number(value)) if crate::types::numeric_shape(value) == crate::sql_step::NumericShape::Integer
-            ) {
-                return Err(error("Window ORDER BY has no output ordinal positions"));
-            }
-            if crate::expression::contains_subquery(&order.expr) {
-                return Err(error("Subqueries are not allowed in this context"));
-            }
+            let (descending, nulls_first) = order_flags(order)?;
             let expr = expressions.projected_expr(&order.expr, input, replacements)?;
-            let (descending, nulls_first) = crate::sql_step::sort_flags(order.descending, order.nulls_first);
             let name = format!("_ob{}", expressions.allocate_symbol()?);
             let field = expressions.internal_field(name, expr.data_type())?;
             let key = field.expression();

@@ -67874,6 +67874,9 @@
         "rtdb_sql::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::window_argument": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::window_call": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::window_order": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_modifiers": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_name_allowed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_offset": "rust/crates/sql/src/sql_step.rs",
@@ -68362,6 +68365,42 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "match written {\n        None => Some(1),",
           "replace": "match written {\n        None => Some(0),"
+        },
+        "sql_window_wildcard": {
+          "function": "rtdb_sql::sql_step::window_argument",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "None if count => Err(WindowRefusal::Unsupported),",
+          "replace": "None if count => Err(WindowRefusal::Wildcard),"
+        },
+        "sql_window_swaps_offset": {
+          "function": "rtdb_sql::sql_step::window_call",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if args.len() == 2 { Some(args[1]) } else { None }",
+          "replace": "if args.len() == 2 { Some(args[0]) } else { None }"
+        },
+        "sql_window_lead_only": {
+          "function": "rtdb_sql::sql_step::window_call",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Ok(WindowCall::Offset { direction, value: args[0], offset })",
+          "replace": "Ok(WindowCall::Offset { direction: Direction::Lead, value: args[0], offset })"
+        },
+        "sql_window_row_number_treatment": {
+          "function": "rtdb_sql::sql_step::window_call",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if args.is_empty() && !treatment { Ok(WindowCall::RowNumber) }",
+          "replace": "if args.is_empty() { Ok(WindowCall::RowNumber) }"
+        },
+        "sql_window_order_ordinal": {
+          "function": "rtdb_sql::sql_step::window_order",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if ordinal { return Err(OrderRefusal::Ordinal); }",
+          "replace": "if ordinal && subquery { return Err(OrderRefusal::Ordinal); }"
+        },
+        "sql_window_loses_placement": {
+          "function": "rtdb_sql::sql_step::window_order",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Ok(sort_flags(direction, placement))",
+          "replace": "Ok(sort_flags(direction, None))"
         },
         "sql_window_grammar": {
           "function": "rtdb_sql::sql_step::window_modifiers",

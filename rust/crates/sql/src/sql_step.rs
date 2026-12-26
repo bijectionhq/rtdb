@@ -306,6 +306,130 @@ pub(crate) fn lead_lag_arity_verdict(arg_count: usize, has_null_treatment: bool)
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Direction { Lead, Lag }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum WindowKind { RowNumber, Offset(Direction), Unsupported }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum WindowCall<T> {
+    RowNumber,
+    Offset { direction: Direction, value: T, offset: Option<T> },
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum WindowRefusal { Wildcard, RowNumberArguments, BadArity, HasDefault, HasNullTreatment, Unsupported }
+
+/// COUNT(*) is recognized grammar even though aggregate windows are unsupported.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match value {
+        Some(expr) => Ok(expr),
+        None => if count { Err(WindowRefusal::Unsupported) } else { Err(WindowRefusal::Wildcard) },
+    },
+))]
+pub(crate) fn window_argument<T>(value: Option<T>, count: bool) -> Result<T, WindowRefusal> {
+    match value {
+        Some(expr) => Ok(expr),
+        None if count => Err(WindowRefusal::Unsupported),
+        None => Err(WindowRefusal::Wildcard),
+    }
+}
+
+/// Keep the value and optional offset in their original positions.
+/// A third argument takes diagnostic priority over null treatment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match kind {
+        WindowKind::RowNumber => if args@.len() == 0 && !treatment {
+            Ok(WindowCall::RowNumber)
+        } else {
+            Err(WindowRefusal::RowNumberArguments)
+        },
+        WindowKind::Unsupported => Err(WindowRefusal::Unsupported),
+        WindowKind::Offset(direction) =>
+            if args@.len() == 0 || args@.len() > 3 { Err(WindowRefusal::BadArity) }
+            else if args@.len() == 3 { Err(WindowRefusal::HasDefault) }
+            else if treatment { Err(WindowRefusal::HasNullTreatment) }
+            else { Ok(WindowCall::Offset {
+                direction,
+                value: args@[0],
+                offset: if args@.len() == 1 { None } else { Some(args@[1]) },
+            }) },
+    },
+))]
+#[allow(clippy::indexing_slicing, reason = "The arity verdict admits one or two arguments and the second is read only at two.")]
+pub(crate) fn window_call<T: Copy>(kind: WindowKind, args: &[T], treatment: bool) -> Result<WindowCall<T>, WindowRefusal> {
+    match kind {
+        WindowKind::RowNumber => {
+            if args.is_empty() && !treatment { Ok(WindowCall::RowNumber) }
+            else { Err(WindowRefusal::RowNumberArguments) }
+        }
+        WindowKind::Unsupported => Err(WindowRefusal::Unsupported),
+        WindowKind::Offset(direction) => match lead_lag_arity_verdict(args.len(), treatment) {
+            LeadLagVerdict::BadArity => Err(WindowRefusal::BadArity),
+            LeadLagVerdict::HasDefault => Err(WindowRefusal::HasDefault),
+            LeadLagVerdict::HasNullTreatment => Err(WindowRefusal::HasNullTreatment),
+            LeadLagVerdict::Ok => {
+                let offset = if args.len() == 2 { Some(args[1]) } else { None };
+                Ok(WindowCall::Offset { direction, value: args[0], offset })
+            }
+        },
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum OrderRefusal { Ordinal, Subquery }
+
+/// Window keys never refer to output positions and use the same null placement rules as ordinary sorts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if ordinal { Err(OrderRefusal::Ordinal) }
+        else if subquery { Err(OrderRefusal::Subquery) }
+        else { Ok((direction == Some(true), placement == Some(true) || (placement is None && direction == Some(true)))) },
+))]
+pub(crate) fn window_order(
+    ordinal: bool, subquery: bool, direction: Option<bool>, placement: Option<bool>,
+) -> Result<(bool, bool), OrderRefusal> {
+    if ordinal { return Err(OrderRefusal::Ordinal); }
+    if subquery { return Err(OrderRefusal::Subquery); }
+    Ok(sort_flags(direction, placement))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn window_calls_preserve_payloads_and_prioritize_syntax_errors() {
+    use WindowKind::*;
+    assert_eq!(window_argument::<u8>(None, true), Err(WindowRefusal::Unsupported));
+    assert_eq!(window_argument::<u8>(None, false), Err(WindowRefusal::Wildcard));
+    assert_eq!(window_argument(Some(7), true), Ok(7));
+    assert_eq!(window_call::<u8>(RowNumber, &[], false), Ok(WindowCall::RowNumber));
+    assert_eq!(window_call(RowNumber, &[1], false), Err(WindowRefusal::RowNumberArguments));
+    assert_eq!(window_call::<u8>(RowNumber, &[], true), Err(WindowRefusal::RowNumberArguments));
+    assert_eq!(window_call(Unsupported, &[1], true), Err(WindowRefusal::Unsupported));
+    for direction in [Direction::Lead, Direction::Lag] {
+        let kind = Offset(direction);
+        assert_eq!(window_call::<u8>(kind, &[], true), Err(WindowRefusal::BadArity));
+        assert_eq!(window_call(kind, &[7], false), Ok(WindowCall::Offset { direction, value: 7, offset: None }));
+        assert_eq!(window_call(kind, &[7, 0], false), Ok(WindowCall::Offset { direction, value: 7, offset: Some(0) }));
+        assert_eq!(window_call(kind, &[7, 1], true), Err(WindowRefusal::HasNullTreatment));
+        assert_eq!(window_call(kind, &[7, 1, 2], true), Err(WindowRefusal::HasDefault));
+        assert_eq!(window_call(kind, &[7, 1, 2, 3], true), Err(WindowRefusal::BadArity));
+    }
+    assert_eq!(window_order(true, true, None, None), Err(OrderRefusal::Ordinal));
+    assert_eq!(window_order(false, true, None, None), Err(OrderRefusal::Subquery));
+    assert_eq!(window_order(false, false, Some(true), None), Ok((true, true)));
+    assert_eq!(window_order(false, false, Some(true), Some(false)), Ok((true, false)));
+}
+
 /// A LEAD or LAG offset must fit a signed position even when the partition is empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (offset <= 9223372036854775807),

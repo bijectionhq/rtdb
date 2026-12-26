@@ -117,6 +117,9 @@
     "proof::sql_step::numeric_shape": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::window_name_allowed": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::window_modifiers": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::window_argument": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::window_call": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::window_order": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
@@ -179,6 +182,84 @@
       "expect": [{
         "file": "rust/crates/sql/src/sql_step.rs",
         "function": "window_offset",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_window_wildcard": {
+      "defect": "Report COUNT(*) as invalid grammar.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "None if count => Err(WindowRefusal::Unsupported),",
+        "replace": "None if count => Err(WindowRefusal::Wildcard),"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "window_argument",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_window_swaps_offset": {
+      "defect": "Read the value argument as the window offset.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "if args.len() == 2 { Some(args[1]) } else { None }",
+        "replace": "if args.len() == 2 { Some(args[0]) } else { None }"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "window_call",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_window_lead_only": {
+      "defect": "Move forward for both LEAD and LAG.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "Ok(WindowCall::Offset { direction, value: args[0], offset })",
+        "replace": "Ok(WindowCall::Offset { direction: Direction::Lead, value: args[0], offset })"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "window_call",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_window_row_number_treatment": {
+      "defect": "Accept null treatment on ROW_NUMBER.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "if args.is_empty() && !treatment { Ok(WindowCall::RowNumber) }",
+        "replace": "if args.is_empty() { Ok(WindowCall::RowNumber) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "window_call",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_window_order_ordinal": {
+      "defect": "Admit an ordinal sort position in a window specification.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "if ordinal { return Err(OrderRefusal::Ordinal); }",
+        "replace": "if ordinal && subquery { return Err(OrderRefusal::Ordinal); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "window_order",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_window_loses_placement": {
+      "defect": "Drop explicit NULLS placement on a window sort.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "Ok(sort_flags(direction, placement))",
+        "replace": "Ok(sort_flags(direction, None))"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "window_order",
         "category": "postcondition not satisfied"
       }]
     },
