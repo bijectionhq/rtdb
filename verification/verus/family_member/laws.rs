@@ -6,6 +6,20 @@ use crate::member_step::{probe_basis, probe_results, probe_shape, read_probe_poi
 
 verus! {
 
+/// One child is possible only for a reserved replacement at an explicit inherited cut.
+fn one_child_needs_a_source(
+    explicit_source: bool, closing: u64, closing_timed: bool, source: u64, source_timed: bool,
+    inherited: bool, own: bool, reserved: bool, at_source: bool, same_filter: bool,
+) {
+    let shape = crate::family_step::split_shape(explicit_source, 1, closing, closing_timed, source, source_timed);
+    let lineage = crate::family_step::split_lineage(inherited, own, source, closing);
+    let child = crate::family_step::split_child(reserved, at_source, same_filter);
+    assert((shape && lineage && child is Admit) == (
+        explicit_source && closing > 0 && closing_timed && source > 0 && source_timed
+        && inherited && (!own || source <= closing) && reserved && at_source && same_filter
+    ));
+}
+
 /// After a completed member returns hits, the roster can finish the page only with both grants left.
 fn a_hit_spends_a_visit_before_completion(visits: u32, rows: u32, scanned: u32, hits: usize, drained: bool)
     requires hits > 0, scanned <= rows,

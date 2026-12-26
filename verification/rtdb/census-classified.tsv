@@ -27933,6 +27933,12 @@ rust/crates/typed-memory/src/memory/family.rs	snapshot	shell	Serializes the inta
 rust/crates/typed-memory/src/memory/family.rs	subjects	shell	Forwards the admission callback to visit and preserves its observed custody dependency on failure.
 rust/crates/typed-memory/src/memory/family.rs	trim	shell	Uses retired_head both to protect the tail and locate the retired prefix to drain.
 rust/crates/typed-memory/src/memory/family.rs	write_body	shell	Appends the encoded optional member position to the derived cursor header and forwards serialization failure.
+rust/crates/typed-memory/src/memory/family/transition.rs	database	shell	Borrows the member database itself.
+rust/crates/typed-memory/src/memory/family/transition.rs	family_cut	shell	Projects the database identity, current position and observed time into the selected cut.
+rust/crates/typed-memory/src/memory/family/transition.rs	from	shell	Wraps the original database anomaly in SealError without changing its kind.
+rust/crates/typed-memory/src/memory/family/transition.rs	has_pending_settlement	shell	Queries the shared erase ledger under its lock.
+rust/crates/typed-memory/src/memory/family/transition.rs	record_resolution	shell	The in-memory member has no external resolution record to append.
+rust/crates/typed-memory/src/memory/family/transition.rs	resolve_owed	shell	Reads the pending ledger entry under lock and applies only the timestamp selected by settlement_time.
 rust/crates/typed-memory/src/memory/place_census.rs	census_frontier	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_hold	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_predecessor	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step

@@ -79035,6 +79035,8 @@
         "rtdb_typed_memory::memory::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::split_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::split_lineage": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::memory_step::admits_feed_transition": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::before_drop_first_version": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::check_series_feed": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -79164,6 +79166,18 @@
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs"
       },
       "controls": {
+        "a_lone_child_without_an_explicit_source": {
+          "function": "rtdb_typed_memory::memory::family_step::split_shape",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if explicit_source { 1 } else { 2 }",
+          "replace": "if explicit_source { 1 } else { 1 }"
+        },
+        "own_source_ahead_of_head": {
+          "function": "rtdb_typed_memory::memory::family_step::split_lineage",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "inherited && !(own && source > head)",
+          "replace": "inherited"
+        },
         "scan_without_hit_capacity": {
           "function": "rtdb_typed_memory::memory::family_step::scan_budget",
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",

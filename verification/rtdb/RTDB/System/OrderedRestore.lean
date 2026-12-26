@@ -127,6 +127,28 @@ theorem a_cut_one_below_the_head_is_not_the_head : order 6 7 false true = .rewin
 #print axioms an_ordered_restore_answers_its_cut
 #print axioms a_stamp_changes_no_answer
 
+/-- Both the closing cut and the chosen source must name stamped decisions.
+Only a caller supplying a source may replace the parent with a single child. -/
+def splitShape (explicitSource : Bool) (children closing : Nat) (closingTimed : Bool)
+    (source : Nat) (sourceTimed : Bool) : Prop :=
+  0 < children ∧ children ≤ 16 ∧ (explicitSource = true ∨ 2 ≤ children) ∧
+    0 < closing ∧ closingTimed = true ∧ 0 < source ∧ sourceTimed = true
+
+def splitLineage (inherited own : Bool) (source head : Nat) : Prop :=
+  inherited = true ∧ (own = false ∨ source ≤ head)
+
+theorem single_replacement {explicitSource closingTimed sourceTimed inherited own : Bool}
+    {closing source : Nat}
+    (shape : splitShape explicitSource 1 closing closingTimed source sourceTimed)
+    (lineage : splitLineage inherited own source closing) :
+    explicitSource = true ∧ inherited = true ∧ (own = true → source ≤ closing) := by
+  obtain ⟨_, _, one, _⟩ := shape
+  refine ⟨one.resolve_right (by decide), lineage.1, ?_⟩
+  intro same
+  rcases lineage.2 with other | bound
+  · simp [same] at other
+  · exact bound
+
 /-- A reservation is supplied by the host. The engine also checks the physical
 parent cut and compares the filter recorded for this exact child. -/
 def splitChild (reserved atSource sameFilter : Bool) : Prop :=

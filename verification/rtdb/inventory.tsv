@@ -62,6 +62,7 @@ rust/crates/adapter-api/src/typed/publication.rs	submit_order	verus	keep	r-w1-co
 rust/crates/typed-memory/src/memory/family.rs	canonical_codec	verus	keep	r-w1-core	Keep the context and three little-endian coordinates in wire order and return the exact member position suffix [spec/erasure.allium]	design	active
 rust/crates/typed-memory/src/memory/family.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
 rust/crates/typed-memory/src/memory/family/stored.rs	canonical_codec	verus	keep	r-w1-core	Keep the context and three little-endian coordinates in wire order and return the exact member position suffix [spec/erasure.allium]	design	active
+rust/crates/typed-memory/src/memory/family/transition.rs	family_member	verus	keep	r-w1-core	A split requires a stamped source inherited by the parent and between one and sixteen children, with a single child allowed only at an explicit source [spec/history.allium]	design	active
 rust/crates/typed-memory/src/memory/family_step.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
 rust/crates/typed/src/erase/member_reply.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
 rust/crates/typed/src/query/answer_admission.rs	w14_c01_steps	verus	keep	r-w4-query	Native vector coverage, rank, join size and binary64 distance admission (link RTDB.Query.Binary64.finiteNonnegative) [spec/read.allium]	design	active

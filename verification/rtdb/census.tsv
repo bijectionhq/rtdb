@@ -4156,7 +4156,8 @@ rust/crates/typed-memory/src/memory/engine_step.rs	rust/crates/typed-memory	kern
 rust/crates/typed-memory/src/memory/epochs.rs	rust/crates/typed-memory	kernel	5	0	0	1	0	2	0	2	0	0	0	0	-
 rust/crates/typed-memory/src/memory/erase_turn.rs	rust/crates/typed-memory	kernel	2	1	0	0	0	0	0	0	0	1	1	0	erase_turn
 rust/crates/typed-memory/src/memory/family.rs	rust/crates/typed-memory	kernel+test	37	0	0	3	0	16	0	10	7	1	0	0	-
-rust/crates/typed-memory/src/memory/family_step.rs	rust/crates/typed-memory	kernel+test	23	8	4	0	0	0	0	0	3	8	12	0	family_member
+rust/crates/typed-memory/src/memory/family/transition.rs	rust/crates/typed-memory	kernel	18	0	0	0	0	11	0	6	0	1	0	0	-
+rust/crates/typed-memory/src/memory/family_step.rs	rust/crates/typed-memory	kernel+test	26	8	6	0	0	0	0	0	4	8	14	0	family_member
 rust/crates/typed-memory/src/memory/memory_step.rs	rust/crates/typed-memory	kernel	45	28	2	0	0	0	0	0	0	15	30	0	typed_engine_steps
 rust/crates/typed-memory/src/memory/place_census.rs	rust/crates/typed-memory	kernel	10	0	0	1	0	1	0	8	0	0	0	0	-
 rust/crates/typed-memory/src/memory/points.rs	rust/crates/typed-memory	kernel+test	6	0	0	0	0	2	0	2	2	0	0	0	-

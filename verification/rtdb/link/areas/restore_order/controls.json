@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_split_can_name_one_child",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "(explicit_source || children >= 2)",
+    "replace": "(explicit_source || children >= 1)",
+    "theorem": "link_split_shape"
+  },
+  {
+    "name": "a_foreign_cut_needs_no_inheritance",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "inherited && (!own || source <= head)",
+    "replace": "!own || source <= head",
+    "theorem": "link_split_lineage"
+  },
+  {
     "name": "local_restore_ignores_earlier_marker",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "own && floor <= cap && cap <= head && !undone && same_time",

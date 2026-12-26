@@ -44,6 +44,9 @@
     "proof::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::split_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::split_lineage": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::laws::one_child_needs_a_source": "verification/verus/family_member/laws.rs",
     "proof::member_step::cursor_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::coordinate_span": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::position_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -64,6 +67,16 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "a_lone_child_without_an_explicit_source": {
+      "defect": "A split at the current cut accepts a single child.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if explicit_source { 1 } else { 2 }", "replace": "if explicit_source { 1 } else { 1 }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "split_shape", "category": "postcondition not satisfied"}]
+    },
+    "own_source_ahead_of_head": {
+      "defect": "A local source after the closing decision passes the ancestry gate.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "inherited && !(own && source > head)", "replace": "inherited"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "split_lineage", "category": "postcondition not satisfied"}]
+    },
     "disclose_unexamined_hit": {
       "defect": "A member discloses more hits than the number of candidates it reports scanning.",
       "mutate": [{"file": "rust/crates/typed/src/erase/member_reply.rs", "find": " && reply.hits as u64 <= scanned as u64", "replace": ""}],

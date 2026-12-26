@@ -259,15 +259,19 @@ impl MemoryDatabase {
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
         if closing != self.family_cut() { return Err(SealError::HeadMoved); }
-        let minimum = if source.is_some() { 1 } else { 2 };
+        let explicit_source = source.is_some();
         let source = source.unwrap_or(closing);
-        if !(minimum..=16).contains(&children.len()) || closing.position == 0 || closing.time.is_none()
-            || source.position == 0 || source.time.is_none()
-            || !family.inherits_decision(id, &LogCut {
-                log: LogId::of(DatabaseId(source.database)), through: Version(source.position),
-            })
-            || (source.database == self.id && source.position > self.head)
-        { return Err(invalid("Invalid split source or arity").into()); }
+        if !family_step::split_shape(
+            explicit_source, children.len(), closing.position, closing.time.is_some(), source.position, source.time.is_some(),
+        ) {
+            return Err(invalid("Invalid split source or arity").into());
+        }
+        let inherited = family.inherits_decision(id, &LogCut {
+            log: LogId::of(DatabaseId(source.database)), through: Version(source.position),
+        });
+        if !family_step::split_lineage(inherited, source.database == self.id, source.position, self.head) {
+            return Err(invalid("Invalid split source or arity").into());
+        }
         let mut seen = BTreeSet::new();
         for child in children {
             let key = child.child;

@@ -242,6 +242,46 @@ pub fn seal(same_head: bool, direct_child: bool) -> Seal {
     else { Seal::Admit }
 }
 
+/// A replacement at an explicit cut can name one child. A split at the closing cut needs two.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (children > 0 && children <= 16 && (explicit_source || children >= 2)
+        && closing > 0 && closing_timed && source > 0 && source_timed),
+))]
+// lean-link: restore_order = RTDB.System.OrderedRestore.splitShape
+pub(super) fn split_shape(
+    explicit_source: bool, children: usize, closing: u64, closing_timed: bool, source: u64, source_timed: bool,
+) -> bool {
+    let minimum = if explicit_source { 1 } else { 2 };
+    minimum <= children && children <= 16 && closing != 0 && closing_timed && source != 0 && source_timed
+}
+
+/// Only a position from this database can be compared numerically with its head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (inherited && (!own || source <= head)),
+))]
+// lean-link: restore_order = RTDB.System.OrderedRestore.splitLineage
+pub(super) fn split_lineage(inherited: bool, own: bool, source: u64, head: u64) -> bool {
+    inherited && !(own && source > head)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_single_replacement_needs_an_explicit_stamped_source_in_the_lineage() {
+    assert!(!split_shape(false, 1, 8, true, 8, true));
+    assert!(split_shape(true, 1, 8, true, 5, true));
+    assert!(split_shape(false, 16, 8, true, 8, true));
+    assert!(!split_shape(true, 17, 8, true, 5, true));
+    assert!(!split_shape(true, 0, 8, true, 5, true));
+    assert!(!split_shape(true, 2, 8, false, 5, true));
+    assert!(!split_shape(true, 2, 8, true, 5, false));
+    assert!(!split_shape(true, 2, 8, true, 0, true));
+    assert!(!split_shape(true, 2, 0, true, 5, true));
+    assert!(!split_lineage(false, false, 5, 8));
+    assert!(!split_lineage(true, true, 9, 8));
+    assert!(split_lineage(true, true, 8, 8));
+    assert!(split_lineage(true, false, 9, 8));
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SplitChild {
