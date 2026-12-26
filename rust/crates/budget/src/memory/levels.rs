@@ -265,6 +265,18 @@ pub open spec fn unmoved<B: Shown>(before: B, after: B) -> bool {
     after.sheet() == before.sheet() && after.seen() == before.seen()
 }
 
+/// A failed exchange can race with a release.
+/// The refusal must justify the requested size against the count it reports, even if the current count has changed.
+pub open spec fn no_room<'a, C, T, E, L>(
+    level: Level<C, T, E, L>, bytes: usize, why: Denied<'a, C, T, E, L>,
+) -> bool {
+    match why {
+        Denied::Full { level: at, bytes: requested, shown } =>
+            *at == level && requested == bytes && shown + bytes > level.limit,
+        Denied::TooLarge { .. } | Denied::Lent { .. } => false,
+    }
+}
+
 pub proof fn same_above<C, T, E, L>(level: Level<C, T, E, L>, before: Sheet, after: Sheet)
     requires agree(level.depth as int, before, after),
     ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before),
@@ -450,6 +462,7 @@ pub(super) fn level<C, T, E, L>(up: Up<C, T, E, L>, limit: usize, state: C) -> L
     out is Ok ==> old(books).sheet().held[level.depth as int] + bytes <= level.limit
         && stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
     out is Err ==> unmoved(*old(books), *final(books)),
+    out matches Err(why) ==> no_room(*level, bytes, why),
 ))]
 #[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 fn count<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
@@ -478,6 +491,7 @@ fn count<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
         out is Ok ==> ahead(*level, final(books).sheet(), bytes as int),
         out is Err ==> stands(*level, final(books).sheet()),
+        above(*level) is None ==> out is Ok && unmoved(*old(books), *final(books)),
     decreases level.depth, 1nat,
 ))]
 fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
@@ -559,6 +573,7 @@ fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires ahead(*level, old(books).sheet(), bytes as int), !(level.up is Prepaid),
     ensures
+        above(*level) is None ==> unmoved(*old(books), *final(books)),
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int],
         watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
@@ -727,6 +742,10 @@ fn shrink<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires stands(*level, old(books).sheet()),
     ensures
+        above(*level) is None ==> match out {
+            Ok(()) => stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
+            Err(why) => unmoved(*old(books), *final(books)) && no_room(*level, bytes, why),
+        },
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int]
             == old(books).sheet().held[level.depth as int] + if out is Ok { bytes as int } else { 0 },
@@ -779,6 +798,8 @@ pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         stands(*level, old(books).sheet()),
         bytes <= old(books).sheet().held[level.depth as int],
     ensures
+        above(*level) is None ==> stepped(*old(books), *final(books),
+            holds_more(old(books).sheet(), level.depth as int, -(bytes as int))),
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int] - bytes,
         watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(),

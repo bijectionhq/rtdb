@@ -30,6 +30,57 @@
     "proof::laws::a_new_budget_stands": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_lost_exchange_is_a_refusal": {
+      "defect": "A weak exchange fails and the request is reported full even when the new count leaves enough room.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Err(shown) => current = shown,",
+          "replace": "Err(shown) => return Err(Denied::Full { level, bytes, shown }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exhausted_budget_forgets_the_request": {
+      "defect": "A counter refuses the actual request but describes a zero-byte claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Denied::Full { level, bytes, shown: current }",
+          "replace": "Denied::Full { level, bytes: 0, shown: current }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_refusal_loses_its_observation": {
+      "defect": "A full root reports a size overflow after rollback and loses the observed usage.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "proof! { then_watched(*level, start, given, first, second, books.seen(), own); }\n            Err(refusal)",
+          "replace": "proof! { then_watched(*level, start, given, first, second, books.seen(), own); }\n            let _ = refusal;\n            Err(Denied::TooLarge { level, bytes })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "take_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_prepaid_region_gets_a_settled_guard": {
       "defect": "A reclaimable region can resize its grant before settlement.",
       "mutate": [
