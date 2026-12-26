@@ -5,6 +5,27 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> valid_name && registry))]
+pub(super) fn can_define(valid_name: bool, registry: bool) -> bool {
+    valid_name && registry
+}
+
+/// Never replace a memo by a history with the same or a shorter horizon.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> held is None || (held matches Some(at) && at < read),
+))]
+pub(super) fn replace_history(held: Option<u64>, read: u64) -> bool {
+    match held {
+        None => true,
+        Some(at) => !covers(at, read),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> earlier < shown))]
+pub(super) fn prior_generation(earlier: u64, shown: u64) -> bool {
+    earlier < shown
+}
+
 /// Lower a version to an optional cap.
 /// Memo lookup uses the newest change as that cap, since a later cut adds no definitions.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -67,6 +88,25 @@ pub(super) fn column<T>(nullable: bool, added: Option<u64>, supplied: Option<(T,
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_registry_and_the_name_are_both_needed() {
+        assert!(can_define(true, true));
+        assert!(!can_define(true, false));
+        assert!(!can_define(false, true));
+        assert!(!can_define(false, false));
+    }
+
+    #[test]
+    fn equal_versions_preserve_the_memo_and_equal_generations_do_not_retype() {
+        assert!(replace_history(None, 0));
+        assert!(replace_history(Some(2), 3));
+        assert!(!replace_history(Some(3), 3));
+        assert!(!replace_history(Some(4), 3));
+        assert!(prior_generation(2, 3));
+        assert!(!prior_generation(3, 3));
+        assert!(!prior_generation(4, 3));
+    }
 
     #[test]
     fn only_a_history_through_the_last_needed_change_can_answer() {

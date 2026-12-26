@@ -12702,6 +12702,7 @@ rust/crates/fold-persisted/src/typed_cell.rs	stored_scalar_type	shell	one stored
 rust/crates/fold-persisted/src/typed_cell.rs	stored_type	shell	one stored type for each type of a column
 rust/crates/fold-persisted/src/typed_columns.rs	columns	shell	installs the schema fields and maps each column decision to its stored type and optional backfill
 rust/crates/fold-persisted/src/typed_columns.rs	keep	shell	under the memo lock installs the supplied history only when covers does not already hold
+rust/crates/fold-persisted/src/typed_columns.rs	may_define	shell	Supplies table-name validity and registry presence to can_define.
 rust/crates/fold-persisted/src/typed_columns.rs	reaches_definition	shell	asks reached about the first applied definition for a table whose owner is typed
 rust/crates/fold-persisted/src/typed_columns.rs	reaching	shell	reads the memo under its lock and clones a history accepted by covers
 rust/crates/fold-persisted/src/typed_columns.rs	through_head	shell	opens the history at the supplied head and forwards it to over with that version

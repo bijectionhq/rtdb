@@ -16,16 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::typed_columns_step::can_define": "rust/crates/fold-persisted/src/typed_columns_step.rs",
-    "proof::typed_columns_step::reaches": "rust/crates/fold-persisted/src/typed_columns_step.rs",
-    "proof::typed_columns_step::replace_history": "rust/crates/fold-persisted/src/typed_columns_step.rs",
-    "proof::typed_columns_step::lower": "rust/crates/fold-persisted/src/typed_columns_step.rs",
-    "proof::typed_columns_step::visible": "rust/crates/fold-persisted/src/typed_columns_step.rs",
-    "proof::typed_columns_step::prior_generation": "rust/crates/fold-persisted/src/typed_columns_step.rs",
-    "proof::typed_columns_step::may_lack": "rust/crates/fold-persisted/src/typed_columns_step.rs",
-    "proof::typed_columns_step::required": "rust/crates/fold-persisted/src/typed_columns_step.rs",
-    "proof::typed_columns_step::needed_version": "rust/crates/fold-persisted/src/typed_columns_step.rs",
-    "proof::typed_columns_step::drop_applies": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::can_define": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::typed_columns_step::covers": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::typed_columns_step::replace_history": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::typed_columns_step::bounded": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::typed_columns_step::reached": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::typed_columns_step::prior_generation": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::typed_columns_step::column": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::line::Line::reached_by": "rust/crates/fold-persisted/src/history/definitions/line.rs",
     "proof::system_column_step::bounds": "rust/crates/format/src/system_column_step.rs",
     "proof::system_column_step::class": "rust/crates/format/src/system_column_step.rs",
     "proof::system_column_step::addressability": "rust/crates/format/src/system_column_step.rs",
@@ -83,6 +81,91 @@
     "proof::laws::failed_renewals_cannot_advance_the_end": "verification/verus/w20_c12_steps/laws.rs"
   },
   "controls": {
+    "registry_alone_is_sufficient": {
+      "defect": "Let an invalid name define a table just because the registry is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "    valid_name && registry\n",
+          "replace": "    registry\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "function": "can_define",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replace_equal_history": {
+      "defect": "Replace a memo even though its history already reaches the requested horizon.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "Some(at) => !covers(at, read),",
+          "replace": "Some(at) => at <= read,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "function": "replace_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_current_generation_is_retyped": {
+      "defect": "Treat a definition in the current generation as a prior incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "    earlier < shown\n",
+          "replace": "    earlier <= shown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "function": "prior_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lowering_advances_the_read": {
+      "defect": "Allow the requested cut to advance the read beyond the held memo.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c12_steps/laws.rs",
+          "find": "let needed = history::bounded(read, Some(at));",
+          "replace": "let needed = at;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c12_steps/laws.rs",
+          "function": "lower_cuts_reuse_the_same_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_time_loses_the_version": {
+      "defect": "Apply a zero version ceiling to a read with a later time limit.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c12_steps/laws.rs",
+          "find": "history::reached(position, set, through, Some(later))",
+          "replace": "history::reached(position, set, 0, Some(later))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c12_steps/laws.rs",
+          "function": "no_later_cap_hides_a_definition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c12_system_column_bounds": {
       "defect": "Reverses the valid period.",
       "mutate": [

@@ -39,7 +39,7 @@ pub struct DefinedColumns {
 
 /// Whether a definition of `table` may be stored in `snapshot`.
 pub fn may_define(snapshot: &Snapshot, table: &TableRef) -> bool {
-    TableName::new(&table.schema, &table.table).is_some() && snapshot.contains_table(&definitions())
+    visibility::can_define(TableName::new(&table.schema, &table.table).is_some(), snapshot.contains_table(&definitions()))
 }
 
 #[derive(Debug)]
@@ -70,7 +70,7 @@ impl DefinitionMemo {
 
     fn keep(&self, read: &Arc<DefinitionHistory>) {
         let mut held = self.0.lock();
-        if held.as_ref().is_none_or(|held| !visibility::covers(held.through.0, read.through.0)) {
+        if visibility::replace_history(held.as_ref().map(|held| held.through.0), read.through.0) {
             *held = Some(Arc::clone(read));
         }
     }
@@ -119,7 +119,7 @@ impl ReadDefinitions {
         let Some((shown, definition)) = versions.next() else { return Ok(Arc::default()) };
         if let Some(held) = shown.columns.get() { return Ok(Arc::clone(held)); }
         let mut decoded = columns(&decode_definition(definition)?, shown.generation)?;
-        for (earlier, definition) in versions.filter(|(earlier, _)| earlier.generation < shown.generation) {
+        for (earlier, definition) in versions.filter(|(earlier, _)| visibility::prior_generation(earlier.generation, shown.generation)) {
             let retyped = retyped(&decoded.types, &decode_definition(definition)?);
             if !retyped.is_empty() { decoded.retyped.entry(earlier.generation).or_default().extend(retyped); }
         }

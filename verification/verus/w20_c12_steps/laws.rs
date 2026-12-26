@@ -8,16 +8,20 @@ use vstd::prelude::*;
 
 verus! {
 
-proof fn lower_cuts_reuse_the_same_history(held: u64, read: u64, at: u64)
-    requires history::covers(held, read),
-    ensures history::covers(held, history::capped(at, read)),
+fn lower_cuts_reuse_the_same_history(held: u64, read: u64, at: u64) -> (out: (bool, bool))
+    requires held >= read,
+    ensures out.0 && !out.1,
 {
+    let needed = history::bounded(read, Some(at));
+    (history::covers(held, needed), history::replace_history(Some(held), needed))
 }
 
-proof fn no_later_cap_hides_a_definition(set: Option<i64>, at: i64, later: i64)
-    requires at <= later, history::timely(set, Some(at)),
-    ensures history::timely(set, Some(later)),
+fn no_later_cap_hides_a_definition(position: u64, through: u64, set: Option<i64>, at: i64, later: i64)
+    -> (out: (bool, bool))
+    requires at <= later,
+    ensures out.0 ==> out.1,
 {
+    (history::reached(position, set, through, Some(at)), history::reached(position, set, through, Some(later)))
 }
 
 proof fn one_current_epoch_per_constraint(current: Option<u64>, first: u64, second: u64)
