@@ -6,7 +6,7 @@ use logkeeper_contract::{DbRef, EvidenceVerifier, Lsn, Predecessor, Refusal, Seg
 use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
 
-use super::{RecoveryHistory, ship_step::{self, CHUNK_RECORDS, may_ship}};
+use super::{RecoveryHistory, ship_step::{self, CHUNK_RECORDS, Supply, may_ship}};
 
 // Only this publication certifies that Logkeeper also checked every plain
 // commitment. Keep the same object names so retirement fences every writer.
@@ -51,7 +51,7 @@ impl SegmentShipper {
         let mut encoded = Vec::from(SEGMENT_TAG);
         encoded.put_u64(end.0);
         encoded.extend_from_slice(chain);
-        encoded.put_u32(u32::try_from(genesis.len()).map_err(|_| crate::log_error(Refusal::Corrupted))?);
+        encoded.put_u32(ship_step::wire_length(genesis.len()).ok_or_else(|| crate::log_error(Refusal::Corrupted))?);
         encoded.extend_from_slice(&genesis);
         fence.put(&mut encoded);
         let encoded = Bytes::from(encoded);
@@ -61,11 +61,16 @@ impl SegmentShipper {
 
         // RTDB owns object extents and their durable encoding. The same
         // partition is used by retirement, including the final short chunk.
-        let ranges = chunks(*base, *end)?;
+        let mut ranges = chunks(*base, *end)?;
         let mut export = source.authenticate(CHUNK_RECORDS as u32).await.map_err(crate::log_error)?;
-        for (first, last) in ranges {
-            let records = export.next_chunk().await.map_err(crate::log_error)?
-                .ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+        loop {
+            let slot = ranges.next();
+            let records = export.next_chunk().await.map_err(crate::log_error)?;
+            let ((first, last), records) = match ship_step::supply(slot, records) {
+                Supply::Chunk(range, records) => (range, records),
+                Supply::Complete => break,
+                Supply::Missing | Supply::Extra => return Err(crate::log_error(Refusal::Corrupted)),
+            };
             let start = records.first().map(|(at, _)| at.0);
             let finish = records.last().map(|(at, _)| at.0);
             if !ship_step::exported(first.0, last.0, start, finish, records.len()) {
@@ -73,15 +78,12 @@ impl SegmentShipper {
             }
             let mut bytes = BytesMut::new();
             for (_, record) in records {
-                let length = u32::try_from(record.bytes.len()).map_err(|_| crate::log_error(Refusal::Corrupted))?;
+                let length = ship_step::wire_length(record.bytes.len()).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
                 bytes.put_u32(length);
                 bytes.extend_from_slice(&record.plain_commit);
                 bytes.extend_from_slice(&record.bytes);
             }
             self.history.ship(&keys.chunk(first)?, bytes.freeze()).await?;
-        }
-        if export.next_chunk().await.map_err(crate::log_error)?.is_some() {
-            return Err(crate::log_error(Refusal::Corrupted));
         }
         self.history.ship(&manifest, encoded).await?;
         Ok(())

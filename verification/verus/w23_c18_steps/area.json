@@ -52,14 +52,15 @@
     "proof::files_step::read64": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
     "proof::files_step::space_words": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
     "proof::files_step::confirmed_name": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
-    "proof::segments_step::same_segment": "rust/crates/log/src/recovery_history/segments_step.rs",
-    "proof::segments_step::same_extent": "rust/crates/log/src/recovery_history/segments_step.rs",
-    "proof::segments_step::within_pack": "rust/crates/log/src/recovery_history/segments_step.rs",
-    "proof::segments_step::wire_length": "rust/crates/log/src/recovery_history/segments_step.rs",
-    "proof::segments_step::chunk_size": "rust/crates/log/src/recovery_history/segments_step.rs",
-    "proof::segments_step::at_slot": "rust/crates/log/src/recovery_history/segments_step.rs",
-    "proof::segments_step::has_extra_chunk": "rust/crates/log/src/recovery_history/segments_step.rs",
-    "proof::segments_step::chunk_linked": "rust/crates/log/src/recovery_history/segments_step.rs",
+    "proof::ship_step::predecessor": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::may_ship": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::extent": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::wire_length": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::take_chunk": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::exported": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::supply": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::continues": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::laws::a_manifest_needs_a_matching_end": "verification/verus/w23_c18_steps/laws.rs",
     "proof::pg_type_step::catalog_fields": "rust/crates/pg-codec/src/pg_type_step.rs",
     "proof::pg_type_step::array_oid": "rust/crates/pg-codec/src/pg_type_step.rs",
     "proof::pg_type_step::element_oid": "rust/crates/pg-codec/src/pg_type_step.rs",
@@ -82,6 +83,21 @@
     "proof::laws::an_empty_list_preserves_the_prepared_array": "verification/verus/w23_c18_steps/laws.rs"
   },
   "controls": {
+    "w23_c18_excess_export_publishes": {
+      "defect": "A later record batch is ignored at the declared end.",
+      "mutate": [{"file":"rust/crates/log/src/recovery_history/ship_step.rs","find":"(None, Some(_)) => Supply::Extra","replace":"(None, Some(_)) => Supply::Complete"}],
+      "expect": [{"file":"rust/crates/log/src/recovery_history/ship_step.rs","function":"supply","category":"postcondition not satisfied"}]
+    },
+    "w23_c18_truncates_record_length": {
+      "defect": "The stored length loses the top bit.",
+      "mutate": [{"file":"rust/crates/log/src/recovery_history/ship_step.rs","find":"Some(bytes as u32)","replace":"Some((bytes as u32) & 0x7fff_ffff)"}],
+      "expect": [{"file":"rust/crates/log/src/recovery_history/ship_step.rs","function":"wire_length","category":"postcondition not satisfied"}]
+    },
+    "w23_c18_short_interior_chunk": {
+      "defect": "The next object starts one position too early.",
+      "mutate": [{"file":"rust/crates/log/src/recovery_history/ship_step.rs","find":"rest.cut(CHUNK_RECORDS)","replace":"rest.cut(15)"}],
+      "expect": [{"file":"rust/crates/log/src/recovery_history/ship_step.rs","function":"take_chunk","category":"postcondition not satisfied"}]
+    },
     "w23_c18_projection_cached_leg": {
       "defect": "Discards a cached put leg.",
       "mutate": [

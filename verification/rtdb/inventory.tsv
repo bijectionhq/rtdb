@@ -4750,8 +4750,8 @@ rust/crates/log/src/probe/pace.rs	served_exit	verus	keep	r-w1-core	A node whose 
 rust/crates/log/src/recovery_history.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
 rust/crates/log/src/recovery_history/segments.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
 rust/crates/log/src/recovery_history/segments.rs	w23_c18_steps	verus	keep	r-w1-core	W23-C18: Projection charges, typed judgment, fence census, publication keys, recovery segments and PostgreSQL types. (w23_c18_steps)	inferred	active
-rust/crates/log/src/recovery_history/segments_step.rs	w23_c18_steps	verus	keep	r-w1-core	W23-C18: Projection charges, typed judgment, fence census, publication keys, recovery segments and PostgreSQL types. (w23_c18_steps)	design	active
 rust/crates/log/src/recovery_history/ship_step.rs	shipped_copy	verus	keep	r-w1-core	Recovery name admission, successor identity and the common chunk partition for shipping and retirement	design	active
+rust/crates/log/src/recovery_history/ship_step.rs	w23_c18_steps	verus	keep	r-w1-core	W23-C18: Projection charges, typed judgment, fence census, publication keys, recovery segments and PostgreSQL types. (w23_c18_steps)	design	active
 rust/crates/log/src/refusal.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
 rust/crates/log/src/refusal.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	inferred	active
 rust/crates/log/src/refusal/refusal_step.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	design	active
@@ -9205,6 +9205,7 @@ rust/crates/value/src/stated.rs	stated_length	verus	keep	r-w1-core	A length that
 rust/crates/value/src/stretch.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 rust/crates/value/src/stretch.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
 rust/crates/value/src/stretch.rs	shipped_copy	verus	keep	r-w1-core	Shared arithmetic for the bounded recovery extent and the cut of each exported chunk	inferred	active
+rust/crates/value/src/stretch.rs	w23_c18_steps	verus	keep	r-w1-core	W23-C18: Projection charges, typed judgment, fence census, publication keys, recovery segments and PostgreSQL types. (w23_c18_steps)	design	active
 rust/crates/value/src/submessage.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
 rust/crates/value/src/submessage.rs	codec	verus	keep	r-w2-fold	Bijection AcknowledgedSurvives Named and RTDB.System.Multi.DurableOutcome record_roundtrip: a_record_is_read_back, the fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded	design	active
 rust/crates/value/src/submessage.rs	entry	verus	keep	r-w2-fold	Shared checked length-delimited fields and total consumption of the ordered body list	design	active

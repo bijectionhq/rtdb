@@ -14,6 +14,40 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const CHUNK_RECORDS: u64 = 16;
 
+/// Both genesis and record lengths occupy one unsigned word in the stored object.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> bytes <= u32::MAX,
+    out matches Some(length) ==> length == bytes,
+))]
+pub(super) fn wire_length(bytes: usize) -> Option<u32> {
+    if bytes > u32::MAX as usize { None } else { Some(bytes as u32) }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Supply<S, T> {
+    Chunk(S, T),
+    Complete,
+    Missing,
+    Extra,
+}
+
+/// The manifest may be published only at simultaneous exhaustion of the two streams.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Complete <==> slot is None && exported is None,
+    out is Extra <==> slot is None && exported is Some,
+    out is Missing <==> slot is Some && exported is None,
+    out is Chunk <==> slot is Some && exported is Some,
+    out matches Supply::Chunk(range, records) ==> slot == Some(range) && exported == Some(records),
+))]
+pub(super) fn supply<S, T>(slot: Option<S>, exported: Option<T>) -> Supply<S, T> {
+    match (slot, exported) {
+        (Some(range), Some(records)) => Supply::Chunk(range, records),
+        (None, None) => Supply::Complete,
+        (Some(_), None) => Supply::Missing,
+        (None, Some(_)) => Supply::Extra,
+    }
+}
+
 /// Shipping and retirement name exactly the same range, including the empty segment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -106,3 +140,25 @@ pub(super) fn exported(first: u64, last: u64, start: Option<u64>, finish: Option
 /// Whether the installed successor speaks for a segment and its fence for its end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (sound && linked && same_end)))]
 pub(super) fn may_ship(sound: bool, linked: bool, same_end: bool) -> bool { sound && linked && same_end }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_sources_must_end_together() {
+        assert!(matches!(supply(Some(7), Some(8)), Supply::Chunk(7, 8)));
+        assert!(matches!(supply::<_, u64>(Some(7), None), Supply::Missing));
+        assert!(matches!(supply::<u64, _>(None, Some(8)), Supply::Extra));
+        assert!(matches!(supply::<u64, u64>(None, None), Supply::Complete));
+    }
+
+    #[test]
+    fn record_lengths_never_wrap() {
+        assert_eq!(wire_length(0), Some(0));
+        assert_eq!(wire_length(u32::MAX as usize), Some(u32::MAX));
+        if let Some(longer) = (u32::MAX as usize).checked_add(1) {
+            assert_eq!(wire_length(longer), None);
+        }
+    }
+}

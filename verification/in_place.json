@@ -55413,7 +55413,9 @@
         "rtdb_log::recovery_history::ship_step::may_ship": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::predecessor": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::stands": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::supply": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::take_chunk": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::wire_length": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::refusal::refusal_step::beside_record": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::carried": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::judged": "rust/crates/log/src/refusal/refusal_step.rs",
@@ -56213,6 +56215,18 @@
           "file": "rust/crates/log/src/node_heads/reach.rs",
           "find": "if hot { Act::Roll } else { Act::Close }",
           "replace": "if hot { Act::Roll } else { Act::Roll }"
+        },
+        "recovery_history_short_stream_succeeds": {
+          "function": "rtdb_log::recovery_history::ship_step::supply",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "(Some(_), None) => Supply::Missing",
+          "replace": "(Some(_), None) => Supply::Complete"
+        },
+        "recovery_history_last_length_refused": {
+          "function": "rtdb_log::recovery_history::ship_step::wire_length",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "if bytes > u32::MAX as usize",
+          "replace": "if bytes >= u32::MAX as usize"
         },
         "recovery_history_export_loses_end": {
           "function": "rtdb_log::recovery_history::ship_step::exported",

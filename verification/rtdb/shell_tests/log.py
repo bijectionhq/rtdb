@@ -1922,6 +1922,11 @@ class LogShellTests(ShellCase):
             shell, "the shipper consumes authenticated chunks from the exact retained cut",
             "source.authenticate(CHUNK_RECORDS as u32)", ("source.unchecked(CHUNK_RECORDS as u32)",),
         )
+        self.check_rejected_replacements(
+            shell, "only simultaneous exhaustion permits publication of the recovery manifest",
+            "Supply::Missing | Supply::Extra => return Err(crate::log_error(Refusal::Corrupted)),",
+            ("Supply::Missing | Supply::Extra => break,",),
+        )
         self.check_forbidden_replacements(
             shell, "the shipper leaves kept evidence verification to Logkeeper",
             "self.keepers.ciphertext(segment, fence, verifier)", ("fence.check_kept(segment, verifier)",),

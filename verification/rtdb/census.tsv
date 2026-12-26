@@ -2966,7 +2966,7 @@ rust/crates/log/src/probe/pace.rs	rust/crates/log	kernel	2	1	0	0	0	0	0	0	0	1	1	0
 rust/crates/log/src/recovery_history.rs	rust/crates/log	kernel	9	0	0	0	0	3	0	6	0	0	0	0	-
 rust/crates/log/src/recovery_history/segments.rs	rust/crates/log	kernel	7	0	0	1	0	2	0	4	0	0	0	0	-
 rust/crates/log/src/recovery_history/segments/tests.rs	rust/crates/log	test	26	0	0	0	0	0	0	0	26	0	0	0	-
-rust/crates/log/src/recovery_history/ship_step.rs	rust/crates/log	kernel	8	7	0	0	0	0	0	0	0	1	7	0	shipped_copy
+rust/crates/log/src/recovery_history/ship_step.rs	rust/crates/log	kernel+test	13	9	0	0	0	0	0	0	2	2	9	0	shipped_copy;w23_c18_steps
 rust/crates/log/src/refusal.rs	rust/crates/log	kernel+test	48	0	0	2	0	3	0	25	18	0	0	0	-
 rust/crates/log/src/refusal/refusal_step.rs	rust/crates/log	kernel	9	7	0	0	0	0	0	0	0	2	7	0	w16_c07_steps
 rust/crates/log/src/refusal/word.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	told_word;w16_c07_steps

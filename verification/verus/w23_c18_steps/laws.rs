@@ -1,8 +1,35 @@
 //! Composition laws for the production decisions mounted by this area.
 
+use crate::{fence_rebuild_step, files_step, judgment_step, pg_type_step, projection_step, ship_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// One full chunk and the next object share the same exclusive and inclusive boundary.
+fn a_chunk_and_the_following_append_share_one_boundary(base: u64, end: u64)
+    requires 0 < base, base + 16 <= end,
+{
+    match ship_step::extent(base, end, u64::MAX) {
+        Some(mut rest) => {
+            let first = ship_step::take_chunk(&mut rest);
+            assert(first == Some((base, (base + 15) as u64)));
+            let next = ship_step::take_chunk(&mut rest);
+            match ship_step::supply(next, Some(16u64)) {
+                ship_step::Supply::Chunk((start, last), offset) => {
+                    assert(start == base + offset && start <= last <= end);
+                },
+                _ => assert(false),
+            }
+        },
+        None => assert(false),
+    }
+}
+
+fn a_manifest_needs_a_matching_end(slot: Option<u64>, returned: Option<u64>) {
+    let status = ship_step::supply(slot, returned);
+    assert(status is Complete <==> slot is None && returned is None);
+    assert((status is Missing || status is Extra) <==> (slot is Some) != (returned is Some));
+}
 
 proof fn bounded_reservation_covers_each_selected_position(row: usize, len: usize, limit: usize)
     requires projection_step::in_bounds(row, len), projection_step::in_bounds(row, limit),
