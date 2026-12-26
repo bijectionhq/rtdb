@@ -55,7 +55,7 @@ proof fn a_forgotten_set_has_room(most: usize)
 
 /// A family is told exactly if it differs and is not the section of the cut.
 proof fn every_other_difference_is_told(cut: bool, same: bool, holds: bool)
-    ensures !(compared_step::telling(cut, same, holds) is Nothing) <==> (!cut && !same),
+    ensures !(compared_step::told_as_spec(cut, same, holds) is Nothing) <==> (!cut && !same),
 {
 }
 

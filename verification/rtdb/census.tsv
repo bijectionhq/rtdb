@@ -1719,7 +1719,8 @@ rust/crates/fold-persisted/src/history/addresses.rs	rust/crates/fold-persisted	k
 rust/crates/fold-persisted/src/history/cold_archive.rs	rust/crates/fold-persisted	kernel+test	20	0	0	3	0	0	0	10	7	0	0	0	-
 rust/crates/fold-persisted/src/history/cold_archive_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c16_steps
 rust/crates/fold-persisted/src/history/cold_summary_fields.rs	rust/crates/fold-persisted	kernel	3	3	0	0	0	0	0	0	0	0	3	0	told
-rust/crates/fold-persisted/src/history/compared.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
+rust/crates/fold-persisted/src/history/compared.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
+rust/crates/fold-persisted/src/history/compared_step.rs	rust/crates/fold-persisted	kernel+test	4	0	2	0	0	0	0	0	1	1	2	0	-
 rust/crates/fold-persisted/src/history/custody_edep.rs	rust/crates/fold-persisted	kernel	25	0	0	3	0	0	0	22	0	0	0	0	-
 rust/crates/fold-persisted/src/history/custody_edep/stamp.rs	rust/crates/fold-persisted	kernel	4	2	0	0	0	0	0	0	0	2	2	0	value_line
 rust/crates/fold-persisted/src/history/custody_edep/tests.rs	rust/crates/fold-persisted	test	6	0	0	0	0	0	0	0	6	0	0	0	-

@@ -5016,6 +5016,14 @@ class HistoryShellTests(ShellCase):
 
     def test_history_window_policy(self):
         for law, original, mutant in (
+            ("replay compares the union of section families before expanding changed holds",
+             "chain(other.sections())", "chain(own.sections())"),
+            ("replay compares the union of section families before expanding changed holds",
+             "family == Retention::NAME", "family == HeadCut::NAME"),
+            ("window comparison takes one duration from each head",
+             "self.window_micros, replayed.window_micros", "self.window_micros, self.window_micros"),
+            ("hold differences include keys unique to either map",
+             "own.keys().chain(other.keys())", "own.keys()"),
             ('a requested history window is refused exactly where the verified bounds refuse it',
              "if !history_window::window_admitted(", "if history_window::window_admitted("),
             ('a fork takes no window that the policy did not check',

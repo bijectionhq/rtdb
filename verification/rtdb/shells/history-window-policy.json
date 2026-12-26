@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/history/compared.rs"],
+      "require": {
+        "replay compares the union of section families before expanding changed holds": "own\\.sections\\(\\)\\.iter\\(\\)\\.chain\\(other\\.sections\\(\\)\\)\\.map\\(\\|section\\| section\\.family\\(\\)\\)\\.collect\\(\\);\\s*for family in families \\{\\s*let same = own\\.section\\(family\\) == other\\.section\\(family\\);\\s*match compared_step::told_as\\(family == HeadCut::NAME, same, family == Retention::NAME\\) \\{\\s*Told::Nothing => \\{\\}\\s*Told::Holds => parts\\.extend\\(self\\.retention\\(\\)\\.differences\\(replayed\\.retention\\(\\)\\)\\),\\s*Told::Family => parts\\.push\\(family\\.to_owned\\(\\)\\),",
+        "window comparison takes one duration from each head": "if compared_step::window_moved\\(self\\.window_micros, replayed\\.window_micros\\) \\{ parts\\.push\\(\"the history window\"\\.to_owned\\(\\)\\); \\}",
+        "hold differences include keys unique to either map": "own\\.keys\\(\\)\\.chain\\(other\\.keys\\(\\)\\)\\.filter\\(\\|name\\| own\\.get\\(\\*name\\) != other\\.get\\(\\*name\\)\\)\\.collect\\(\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell-records/src/records.rs"
       ],

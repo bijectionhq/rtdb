@@ -68,4 +68,26 @@ def sameRoot (selected observed : List UInt8) : Prop :=
 def remainingCheckpointRecords (prepared announced : Bool) : Nat :=
   if announced then 0 else if prepared then 1 else 2
 
+/-- The cut is compared separately, since its digests also cover the other sections.
+For a changed section, the flag says whether to expand the individual holds. -/
+def sectionDifference (cut same holds : Bool) : Option Bool :=
+  if cut = false ∧ same = false then some holds else none
+
+def windowChanged (own replayed : Nat) : Prop :=
+  own < replayed ∨ replayed < own
+
+/-- Every change to a retained window requires a detailed comparison in either replay direction. -/
+theorem changed_window_reported (own replayed : Nat) (same : Bool)
+    (faithful : same = true → own = replayed) (changed : windowChanged own replayed) :
+    sectionDifference false same true = some true ∧ windowChanged replayed own := by
+  have different : own ≠ replayed := by
+    unfold windowChanged at changed
+    omega
+  have mismatch : same = false := by
+    cases same with
+    | false => rfl
+    | true => exact (different (faithful rfl)).elim
+  rw [mismatch]
+  exact ⟨rfl, Or.elim changed Or.inr Or.inl⟩
+
 end RTDB.Recovery.Image

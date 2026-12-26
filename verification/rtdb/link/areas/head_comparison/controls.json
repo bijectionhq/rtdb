@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_changed_family_is_suppressed",
+    "file": "rust/crates/fold-persisted/src/history/compared_step.rs",
+    "find": "if cut || same { Told::Nothing }",
+    "replace": "if cut || !same { Told::Nothing }",
+    "theorem": "link_told_as_spec"
+  },
+  {
+    "name": "a_longer_replay_window_is_ignored",
+    "file": "rust/crates/fold-persisted/src/history/compared_step.rs",
+    "find": "out == (own != other)",
+    "replace": "out == (own > other)",
+    "theorem": "link_window_moved"
+  }
+]
