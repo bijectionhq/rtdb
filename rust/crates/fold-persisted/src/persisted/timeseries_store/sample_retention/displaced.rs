@@ -150,3 +150,66 @@ impl Found {
         else { Displaced::Nothing }
     }
 }
+
+/// The last instant of a point removal in a fork. A reversed interval selects no sample.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == at,
+    out.1 <= limit,
+    at <= limit ==> out.1 == at,
+    at > limit ==> out.1 == limit,
+))]
+pub(super) fn capped_point(at: i64, limit: i64) -> (i64, i64) {
+    (at, if at < limit { at } else { limit })
+}
+
+/// Intersect the exclusive end of a removal with the inclusive fork cap.
+/// At the last representable instant an unbounded end stays unbounded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (to is None && limit == i64::MAX),
+    out matches Some(end) ==> (
+        end <= limit as int + 1
+        && (to matches Some(old) ==> end <= old)
+        && (end == limit as int + 1 || to == Some(end))
+    ),
+))]
+pub(super) fn capped_end(to: Option<i64>, limit: i64) -> Option<i64> {
+    if limit == i64::MAX { return to; }
+    match to {
+        Some(end) if end <= limit => Some(end),
+        _ => Some(limit + 1),
+    }
+}
+
+/// Convert the clipped end to the inclusive bound used for the displacement lookup.
+/// Preserve saturation at the minimum instant, even for an empty input span.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    to is None ==> out == i64::MAX,
+    to == Some(i64::MIN) ==> out == i64::MIN,
+    to matches Some(end) ==> (end > i64::MIN ==> out as int + 1 == end),
+))]
+pub(super) fn last_instant(to: Option<i64>) -> i64 {
+    match to {
+        None => i64::MAX,
+        Some(end) => if end == i64::MIN { i64::MIN } else { end - 1 },
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod fork_tests {
+    use super::*;
+
+    #[test]
+    fn fork_intersects_half_open_removals_with_an_inclusive_cap() {
+        for limit in [i64::MIN, -1, 0, i64::MAX - 1, i64::MAX] {
+            for at in [i64::MIN, -1, 0, i64::MAX - 1, i64::MAX] {
+                assert_eq!(capped_point(at, limit), (at, at.min(limit)));
+                for to in [None, Some(at)] {
+                    let end = capped_end(to, limit);
+                    let expected = limit.checked_add(1).map_or(to, |cap| Some(to.unwrap_or(cap).min(cap)));
+                    assert_eq!(end, expected);
+                    assert_eq!(last_instant(end), expected.map_or(i64::MAX, |t| t.saturating_sub(1)));
+                }
+            }
+        }
+    }
+}

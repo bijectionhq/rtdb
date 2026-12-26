@@ -19913,6 +19913,9 @@
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::Found::none": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::Found::with": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::absorbs": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::capped_end": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::capped_point": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::last_instant": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Load::none": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Load::place": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Load::with": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
@@ -20439,6 +20442,24 @@
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
           "find": "{ self.at }",
           "replace": "{ self.floor }"
+        },
+        "a_fork_drops_the_last_admitted_instant": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::capped_end",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "_ => Some(limit + 1),",
+          "replace": "_ => Some(limit),"
+        },
+        "a_fork_keeps_a_future_point_removal": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::capped_point",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "(at, if at < limit { at } else { limit })",
+          "replace": "(at, at)"
+        },
+        "a_fork_looks_up_the_exclusive_end": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::last_instant",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "else { end - 1 }",
+          "replace": "else { end }"
         },
         "an_edit_of_the_floor_commit_is_looked_for_in_the_deltas_only": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::absorbs",

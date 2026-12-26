@@ -325,10 +325,10 @@ impl InstantSeriesManifest {
                         if kept { put.entry(key).or_default().insert(sample.at_micros); }
                         return kept;
                     }
-                    Op::Point(at) => (*at, (*at).min(limit)),
+                    Op::Point(at) => displaced::capped_point(*at, limit),
                     Op::Span { from, to } => {
-                        if let Some(end) = limit.checked_add(1) { *to = Some(to.unwrap_or(end).min(end)); }
-                        (*from, to.map_or(i64::MAX, |end| end.saturating_sub(1)))
+                        *to = displaced::capped_end(*to, limit);
+                        (*from, displaced::last_instant(*to))
                     }
                 };
                 let (first, last) = clipped;
