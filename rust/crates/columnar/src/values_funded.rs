@@ -836,13 +836,9 @@ fn build_union(
     let mut places = crate::UnionPlaces::new(legs.len());
     let mut union_builder = FundedUnionBuilder::dense(credit, fields.clone());
     for value in values.iter().map(Borrow::borrow) {
-        let leg = if matches!(value, Value::Undefined) {
-            0
-        } else {
-            admissions.iter().position(|leg| leg.accepts(value)).ok_or_else(|| {
-                Anomaly::from_code(crate::errors::UNION_VALUE, "Value has no matching union leg")
-            })?
-        };
+        let leg = crate::union_legs::writing_leg(matches!(value, Value::Undefined), admissions.len(), |at| {
+            admissions.get(at).is_some_and(|leg| leg.accepts(value))
+        }).ok_or_else(|| Anomaly::from_code(crate::errors::UNION_VALUE, "Value has no matching union leg"))?;
         let offset = places.place(leg).ok_or_else(|| {
             Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets")
         })?;

@@ -4,6 +4,7 @@
 //!
 //! - [`record_leg`]: whether the normalized legs still permit the original tags and offsets.
 //! - [`identity_child`]: whether one unchanged child can be lent as a whole.
+//! - [`writing_leg`]: which leg takes an admitted value or its undefined padding.
 //! - [`only_one`]: which leg has the layout of a source. Two that fit are none, since the cells would not tell them apart.
 //! - [`LegMap`]: which leg of the new union a leg of an old one becomes. No two become the same, so the children can be taken
 //!   over and a cell found again.
@@ -80,6 +81,36 @@ pub(crate) fn identity_child(picks: &[(usize, usize)], rows: usize, relayouts: u
         at += 1;
     }
     true
+}
+
+/// Padding takes position zero without inspecting the value.
+/// For an actual cell the declared order breaks ties between accepting legs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|at: usize| !padding && at < count ==> #[trigger] call_requires(accepts, (at,)),
+    ensures
+        padding ==> out == Some(0usize),
+        !padding && out is Some ==> {
+            &&& out->Some_0 < count
+            &&& call_ensures(accepts, (out->Some_0,), true)
+            &&& forall|prior: usize| prior < out->Some_0 ==> #[trigger] call_ensures(accepts, (prior,), false)
+        },
+        out is None ==> !padding && forall|at: usize| at < count ==> #[trigger] call_ensures(accepts, (at,), false),
+))]
+pub(crate) fn writing_leg<F: Fn(usize) -> bool>(padding: bool, count: usize, accepts: F) -> Option<usize> {
+    if padding { return Some(0); }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            !padding, at <= count,
+            forall|i: usize| i < count ==> #[trigger] call_requires(accepts, (i,)),
+            forall|i: usize| i < at ==> #[trigger] call_ensures(accepts, (i,), false),
+        decreases count - at,
+    ))]
+    while at < count {
+        if accepts(at) { return Some(at); }
+        at += 1;
+    }
+    None
 }
 
 /// The one place below `count` that fits. `None` where none does, and where two do.
@@ -328,6 +359,15 @@ mod tests {
         assert!(!identity_child(&[(0, 0), (0, 0)], 2, 0));
         assert!(!identity_child(&[(0, 0)], 2, 0));
         assert!(!identity_child(&[(0, 0)], 1, 1));
+    }
+
+    #[test]
+    fn padding_bypasses_admission_and_real_cells_take_the_first_matching_leg() {
+        assert_eq!(writing_leg(true, 3, |_| panic!()), Some(0));
+        assert_eq!(writing_leg(false, 0, |_| panic!()), None);
+        assert_eq!(writing_leg(false, 3, |at| at == 3), None);
+        assert_eq!(writing_leg(false, 3, |at| at >= 1), Some(1));
+        assert_eq!(writing_leg(false, 3, |at| at == 2), Some(2));
     }
 
     #[test]

@@ -8148,6 +8148,7 @@ rust/crates/columnar/src/values_funded.rs	build_text	shell	sums the text lengths
 rust/crates/columnar/src/values_funded.rs	build_time32	shell	one funded builder for each time unit; values_funded_step::time32 decides the range
 rust/crates/columnar/src/values_funded.rs	build_time64	shell	one funded builder for each time unit
 rust/crates/columnar/src/values_funded.rs	build_timestamp	shell	one funded builder for each time unit
+rust/crates/columnar/src/values_funded.rs	build_union	shell	writing_leg selects the first accepting position or padding and UnionPlaces assigns its offset before the builder appends the corresponding tag and child
 rust/crates/columnar/src/values_funded.rs	copy_evaluated_funded_column	shell	reserves, reads and copies one group of cells after the other; values_funded_step::group_end and has_parts decide the groups and the concatenation
 rust/crates/columnar/src/values_funded.rs	copy_funded_column	shell	passes the call on; open callees: copy_funded_column_slice (this file)
 rust/crates/columnar/src/values_funded.rs	copy_funded_column_refs	shell	passes the call on; open callees: copy_funded_column_slice (this file)

@@ -4,6 +4,7 @@
     "rust/crates/columnar/src/batch.rs",
     "rust/crates/columnar/src/interleave.rs",
     "rust/crates/columnar/src/values.rs",
+    "rust/crates/columnar/src/values_funded.rs",
     "rust/crates/columnar/src/float_vector.rs",
     "rust/crates/columnar/src/conform/physical.rs",
     "rust/crates/columnar/src/documents/union.rs",
@@ -19,6 +20,7 @@
     "proof::laws::a_conflict_survives_later_legs": "verification/verus/union_legs/laws.rs",
     "proof::laws::null_leg_and_nullable_leg": "verification/verus/union_legs/laws.rs",
     "proof::union_legs::only_one": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::writing_leg": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::LegMap::new": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::LegMap::tell": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::LegMap::there": "rust/crates/columnar/src/union_legs.rs",
@@ -30,6 +32,16 @@
     "proof::laws::a_leg_is_found_again": "verification/verus/union_legs/laws.rs"
   },
   "controls": {
+    "refuse_accepted_cell": {
+      "defect": "The writer discards the first accepting leg as if all legs refused.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "if accepts(at) { return Some(at); }", "replace": "if accepts(at) { return None; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_legs.rs", "function": "writing_leg", "category": "postcondition not satisfied"}]
+    },
+    "pad_second_leg": {
+      "defect": "An undefined child is placed in the second leg even for a single-leg union.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "if padding { return Some(0); }", "replace": "if padding { return Some(1); }"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_legs.rs", "function": "writing_leg", "category": "postcondition not satisfied"}]
+    },
     "duplicate_null_keeps_tag": {
       "defect": "Two null legs keep distinct tags instead of merging.",
       "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "if repeated { return false; }", "replace": "if repeated && !null_leg { return false; }"}],

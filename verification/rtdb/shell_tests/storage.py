@@ -1068,6 +1068,18 @@ class StorageShellTests(ShellCase):
 
     def test_a_column_keeps_its_layout_its_rows_and_its_id(self):
         for law, original, mutant in (
+            ("a funded union takes the first admitting leg of the current value and pads only undefined children",
+             "writing_leg(matches!(value, Value::Undefined), admissions.len(),",
+             "writing_leg(matches!(value, Value::Null), admissions.len(),"),
+            ("a funded union takes the first admitting leg of the current value and pads only undefined children",
+             "admissions.get(at).is_some_and(|leg| leg.accepts(value))",
+             "admissions.first().is_some_and(|leg| leg.accepts(value))"),
+            ("the funded union appends the chosen leg's own offset and value",
+             "(ids.get(leg), children.get_mut(leg))",
+             "(ids.get(leg), children.get_mut(0))"),
+            ("the funded union appends the chosen leg's own offset and value",
+             "union_builder.append_dense(id, offset)?;",
+             "union_builder.append_dense(id, 0)?;"),
             ("a gathered cell names its own source and row, and is refused outside of it",
              "if row >= array.len() || (!logical",
              "if (!logical"),

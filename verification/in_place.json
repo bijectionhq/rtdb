@@ -21647,6 +21647,7 @@
         "rtdb_columnar::union_legs::keeps_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::only_one": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
+        "rtdb_columnar::union_legs::writing_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::union_places::UnionPlaces::place": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::union_places::float_null": "rust/crates/columnar/src/union_places.rs",
@@ -22098,6 +22099,12 @@
           "file": "rust/crates/columnar/src/union_places.rs",
           "find": "if leg >= self.held.len() { return None; }",
           "replace": "if leg == 0 || leg >= self.held.len() { return None; }"
+        },
+        "refuse_accepted_cell": {
+          "function": "rtdb_columnar::union_legs::writing_leg",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if accepts(at) { return Some(at); }",
+          "replace": "if accepts(at) { return None; }"
         },
         "duplicate_null_keeps_tag": {
           "function": "rtdb_columnar::union_legs::keeps_leg",

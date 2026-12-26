@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/columnar/src/values_funded.rs"
+      ],
+      "require": {
+        "a funded union takes the first admitting leg of the current value and pads only undefined children": "for value in values\\.iter\\(\\)\\.map\\(Borrow::borrow\\) \\{\\s+let leg = crate::union_legs::writing_leg\\(matches!\\(value, Value::Undefined\\), admissions\\.len\\(\\), \\|at\\| \\{\\s+admissions\\.get\\(at\\)\\.is_some_and\\(\\|leg\\| leg\\.accepts\\(value\\)\\)\\s+\\}\\)\\.ok_or_else\\([^;]*UNION_VALUE[^;]*\\?;",
+        "the funded union appends the chosen leg's own offset and value": "let offset = places\\.place\\(leg\\)\\.ok_or_else\\([^;]*UNION_OFFSET_OVERFLOW[^;]*\\?;\\s+let \\(Some\\(&id\\), Some\\(child\\)\\) = \\(ids\\.get\\(leg\\), children\\.get_mut\\(leg\\)\\) else \\{\\s+return Err\\([^;]*UNION_VALUE[^;]*;\\s+\\};\\s+union_builder\\.append_dense\\(id, offset\\)\\?;\\s+child\\.push\\(value\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/columnar/src/iid.rs"
       ],
       "require": {
