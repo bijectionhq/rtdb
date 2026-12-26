@@ -1,0 +1,23 @@
+[
+  {
+    "name": "shared_endpoint_pruned",
+    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "find": "a0 <= b1 && b0 <= a1",
+    "replace": "a0 < b1 && b0 <= a1",
+    "theorem": "link_closed_overlap"
+  },
+  {
+    "name": "seam_hit_repeated",
+    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "find": "index < other && seen != index && group != other_group",
+    "replace": "index < other && seen != other && group != other_group",
+    "theorem": "link_fresh_visit"
+  },
+  {
+    "name": "same_group_admitted",
+    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "find": "index < other && seen != index && group != other_group",
+    "replace": "index < other && seen != index",
+    "theorem": "link_fresh_visit"
+  }
+]

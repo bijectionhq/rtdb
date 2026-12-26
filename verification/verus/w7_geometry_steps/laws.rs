@@ -3,7 +3,7 @@ use crate::admission_step::{
     wkb_max_bytes, work_release, work_take,
 };
 use crate::arc_step::{ortho_axis_slot, ring_edges_adjacent, ring_next_vertex, shift_clamp};
-use crate::time_step::{fresh_pair, intersection, offsets, overlaps};
+use crate::time_step::{Visit, eligible, fresh_pair, intersection, offsets, overlaps, record_pair};
 use vstd::prelude::*;
 
 verus! {
@@ -36,6 +36,20 @@ fn encounter_pair_once(i: usize, j: usize, seen: usize, a: usize, b: usize) {
         let reverse = fresh_pair(j, i, seen, b, a);
         assert(!duplicate && !reverse && a != b);
     }
+}
+
+/// Two seam hits consume one slot. Crossing the bound is reported on the first hit.
+fn encounter_pair_budget(left: Visit, right: Visit, prior: usize, maximum: usize)
+    requires eligible(left, right, prior),
+{
+    let mut selected = Vec::new();
+    let mut seen = prior;
+    let exceeded = record_pair(left, right, &mut seen, &mut selected, maximum);
+    assert(exceeded == (maximum == 0));
+    assert(seen == left.index);
+    let again = record_pair(left, right, &mut seen, &mut selected, maximum);
+    assert(again == exceeded);
+    assert(selected@.len() == 1 && selected@[0] == (left.index, right.index));
 }
 
 /// A higher tolerance is needed exactly when the kept count would exceed the allowance.
