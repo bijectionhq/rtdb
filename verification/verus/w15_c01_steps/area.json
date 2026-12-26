@@ -6,6 +6,7 @@
     "rust/crates/fold-persisted/src/history/erasure.rs",
     "rust/crates/domain/src/names.rs",
     "rust/crates/erasure/src/settlement.rs",
+    "rust/crates/erasure/src/settlement/lost_regions.rs",
     "rust/crates/erasure/src/footprint.rs"
   ],
   "flags": [
@@ -49,6 +50,7 @@
     "proof::names_step::names_node": "rust/crates/domain/src/names_step.rs",
     "proof::settlement_step::foreign_cut": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::other_proposal": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::earliest_loss": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::later": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::summed": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::originates": "rust/crates/erasure/src/settlement_step.rs",
@@ -75,6 +77,23 @@
     "proof::laws::only_a_clear_recovers_lost_sketches": "verification/verus/w15_c01_steps/laws.rs"
   },
   "controls": {
+    "new_loss_restarts_wait": {
+      "defect": "A second loss hides how long the first one has been outstanding.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "if recorded < prior { recorded } else { prior }",
+          "replace": "if recorded > prior { recorded } else { prior }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "earliest_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w15_c01_pin_order_enrolled_later": {
       "defect": "Takes a repeat of the same record for a later enrollment.",
       "mutate": [

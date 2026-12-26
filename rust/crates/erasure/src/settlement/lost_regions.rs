@@ -47,7 +47,7 @@ pub(super) fn outstanding_since(outstanding: Vec<ReplacedRegion>) -> BTreeMap<St
     let mut regions = BTreeMap::new();
     for lost in outstanding {
         let since = regions.entry(lost.region().to_owned()).or_insert(lost.since());
-        *since = lost.since().min(*since);
+        *since = Timestamp(super::settlement_step::earliest_loss(since.0, lost.since().0));
     }
     regions
 }

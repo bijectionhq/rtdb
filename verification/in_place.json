@@ -18438,6 +18438,7 @@
         "rtdb_erasure::settlement::member_log::settled": "rust/crates/erasure/src/settlement/member_log.rs",
         "rtdb_erasure::settlement::settlement_step::end_differs": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::foreign_cut": "rust/crates/erasure/src/settlement_step.rs",
+        "rtdb_erasure::settlement::settlement_step::earliest_loss": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::later": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::log_stands": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::originates": "rust/crates/erasure/src/settlement_step.rs",
@@ -19162,6 +19163,12 @@
           "file": "rust/crates/erasure/src/settlement_step.rs",
           "find": "    !same_cut || !own_cut\n",
           "replace": "    let _ = own_cut;\n    !same_cut\n"
+        },
+        "w15_c01_settlement_earliest_loss": {
+          "function": "rtdb_erasure::settlement::settlement_step::earliest_loss",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "if recorded < prior { recorded } else { prior }",
+          "replace": "if recorded > prior { recorded } else { prior }"
         },
         "w15_c01_settlement_later": {
           "function": "rtdb_erasure::settlement::settlement_step::later",

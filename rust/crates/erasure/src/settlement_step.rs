@@ -95,3 +95,11 @@ pub(super) fn owes_rows(issuer: bool, rows_owed: bool) -> bool {
 pub(super) fn skip_resolution(owes: bool, parts: usize, has_last: bool) -> bool {
     !owes && parts == 0 && !has_last
 }
+
+/// A later loss in the same region cannot shorten its outstanding interval.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= prior, out <= recorded, out == prior || out == recorded,
+))]
+pub(super) fn earliest_loss(prior: i64, recorded: i64) -> i64 {
+    if recorded < prior { recorded } else { prior }
+}
