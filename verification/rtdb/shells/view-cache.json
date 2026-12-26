@@ -39,6 +39,7 @@
         "rust/crates/session/src/connection/open_write.rs"
       ],
       "require": {
+        "the staged read marker begins clear and is set before capture": "(?s)fn new\\(staged: PlacedWrite\\) -> Self \\{ Self \\{ staged, read: false \\} \\}.*?settled\\(self\\.staged\\.is_confirmed\\(\\), self\\.read\\).*?pub fn read_basis\\([^{}]+\\{\\s*self\\.read = true;\\s*self\\.staged\\.capture\\(timezone, search_path, floor\\)",
         "both open write paths pass the floor into capture": "(?s)pub fn read_basis\\(.*?self\\.staged\\.capture\\(timezone, search_path, floor\\).*?pub fn prepare_basis\\(.*?self\\.staged\\.capture\\(timezone, search_path, floor\\)"
       }
     },
@@ -47,6 +48,10 @@
         "rust/crates/session/src/connection/placed_write.rs"
       ],
       "require": {
+        "the staged read reports every stop and only a fresh judgment drops its resolution": "Err\\(error\\) => staged_failure\\(\\s*cancellation\\.is_cancelled\\(\\), error\\.code == crate::errors::TRANSACTION_ATTACHMENT,\\s*error\\.code == rtdb_database::errors::REQUEST_CANCELLED,\\s*\\),\\s*\\};\\s*match resolution_basis\\(settled, came\\) \\{\\s*JudgedAt::Kept => resolved,\\s*JudgedAt::Fresh => Ok\\(FirstAttempt::None\\),\\s*\\}",
+        "the batch applies every operation in order before sealing its reads": "for operation in operations \\{\\s*staged\\.batch\\.apply\\(operation\\.clone\\(\\)\\)\\.await\\?;\\s*\\}\\s*finish\\(database, staged, cancellation\\)\\.await",
+        "only a linearizable read opens an unconditionally confirmed batch": "(?s)let read = driver\\.query\\(\\)\\.write_read\\(cancellation\\)\\.await\\?;\\s*let inflight = InflightBasis::of\\(&read\\);\\s*let batch = database\\.open_batch\\(read, now, options, visibility\\.clone\\(\\)\\)\\?;\\s*Ok\\(Staged \\{ batch, inflight, visibility, confirmed: true \\}\\).*?let \\(resolved_read, confirmed\\) = driver\\.query\\(\\)\\.write_read_optimistic\\(cancellation\\)\\.await\\?\\.into_read\\(\\);\\s*let inflight = InflightBasis::of\\(&resolved_read\\);\\s*let batch = database\\.open_batch\\(resolved_read, now, options, visibility\\.clone\\(\\)\\)\\?;\\s*Ok\\(Staged \\{ batch, inflight, visibility, confirmed \\}\\)",
+        "the staged write takes its held read from the batch selected by its mode": "let staged = match mode \\{\\s*WriteReadMode::Optimistic => open_batch_optimistic\\(database\\.as_ref\\(\\), driver, options, visibility, now, cancellation\\)\\.await\\?,\\s*WriteReadMode::Linearizable => open_batch\\(database\\.as_ref\\(\\), driver, options, visibility, now, cancellation\\)\\.await\\?,\\s*\\};\\s*let held = Arc::new\\(HeldTransactionRead::new\\(Arc::downgrade\\(database\\), staged\\.inflight\\.clone\\(\\), judgement\\)\\);",
         "the attachment projects the session floor for the private capture": "await_floor: floor\\.and_then\\(\\|floor\\| floor\\.basis_for\\(&database\\.database_id\\(\\)\\)\\)",
         "one staged batch supplies the overlay, base observation, clock and claim recorder": "(?s)let database = self\\.attachment\\.upgrade\\(\\).*?let batch = self\\.staged\\.batch\\.as_ref\\(\\);\\s*let read = batch\\.read\\(\\)\\?;\\s*let key = read\\.snapshot\\(\\)\\.tx_basis\\(\\)\\.ok_or_else\\(.*?TRANSACTION_STATE,.*?\\)\\)\\?;\\s*let capture = TransactionCapture \\{\\s*attachment: self\\.attachment\\.clone\\(\\),\\s*capture: DatabaseCapture::from_read\\(read, Arc::clone\\(database\\.storage\\(\\)\\.engine_files\\(\\)\\)\\)\\?,\\s*claim_reads: Arc::clone\\(batch\\.claim_reads\\(\\)\\),\\s*\\};\\s*Ok\\(QueryBasis \\{.*?current_time: key\\.system_time\\.into\\(\\),"
       }

@@ -13,9 +13,44 @@
     "proof::found_step::found": "rust/crates/session/src/connection/placed_write/found_step.rs",
     "proof::found_step::resolution_basis": "rust/crates/session/src/connection/placed_write/found_step.rs",
     "proof::found_step::staged_failure": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "proof::laws::staged_failure_reopens_only_without_a_stop": "verification/verus/found_writes/laws.rs",
     "proof::laws::nothing_found_on_an_unsettled_basis_is_kept": "verification/verus/found_writes/laws.rs"
   },
   "controls": {
+    "a_local_cancellation_is_retried": {
+      "defect": "The staged transaction opens a fresh read after the local caller cancelled it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "stopped: detached || request_cancelled || cancelled",
+          "replace": "stopped: detached || request_cancelled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "staged_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_omits_the_database_refusal": {
+      "defect": "The composition projects the local signal twice and loses the database cancellation.",
+      "mutate": [
+        {
+          "file": "verification/verus/found_writes/laws.rs",
+          "find": "staged_failure(cancelled, detached, request_cancelled)",
+          "replace": "staged_failure(cancelled, detached, cancelled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/found_writes/laws.rs",
+          "function": "staged_failure_reopens_only_without_a_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_staged_write_reopens_locally": {
       "defect": "A previously staged write can reopen without quorum confirmation.",
       "mutate": [

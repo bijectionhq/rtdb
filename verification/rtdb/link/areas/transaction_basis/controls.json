@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_detached_attachment_can_reopen",
+    "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "find": "    cancelled || detached || request_cancelled\n}",
+    "replace": "    cancelled || request_cancelled\n}",
+    "theorem": "link_staged_stop"
+  },
+  {
+    "name": "a_stopped_failure_gets_a_fresh_read",
+    "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "find": "Came::Failed { stopped: true } => Found::Stopped,",
+    "replace": "Came::Failed { stopped: true } => Found::Failed,",
+    "theorem": "link_resolution_of"
+  },
+  {
     "name": "a_miss_at_the_first_claim_is_stale",
     "file": "rust/crates/session/src/key_births/settle_step.rs",
     "find": "else if position < first_claim { None }",

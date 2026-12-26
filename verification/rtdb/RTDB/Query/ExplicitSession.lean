@@ -249,6 +249,18 @@ inductive Resolution where
   | failed
   | stopped
 
+inductive BatchAnswer where
+  | resolved (empty : Bool)
+  | failure (stopped : Bool)
+
+def stagedStop : Bool → Bool → Bool → Bool
+  | false, false, false => false
+  | _, _, _ => true
+
+def resolutionOf : BatchAnswer → Resolution
+  | .resolved empty => if empty then .empty else .writes
+  | .failure stopped => if stopped then .stopped else .failed
+
 inductive Judgment where
   | kept
   | fresh
@@ -508,6 +520,14 @@ theorem a_rebound_key_needs_a_complete_miss (original : OriginalBirth) (position
   cases original <;> cases read <;> by_cases covers : firstClaim ≤ position <;>
     simp [historyAt, keyAfterMiss, covers]
 
+theorem a_staged_failure_needs_an_unsettled_basis_and_no_stop
+    (confirmed shown cancelled detached requestCancelled : Bool) :
+    judgedAt (basisSettled confirmed shown)
+        (resolutionOf (.failure (stagedStop cancelled detached requestCancelled))) = .fresh ↔
+      confirmed = false ∧ shown = false ∧ cancelled = false ∧ detached = false ∧ requestCancelled = false := by
+  cases confirmed <;> cases shown <;> cases cancelled <;> cases detached <;> cases requestCancelled <;>
+    simp [judgedAt, basisSettled, resolutionOf, stagedStop]
+
 theorem an_optimistic_resolution_rechecks_only_empty_or_failed (result : Resolution) :
     judgedAt (basisSettled (opensConfirmed false false) false) result = .fresh ↔
       result = .empty ∨ result = .failed := by
@@ -561,6 +581,7 @@ theorem only_a_new_write_without_draws_may_open_locally (origin : AttemptOrigin)
 #print axioms returning_keeps_every_observation
 #print axioms draws_and_returning_keep_the_first_resolution
 #print axioms a_rebound_key_needs_a_complete_miss
+#print axioms a_staged_failure_needs_an_unsettled_basis_and_no_stop
 #print axioms an_optimistic_resolution_rechecks_only_empty_or_failed
 #print axioms a_lost_snapshot_is_told_before_even_inspection
 #print axioms a_failed_transaction_can_end_but_cannot_submit

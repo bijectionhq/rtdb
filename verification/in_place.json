@@ -75960,6 +75960,12 @@
           "find": "stopped: detached || request_cancelled || cancelled",
           "replace": "stopped: detached || cancelled"
         },
+        "a_local_cancellation_is_retried": {
+          "function": "rtdb_session::connection::placed_write::found_step::staged_failure",
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "stopped: detached || request_cancelled || cancelled",
+          "replace": "stopped: detached || request_cancelled"
+        },
         "a_lost_attachment_is_retried": {
           "function": "rtdb_session::connection::placed_write::found_step::staged_failure",
           "file": "rust/crates/session/src/connection/placed_write/found_step.rs",

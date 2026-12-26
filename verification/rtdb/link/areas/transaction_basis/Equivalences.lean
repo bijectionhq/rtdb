@@ -46,6 +46,10 @@ def shapeOf : ExplicitSession.Shape → Shape
   | .dropsKey => .DropsKey
   | .takes => .Takes
 
+def cameOf : ExplicitSession.BatchAnswer → Came
+  | .resolved empty => .Resolved empty
+  | .failure stopped => .Failed stopped
+
 def foundOf : ExplicitSession.Resolution → Found
   | .writes => .Writes
   | .empty => .Nothing
@@ -140,6 +144,15 @@ theorem link_settled_spec (confirmed shown : Bool) :
     settled_spec confirmed shown ↔ ExplicitSession.basisSettled confirmed shown = true := by
   cases confirmed <;> cases shown <;> simp [settled_spec, ExplicitSession.basisSettled]
 
+theorem link_staged_stop (cancelled detached requestCancelled : Bool) :
+    staged_stop cancelled detached requestCancelled ↔
+      ExplicitSession.stagedStop cancelled detached requestCancelled = true := by
+  cases cancelled <;> cases detached <;> cases requestCancelled <;> simp [staged_stop, ExplicitSession.stagedStop]
+
+theorem link_resolution_of (answer : ExplicitSession.BatchAnswer) :
+    resolution_of (cameOf answer) = foundOf (ExplicitSession.resolutionOf answer) := by
+  rcases answer with ⟨_ | _⟩ | ⟨_ | _⟩ <;> rfl
+
 theorem link_judged (settled : Bool) (result : ExplicitSession.Resolution) :
     judged settled (foundOf result) = judgmentOf (ExplicitSession.judgedAt settled result) := by
   cases settled <;> cases result <;> simp [judged, foundOf, judgmentOf, ExplicitSession.judgedAt]
@@ -186,6 +199,8 @@ theorem link_key_after_miss (history : Option ExplicitSession.ReceiptHistory) :
 #print axioms link_confirmed_first
 #print axioms link_shown_after_returning
 #print axioms link_settled_spec
+#print axioms link_staged_stop
+#print axioms link_resolution_of
 #print axioms link_judged
 #print axioms link_resolves_again_spec
 #print axioms link_heard

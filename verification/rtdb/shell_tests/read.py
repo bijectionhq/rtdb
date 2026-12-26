@@ -505,6 +505,30 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_staged_resolution_keeps_every_stop_and_applies_the_whole_intent(self):
+        stops = "the staged read reports every stop and only a fresh judgment drops its resolution"
+        for law, original, mutant in (
+            ("the staged read marker begins clear and is set before capture",
+             "Self { staged, read: false }", "Self { staged, read: true }"),
+            ("the staged read marker begins clear and is set before capture",
+             "self.read = true;", "self.read = false;"),
+            (stops, "error.code == rtdb_database::errors::REQUEST_CANCELLED,", "false,"),
+            (stops, "error.code == crate::errors::TRANSACTION_ATTACHMENT,", "false,"),
+            (stops, "match resolution_basis(settled, came)", "match resolution_basis(false, came)"),
+            (stops, "JudgedAt::Kept => resolved,", "JudgedAt::Kept => Ok(FirstAttempt::None),"),
+            ("the batch applies every operation in order before sealing its reads",
+             "for operation in operations {", "for operation in operations.iter().rev() {"),
+            ("only a linearizable read opens an unconditionally confirmed batch",
+             "let read = driver.query().write_read(cancellation).await?;",
+             "let read = driver.query().write_read_optimistic(cancellation).await?.into_read().0;"),
+            ("only a linearizable read opens an unconditionally confirmed batch",
+             "Ok(Staged { batch, inflight, visibility, confirmed })",
+             "Ok(Staged { batch, inflight, visibility, confirmed: true })"),
+            ("the staged write takes its held read from the batch selected by its mode",
+             "WriteReadMode::Linearizable => open_batch(", "WriteReadMode::Linearizable => open_batch_optimistic("),
+        ):
+            self.check_rejected_replacements("view-cache", law, original, (mutant,))
+
     def test_a_placed_write_keeps_its_admission_and_its_writer(self):
         shell = "view-cache"
         self.check_rejected_replacements(
