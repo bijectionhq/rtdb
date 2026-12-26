@@ -113,6 +113,7 @@
     "proof::purge_step::reflect_mask_applies": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::erase_deadline_origin": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::erase_status_is_pending": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::laws::purge_projection_preserves_eligibility": "verification/verus/w9_typed_mem_steps/laws.rs",
     "proof::purge_step::purge_settled_event_excluded": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::cut_needs_payload_purge": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::single_snapshot_allowed": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -1838,6 +1839,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w9_prg_unaffected_event_refunded": {
+      "defect": "A local event untouched by the erase is included in the domain change and refund.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/purge_step.rs", "find": "    !same_owner || !erased_by_units || erased_by_closed", "replace": "    !same_owner || erased_by_closed"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/purge_step.rs", "function": "purge_settled_event_excluded", "category": "postcondition not satisfied"}]
     },
     "w9_prg_settled_event_includes_closed": {
       "defect": "Fails to exclude events already erased by closed units.",

@@ -1,5 +1,19 @@
 [
   {
+    "name": "live_binding_invalidates_old_rows",
+    "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "find": "Some(live) => legal_hold || !live,",
+    "replace": "Some(live) => legal_hold || live,",
+    "theorem": "link_epoch_gates_erasure_spec"
+  },
+  {
+    "name": "refund_an_already_closed_row",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "ensures out == (!same_owner || !erased_by_units || erased_by_closed),",
+    "replace": "ensures out == (!same_owner || !erased_by_units),",
+    "theorem": "link_purge_settled_event_excluded"
+  },
+  {
     "name": "a_row_arrives_at_its_expiry",
     "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "find": "expires matches Some(end) ==> start < end",

@@ -45,6 +45,29 @@ def advancesErasure (gates : Bool) : Entry → Bool
   | .row | .unnamed => gates
   | .defines | .places | .keeps => false
 
+/-- All edits to holds and removals of bindings change the scope of erasure.
+A new live binding leaves the existing scope intact. -/
+def gatesErasure (hold : Bool) (binding : Option Bool) : Bool :=
+  hold || (binding == some false)
+
+theorem row_erasure_quiet (hold : Bool) (binding : Option Bool) :
+    advancesErasure (gatesErasure hold binding) .row = false ↔
+      hold = false ∧ binding ≠ some false := by
+  cases binding with
+  | none => simp [advancesErasure, gatesErasure]
+  | some live => cases live <;> simp [advancesErasure, gatesErasure]
+
+/-- A row version affects its local domain and the local refund only once. -/
+def excludedFromPurge (owned touched closed : Bool) : Prop :=
+  ¬ (owned = true ∧ touched = true ∧ closed = false)
+
+/-- The owner check can suppress both lookups, and a miss can suppress the
+second lookup, without losing a transition from unmasked to masked. -/
+theorem purge_iff_new_local_mask (owned touched closed : Bool) :
+    ¬ excludedFromPurge owned (owned && touched) (owned && touched && closed) ↔
+      owned = true ∧ closed = false ∧ (closed || touched) = true := by
+  cases owned <;> cases touched <;> cases closed <;> simp [excludedFromPurge]
+
 /-- One coordinate of the table's domain: `keyed` where it is the bucket of the row's key, `valued` where it is that of a
 value which the row is left with. -/
 def advancesDomain (partitioned keyed valued : Bool) : Entry → Bool

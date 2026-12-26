@@ -11344,6 +11344,22 @@ mod structural_epochs {
         epochs::{DomainAdvance, DomainExpectation, EpochChange, EpochExpectation, EpochRefusal, ObservedEpochs, StructuralMask},
     };
 
+    #[test]
+    fn purge_excludes_remote_unaffected_and_previously_masked_events() {
+        let event = Event {
+            version: VersionId { iid: [1; 16], system_from: 2, version: 3, ordinal: 0 },
+            at: 3, owner: [4; 16], valid: ValidTime::ALWAYS,
+            operation: EventOperation::Delete(BTreeSet::from([b"old".to_vec(), b"new".to_vec()])),
+        };
+        let empty = BTreeSet::new();
+        let touched = BTreeSet::from([UnitDigest::of(b"new")]);
+        let closed = BTreeSet::from([UnitDigest::of(b"old")]);
+        assert!(!event.excluded_from_purge(event.owner, &touched, &empty));
+        assert!(event.excluded_from_purge([5; 16], &touched, &empty));
+        assert!(event.excluded_from_purge(event.owner, &empty, &empty));
+        assert!(event.excluded_from_purge(event.owner, &touched, &closed));
+    }
+
     fn domain(name: &str, partition: Option<&[&str]>) -> DomainDecl {
         DomainDecl {
             name: DomainName::new(name).unwrap(),

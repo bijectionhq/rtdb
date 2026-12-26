@@ -728,13 +728,30 @@ impl Family {
     }
 }
 
+impl Event {
+    /// Domain invalidation and local refunds use the same event set.
+    /// Only look up a unit mask when the previous observation leaves the event eligible.
+    pub(super) fn excluded_from_purge(
+        &self, owner: [u8; 16], units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>,
+    ) -> bool {
+        let local = self.owner == owner;
+        let reached = local && self.erased(units);
+        let already_closed = reached && self.erased(closed);
+        purge_step::purge_settled_event_excluded(local, reached, already_closed)
+    }
+}
+
 impl Table {
-    fn unit_events<'a>(&'a self, units: &BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
-        let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
+    /// A row carrying several named units is visited once, in row-key order.
+    pub(super) fn unit_row_keys(&self, units: &BTreeSet<UnitDigest>) -> BTreeSet<Vec<u8>> {
+        units.iter().flat_map(|unit| {
             self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
                 .filter_map(|key| rtdb_typed::seek::unit_row(key))
-        }).collect();
-        keys.into_iter().filter_map(move |key| self.rows.get(&key)).flat_map(EventList::iter)
+        }).collect()
+    }
+
+    fn unit_events<'a>(&'a self, units: &BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
+        self.unit_row_keys(units).into_iter().filter_map(move |key| self.rows.get(&key)).flat_map(EventList::iter)
     }
 
     pub(super) fn holds_erased(&self, units: &BTreeSet<UnitDigest>) -> bool { self.erased_unit_events(units).next().is_some() }
@@ -761,11 +778,7 @@ impl State {
             .filter(|(_, projection, _, _)| keeps_on_erase(projection) || folds_expired(projection))
             .collect();
         if !projections.is_empty() {
-            let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
-                table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
-                    .filter_map(|key| rtdb_typed::seek::unit_row(key))
-            }).collect();
-            for history in keys.into_iter().filter_map(|key| table.rows.get(&key)) {
+            for history in table.unit_row_keys(units).into_iter().filter_map(|key| table.rows.get(&key)) {
                 Self::admit_history_inherited_carries(table, &projections, history, carries, time, units, previous)?;
             }
         }
@@ -963,12 +976,8 @@ impl MemoryDatabase {
         at: Timestamp,
         ended: &mut Vec<(&'a rtdb_typed::model::Defined, Cow<'a, Row>)>,
     ) {
-        let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
-            table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
-                .filter_map(|key| rtdb_typed::seek::unit_row(key))
-        }).collect();
-        for events in keys.into_iter().filter_map(|key| table.rows.get(&key)) {
-            ended.extend(table.visible(events, |e| purge_step::purge_settled_event_excluded(e.owner == owner, e.erased(units), e.erased(closed)))
+        for events in table.unit_row_keys(units).into_iter().filter_map(|key| table.rows.get(&key)) {
+            ended.extend(table.visible(events, |event| event.excluded_from_purge(owner, units, closed))
                 .filter(|(row, _)| table.def.def.valid_time() || row.valid.contains(at.0))
                 .map(|(row, _)| (&table.def, row)));
         }
@@ -1021,13 +1030,6 @@ impl MemoryDatabase {
         self.history.values().any(|entry| entry.state.erased_events(units).next().is_some())
     }
 
-    fn table_unit_keys(table: &Table, units: &BTreeSet<UnitDigest>) -> BTreeSet<Vec<u8>> {
-        units.iter().flat_map(|unit| {
-            table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
-                .filter_map(|key| rtdb_typed::seek::unit_row(key))
-        }).collect()
-    }
-
     fn record_table_purge_changes<'a>(
         name: &TableName,
         table: &'a Table,
@@ -1036,7 +1038,7 @@ impl MemoryDatabase {
         labels: &mut BTreeMap<TableName, BTreeSet<Vec<u8>>>,
         rows: &mut BTreeMap<(TableName, Vec<u8>), &'a Option<rtdb_value::labels::Visibility>>,
     ) {
-        for key in Self::table_unit_keys(table, units) {
+        for key in table.unit_row_keys(units) {
             let Some(history) = table.rows.get(&key) else { continue };
             if !history.iter().any(|event| event.erased(units)) { continue; }
             for event in history.iter().filter(|event| event.erased(units)) {

@@ -179,10 +179,11 @@ pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) ->
     any_awaiting_live || any_names_keys
 }
 
-/// Checks whether a row event is excluded from local bound-refund settlement during `purge_settlement`.
+/// Whether a row event is excluded from both the local refund and the domain epoch change.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!same_owner || !erased_by_units || erased_by_closed),
+    ensures out == (!same_owner || !erased_by_units || erased_by_closed),
 ))]
+// lean-link: memory_epoch = RTDB.Read.EpochSlice.excludedFromPurge
 pub fn purge_settled_event_excluded(
     same_owner: bool,
     erased_by_units: bool,

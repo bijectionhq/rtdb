@@ -27715,6 +27715,7 @@ rust/crates/typed-memory/src/memory/ended_rows.rs	prune_active_candidates	shell	
 rust/crates/typed-memory/src/memory/ended_rows.rs	redact_receipts	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	remove_still_named	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	rewrite_cut_table	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
+rust/crates/typed-memory/src/memory/epochs.rs	check_structural_epochs	shell	opens the requested retained cut or head and forwards the ledger independence flag and expectation to StructuralEpochs::check
 rust/crates/typed-memory/src/memory/epochs.rs	gates_erasure	shell	projects legal hold and binding membership for deletions into memory_step::epoch_gates_erasure
 rust/crates/typed-memory/src/memory/place_census.rs	census_frontier	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_hold	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
@@ -27826,6 +27827,7 @@ rust/crates/typed-memory/src/memory/purge.rs	erase_status	shell	thin memory purg
 rust/crates/typed-memory/src/memory/purge.rs	erase_turn	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	erased_unit_events	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	event_holds_units	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	excluded_from_purge	shell	projects owner and unit membership into purge_settled_event_excluded with short circuiting covered by purge_projection_preserves_eligibility
 rust/crates/typed-memory/src/memory/purge.rs	family_members_for	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	forget	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	forget_before	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -27890,8 +27892,8 @@ rust/crates/typed-memory/src/memory/purge.rs	stage_inherited_reactions	shell	thi
 rust/crates/typed-memory/src/memory/purge.rs	standing	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	state_has_masked_armings	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	surviving_for_purge	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	table_unit_keys	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	unit_events	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	unit_row_keys	shell	reads each requested unit prefix in key order and collects the rows decoded by seek::unit_row in a set
 rust/crates/typed-memory/src/memory/purge.rs	validate_probe_target	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	verify_snapshot_lineage	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	versions	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step

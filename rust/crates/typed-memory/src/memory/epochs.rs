@@ -61,12 +61,9 @@ impl State {
     pub(super) fn purge_change(&self, owner: [u8; 16], units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> StructuralMask {
         let mut mask = StructuralMask::default();
         mask.record(Entry::Closes, false, None);
-        let ends = |event: &Event| event.owner == owner && event.erased(units) && !event.erased(closed);
+        let ends = |event: &Event| !event.excluded_from_purge(owner, units, closed);
         for (name, table) in self.tables.iter() {
-            let carrying: BTreeSet<_> = units.iter().flat_map(|unit| {
-                table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
-                    .filter_map(|key| rtdb_typed::seek::unit_row(key))
-            }).collect();
+            let carrying = table.unit_row_keys(units);
             for key in carrying.iter().filter(|key| table.rows.get(*key).is_some_and(|events| events.iter().any(ends))) {
                 mask.record_row(Entry::Erases, gates_erasure(name), table.def.def.domain.as_ref(), key, |_| None);
             }

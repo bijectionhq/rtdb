@@ -12,6 +12,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The owner comparison and the first unit lookup can suppress later lookups
+/// without changing which events a purge excludes.
+fn purge_projection_preserves_eligibility(local: bool, hit: bool, closed: bool) {
+    let full = purge_step::purge_settled_event_excluded(local, hit, closed);
+    let reached = local && hit;
+    let observed = purge_step::purge_settled_event_excluded(local, reached, reached && closed);
+    assert(observed == full);
+    assert((!observed) == (local && hit && !closed));
+}
+
 /// Seek prefix product stays within `MAX_ORDERED_PREFIXES`, consumed prefix lengths
 /// never exceed key length, and place-label count admission refuses unverified counts.
 fn seek_prefix_and_count_invariants_hold(

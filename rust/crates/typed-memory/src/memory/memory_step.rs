@@ -19,9 +19,23 @@ pub fn epoch_arrival(expires: Option<i64>, start: i64) -> bool {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: memory_epoch = RTDB.Read.EpochSlice.gatesErasure
+pub open spec fn epoch_gates_erasure_spec(legal_hold: bool, live_binding: Option<bool>) -> bool {
+    match live_binding {
+        Some(live) => legal_hold || !live,
+        None => legal_hold,
+    }
+}
+
+}
+
 /// Only binding tables supply a flag. Creating a live binding leaves erasure unchanged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (legal_hold || live_binding == Some(false)),
+        out == epoch_gates_erasure_spec(legal_hold, live_binding),
 ))]
 pub fn epoch_gates_erasure(legal_hold: bool, live_binding: Option<bool>) -> bool {
     legal_hold || matches!(live_binding, Some(false))
