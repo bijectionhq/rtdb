@@ -75,6 +75,14 @@ pub(crate) fn single_prepared_statement_ok(count: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some((p, s, bw)) ==> (0 <= p && p <= 64 && 0 <= s
         && bw == if p <= 32 { 128u16 } else { 256u16 }),
+    out matches Some((p, _, _)) ==> p as int == match precision {
+        Some(declared) => declared as int,
+        None => 64int,
+    },
+    out matches Some((_, s, _)) ==> s as int == match scale {
+        Some(declared) => declared as int,
+        None => if precision is None { 9int } else { 0int },
+    },
     out is None <==> (
         match precision { Some(p) => p > MAX_SQL_DECIMAL_PRECISION, None => false }
         || match scale { Some(s) => s < 0 || s > i32::MAX as i64, None => false }

@@ -1448,6 +1448,57 @@
         }
       ]
     },
+    "decimal_erases_declared_scale": {
+      "defect": "Replace the written scale by zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "(Some(p), Some(s)) => (p, s),",
+          "replace": "(Some(p), Some(s)) => (p, if s >= 0 && s <= i32::MAX as i64 { 0 } else { s }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "sql_decimal_spec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decimal_defaults_to_whole": {
+      "defect": "Lose the default nine fractional places of bare DECIMAL.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "(None, None) => (64u64, 9i64),",
+          "replace": "(None, None) => (64u64, 0i64),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "sql_decimal_spec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decimal_ignores_precision": {
+      "defect": "An explicit precision disappears when scale is omitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "(Some(p), None) => (p, 0i64),",
+          "replace": "(Some(p), None) => (if p < 32 { 32 } else { p }, 0i64),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "sql_decimal_spec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sql_decimal_spec_allows_negative_scale": {
       "defect": "SQL decimal spec allows negative scale.",
       "mutate": [

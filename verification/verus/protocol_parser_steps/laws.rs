@@ -126,9 +126,16 @@ fn sql_planner_type_and_window_guards_hold(precision: u64, scale: i64, arg_count
     assert(derived_part is HasPartitionBy);
     assert(lead_default is HasDefault);
     match dec {
-        Some((p, s, bw)) => { assert(0 <= p && p <= 64 && s >= 0 && (bw == 128 || bw == 256)); }
+        Some((p, s, bw)) => {
+            assert(0 <= p && p <= 64 && s >= 0 && (bw == 128 || bw == 256));
+            assert(p as int == precision as int && s as int == scale as int);
+        }
         None => { assert(precision > 64 || scale < 0 || scale > i32::MAX as i64); }
     }
+    let default_decimal = sql_step::sql_decimal_spec(None, None);
+    assert(default_decimal == Some((64i32, 9i32, 256u16)));
+    let whole_decimal = sql_step::sql_decimal_spec(Some(32), None);
+    assert(whole_decimal == Some((32i32, 0i32, 128u16)));
     match lead_v {
         sql_step::LeadLagVerdict::Ok => { assert(arg_count == 1 || arg_count == 2); }
         _ => {}
