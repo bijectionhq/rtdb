@@ -25,7 +25,7 @@ use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, Su
 pub(crate) mod expression_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lowering_step;
-use lowering_step::{Fraction, FractionVerdict};
+use lowering_step::{Fraction, FractionVerdict, Operand, OperandVerdict, OrdinaryAggregate};
 use expression_step::{
     self as step, AggregateCall, AggregateForm, ArgumentUse, CatalogAnswer, CatalogName, EffectDemand,
     Quantifier, SleepAnswer, SumInputs, Visibility,
@@ -799,46 +799,10 @@ impl ExpressionBinder<'_, '_> {
         if let Some(kind) = percentile_kind(&raw_name) {
             return self.percentile(distinct, args, order_by, within_group, filter.as_deref(), kind, input, index);
         }
-        let mut kind = aggregate_function(&raw_name).ok_or_else(|| error("Unknown aggregate"))?;
-        if !within_group.is_empty() {
-            return Err(grammar_rejected("WITHIN GROUP outside PERCENTILE_CONT and PERCENTILE_DISC"));
-        }
-        let argument = match args.as_slice() {
-            [ast::CallArg::Wildcard] if kind == AggregateFunction::Count => {
-                kind = AggregateFunction::CountStar;
-                None
-            }
-            [ast::CallArg::Expr(expr)] => Some(self.relational_expr(expr, input, &BTreeMap::new())?),
-            _ => return Err(error("Aggregate requires one expression or COUNT(*)")),
-        };
-        let argument = if kind == AggregateFunction::SqlSum { argument.map(exact_sum_input) } else { argument };
-        let argument = argument
-            .map(|expr| self.aggregate_input(input, expr, format!("_aggregate_in_{index}")))
-            .transpose()?;
-        let form = match kind {
-            AggregateFunction::ArrayAgg => AggregateForm::Array,
-            AggregateFunction::CountStar => AggregateForm::CountStar,
-            AggregateFunction::Count | AggregateFunction::SqlSum | AggregateFunction::Average
-            | AggregateFunction::Min | AggregateFunction::Max => AggregateForm::SupportsDistinct,
-            _ => AggregateForm::AllOnly,
-        };
-        if !step::aggregate_order_allowed(form, order_by.len()) {
-            return Err(grammar_rejected("An aggregate argument modifier"));
-        }
-        let mut bound_order = Vec::new();
-        for order in order_by {
-            bound_order.push(self.relational_sort_expr(order, input, &BTreeMap::new())?);
-        }
-        let is_distinct = match step::quantifier(form, *distinct) {
-            Quantifier::All => false,
-            Quantifier::Distinct => true,
-            Quantifier::Invalid => return Err(grammar_rejected("An aggregate set quantifier")),
-            Quantifier::Unsupported => return Err(unsupported("The aggregate factory does not support DISTINCT")),
-        };
-        for (order_index, order) in bound_order.iter_mut().enumerate() {
-            order.expr = self.aggregate_input(input, order.expr.clone(), format!("_aggregate_sort_{index}_{order_index}"))?;
-        }
-        let argument_type = argument.as_ref().map(Expr::data_type).unwrap_or(LogicalType::Nothing);
+        let ordinary = aggregate_function(&raw_name).ok_or_else(|| error("Unknown aggregate"))?;
+        let (kind, form, argument) = self.aggregate_argument(ordinary, args, !within_group.is_empty(), input, index)?;
+        let (bound_order, is_distinct) = self.aggregate_order(form, order_by, *distinct, input, index)?;
+        let argument_type = argument.as_ref().map_or(LogicalType::Nothing, Expr::data_type);
         let data_type = aggregate_type(&kind, &argument_type)?;
         Ok(AggregateExpr {
             field: self.state.ids.field(format!("_aggregate_{index}"), None, data_type)?,
@@ -851,6 +815,60 @@ impl ExpressionBinder<'_, '_> {
                 .transpose()?,
             order_by: bound_order,
         })
+    }
+
+    fn aggregate_argument(
+        &mut self,
+        kind: OrdinaryAggregate,
+        args: &[ast::CallArg],
+        within_group: bool,
+        input: &mut Arc<Relation>,
+        index: usize,
+    ) -> Result<(AggregateFunction, AggregateForm, Option<Expr>)> {
+        let operand = match args {
+            [ast::CallArg::Wildcard] => Operand::Star,
+            [ast::CallArg::Expr(expr)] => Operand::Expression(expr),
+            _ => Operand::OtherArity,
+        };
+        let (argument, form) = match lowering_step::aggregate_operand(kind, within_group, operand) {
+            OperandVerdict::WithinGroup => return Err(grammar_rejected("WITHIN GROUP outside PERCENTILE_CONT and PERCENTILE_DISC")),
+            OperandVerdict::Invalid => return Err(error("Aggregate requires one expression or COUNT(*)")),
+            OperandVerdict::CountStar => return Ok((AggregateFunction::CountStar, AggregateForm::CountStar, None)),
+            OperandVerdict::ExactSum(expr) => {
+                let argument = self.relational_expr(expr, input, &BTreeMap::new())?;
+                (exact_sum_input(argument), AggregateForm::SupportsDistinct)
+            }
+            OperandVerdict::Bind(expr, form) => (self.relational_expr(expr, input, &BTreeMap::new())?, form),
+        };
+        let argument = self.aggregate_input(input, argument, format!("_aggregate_in_{index}"))?;
+        Ok((aggregate_id(kind), form, Some(argument)))
+    }
+
+    fn aggregate_order(
+        &mut self,
+        form: AggregateForm,
+        order_by: &[ast::OrderByExpr],
+        distinct: Option<bool>,
+        input: &mut Arc<Relation>,
+        index: usize,
+    ) -> Result<(Vec<SortExpr>, bool)> {
+        if !step::aggregate_order_allowed(form, order_by.len()) {
+            return Err(grammar_rejected("An aggregate argument modifier"));
+        }
+        let mut bound_order = Vec::new();
+        for order in order_by {
+            bound_order.push(self.relational_sort_expr(order, input, &BTreeMap::new())?);
+        }
+        let is_distinct = match step::quantifier(form, distinct) {
+            Quantifier::All => false,
+            Quantifier::Distinct => true,
+            Quantifier::Invalid => return Err(grammar_rejected("An aggregate set quantifier")),
+            Quantifier::Unsupported => return Err(unsupported("The aggregate factory does not support DISTINCT")),
+        };
+        for (order_index, order) in bound_order.iter_mut().enumerate() {
+            order.expr = self.aggregate_input(input, order.expr.clone(), format!("_aggregate_sort_{index}_{order_index}"))?;
+        }
+        Ok((bound_order, is_distinct))
     }
 
     fn aggregate_input(&mut self, input: &mut Arc<Relation>, expression: Expr, name: String) -> Result<Expr> {
@@ -881,17 +899,7 @@ impl ExpressionBinder<'_, '_> {
         input: &mut Arc<Relation>,
         index: usize,
     ) -> Result<AggregateExpr> {
-        let candidate = match args {
-            [ast::CallArg::Expr(expr)] => Some(match &expr.kind {
-                ast::ExprKind::Literal(ast::Literal::Number(_)) => Fraction::Number(expr),
-                ast::ExprKind::Parameter { .. } => Fraction::Parameter(expr),
-                ast::ExprKind::Unary { op: ast::UnaryOp::Plus | ast::UnaryOp::Minus, expr: inner } => {
-                    Fraction::Signed(expr, matches!(inner.kind, ast::ExprKind::Literal(ast::Literal::Number(_))))
-                }
-                _ => Fraction::Other,
-            }),
-            _ => None,
-        };
+        let candidate = fraction_candidate(args);
         let fraction = match lowering_step::fraction_fits(distinct.is_some(), !order_by.is_empty(), candidate) {
             FractionVerdict::Modifiers => return Err(error("Percentile does not accept argument modifiers")),
             FractionVerdict::Arity => return Err(error("Percentile requires one fraction")),
@@ -899,22 +907,9 @@ impl ExpressionBinder<'_, '_> {
             FractionVerdict::Bind(expr) => expr,
         };
         let fraction = self.expr(fraction, &Schema::default(), &BTreeMap::new())?;
-        let fraction = match &fraction {
-            Expr::Parameter { index, .. } => PercentileFraction::Parameter { index: *index },
-            Expr::Literal(Value::I64(value)) => PercentileFraction::Integer(*value),
-            Expr::Literal(Value::F64(value)) => PercentileFraction::Literal(*value),
-            Expr::Unary { op: UnaryOp::Negate, expr } => match expr.as_ref() {
-                Expr::Literal(Value::I64(value)) => PercentileFraction::Integer(
-                    sql_step::signed_i64_literal(i128::from(*value), true).ok_or_else(|| error("Percentile fraction integer overflow"))?,
-                ),
-                Expr::Literal(Value::F64(value)) => PercentileFraction::Literal(-value),
-                _ => return Err(error("Percentile fraction must be numeric")),
-            },
-            _ => return Err(error("Percentile fraction must be numeric")),
-        };
-        let [order] = within_group else {
-            return Err(error("Percentile requires WITHIN GROUP with exactly one ORDER BY expression"));
-        };
+        let fraction = percentile_fraction(&fraction)?;
+        let order = lowering_step::percentile_order(within_group)
+            .ok_or_else(|| error("Percentile requires WITHIN GROUP with exactly one ORDER BY expression"))?;
         let (descending, _) = sql_step::sort_flags(order.descending, order.nulls_first);
         let argument = self.relational_expr(&order.expr, input, &BTreeMap::new())?;
         let argument = self.aggregate_input(input, argument, format!("_percentile_sort_{index}"))?;
@@ -933,6 +928,34 @@ impl ExpressionBinder<'_, '_> {
                 .transpose()?,
         })
     }
+}
+
+fn fraction_candidate(args: &[ast::CallArg]) -> Option<Fraction<&ast::Expr>> {
+    let [ast::CallArg::Expr(expr)] = args else { return None };
+    Some(match &expr.kind {
+        ast::ExprKind::Literal(ast::Literal::Number(_)) => Fraction::Number(expr),
+        ast::ExprKind::Parameter { .. } => Fraction::Parameter(expr),
+        ast::ExprKind::Unary { op: ast::UnaryOp::Plus | ast::UnaryOp::Minus, expr: inner } => {
+            Fraction::Signed(expr, matches!(inner.kind, ast::ExprKind::Literal(ast::Literal::Number(_))))
+        }
+        _ => Fraction::Other,
+    })
+}
+
+fn percentile_fraction(fraction: &Expr) -> Result<PercentileFraction> {
+    Ok(match fraction {
+        Expr::Parameter { index, .. } => PercentileFraction::Parameter { index: *index },
+        Expr::Literal(Value::I64(value)) => PercentileFraction::Integer(*value),
+        Expr::Literal(Value::F64(value)) => PercentileFraction::Literal(*value),
+        Expr::Unary { op: UnaryOp::Negate, expr } => match expr.as_ref() {
+            Expr::Literal(Value::I64(value)) => PercentileFraction::Integer(
+                sql_step::signed_i64_literal(i128::from(*value), true).ok_or_else(|| error("Percentile fraction integer overflow"))?,
+            ),
+            Expr::Literal(Value::F64(value)) => PercentileFraction::Literal(-value),
+            _ => return Err(error("Percentile fraction must be numeric")),
+        },
+        _ => return Err(error("Percentile fraction must be numeric")),
+    })
 }
 
 /// The tokens of an expression, one space apart, with each parameter as its index.
@@ -1441,22 +1464,25 @@ pub(crate) fn binary_operator(operator: ast::BinaryOp) -> Result<BinaryOp> {
     })
 }
 
-fn aggregate_function(name: &str) -> Option<AggregateFunction> {
-    Some(match name.to_lowercase().as_str() {
-        "count" => AggregateFunction::Count,
-        "sum" => AggregateFunction::SqlSum,
-        "avg" => AggregateFunction::Average,
-        "min" => AggregateFunction::Min,
-        "max" => AggregateFunction::Max,
-        "array_agg" => AggregateFunction::ArrayAgg,
-        "every" | "bool_and" => AggregateFunction::Every,
-        "bool_or" => AggregateFunction::Any,
-        "var_pop" => AggregateFunction::VariancePopulation,
-        "var_samp" => AggregateFunction::VarianceSample,
-        "stddev_pop" => AggregateFunction::StddevPopulation,
-        "stddev_samp" => AggregateFunction::StddevSample,
-        _ => return None,
-    })
+fn aggregate_function(name: &str) -> Option<OrdinaryAggregate> {
+    lowering_step::aggregate_named(&name.to_lowercase())
+}
+
+fn aggregate_id(kind: OrdinaryAggregate) -> AggregateFunction {
+    match kind {
+        OrdinaryAggregate::Count => AggregateFunction::Count,
+        OrdinaryAggregate::Sum => AggregateFunction::SqlSum,
+        OrdinaryAggregate::Average => AggregateFunction::Average,
+        OrdinaryAggregate::Min => AggregateFunction::Min,
+        OrdinaryAggregate::Max => AggregateFunction::Max,
+        OrdinaryAggregate::Array => AggregateFunction::ArrayAgg,
+        OrdinaryAggregate::Every => AggregateFunction::Every,
+        OrdinaryAggregate::Any => AggregateFunction::Any,
+        OrdinaryAggregate::VariancePopulation => AggregateFunction::VariancePopulation,
+        OrdinaryAggregate::VarianceSample => AggregateFunction::VarianceSample,
+        OrdinaryAggregate::StddevPopulation => AggregateFunction::StddevPopulation,
+        OrdinaryAggregate::StddevSample => AggregateFunction::StddevSample,
+    }
 }
 
 fn percentile_kind(name: &str) -> Option<PercentileKind> {

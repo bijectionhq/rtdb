@@ -29,6 +29,9 @@
     "proof::expression_step::aggregate_order_allowed": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::quantifier": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::lowering_step::fraction_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::aggregate_named": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::aggregate_operand": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::percentile_order": "rust/crates/sql/src/expression/lowering_step.rs",
     "proof::expression_step::name_allowed": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::lowering_step::zone_fits": "rust/crates/sql/src/expression/lowering_step.rs",
     "proof::loss_step::names_database": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
@@ -308,6 +311,71 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "sql_aggregate_bool_and": {
+      "defect": "Read BOOL_AND as a disjunction.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "find": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Every); }",
+        "replace": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Any); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "function": "aggregate_named",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_aggregate_population": {
+      "defect": "Use the population formula for a sample standard deviation.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "find": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevSample); }",
+        "replace": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevPopulation); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "function": "aggregate_named",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_aggregate_star": {
+      "defect": "Admit a wildcard on SUM as well as COUNT.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "find": "(OrdinaryAggregate::Count, Operand::Star) => OperandVerdict::CountStar,",
+        "replace": "(OrdinaryAggregate::Count | OrdinaryAggregate::Sum, Operand::Star) => OperandVerdict::CountStar,"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "function": "aggregate_operand",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_aggregate_skips_exact_sum": {
+      "defect": "Send the SUM argument directly to projection without promotion.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "find": "Operand::Expression(value)) => OperandVerdict::ExactSum(value),",
+        "replace": "Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::SupportsDistinct),"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "function": "aggregate_operand",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_percentile_extra_key": {
+      "defect": "Accept the first key of a multi-key WITHIN GROUP.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "find": "if keys.len() == 1 { Some(&keys[0]) } else { None }",
+        "replace": "if keys.len() >= 1 { Some(&keys[0]) } else { None }"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/expression/lowering_step.rs",
+        "function": "percentile_order",
+        "category": "postcondition not satisfied"
+      }]
     },
     "sql_fraction_misses_order": {
       "defect": "Admit a percentile with argument ordering.",

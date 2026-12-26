@@ -67970,6 +67970,9 @@
         "rtdb_sql::expression::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::lowering_step::fraction_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::expression::lowering_step::aggregate_named": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::expression::lowering_step::aggregate_operand": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::expression::lowering_step::percentile_order": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::mixes_exact": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::zone_fits": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
@@ -68597,6 +68600,36 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if aggregate { WindowModifiers::UnsupportedCall }",
           "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        },
+        "sql_aggregate_bool_and": {
+          "function": "rtdb_sql::expression::lowering_step::aggregate_named",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Every); }",
+          "replace": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Any); }"
+        },
+        "sql_aggregate_population": {
+          "function": "rtdb_sql::expression::lowering_step::aggregate_named",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevSample); }",
+          "replace": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevPopulation); }"
+        },
+        "sql_aggregate_star": {
+          "function": "rtdb_sql::expression::lowering_step::aggregate_operand",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "(OrdinaryAggregate::Count, Operand::Star) => OperandVerdict::CountStar,",
+          "replace": "(OrdinaryAggregate::Count | OrdinaryAggregate::Sum, Operand::Star) => OperandVerdict::CountStar,"
+        },
+        "sql_aggregate_skips_exact_sum": {
+          "function": "rtdb_sql::expression::lowering_step::aggregate_operand",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "Operand::Expression(value)) => OperandVerdict::ExactSum(value),",
+          "replace": "Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::SupportsDistinct),"
+        },
+        "sql_percentile_extra_key": {
+          "function": "rtdb_sql::expression::lowering_step::percentile_order",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "if keys.len() == 1 { Some(&keys[0]) } else { None }",
+          "replace": "if keys.len() >= 1 { Some(&keys[0]) } else { None }"
         },
         "sql_fraction_misses_order": {
           "function": "rtdb_sql::expression::lowering_step::fraction_fits",

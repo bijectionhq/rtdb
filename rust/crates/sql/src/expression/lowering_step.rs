@@ -3,10 +3,146 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use super::expression_step::SumInputs;
+use super::expression_step::{AggregateForm, SumInputs};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum OrdinaryAggregate {
+    Count, Sum, Average, Min, Max, Array, Every, Any,
+    VariancePopulation, VarianceSample, StddevPopulation, StddevSample,
+}
+
+/// The unqualified SQL aggregate vocabulary, after folding case.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "count"@ { Some(OrdinaryAggregate::Count) }
+        else if name@ == "sum"@ { Some(OrdinaryAggregate::Sum) }
+        else if name@ == "avg"@ { Some(OrdinaryAggregate::Average) }
+        else if name@ == "min"@ { Some(OrdinaryAggregate::Min) }
+        else if name@ == "max"@ { Some(OrdinaryAggregate::Max) }
+        else if name@ == "array_agg"@ { Some(OrdinaryAggregate::Array) }
+        else if name@ == "every"@ || name@ == "bool_and"@ { Some(OrdinaryAggregate::Every) }
+        else if name@ == "bool_or"@ { Some(OrdinaryAggregate::Any) }
+        else if name@ == "var_pop"@ { Some(OrdinaryAggregate::VariancePopulation) }
+        else if name@ == "var_samp"@ { Some(OrdinaryAggregate::VarianceSample) }
+        else if name@ == "stddev_pop"@ { Some(OrdinaryAggregate::StddevPopulation) }
+        else if name@ == "stddev_samp"@ { Some(OrdinaryAggregate::StddevSample) }
+        else { None },
+))]
+pub(super) fn aggregate_named(name: &str) -> Option<OrdinaryAggregate> {
+    if name == "count" { return Some(OrdinaryAggregate::Count); }
+    if name == "sum" { return Some(OrdinaryAggregate::Sum); }
+    if name == "avg" { return Some(OrdinaryAggregate::Average); }
+    if name == "min" { return Some(OrdinaryAggregate::Min); }
+    if name == "max" { return Some(OrdinaryAggregate::Max); }
+    if name == "array_agg" { return Some(OrdinaryAggregate::Array); }
+    if name == "every" || name == "bool_and" { return Some(OrdinaryAggregate::Every); }
+    if name == "bool_or" { return Some(OrdinaryAggregate::Any); }
+    if name == "var_pop" { return Some(OrdinaryAggregate::VariancePopulation); }
+    if name == "var_samp" { return Some(OrdinaryAggregate::VarianceSample); }
+    if name == "stddev_pop" { return Some(OrdinaryAggregate::StddevPopulation); }
+    if name == "stddev_samp" { return Some(OrdinaryAggregate::StddevSample); }
+    None
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Operand<T> { Expression(T), Star, OtherArity }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum OperandVerdict<T> {
+    WithinGroup,
+    Invalid,
+    CountStar,
+    ExactSum(T),
+    Bind(T, AggregateForm),
+}
+
+/// Only COUNT takes a star. Only SUM promotes its input before projection.
+/// A misplaced WITHIN GROUP has priority over the operand diagnostic.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if within_group {
+        OperandVerdict::WithinGroup
+    } else {
+        match operand {
+            Operand::OtherArity => OperandVerdict::Invalid,
+            Operand::Star => if kind is Count { OperandVerdict::CountStar } else { OperandVerdict::Invalid },
+            Operand::Expression(expr) => match kind {
+                OrdinaryAggregate::Count | OrdinaryAggregate::Average | OrdinaryAggregate::Min | OrdinaryAggregate::Max =>
+                    OperandVerdict::Bind(expr, AggregateForm::SupportsDistinct),
+                OrdinaryAggregate::Array => OperandVerdict::Bind(expr, AggregateForm::Array),
+                OrdinaryAggregate::Sum => OperandVerdict::ExactSum(expr),
+                OrdinaryAggregate::Every | OrdinaryAggregate::Any | OrdinaryAggregate::VariancePopulation
+                | OrdinaryAggregate::VarianceSample | OrdinaryAggregate::StddevPopulation | OrdinaryAggregate::StddevSample =>
+                    OperandVerdict::Bind(expr, AggregateForm::AllOnly),
+            },
+        }
+    },
+))]
+pub(super) fn aggregate_operand<T>(kind: OrdinaryAggregate, within_group: bool, operand: Operand<T>) -> OperandVerdict<T> {
+    if within_group {
+        return OperandVerdict::WithinGroup;
+    }
+    match (kind, operand) {
+        (OrdinaryAggregate::Count, Operand::Star) => OperandVerdict::CountStar,
+        (_, Operand::Star | Operand::OtherArity) => OperandVerdict::Invalid,
+        (OrdinaryAggregate::Sum, Operand::Expression(value)) => OperandVerdict::ExactSum(value),
+        (OrdinaryAggregate::Array, Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::Array),
+        (OrdinaryAggregate::Every | OrdinaryAggregate::Any | OrdinaryAggregate::VariancePopulation
+        | OrdinaryAggregate::VarianceSample | OrdinaryAggregate::StddevPopulation | OrdinaryAggregate::StddevSample,
+            Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::AllOnly),
+        (OrdinaryAggregate::Count | OrdinaryAggregate::Average | OrdinaryAggregate::Min | OrdinaryAggregate::Max, Operand::Expression(value)) =>
+            OperandVerdict::Bind(value, AggregateForm::SupportsDistinct),
+    }
+}
+
+/// An ordered-set aggregate takes precisely the one key written in WITHIN GROUP.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some(key) => keys@.len() == 1 && *key == keys@[0],
+        None => keys@.len() != 1,
+    },
+))]
+#[allow(clippy::indexing_slicing, reason = "The key is read only after checking for exactly one.")]
+pub(super) fn percentile_order<T>(keys: &[T]) -> Option<&T> {
+    if keys.len() == 1 { Some(&keys[0]) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn ordinary_aggregate_arguments_select_their_projection_and_quantifier_form() {
+    use Operand::*;
+    use OperandVerdict::*;
+    use OrdinaryAggregate::*;
+    assert_eq!(aggregate_named("bool_and"), Some(Every));
+    assert_eq!(aggregate_named("every"), Some(Every));
+    assert_eq!(aggregate_named("bool_or"), Some(Any));
+    assert_eq!(aggregate_named("stddev_samp"), Some(StddevSample));
+    assert_eq!(aggregate_named("var_pop"), Some(VariancePopulation));
+    assert_eq!(aggregate_named("percentile_disc"), None);
+    assert_eq!(aggregate_operand::<u8>(Count, true, Star), WithinGroup);
+    assert_eq!(aggregate_operand::<u8>(Count, false, Star), CountStar);
+    assert_eq!(aggregate_operand::<u8>(Sum, false, Star), Invalid);
+    assert_eq!(aggregate_operand::<u8>(Array, false, OtherArity), Invalid);
+    assert_eq!(aggregate_operand(Sum, false, Expression(7)), ExactSum(7));
+    for (kind, form) in [
+        (Count, AggregateForm::SupportsDistinct),
+        (Average, AggregateForm::SupportsDistinct),
+        (Array, AggregateForm::Array),
+        (Every, AggregateForm::AllOnly),
+    ] {
+        assert_eq!(aggregate_operand(kind, false, Expression(7)), Bind(7, form));
+    }
+    assert_eq!(percentile_order::<u8>(&[]), None);
+    assert_eq!(percentile_order(&[7]), Some(&7));
+    assert_eq!(percentile_order(&[7, 8]), None);
+}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
