@@ -4416,10 +4416,10 @@ class WriterShellTests(ShellCase):
              "if let Err(reason) = self.check_reader_authority().await {\n            return unsettled(reason);",
              "if false {\n            unreachable!();"),
             ("typed erases carry the serving scope into ordered admission",
-             "serving_scope: (basis_generation.is_some() || self.writer_epoch.is_some()).then(",
-             "serving_scope: (basis_generation.is_none() && self.writer_epoch.is_some()).then("),
+             "authority_step::submission_epochs(self.writer_epoch, writer.epoch.0, basis_generation.is_some())",
+             "authority_step::submission_epochs(self.writer_epoch, writer.epoch.0, false)"),
             ("typed erases carry the serving scope into ordered admission",
-             "epoch: writer.epoch.0,\n                pool:",
+             "epoch: current,\n                pool:",
              "epoch: self.writer_epoch.unwrap(),\n                pool:"),
             ("a transaction's metadata commits beyond erasure",
              "if tx.metadata().has_non_staging_edits() || tx.custody_edep().is_some() {\n        return true;", "if false {\n        return true;"),
@@ -4977,9 +4977,9 @@ class WriterShellTests(ShellCase):
         shell = "reservation-order"
         self.check_rejected_replacements(
             shell, "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)",
-            "require_dedicated_turn: turn.attempt.is_some() || reserve_dedicated_turn_before.is_some(),",
-            ("require_dedicated_turn: turn.attempt.is_some(),",
-             "require_dedicated_turn: reserve_dedicated_turn_before.is_some(),"),
+            "require_dedicated_turn: super::publication_step::requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some()),",
+            ("require_dedicated_turn: super::publication_step::requires_turn(turn.attempt.is_some(), false),",
+             "require_dedicated_turn: super::publication_step::requires_turn(false, reserve_dedicated_turn_before.is_some()),"),
         )
         self.check_rejected_replacements(
             shell, "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)",

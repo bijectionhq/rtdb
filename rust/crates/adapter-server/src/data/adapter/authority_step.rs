@@ -160,6 +160,59 @@ pub(super) fn submits(writes: bool, erases_only: bool) -> bool {
     writes || erases_only
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct MissingActor;
+
+/// Only fences and owner counters bind an actor. A missing identity cannot be synthesized.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Err <==> required && actor is None,
+    out == Ok(None) <==> !required,
+    required && actor is Some ==> out == Ok(actor),
+))]
+pub(super) fn submit_actor<A>(required: bool, actor: Option<A>) -> Result<Option<A>, MissingActor> {
+    if !required { return Ok(None); }
+    match actor {
+        Some(identity) => Ok(Some(identity)),
+        None => Err(MissingActor),
+    }
+}
+
+/// Ordering honors a requested epoch. Serving authority always names the writer answering now.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    requested matches Some(epoch) ==> out.0 == epoch,
+    requested is None ==> out.0 == serving,
+    out.1 == Some(serving) <==> basis || requested is Some,
+    out.1 is None <==> !basis && requested is None,
+))]
+pub(super) fn submission_epochs(requested: Option<u64>, serving: u64, basis: bool) -> (u64, Option<u64>) {
+    match requested {
+        Some(epoch) => (epoch, Some(serving)),
+        None => (serving, if basis { Some(serving) } else { None }),
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum SubmitFailure {
+    RecoverErase,
+    Unsettled,
+    Refusal,
+}
+
+/// A late erase first needs its recorded receipt. An unexamined key cannot be refused definitively.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is RecoverErase <==> late,
+    out is Unsettled <==> !late && unknown,
+    out is Refusal <==> !late && !unknown,
+))]
+pub(super) fn submit_failure(late: bool, unknown: bool) -> SubmitFailure {
+    if late { return SubmitFailure::RecoverErase; }
+    if unknown { return SubmitFailure::Unsettled; }
+    SubmitFailure::Refusal
+}
+
 /// The client gave a tag to record beside its grant, and the caller has no grant to record.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

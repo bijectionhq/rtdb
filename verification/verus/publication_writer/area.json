@@ -1,6 +1,7 @@
 {
   "summary": "Which writer a stage, a publish and an abandon are for. A stage and an abandon that name a writer epoch are refused by any other writer, also one that took over during the call. A Publish asks for whichever writer serves, so that a decided one gets its receipt, and the writer compares its epoch when it orders it.",
   "caller_sources": [
+    "rust/crates/adapter-server/src/data/adapter.rs",
     "rust/crates/adapter-server/src/data/adapter/publication.rs",
     "rust/crates/adapter-server/src/data/service/publication.rs"
   ],

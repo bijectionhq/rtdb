@@ -3,9 +3,26 @@ use vstd::prelude::*;
 use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, renews, submits, Guard, Held};
 use crate::lapse_step::micros_until_lapse;
 use crate::authority_step::{ReadScope, WorkRefusal, after_scope, read_scope, refusal_work};
+use crate::authority_step::{submission_epochs, submit_actor, submit_failure};
 use crate::renewal_step::{after_asking, retry_micros, AfterAsking};
 
 verus! {
+
+/// A new writer may answer for an earlier order but can never serve under stale authority.
+pub fn submit_after_handoff<A>(earlier: u64, now: u64, basis: bool, actor: Option<A>)
+    requires earlier != now,
+{
+    let (ordering, scope) = submission_epochs(Some(earlier), now, basis);
+    assert(ordering == earlier && scope == Some(now) && scope != Some(ordering));
+    let principal = submit_actor(true, actor);
+    assert(principal is Ok ==> actor is Some && principal == Ok(actor));
+}
+
+pub fn no_definitive_refusal_without_lookup(late: bool) {
+    let failure = submit_failure(late, true);
+    assert(!(failure is Refusal));
+    assert(late ==> failure is RecoverErase);
+}
 
 /// A pre-scan structural failure survives only a successful second scope check.
 pub fn scope_takes_precedence<S, T, E>(at: S, captured: T, revoked: E) {

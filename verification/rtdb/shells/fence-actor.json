@@ -43,7 +43,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a fence-writing submit without a stable actor is refused before ordering": "let fence_actor = match \\(submit\\.needs_actor\\(\\), fence_actor\\) \\{\\s*\\(true, None\\) => return Err\\(Reason::NoStableActor\\(proto::Empty \\{\\}\\)\\),\\s*\\(true, actor\\) => actor,\\s*\\(false, _\\) => None,\\s*\\};[\\s\\S]*?generation_lease: order\\.generation_lease,\\s*fence_actor,"
+        "a fence-writing submit without a stable actor is refused before ordering": "let fence_actor = authority_step::submit_actor\\(submit\\.needs_actor\\(\\), fence_actor\\)\\s*\\.map_err\\(\\|_\\| Reason::NoStableActor\\(proto::Empty \\{\\}\\)\\)\\?;\\s*let every = submit\\.all_guards\\(\\)\\.filter_map\\(\\|guard\\| guard\\.predicate\\(\\)\\)\\.any\\(\\|predicate\\| predicate\\.every_place\\(\\)\\);\\s*let span = self\\.span_for_guard\\(every\\)\\?;\\s*Ok\\(\\(visibility, write_admission, fences, submit, turn, fence_actor, span\\)\\)[\\s\\S]*?let \\(visibility, write_admission, fences, submit, turn, fence_actor, span\\) = match admit\\(\\) \\{\\s*Ok\\(admitted\\) => admitted,\\s*Err\\(reason\\) => return Ok\\(indeterminate_submit\\(reason\\)\\),\\s*\\};[\\s\\S]*?generation_lease: order\\.generation_lease,\\s*fence_actor,\\s*decided: Some\\(decided\\),\\s*span,"
       }
     },
     {

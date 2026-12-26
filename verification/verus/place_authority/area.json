@@ -29,6 +29,11 @@
     "proof::laws::an_epoch_alone_describes_nothing": "verification/verus/place_authority/laws.rs",
     "proof::laws::a_swap_needs_a_change_and_every_label": "verification/verus/place_authority/laws.rs",
     "proof::authority_step::submits": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::submit_actor": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::submission_epochs": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::submit_failure": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::laws::submit_after_handoff": "verification/verus/place_authority/laws.rs",
+    "proof::laws::no_definitive_refusal_without_lookup": "verification/verus/place_authority/laws.rs",
     "proof::authority_step::attributed": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::laws::only_an_erasure_goes_without_write": "verification/verus/place_authority/laws.rs",
     "proof::laws::no_tag_is_dropped": "verification/verus/place_authority/laws.rs",
@@ -44,6 +49,21 @@
     "proof::laws::a_renewal_gains_nothing": "verification/verus/place_authority/laws.rs"
   },
   "controls": {
+    "fence_actor_absent": {
+      "defect": "A fence-writing submit without a stable identity is ordered.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","find":"None => Err(MissingActor),","replace":"None => Ok(None),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","function":"submit_actor","category":"postcondition not satisfied"}]
+    },
+    "submit_checks_old_writer": {
+      "defect": "A requested writer epoch replaces serving authority after handoff.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","find":"Some(epoch) => (epoch, Some(serving)),","replace":"Some(epoch) => (epoch, Some(epoch)),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","function":"submission_epochs","category":"postcondition not satisfied"}]
+    },
+    "late_erase_unrecovered": {
+      "defect": "An acknowledged late erase loses its receipt lookup when prior use is unknown.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","find":"if late { return SubmitFailure::RecoverErase; }","replace":"if late && !unknown { return SubmitFailure::RecoverErase; }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","function":"submit_failure","category":"postcondition not satisfied"}]
+    },
     "capture_skips_scope": {
       "defect": "A bound captured page checks credentials alone.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","find":"Some(at) => ReadScope::Captured(at),","replace":"Some(_) => ReadScope::Reader,"}],

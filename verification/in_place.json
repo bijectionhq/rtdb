@@ -4012,6 +4012,9 @@
         "rtdb_adapter_server::data::adapter::authority_step::reads_every_place": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::refusal_work": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::renews": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+        "rtdb_adapter_server::data::adapter::authority_step::submission_epochs": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+        "rtdb_adapter_server::data::adapter::authority_step::submit_actor": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+        "rtdb_adapter_server::data::adapter::authority_step::submit_failure": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::submits": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::cursor_failure": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::fallback_wake": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
@@ -4935,6 +4938,24 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "matches!(route_authorizes_home, Some(true))",
           "replace": "route_authorizes_home.is_some()"
+        },
+        "submit_loses_named_epoch": {
+          "function": "rtdb_adapter_server::data::adapter::authority_step::submission_epochs",
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "Some(epoch) => (epoch, Some(serving)),",
+          "replace": "Some(_) => (serving, Some(serving)),"
+        },
+        "submit_loses_actor": {
+          "function": "rtdb_adapter_server::data::adapter::authority_step::submit_actor",
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "Some(identity) => Ok(Some(identity)),",
+          "replace": "Some(_) => Ok(None),"
+        },
+        "submit_unknown_refused": {
+          "function": "rtdb_adapter_server::data::adapter::authority_step::submit_failure",
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "if unknown { return SubmitFailure::Unsettled; }",
+          "replace": "if unknown { return SubmitFailure::Refusal; }"
         },
         "capture_forgets_snapshot": {
           "function": "rtdb_adapter_server::data::adapter::authority_step::read_scope",

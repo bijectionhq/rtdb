@@ -1620,6 +1620,7 @@ rust/crates/adapter-server/src/data/adapter.rs	standing_holds_to_wire	shell	thin
 rust/crates/adapter-server/src/data/adapter.rs	submit	shell	obtains the caller permits, runs submit_bound and checks the original erasure basis and live writer and reader only for an eligible refusal_work report
 rust/crates/adapter-server/src/data/adapter.rs	submit_admission	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	submit_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	submit_decided	shell	binds submit_actor, submission_epochs and requires_turn to the ordered writer call and dispatches submit_failure before exact receipt disclosure and conflict redemption
 rust/crates/adapter-server/src/data/adapter.rs	submit_grant	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	submit_receipt	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	suspended_reader	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step

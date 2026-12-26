@@ -390,7 +390,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)": "let options = rtdb_tx::adapter::AdapterSubmitOptions \\{[\\s\\S]*?require_dedicated_turn: turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\),[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, turn, work, options,"
+        "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)": "let options = rtdb_tx::adapter::AdapterSubmitOptions \\{[\\s\\S]*?require_dedicated_turn: super::publication_step::requires_turn\\(turn\\.attempt\\.is_some\\(\\), reserve_dedicated_turn_before\\.is_some\\(\\)\\),[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, turn, work, options,"
       }
     },
     {

@@ -215,8 +215,8 @@ rust/crates/adapter-server/src/cell/test_support/cell_logs.rs	rust/crates/adapte
 rust/crates/adapter-server/src/cell/test_support/hosted_cell.rs	rust/crates/adapter-server	test	18	0	0	0	0	0	0	0	18	0	0	0	-
 rust/crates/adapter-server/src/cell/test_support/suspension.rs	rust/crates/adapter-server	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/adapter-server/src/cell_verb_tests.rs	rust/crates/adapter-server	test	9	0	0	0	0	0	0	0	9	0	0	0	-
-rust/crates/adapter-server/src/data/adapter.rs	rust/crates/adapter-server	kernel+test	175	0	0	6	0	2	2	94	66	5	0	0	-
-rust/crates/adapter-server/src/data/adapter/authority_step.rs	rust/crates/adapter-server	kernel	15	12	0	0	0	0	0	0	0	3	12	0	place_authority
+rust/crates/adapter-server/src/data/adapter.rs	rust/crates/adapter-server	kernel+test	176	0	0	6	0	1	2	95	67	5	0	0	-
+rust/crates/adapter-server/src/data/adapter/authority_step.rs	rust/crates/adapter-server	kernel	19	15	0	0	0	0	0	0	0	4	15	0	place_authority
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	rust/crates/adapter-server	kernel+test	52	0	0	3	0	0	1	42	5	1	0	0	-
 rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs	rust/crates/adapter-server	kernel	18	14	0	0	0	0	0	0	0	4	14	0	w13_c10_steps
 rust/crates/adapter-server/src/data/adapter/change_port.rs	rust/crates/adapter-server	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-

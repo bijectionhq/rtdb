@@ -1281,6 +1281,7 @@ impl WriteCall {
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>, append: rtdb_tx::adapter::AppendMark,
     ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::indeterminate_submit;
+        use authority_step::SubmitFailure;
 
         let basis_generation = order.basis;
         let expected_epochs = order.epochs;
@@ -1296,11 +1297,8 @@ impl WriteCall {
                 return Err(Reason::Unauthorized(Default::default()));
             }
             // A fence lineage and an owner counter belong to a stable actor; a principal without one writes neither.
-            let fence_actor = match (submit.needs_actor(), fence_actor) {
-                (true, None) => return Err(Reason::NoStableActor(proto::Empty {})),
-                (true, actor) => actor,
-                (false, _) => None,
-            };
+            let fence_actor = authority_step::submit_actor(submit.needs_actor(), fence_actor)
+                .map_err(|_| Reason::NoStableActor(proto::Empty {}))?;
             let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
             let span = self.span_for_guard(every)?;
             Ok((visibility, write_admission, fences, submit, turn, fence_actor, span))
@@ -1310,17 +1308,17 @@ impl WriteCall {
             Ok(admitted) => admitted,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };
-        let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
+        let (epoch, serving) = authority_step::submission_epochs(self.writer_epoch, writer.epoch.0, basis_generation.is_some());
         let grant = submit_grant(&self.principal);
         let within = submit.within;
         let reserve_dedicated_turn_before = order.reserve_dedicated_turn_before;
         let options = rtdb_tx::adapter::AdapterSubmitOptions {
             is_writer_bound: self.writer_epoch.is_some(),
-            serving_scope: (basis_generation.is_some() || self.writer_epoch.is_some()).then(|| rtdb_tx::adapter::SubmitScope {
-                epoch: writer.epoch.0,
+            serving_scope: serving.map(|current| rtdb_tx::adapter::SubmitScope {
+                epoch: current,
                 pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
             }),
-            require_dedicated_turn: turn.attempt.is_some() || reserve_dedicated_turn_before.is_some(),
+            require_dedicated_turn: super::publication_step::requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some()),
             basis_generation,
             generation_lease: order.generation_lease,
             fence_actor,
@@ -1341,11 +1339,12 @@ impl WriteCall {
         let (receipt, exact) = match result {
             Ok(answer) => answer,
             Err(error) => {
-                if rtdb_database::errors::erase_acknowledged_late(&error) {
-                    return Ok(self.erased_late(writer.database, &principal, &retry_key, &error, order.commit_requirement).await);
-                }
-                if error.prior_use_unknown() {
-                    return Ok(indeterminate_submit(unsettled_write_reason(writer.database, &error)));
+                match authority_step::submit_failure(rtdb_database::errors::erase_acknowledged_late(&error), error.prior_use_unknown()) {
+                    SubmitFailure::RecoverErase => {
+                        return Ok(self.erased_late(writer.database, &principal, &retry_key, &error, order.commit_requirement).await);
+                    }
+                    SubmitFailure::Unsettled => return Ok(indeterminate_submit(unsettled_write_reason(writer.database, &error))),
+                    SubmitFailure::Refusal => {}
                 }
                 if let Some((expected, mismatch)) = expected_epochs.as_ref()
                     .zip(rtdb_tx::adapter::EpochMismatch::of_anomaly(&error))
@@ -2147,6 +2146,20 @@ mod tests {
         assert_eq!(read_scope(true, Some(7)), ReadScope::Reader);
         assert_eq!(after_scope(Err::<(), _>(3), Err(5)), Err(5));
         assert_eq!(after_scope(Err::<(), _>(3), Ok::<_, u8>(())), Ok(Err(3)));
+    }
+
+    #[test]
+    fn a_submit_orders_at_the_requested_epoch_and_checks_the_current_writer() {
+        use authority_step::{MissingActor, SubmitFailure, submission_epochs, submit_actor, submit_failure};
+        assert_eq!(submission_epochs(Some(7), 11, false), (7, Some(11)));
+        assert_eq!(submission_epochs(None, 11, true), (11, Some(11)));
+        assert_eq!(submission_epochs(None, 11, false), (11, None));
+        assert_eq!(submit_actor(true, None::<u8>), Err(MissingActor));
+        assert_eq!(submit_actor(true, Some(12)), Ok(Some(12)));
+        assert_eq!(submit_actor(false, Some(12)), Ok(None));
+        assert_eq!(submit_failure(true, true), SubmitFailure::RecoverErase);
+        assert_eq!(submit_failure(false, true), SubmitFailure::Unsettled);
+        assert_eq!(submit_failure(false, false), SubmitFailure::Refusal);
     }
 
     #[test]
