@@ -37,6 +37,41 @@ namespace RTDB.Cell.ReceiptRace
 
 variable {Out : Type}
 
+/-- A receipt carries the completion bit and the result of comparing the fingerprint.
+A disposition, when present, may have no binding.
+A binding carries owner and name agreement. -/
+def attachRecovery (receipt : Option (Bool × Bool)) (claim : Option (Option (Bool × Bool))) : Bool × Bool :=
+  match receipt, claim with
+  | none, some (some (true, true)) => (false, true)
+  | some (false, false), none => (true, false)
+  | some (false, false), some (some (true, true)) => (true, true)
+  | _, _ => (false, false)
+
+def attachAbandoned (discardSelected : Bool) (disposition : Option Bool) : Prop :=
+  discardSelected = true ∧ disposition = some true
+
+theorem deletion_needs_an_unfinished_foreign_receipt (receipt : Option (Bool × Bool))
+    (claim : Option (Option (Bool × Bool))) :
+    (attachRecovery receipt claim).1 = true ↔
+      receipt = some (false, false) ∧ (claim = none ∨ claim = some (some (true, true))) := by
+  rcases receipt with _ | ⟨(_ | _), (_ | _)⟩ <;>
+    rcases claim with _ | (_ | ⟨(_ | _), (_ | _)⟩) <;> simp [attachRecovery]
+
+theorem an_attach_continues_only_under_its_own_claim (receipt : Option (Bool × Bool))
+    (claim : Option (Option (Bool × Bool))) :
+    (attachRecovery receipt claim).2 = true ↔
+      (receipt = none ∨ receipt = some (false, false)) ∧ claim = some (some (true, true)) := by
+  rcases receipt with _ | ⟨(_ | _), (_ | _)⟩ <;>
+    rcases claim with _ | (_ | ⟨(_ | _), (_ | _)⟩) <;> simp [attachRecovery]
+
+theorem unreadable_disposition_leaves_the_attach_open (selected : Bool) :
+    ¬ attachAbandoned selected none := by
+  simp [attachAbandoned]
+
+#print axioms deletion_needs_an_unfinished_foreign_receipt
+#print axioms an_attach_continues_only_under_its_own_claim
+#print axioms unreadable_disposition_leaves_the_attach_open
+
 structure Receipt (Out : Type) where
   fingerprint : Nat
   outcome : Option Out

@@ -6094,7 +6094,9 @@ rust/crates/cell/src/lifecycle/desk/admission.rs	admit_until	shell	passes the ca
 rust/crates/cell/src/lifecycle/desk/admission.rs	authorize	shell	gives each answer of in_pool its refusal
 rust/crates/cell/src/lifecycle/desk/admission.rs	complete_receipt	shell	records the outcome; finish_receipt_step decides
 rust/crates/cell/src/lifecycle/desk/admission.rs	expired_through	shell	reads the watermark; expired_through of admission_step gives the time without one
+rust/crates/cell/src/lifecycle/desk/admission.rs	free_attach_receipt	shell	Projects the receipt and disposition into attach_recovery. Only its delete verdict removes the unfinished receipt under the observed fingerprint. Returns its continuation verdict.
 rust/crates/cell/src/lifecycle/desk/admission.rs	freeze_for_drop	shell	admits a suspension and reads the epoch and the fence from its answer
+rust/crates/cell/src/lifecycle/desk/admission.rs	gave_up_attach	shell	Reads the disposition only for ForkDiscardSelected, reports an unreadable or absent disposition as missing, and returns attach_abandoned on the never_attached evidence.
 rust/crates/cell/src/lifecycle/desk/admission.rs	keeps_every_receipt	shell	hands the route of each home to keeps_every_receipt of receipt_step
 rust/crates/cell/src/lifecycle/desk/admission.rs	never_born	shell	reads the record and the head of the kept fork
 rust/crates/cell/src/lifecycle/desk/admission.rs	planned	shell	gives the database that each claim plans

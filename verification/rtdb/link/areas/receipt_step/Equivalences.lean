@@ -37,4 +37,17 @@ theorem link_finish_code (dispatched : Int) (applied present same finished : Boo
   cases applied <;> cases present <;> cases same <;> cases finished <;>
     simp [finish_code, finishStep, answered, held]
 
+theorem link_attach_recovery_spec (receipt : Option (Bool × Bool)) (claim : Option (Option (Bool × Bool))) :
+    attach_recovery_spec receipt claim = RTDB.Cell.ReceiptRace.attachRecovery receipt claim := by
+  rcases receipt with _ | ⟨(_ | _), (_ | _)⟩ <;>
+    rcases claim with _ | (_ | ⟨(_ | _), (_ | _)⟩) <;>
+    simp [attach_recovery_spec, RTDB.Cell.ReceiptRace.attachRecovery]
+
+theorem link_attach_abandoned_spec (selected : Bool) (disposition : Option Bool) :
+    attach_abandoned_spec selected disposition ↔ RTDB.Cell.ReceiptRace.attachAbandoned selected disposition := by
+  simp [attach_abandoned_spec, RTDB.Cell.ReceiptRace.attachAbandoned]
+
+#print axioms link_attach_recovery_spec
+#print axioms link_attach_abandoned_spec
+
 end RTDB.Link.receipt_step

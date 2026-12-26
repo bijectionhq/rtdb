@@ -1,5 +1,26 @@
 [
   {
+    "name": "an_unfinished_matching_receipt_can_be_deleted",
+    "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "find": "let stale = held == Some((false, false));",
+    "replace": "let stale = held == Some((false, false)) || held == Some((false, true));",
+    "theorem": "link_attach_recovery_spec"
+  },
+  {
+    "name": "an_owner_can_publish_under_a_different_name",
+    "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "find": "let own = claim == Some(Some((true, true)));",
+    "replace": "let own = claim == Some(Some((true, false)));",
+    "theorem": "link_attach_recovery_spec"
+  },
+  {
+    "name": "an_unreadable_disposition_confirms_abandonment",
+    "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "find": "discard_selected && disposition == Some(true)",
+    "replace": "discard_selected && disposition != Some(false)",
+    "theorem": "link_attach_abandoned_spec"
+  },
+  {
     "name": "dispatch_at_the_watermark",
     "theorem": "link_admission_code",
     "file": "verification/verus/receipt_step/link_projection.rs",

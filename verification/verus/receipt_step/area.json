@@ -19,6 +19,8 @@
     "proof::production::no_fork_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::unseen_order_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::keeps_every_receipt": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::attach_abandoned": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::attach_recovery": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::freed_receipt": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::laws::a_moved_database_leaves_receipts_behind": "verification/verus/receipt_step/laws.rs",
     "proof::laws::a_standing_claim_keeps_its_receipt": "verification/verus/receipt_step/laws.rs",
@@ -40,6 +42,108 @@
     "proof::link_projection::receipt_finish_projects_to_the_link": "verification/verus/receipt_step/link_projection.rs"
   },
   "controls": {
+    "attach_recovery_ignores_fingerprint": {
+      "defect": "A pending attempt can reclaim its own receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "Some((finished, same)) if finished || same => AttachReceipt::Settles,",
+          "replace": "Some((finished, _)) if finished => AttachReceipt::Settles,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "attach_recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attach_recovery_ignores_owner": {
+      "defect": "A different reservation owner continues the attach.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "Some(Some((true, true))) => AttachClaim::Own,",
+          "replace": "Some(Some((_, true))) => AttachClaim::Own,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "attach_recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attach_recovery_ignores_name": {
+      "defect": "A different name continues the attach.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "Some(Some((true, true))) => AttachClaim::Own,",
+          "replace": "Some(Some((true, _))) => AttachClaim::Own,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "attach_recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attach_recovery_forgets_disposition": {
+      "defect": "A recorded disposition with no binding is treated as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "None => AttachClaim::None,",
+          "replace": "None | Some(None) => AttachClaim::None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "attach_recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attach_final_without_discard": {
+      "defect": "An unrelated error confirms abandonment.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "discard_selected && matches!(disposition, Some(true))",
+          "replace": "matches!(disposition, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "attach_abandoned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attach_final_on_failed_read": {
+      "defect": "An unreadable disposition confirms abandonment.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "discard_selected && matches!(disposition, Some(true))",
+          "replace": "discard_selected && !matches!(disposition, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "attach_abandoned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_deleted_receipt_says_never": {
       "defect": "A caller whose receipt expired is told that its order did nothing.",
       "mutate": [

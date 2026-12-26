@@ -3,6 +3,7 @@
 use rtdb_cell_records::standing::ReceiptKey;
 use super::*;
 use crate::lifecycle::placed_caller::Placed;
+use crate::lifecycle::receipt_step::{attach_abandoned, attach_recovery};
 use rtdb_store::register::NodeId;
 use rtdb_cell_records::records::check_receipt_admission;
 use rtdb_value::coord::Version;
@@ -641,8 +642,13 @@ impl LifecycleDesk {
     /// Whether `refused` answers an attach of `child` that no attempt ever published or will: its expiry or a discard took the
     /// fork, and that stays. A disposition that cannot be read leaves it open.
     async fn gave_up_attach(&self, pool: &Pool, child: Db, refused: &Anomaly) -> bool {
-        refused.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected))
-            && self.records.fork_disposition(pool, child).await.is_ok_and(|state| state.is_some_and(|state| state.value.never_attached()))
+        let selected = refused.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected));
+        let disposition = if selected {
+            self.records.fork_disposition(pool, child).await.ok().flatten().map(|state| state.value.never_attached())
+        } else {
+            None
+        };
+        attach_abandoned(selected, disposition)
     }
 
     /// An attach has one receipt key for each fork reservation, and its fingerprint holds the name. If the name was taken, the
@@ -655,18 +661,11 @@ impl LifecycleDesk {
         &self, pool: &Pool, receipt_key: &ReceiptKey, fingerprint: [u8; 32], child: Db, name: Option<&DatabaseName>, owner: &ReceiptKey,
     ) -> Result<bool> {
         let held = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|held| held.value);
-        let found = match &held {
-            None => AttachReceipt::None,
-            Some(held) if held.outcome.is_some() || held.request_fingerprint == fingerprint => AttachReceipt::Settles,
-            Some(_) => AttachReceipt::Another,
-        };
-        let claim = match self.records.fork_disposition(pool, child).await? {
-            None => AttachClaim::None,
-            Some(attach) if attach.value.binding()
-                .is_some_and(|binding| binding.owner == *owner && binding.name.as_deref() == name.map(DatabaseName::as_str)) => AttachClaim::Own,
-            Some(_) => AttachClaim::Another,
-        };
-        let freed = freed_receipt(found, claim);
+        let receipt = held.as_ref().map(|held| (held.outcome.is_some(), held.request_fingerprint == fingerprint));
+        let claim = self.records.fork_disposition(pool, child).await?.map(|attach| {
+            attach.value.binding().map(|binding| (binding.owner == *owner, binding.name.as_deref() == name.map(DatabaseName::as_str)))
+        });
+        let freed = attach_recovery(receipt, claim);
         if let Some(held) = held && freed.delete {
             self.records.delete_unfinished_receipt(pool, receipt_key, held.request_fingerprint).await?;
         }

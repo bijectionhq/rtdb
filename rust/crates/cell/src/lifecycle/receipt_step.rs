@@ -13,6 +13,20 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: receipt_step = RTDB.Cell.ReceiptRace.attachRecovery
+pub open spec fn attach_recovery_spec(
+    held: Option<(bool, bool)>, claim: Option<Option<(bool, bool)>>,
+) -> (bool, bool) {
+    let stale = held == Some((false, false));
+    let own = claim == Some(Some((true, true)));
+    (stale && (claim is None || own), (held is None || stale) && own)
+}
+
+// lean-link: receipt_step = RTDB.Cell.ReceiptRace.attachAbandoned
+pub open spec fn attach_abandoned_spec(discard_selected: bool, disposition: Option<bool>) -> bool {
+    discard_selected && disposition == Some(true)
+}
+
 /// `checks`' expiry refusal: the key was issued at or below the confirmed watermark.
 pub open spec fn receipt_expired(issued_at: int, watermark: int) -> bool {
     issued_at <= watermark
@@ -267,6 +281,34 @@ pub struct FreedReceipt {
     pub goes_on: bool,
 }
 
+/// The receipt reports completion and fingerprint equality.
+/// A recorded disposition without a binding still blocks reclamation.
+/// A binding belongs to this request only when its reservation owner and requested name both match.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out.delete, out.goes_on) == attach_recovery_spec(held, claim),
+))]
+pub(crate) fn attach_recovery(held: Option<(bool, bool)>, claim: Option<Option<(bool, bool)>>) -> FreedReceipt {
+    let receipt = match held {
+        None => AttachReceipt::None,
+        Some((finished, same)) if finished || same => AttachReceipt::Settles,
+        Some(_) => AttachReceipt::Another,
+    };
+    let standing = match claim {
+        None => AttachClaim::None,
+        Some(Some((true, true))) => AttachClaim::Own,
+        Some(_) => AttachClaim::Another,
+    };
+    freed_receipt(receipt, standing)
+}
+
+/// Missing or unreadable evidence cannot turn a refusal into a final answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == attach_abandoned_spec(discard_selected, disposition),
+))]
+pub(crate) fn attach_abandoned(discard_selected: bool, disposition: Option<bool>) -> bool {
+    discard_selected && matches!(disposition, Some(true))
+}
+
 /// The claim alone decides what the fork publishes. So the receipt of another request says nothing once its claim is gone, and
 /// it stays while that claim stands.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -393,6 +435,30 @@ pub fn finish_receipt_step<O: Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_matching_publication_continues_an_attach_without_its_own_receipt() {
+        let own = Some(Some((true, true)));
+        let stale = Some((false, false));
+        let keep = FreedReceipt { delete: false, goes_on: false };
+        assert_eq!(attach_recovery(stale, None), FreedReceipt { delete: true, goes_on: false });
+        assert_eq!(attach_recovery(stale, own), FreedReceipt { delete: true, goes_on: true });
+        assert_eq!(attach_recovery(None, own), FreedReceipt { delete: false, goes_on: true });
+        for other in [Some(None), Some(Some((true, false))), Some(Some((false, true)))] {
+            assert_eq!(attach_recovery(stale, other), keep);
+            assert_eq!(attach_recovery(None, other), keep);
+        }
+        assert_eq!(attach_recovery(Some((true, false)), own), keep);
+        assert_eq!(attach_recovery(Some((false, true)), own), keep);
+    }
+
+    #[test]
+    fn a_discard_refusal_needs_a_disposition_that_rules_out_publication() {
+        assert!(!attach_abandoned(false, Some(true)));
+        assert!(!attach_abandoned(true, None));
+        assert!(!attach_abandoned(true, Some(false)));
+        assert!(attach_abandoned(true, Some(true)));
+    }
 
     #[test]
     fn admit_and_finish_steps_enforce_watermark_skew_fingerprint_replay_and_race_winner() {
