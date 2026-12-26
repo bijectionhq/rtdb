@@ -241,7 +241,10 @@ impl ForkRoot {
     }
 
     pub fn filtered_child(&self, parent: Uuid, child: Uuid) -> Option<&FilteredFork> {
-        self.filtered.as_ref().filter(|birth| self.parent == parent && birth.owner == child)
+        root_evidence::filtered_birth(
+            self.parent.as_u128(), parent.as_u128(), child.as_u128(),
+            self.filtered.as_ref().map(|birth| (birth.owner.as_u128(), birth)),
+        )
     }
 }
 

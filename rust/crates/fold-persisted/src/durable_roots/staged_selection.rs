@@ -13,7 +13,7 @@ use rtdb_unit_store::{keyrings::UnitKeyrings, record_payload::RecordKeys, unit_s
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
-use super::{ColdRoot, birth_object};
+use super::{ColdRoot, birth_object, root_evidence::{staged_image, staged_opening, staged_puncture}};
 
 pub struct StagedSelection {
     pub keys: RecordKeys,
@@ -27,33 +27,26 @@ impl StagedSelection {
     pub async fn of(store: &UnitStore, keyrings: &Arc<UnitKeyrings>, child: Uuid) -> Result<Option<Self>> {
         let Some(birth) = birth_object(store, child).await? else { return Ok(None) };
         let ColdRoot::Fork(fork) = birth.decode()? else { return Ok(None) };
-        let Some(image) = fork.filtered_child(fork.parent, child).filter(|image| !image.sealed_filter.is_empty()) else {
-            return Ok(None);
-        };
+        let selection = fork.filtered_child(fork.parent, child).map(|image| (image.sealed_filter.len(), &image.sealed_filter));
+        let Some(sealed) = staged_image(selection) else { return Ok(None) };
         let founder = rtdb_lineage::lineage_secrets::lineage_of(store, child).await?;
         Ok(Some(Self {
             keys: RecordKeys::new(Arc::clone(keyrings), rtdb_keys::names::LineageId(founder.into_bytes()), child),
             address: fork.birth_address()?,
-            sealed: image.sealed_filter.clone(),
+            sealed: sealed.clone(),
         }))
     }
 
     /// Whether the selection can still be opened. A key home that does not answer is an error and never a no.
     pub async fn opens(&self) -> Result<bool> {
-        match self.keys.open_staged_fork_filter(self.address, &self.sealed).await {
-            Ok(opening) => Ok(opening.is_some()),
-            // The whole keyring was destroyed before.
-            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => Ok(false),
-            Err(error) => Err(error),
-        }
+        let reply = self.keys.open_staged_fork_filter(self.address, &self.sealed).await;
+        staged_opening(reply.map_err(|error| (error.code == rtdb_blob::error::UNIT_UNREADABLE, error)))
     }
 
     /// Destroys the key of the selection, which the birth record shares. Only for a child that no writer can open on its
     /// birth root any more: the first writer needs the selection to append that record.
     pub async fn destroy(&self) -> Result<()> {
-        match self.keys.puncture(self.address, &self.sealed).await {
-            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => Ok(()),
-            outcome => outcome,
-        }
+        let reply = self.keys.puncture(self.address, &self.sealed).await;
+        staged_puncture(reply.map_err(|error| (error.code == rtdb_blob::error::UNIT_UNREADABLE, error)))
     }
 }

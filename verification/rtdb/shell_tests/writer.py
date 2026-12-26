@@ -3021,7 +3021,18 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-address", "a key home that does not answer never says that a selection is closed",
-            "            Err(error) => Err(error),\n        }", ("            Err(_) => Ok(false),\n        }",),
+            "staged_opening(reply.map_err(|error| (error.code == rtdb_blob::error::UNIT_UNREADABLE, error)))",
+            ("Ok(false)", "staged_opening(reply.map_err(|error| (true, error)))"),
+        )
+        self.check_rejected_replacements(
+            "frame-address", "only an unreadable unit can settle a failed selection puncture",
+            "staged_puncture(reply.map_err(|error| (error.code == rtdb_blob::error::UNIT_UNREADABLE, error)))",
+            ("Ok(())", "staged_puncture(reply.map_err(|error| (true, error)))"),
+        )
+        self.check_rejected_replacements(
+            "frame-address", "the sealed selection belongs to the filtered child and its birth address",
+            "fork.filtered_child(fork.parent, child).map(|image| (image.sealed_filter.len(), &image.sealed_filter))",
+            ("fork.filtered_child(fork.parent, fork.parent).map(|image| (1, &image.sealed_filter))",),
         )
 
     def test_only_a_fork_at_a_point_is_sealed_above_its_log_position(self):

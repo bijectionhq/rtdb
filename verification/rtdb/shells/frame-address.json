@@ -70,7 +70,9 @@
         "rust/crates/fold-persisted/src/durable_roots/staged_selection.rs"
       ],
       "require": {
-        "a key home that does not answer never says that a selection is closed": "Ok\\(opening\\) => Ok\\(opening\\.is_some\\(\\)\\),\\s*(?://[^\\n]*\\s*)*Err\\(error\\) if error\\.code == rtdb_blob::error::UNIT_UNREADABLE => Ok\\(false\\),\\s*Err\\(error\\) => Err\\(error\\),"
+        "the sealed selection belongs to the filtered child and its birth address": "let selection = fork\\.filtered_child\\(fork\\.parent, child\\)\\.map\\(\\|image\\| \\(image\\.sealed_filter\\.len\\(\\), &image\\.sealed_filter\\)\\);\\s*let Some\\(sealed\\) = staged_image\\(selection\\) else \\{ return Ok\\(None\\) \\};\\s*let founder = rtdb_lineage::lineage_secrets::lineage_of\\(store, child\\)\\.await\\?;\\s*Ok\\(Some\\(Self \\{\\s*keys: RecordKeys::new\\(Arc::clone\\(keyrings\\), rtdb_keys::names::LineageId\\(founder\\.into_bytes\\(\\)\\), child\\),\\s*address: fork\\.birth_address\\(\\)\\?,\\s*sealed: sealed\\.clone\\(\\),",
+        "a key home that does not answer never says that a selection is closed": "let reply = self\\.keys\\.open_staged_fork_filter\\(self\\.address, &self\\.sealed\\)\\.await;\\s*staged_opening\\(reply\\.map_err\\(\\|error\\| \\(error\\.code == rtdb_blob::error::UNIT_UNREADABLE, error\\)\\)\\)\\s*\\}",
+        "only an unreadable unit can settle a failed selection puncture": "let reply = self\\.keys\\.puncture\\(self\\.address, &self\\.sealed\\)\\.await;\\s*staged_puncture\\(reply\\.map_err\\(\\|error\\| \\(error\\.code == rtdb_blob::error::UNIT_UNREADABLE, error\\)\\)\\)\\s*\\}"
       }
     },
     {

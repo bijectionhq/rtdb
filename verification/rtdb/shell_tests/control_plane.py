@@ -6000,7 +6000,9 @@ class ControlPlaneShellTests(ShellCase):
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
              "if point.filter.map(|digest| digest.0) != Some(*filter_digest) {", "if false {"),
             ("the filtered birth names both the parent and the child",
-             "self.parent == parent && birth.owner == child", "self.parent == parent"),
+             "birth.owner.as_u128(), birth", "child.as_u128(), birth"),
+            ("the filtered birth names both the parent and the child",
+             "self.parent.as_u128(), parent.as_u128(), child.as_u128()", "parent.as_u128(), parent.as_u128(), child.as_u128()"),
         ):
             self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 

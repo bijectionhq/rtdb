@@ -15,6 +15,63 @@ use vstd::prelude::*;
 /// A root as a register names it: its position and the digest of its catalog.
 pub(super) type Identity = (u64, [u8; 32]);
 
+/// Return the exact filtered image for this parent and child.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match image {
+        Some((owner, value)) => if recorded == parent && owner == child { Some(value) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn filtered_birth<T>(recorded: u128, parent: u128, child: u128, image: Option<(u128, T)>) -> Option<T> {
+    if recorded != parent { return None; }
+    match image {
+        Some((owner, value)) if owner == child => Some(value),
+        _ => None,
+    }
+}
+
+/// A loss successor can hold a filtered image without keeping a selection of its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match selection {
+        Some((bytes, value)) => if bytes > 0 { Some(value) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn staged_image<T>(selection: Option<(usize, T)>) -> Option<T> {
+    match selection {
+        Some((bytes, value)) if bytes != 0 => Some(value),
+        _ => None,
+    }
+}
+
+/// Only an unreadable unit certifies that a failed opening or puncture is already settled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match reply {
+        Ok(opening) => Ok(opening is Some),
+        Err((gone, error)) => if gone { Ok(false) } else { Err(error) },
+    },
+))]
+pub(super) fn staged_opening<B, E>(reply: Result<Option<B>, (bool, E)>) -> Result<bool, E> {
+    match reply {
+        Ok(opening) => Ok(opening.is_some()),
+        Err((true, _)) => Ok(false),
+        Err((false, error)) => Err(error),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match reply {
+        Ok(()) => Ok(()),
+        Err((gone, error)) => if gone { Ok(()) } else { Err(error) },
+    },
+))]
+pub(super) fn staged_puncture<E>(reply: Result<(), (bool, E)>) -> Result<(), E> {
+    match reply {
+        Ok(()) | Err((true, _)) => Ok(()),
+        Err((false, error)) => Err(error),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
 pub(super) fn same_root(left: Identity, right: Identity) -> bool {
     let same = left.1 == right.1;
@@ -325,6 +382,25 @@ pub(super) fn ordered(owed: &[(u128, u64)]) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_nonempty_selection_of_the_named_child_can_be_opened() {
+        let image = Some((11, (7, "selection")));
+        assert_eq!(staged_image(filtered_birth(3, 3, 11, image)), Some("selection"));
+        assert_eq!(staged_image(filtered_birth(3, 4, 11, image)), None);
+        assert_eq!(staged_image(filtered_birth(3, 3, 12, image)), None);
+        assert_eq!(staged_image(filtered_birth(3, 3, 11, Some((11, (0, "lost"))))), None);
+    }
+
+    #[test]
+    fn a_failed_key_lookup_neither_closes_a_selection_nor_completes_puncture() {
+        assert_eq!(staged_opening::<_, u8>(Ok(Some(7))), Ok(true));
+        assert_eq!(staged_opening::<u8, u8>(Ok(None)), Ok(false));
+        assert_eq!(staged_opening::<u8, _>(Err((true, 8))), Ok(false));
+        assert_eq!(staged_puncture(Err((true, 8))), Ok(()));
+        assert_eq!(staged_opening::<u8, _>(Err((false, 9))), Err(9));
+        assert_eq!(staged_puncture(Err((false, 9))), Err(9));
+    }
 
     #[test]
     fn an_unread_object_is_never_told_as_gone() {

@@ -8,12 +8,19 @@
     "silent"
   ],
   "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots/staged_selection.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/fold-persisted/src/durable_roots/retained.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",
     "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
   ],
   "required_functions": {
+    "proof::root_evidence::filtered_birth": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::staged_image": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::staged_opening": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::staged_puncture": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::laws::staged_for": "verification/verus/root_evidence/laws.rs",
+    "proof::laws::staged_failures": "verification/verus/root_evidence/laws.rs",
     "proof::root_evidence::same_root": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::listed": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::nothing_found": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
@@ -37,6 +44,26 @@
     "proof::root_evidence::reads_again": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs"
   },
   "controls": {
+    "sibling_image": {
+      "defect": "A sibling can supply the filter at the same parent.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/durable_roots/root_evidence.rs","find":"Some((owner, value)) if owner == child => Some(value),","replace":"Some((_, value)) => Some(value),"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/durable_roots/root_evidence.rs","function":"filtered_birth","category":"postcondition not satisfied"}]
+    },
+    "empty_loss_selection": {
+      "defect": "A loss successor with no sealed bytes is opened.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/durable_roots/root_evidence.rs","find":"Some((bytes, value)) if bytes != 0 => Some(value),","replace":"Some((_, value)) => Some(value),"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/durable_roots/root_evidence.rs","function":"staged_image","category":"postcondition not satisfied"}]
+    },
+    "failed_opening_reports_closed": {
+      "defect": "An unavailable key home can certify a closed selection.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/durable_roots/root_evidence.rs","find":"Err((true, _)) => Ok(false),\n        Err((false, error)) => Err(error),","replace":"Err(_) => Ok(false),"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/durable_roots/root_evidence.rs","function":"staged_opening","category":"postcondition not satisfied"}]
+    },
+    "failed_puncture_settles": {
+      "defect": "Every failed puncture counts as a successful destruction.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/durable_roots/root_evidence.rs","find":"Ok(()) | Err((true, _)) => Ok(()),\n        Err((false, error)) => Err(error),","replace":"Ok(()) | Err(_) => Ok(()),"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/durable_roots/root_evidence.rs","function":"staged_puncture","category":"postcondition not satisfied"}]
+    },
     "two_catalogs_at_one_position_are_one_root": {
       "defect": "A root of another writer at the same position counts as this one.",
       "mutate": [
