@@ -11,12 +11,19 @@
     "rust/crates/columnar/src/layout.rs",
     "rust/crates/columnar/src/read_allocation.rs",
     "rust/crates/columnar/src/schema.rs",
-    "rust/crates/format/src/ipc_decimal.rs"
+    "rust/crates/format/src/ipc_decimal.rs",
+    "rust/crates/format/src/ordered_index_key.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::declared::instant": "rust/crates/format/src/ordered_index_key/declared.rs",
+    "proof::declared::comparison": "rust/crates/format/src/ordered_index_key/declared.rs",
+    "proof::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::family::Family::of_code": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::family::reads_back": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::laws::opening_a_scalar_preserves_its_claim": "verification/verus/scalar_table/laws.rs",
     "proof::decimal_patch::native": "rust/crates/format/src/ipc_decimal/patch.rs",
     "proof::decimal_patch::wire": "rust/crates/format/src/ipc_decimal/patch.rs",
     "proof::decimal_patch::position": "rust/crates/format/src/ipc_decimal/patch.rs",
@@ -43,6 +50,21 @@
     "proof::scalar_table::is_number": "rust/crates/value/src/scalar_table.rs"
   },
   "controls": {
+    "local_time_gets_an_instant_key": {
+      "defect": "Admit a local timestamp to the instant family.",
+      "mutate": [{"file":"rust/crates/format/src/ordered_index_key/declared.rs","find":"zoned && matches!(unit, TimeUnit::Microsecond)","replace":"matches!(unit, TimeUnit::Microsecond)"}],
+      "expect": [{"file":"rust/crates/format/src/ordered_index_key/declared.rs","function":"instant","category":"postcondition not satisfied"}]
+    },
+    "date_milliseconds_enter_the_instant_family": {
+      "defect": "Compare an epoch date as a timestamp.",
+      "mutate": [{"file":"rust/crates/format/src/ordered_index_key/declared.rs","find":"S::DateDay | S::DateMilli => Family::Day,","replace":"S::DateDay => Family::Day, S::DateMilli => Family::InstantMicros,"}],
+      "expect": [{"file":"rust/crates/format/src/ordered_index_key/declared.rs","function":"comparison","category":"postcondition not satisfied"}]
+    },
+    "claim_reader_uses_the_boolean_family": {
+      "defect": "The reader ignores the transmitted family code.",
+      "mutate": [{"file":"verification/verus/scalar_table/laws.rs","find":"let decoded = Family::of_code(bytes);","replace":"let decoded = Family::of_code([0, 0, 0]);"}],
+      "expect": [{"file":"verification/verus/scalar_table/laws.rs","function":"opening_a_scalar_preserves_its_claim","category":"assertion failed"}]
+    },
     "discard_wide_scale": {
       "defect": "A full-width scale never receives a native carrier.",
       "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if scale == s { None } else { Some(scale) }", "replace": "None"}],

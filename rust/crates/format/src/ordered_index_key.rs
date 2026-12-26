@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use rtdb_value::{
     error::{Anomaly, Result},
     index_key::{append_scalar, split_ordered_field, split_wide_field},
-    logical::{LogicalType, ScalarType, TimeUnit},
+    logical::LogicalType,
     order::{DecimalCoeff, OrderKey, OwnedOrderKey, TotalF64},
     timestamp::Timestamp,
     value::Value,
@@ -23,6 +23,8 @@ fn format_error(error: impl std::fmt::Display) -> Anomaly {
 mod atom;
 pub use atom::{Atom, AtomRef, Scalar};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod declared;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
 pub use family::Family;
@@ -83,11 +85,10 @@ impl<'a> AtomRef<'a> {
             Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
                 Self::Day(value.date_days()?)
             }
-            Value::Timestamp {
-                value,
-                unit: TimeUnit::Microsecond,
-                timezone: Some(_), ..
-            } => Self::InstantMicros(*value),
+            Value::Timestamp { value, unit, timezone, .. } => {
+                if !declared::instant(*unit, timezone.is_some()) { return None; }
+                Self::InstantMicros(*value)
+            }
             _ => return None,
         })
     }
@@ -96,24 +97,11 @@ impl<'a> AtomRef<'a> {
 pub use rtdb_value::float_order::{f64_from_key as float_from_order, f64_key as float_order};
 
 pub fn family(logical: &LogicalType) -> Option<Family> {
-    use ScalarType as S;
     let mut family = None;
     for leg in logical.legs() {
         let next = match leg {
             LogicalType::Null => continue,
-            LogicalType::Scalar(S::Bool) => Family::Bool,
-            LogicalType::Scalar(
-                S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64,
-            ) => Family::Integer,
-            LogicalType::Scalar(S::F32 | S::F64) => Family::Float,
-            LogicalType::Scalar(S::Utf8) => Family::Text,
-            LogicalType::Scalar(S::Binary) => Family::Binary,
-            LogicalType::Scalar(S::Uuid) => Family::Uuid,
-            LogicalType::Scalar(S::DateDay | S::DateMilli) => Family::Day,
-            LogicalType::Scalar(S::Timestamp {
-                unit: TimeUnit::Microsecond,
-                timezone: Some(_),
-            }) => Family::InstantMicros,
+            LogicalType::Scalar(scalar) => declared::comparison(&scalar)?,
             _ => return None,
         };
         if !step::agrees(family, next) {
@@ -273,6 +261,25 @@ mod tests {
             assert_eq!(keyed, Atom::of(&value), "{value:?}");
         }
         assert_eq!(Atom::of(&Value::U64(u64::MAX)), Some(Atom::Integer(-1)));
+    }
+
+    #[test]
+    fn declared_families_require_agreement_and_the_same_instant_as_the_key() {
+        use rtdb_value::logical::{ScalarType as S, TimeUnit};
+        use LogicalType::{Null, Scalar};
+        assert_eq!(family(&Null), None);
+        assert_eq!(family(&LogicalType::from_legs([Null, Scalar(S::U8), Scalar(S::I64)])), Some(Family::Integer));
+        assert_eq!(family(&LogicalType::from_legs([Scalar(S::I64), Scalar(S::DateDay)])), None);
+        assert_eq!(family(&LogicalType::from_legs([Scalar(S::Utf8), Scalar(S::Uri)])), None);
+        for unit in [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond] {
+            for timezone in [None, Some("UTC".to_owned())] {
+                let expected = (unit == TimeUnit::Microsecond && timezone.is_some()).then_some(Family::InstantMicros);
+                let value = Value::timestamp(-17, unit, timezone.clone()).unwrap();
+                let declared = Scalar(S::Timestamp { unit, timezone });
+                assert_eq!(family(&declared), expected);
+                assert_eq!(Atom::of(&value).and_then(|atom| atom.family()), expected);
+            }
+        }
     }
 
     #[test]

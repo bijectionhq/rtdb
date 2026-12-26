@@ -45531,6 +45531,8 @@
         "rtdb_format::ordered_index_key::atom::read_shared": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::read_wide": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::sql_scale": "rust/crates/format/src/ordered_atom_step.rs",
+        "rtdb_format::ordered_index_key::declared::comparison": "rust/crates/format/src/ordered_index_key/declared.rs",
+        "rtdb_format::ordered_index_key::declared::instant": "rust/crates/format/src/ordered_index_key/declared.rs",
         "rtdb_format::ordered_index_key::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
         "rtdb_format::ordered_index_key::family::Family::of_code": "rust/crates/format/src/ordered_index_key/family.rs",
         "rtdb_format::ordered_index_key::family::canonical": "rust/crates/format/src/ordered_index_key/family.rs",
@@ -46996,6 +46998,18 @@
           "file": "rust/crates/format/src/ordered_atom_step.rs",
           "find": "width != 128 || precision < 0",
           "replace": "precision < 0"
+        },
+        "ordered_claim_loses_unsigned_storage": {
+          "function": "rtdb_format::ordered_index_key::declared::comparison",
+          "file": "rust/crates/format/src/ordered_index_key/declared.rs",
+          "find": "S::U32 | S::U64 => Family::Integer,",
+          "replace": "S::U32 => Family::Integer,"
+        },
+        "ordered_claim_rounds_nanoseconds": {
+          "function": "rtdb_format::ordered_index_key::declared::instant",
+          "file": "rust/crates/format/src/ordered_index_key/declared.rs",
+          "find": "matches!(unit, TimeUnit::Microsecond)",
+          "replace": "matches!(unit, TimeUnit::Microsecond | TimeUnit::Nanosecond)"
         },
         "ordered_claim_ignores_scale": {
           "function": "rtdb_format::ordered_index_key::step::agrees",

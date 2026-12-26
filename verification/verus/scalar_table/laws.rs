@@ -2,9 +2,26 @@
 
 use crate::{logical::ScalarType, scalar_table::*};
 use crate::decimal_patch::{native, wire};
+use crate::{declared::comparison, family::{Family, reads_back}};
 use vstd::prelude::*;
 
 verus! {
+
+/// M59. A claim survives its three-byte encoding and the signed view that SQL opens for unsigned storage.
+fn opening_a_scalar_preserves_its_claim(scalar: &ScalarType) {
+    let declared = comparison(scalar);
+    if let Some(signed) = signed_type(scalar) {
+        let execution = comparison(&signed);
+        assert(declared == Some(Family::Integer));
+        assert(execution == declared);
+    }
+    if let Some(claim) = declared {
+        let bytes = claim.code();
+        let decoded = Family::of_code(bytes);
+        proof { reads_back(claim); }
+        assert(decoded == Some(claim));
+    }
+}
 
 /// Converting the wire parameters to native storage and patching them back loses no signed value.
 fn decimal_parameters_round_trip(p: i32, s: i32, width: u16) {

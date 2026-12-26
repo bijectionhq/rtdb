@@ -16150,6 +16150,7 @@ rust/crates/format/src/metadata.rs	write_to	shell	metadata_step decides
 rust/crates/format/src/metadata/iid_path.rs	path_range	shell	Wraps the bounds from path_bounds in Iid and maps failure to path_too_long.
 rust/crates/format/src/metadata/iid_path.rs	path_too_long	shell	Constructs the typed trie path length refusal.
 rust/crates/format/src/ordered_index_key.rs	decode_atom	shell	Routes the leading field from the shared or wide value reader to read_shared or read_wide and advances to the returned suffix only on success.
+rust/crates/format/src/ordered_index_key.rs	family	shell	Forwards non-null scalar legs to declared::comparison and checks each result against its predecessors with step::agrees.
 rust/crates/format/src/ordered_index_key.rs	format_error	shell	Wraps display text in an ordered-key anomaly.
 rust/crates/format/src/page_directory.rs	allocation_bound	shell	maps a checked size failure to the directory anomaly
 rust/crates/format/src/page_directory.rs	capture	shell	reads trailer and footer and streams frames through the digest callback

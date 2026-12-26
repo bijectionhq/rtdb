@@ -23,6 +23,11 @@ pub mod decimal_storage;
 #[path = "../../../rust/crates/format/src/ipc_decimal/patch.rs"]
 mod decimal_patch;
 
+#[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
+mod family;
+#[path = "../../../rust/crates/format/src/ordered_index_key/declared.rs"]
+mod declared;
+
 #[path = "../../../rust/crates/value/src/column_type.rs"]
 pub mod column_type;
 
