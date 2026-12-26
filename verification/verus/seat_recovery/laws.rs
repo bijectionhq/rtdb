@@ -1,4 +1,5 @@
 // The recovery of a writer over any answers that its steps can get.
+use crate::attempt_error::AttemptError;
 use crate::RecoveryCause;
 use crate::{failure::AttemptFailureKind, outcome::{Retry, classify}};
 use crate::answers::{AfterAppend, Refused, after_append, after_roll};
@@ -6,6 +7,19 @@ use crate::machine::{SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutc
 use vstd::prelude::*;
 
 verus! {
+
+/// No diagnostic of a doubtful batch can recover a definite refusal after the uncertainty was recorded.
+fn an_unresolved_attempt_is_never_reclassified<A, S>(error: AttemptError<A, S>) {
+    let uncertain = error.unresolved();
+    let answer = crate::answers::attempt(&uncertain);
+    match answer {
+        Ok(kind) => {
+            let state = kind.write_state();
+            assert(state is MaybeHeld);
+        }
+        Err(_) => assert(false),
+    }
+}
 
 /// A batch that the log may hold is read as an unknown fate, whatever the error advises about a retry, so no client is told
 /// a refusal or sends it again without its key. A batch that it cannot hold is told as not applied.

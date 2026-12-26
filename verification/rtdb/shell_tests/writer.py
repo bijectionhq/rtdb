@@ -3432,6 +3432,19 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
 
+    def test_recovery_keeps_a_doubtful_batch_separate_from_its_diagnostic(self):
+        for law, original, mutant in (
+            ("only a definite segment refusal reaches the key wait or reseal projection",
+             "Err(SegmentLogError::KeyUnavailable) => Self::Unsent,", "Err(SegmentLogError::KeyUnavailable) => Self::Expired,"),
+            ("the log reports uncertainty before the seat sees a fence or quarantine",
+             "WriteError::Unknown(_) => Self::Unknown,", "WriteError::Unknown(_) => Self::Taken,"),
+            ("the seat distinguishes quarantine and both pressure signals before recovery",
+             "Kind::Busy(BusyKind::LogFull) => Self::LogFull,", "Kind::Busy(BusyKind::LogFull) => Self::FlushPressure,"),
+            ("the batch disposition uses the original attempt before any withdrawal and its own mapped anomaly",
+             "let failure_kind = AttemptFailureKind::of(&error);", "let failure_kind = AttemptFailureKind::Absent;"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
+
     def test_append_time_checks_both_floors_and_the_retry_key(self):
         law = "the proposed append is floored by the serving keeper and writer census before the window and retry checks"
         for original, mutant in (

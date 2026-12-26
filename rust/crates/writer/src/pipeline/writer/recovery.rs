@@ -321,16 +321,12 @@ impl WriterCore {
 
 impl AttemptFailureKind {
     fn of(error: &AttemptError) -> Self {
-        match error {
-            // The writer waits for its segment key and keeps its seat. A recovery could roll, which needs the key home too.
-            AttemptError::BeforeAppend(_) | AttemptError::SegmentLog(SegmentLogError::KeyUnavailable) => Self::Unsent,
-            // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
-            // position." A batch every member refused leaves the same: its writer signed that position and must reseal.
-            AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::Refused) => Self::Expired,
-            AttemptError::SegmentLog(_) | AttemptError::Local(_) => Self::Absent,
-            AttemptError::Unresolved(_) => Self::Indefinite,
-            AttemptError::MayHold(_) => Self::MayHold,
-            AttemptError::Reserving(_) => Self::Reserving,
+        match answers::attempt(error) {
+            Ok(kind) => kind,
+            // A missing key prevents the send. A signed but rejected batch needs a fresh segment at the same slot.
+            Err(SegmentLogError::KeyUnavailable) => Self::Unsent,
+            Err(SegmentLogError::Expired | SegmentLogError::Refused) => Self::Expired,
+            Err(_) => Self::Absent,
         }
     }
 }
@@ -827,6 +823,19 @@ mod tests {
         assert_eq!(resumed.sequencer.last(), version);
         let after = db.apply_transaction(&put(2, 2, "after")).await.unwrap();
         assert_eq!(after.basis.position(), version.0 + 1);
+    }
+
+    #[test]
+    fn only_a_definite_segment_refusal_can_require_a_reseal_or_keep_the_key() {
+        for (error, expected) in [
+            (SegmentLogError::KeyUnavailable, AttemptFailureKind::Unsent),
+            (SegmentLogError::Refused, AttemptFailureKind::Expired),
+            (SegmentLogError::Expired, AttemptFailureKind::Expired),
+            (SegmentLogError::Fenced, AttemptFailureKind::Absent),
+        ] {
+            assert_eq!(AttemptFailureKind::of(&AttemptError::SegmentLog(error.clone())), expected);
+            assert_eq!(AttemptFailureKind::of(&AttemptError::MayHold(error)), AttemptFailureKind::MayHold);
+        }
     }
 
     /// Paired histories: a batch every member refused `Fenced` holds nothing, while a batch whose first group committed

@@ -11,6 +11,8 @@ pub mod ending;
 mod recovery_cause;
 use recovery_cause::RecoveryCause;
 
+#[path = "../../../rust/crates/writer/src/pipeline/writer/attempt_error.rs"]
+mod attempt_error;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/failure.rs"]
 mod failure;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/machine.rs"]

@@ -123407,6 +123407,7 @@
         "rtdb_writer::pipeline::writer::publish_run::begin": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
         "rtdb_writer::pipeline::writer::recovery::answers::after_append": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
         "rtdb_writer::pipeline::writer::recovery::answers::after_roll": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+        "rtdb_writer::pipeline::writer::recovery::answers::attempt": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
         "rtdb_writer::pipeline::writer::recovery::answers::settled_here": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Claim::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
         "rtdb_writer::pipeline::writer::recovery::cursor::Claim::opens": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
@@ -123882,6 +123883,12 @@
           "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
           "find": "let floor = if lower > census { lower } else { census };",
           "replace": "let floor = census;"
+        },
+        "lost_reservation_counts_as_local": {
+          "function": "rtdb_writer::pipeline::writer::recovery::answers::attempt",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "find": "AttemptError::Reserving(_) => Ok(AttemptFailureKind::Reserving),",
+          "replace": "AttemptError::Reserving(_) => Ok(AttemptFailureKind::Absent),"
         },
         "group_stale_opening": {
           "function": "rtdb_writer::pipeline::writer::decisions::member_step::current_witness",

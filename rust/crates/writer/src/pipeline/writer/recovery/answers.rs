@@ -8,7 +8,34 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use super::attempt_error::AttemptError;
+use super::failure::AttemptFailureKind;
 use super::machine::RollOutcome;
+
+/// Only a definite segment refusal may be interpreted by its diagnostic.
+/// A refusal behind a committed group is evidence of uncertainty even if it names a fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Ok(kind) => !(*error is SegmentLog)
+            && (kind.may_hold() == !(*error).excludes())
+            && (kind is Reserving <==> *error is Reserving)
+            && (kind is MayHold <==> *error is MayHold)
+            && (kind is Indefinite <==> *error is Unresolved)
+            && (kind is Unsent <==> *error is BeforeAppend)
+            && (kind is Absent <==> *error is Local),
+        Err(reason) => *error == AttemptError::SegmentLog(*reason),
+    },
+))]
+pub(super) fn attempt<A, S>(error: &AttemptError<A, S>) -> Result<AttemptFailureKind, &S> {
+    match error {
+        AttemptError::BeforeAppend(_) => Ok(AttemptFailureKind::Unsent),
+        AttemptError::Local(_) => Ok(AttemptFailureKind::Absent),
+        AttemptError::Unresolved(_) => Ok(AttemptFailureKind::Indefinite),
+        AttemptError::MayHold(_) => Ok(AttemptFailureKind::MayHold),
+        AttemptError::Reserving(_) => Ok(AttemptFailureKind::Reserving),
+        AttemptError::SegmentLog(reason) => Err(reason),
+    }
+}
 
 /// Why the log refused the write.
 #[derive(Clone, Copy)]
@@ -69,7 +96,9 @@ pub(super) fn after_append(refused: Refused, holds: bool) -> AfterAppend {
 /// `doubtful` says that the seat counts the roll as unknown, so the append path settles it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is UnknownWithUnknownSeen == (refused is Unknown && doubtful),
-    out is OtherError ==> holds && !(refused is Taken) && !(refused is Quarantined),
+    out is LostHold <==> !holds && !(refused is Unknown && doubtful),
+    out is FencedOrHeadMoved <==> holds && (refused is Taken || refused is Quarantined),
+    out is OtherError <==> holds && (refused is Other || (refused is Unknown && !doubtful)),
     !(out is Rolled),
 ))]
 pub(super) fn after_roll(refused: Refused, doubtful: bool, holds: bool) -> RollOutcome {

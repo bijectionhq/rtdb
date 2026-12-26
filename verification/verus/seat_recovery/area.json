@@ -1,5 +1,5 @@
 {
-  "summary": "How a writer settles a failed write on its seat before it reads its prefix again. It goes on only from a head read after the last step that could change the log, a deadline reservation needs a roll first, a fence ends the writer, and the recovery asks for at most five steps. What the caller is told of its batch is the effect of the one rule `WriteState::effect`: unknown exactly while the log may hold it. A refused write that settles the seat never lets the writer go on, and a seat without its capability asks no more.",
+  "summary": "How a writer settles a failed write on its seat before it reads its prefix again. It goes on only from a head read after the last step that could change the log, a deadline reservation needs a roll first, a fence ends the writer, and the recovery asks for at most five steps. What the caller is told of its batch is the effect of the one rule `WriteState::effect`: unknown exactly while the log may hold it. Only a definite segment refusal can delegate to the log diagnostic. A refused write that settles the seat never lets the writer go on, and a seat without its capability asks no more.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/recovery.rs"
   ],
@@ -15,10 +15,13 @@
     "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::laws::a_batch_the_log_may_hold_is_never_told_as_refused": "verification/verus/seat_recovery/laws.rs",
     "proof::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::attempt_error::AttemptError::unresolved": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+    "proof::laws::an_unresolved_attempt_is_never_reclassified": "verification/verus/seat_recovery/laws.rs",
     "proof::answers::settled_here": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
     "proof::answers::after_append": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
     "proof::answers::after_roll": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
-    "proof::laws::a_refused_write_never_reads_the_head": "verification/verus/seat_recovery/laws.rs"
+    "proof::laws::a_refused_write_never_reads_the_head": "verification/verus/seat_recovery/laws.rs",
+    "proof::answers::attempt": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs"
   },
   "controls": {
     "a_reservation_goes_on_without_a_roll": {
@@ -300,6 +303,23 @@
           "file": "verification/verus/seat_recovery/laws.rs",
           "function": "a_refused_write_never_reads_the_head",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "committed_prefix_forgotten": {
+      "defect": "A refusal after a committed prefix can be mistaken for a definite rejection of the whole batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "find": "AttemptError::MayHold(_) => Ok(AttemptFailureKind::MayHold),",
+          "replace": "AttemptError::MayHold(reason) => Err(reason),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "function": "attempt",
+          "category": "postcondition not satisfied"
         }
       ]
     }

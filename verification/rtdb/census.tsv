@@ -5595,7 +5595,7 @@ rust/crates/writer/src/pipeline/writer/append/append_step.rs	rust/crates/writer	
 rust/crates/writer/src/pipeline/writer/append/send_step.rs	rust/crates/writer	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	append_send
 rust/crates/writer/src/pipeline/writer/append/stamped.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_boundary
 rust/crates/writer/src/pipeline/writer/asked.rs	rust/crates/writer	kernel+test	13	9	0	0	0	0	0	0	2	2	9	0	writer_asked
-rust/crates/writer/src/pipeline/writer/attempt_error.rs	rust/crates/writer	kernel	2	1	0	0	0	0	0	0	0	1	1	0	writer_upkeep
+rust/crates/writer/src/pipeline/writer/attempt_error.rs	rust/crates/writer	kernel	2	1	0	0	0	0	0	0	0	1	1	0	seat_recovery;writer_upkeep
 rust/crates/writer/src/pipeline/writer/beacon_step.rs	rust/crates/writer	kernel	5	4	0	0	0	0	0	0	0	1	4	0	beacon_step
 rust/crates/writer/src/pipeline/writer/commit_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	erase_due
 rust/crates/writer/src/pipeline/writer/confirmed.rs	rust/crates/writer	kernel+test	8	0	0	0	0	0	1	2	5	0	0	0	-
@@ -5632,8 +5632,8 @@ rust/crates/writer/src/pipeline/writer/publication_told.rs	rust/crates/writer	ke
 rust/crates/writer/src/pipeline/writer/publication_turn.rs	rust/crates/writer	kernel	11	10	0	0	0	0	0	0	0	1	10	0	publication_turn
 rust/crates/writer/src/pipeline/writer/publish_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	publish_run
 rust/crates/writer/src/pipeline/writer/record_sections.rs	rust/crates/writer	kernel	6	0	0	2	0	0	0	4	0	0	0	0	-
-rust/crates/writer/src/pipeline/writer/recovery.rs	rust/crates/writer	kernel+test	59	0	0	4	0	5	2	32	16	0	0	0	-
-rust/crates/writer/src/pipeline/writer/recovery/answers.rs	rust/crates/writer	kernel+test	9	3	0	0	0	0	0	0	3	3	3	0	seat_recovery
+rust/crates/writer/src/pipeline/writer/recovery.rs	rust/crates/writer	kernel+test	60	0	0	4	0	2	2	35	17	0	0	0	-
+rust/crates/writer/src/pipeline/writer/recovery/answers.rs	rust/crates/writer	kernel+test	10	4	0	0	0	0	0	0	3	3	4	0	seat_recovery
 rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	rust/crates/writer	kernel	23	18	4	0	0	0	0	0	0	1	21	0	fold;receipt_evidence;restore_spans;seat_serving;segment_boundary;system_time
 rust/crates/writer/src/pipeline/writer/recovery/failure.rs	rust/crates/writer	kernel	9	6	0	0	0	0	0	0	0	3	6	0	retained_watch_ack;seat_recovery
 rust/crates/writer/src/pipeline/writer/recovery/lasting.rs	rust/crates/writer	kernel+test	13	7	0	0	0	0	0	0	4	2	7	0	recovery_lasting

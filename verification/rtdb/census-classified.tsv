@@ -38934,7 +38934,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	append_failed	shell	sends an 
 rust/crates/writer/src/pipeline/writer/recovery.rs	ask	shell	recovery_step::still_fails decides; passes a failing recovery to judge again
 rust/crates/writer/src/pipeline/writer/recovery.rs	at	shell	recovery_step::clock_nanos decides; keeps the first tick as the origin
 rust/crates/writer/src/pipeline/writer/recovery.rs	began	shell	stores the first refusal and starts the watch
-rust/crates/writer/src/pipeline/writer/recovery.rs	begin_write_recovery	shell	AttemptFailureKind::disposition and cause_after_resume decide; applies their answers to the seat; open callees: of, ends_writer (this file)
+rust/crates/writer/src/pipeline/writer/recovery.rs	begin_write_recovery	shell	AttemptFailureKind::disposition and cause_after_resume decide; applies their answers to the seat; open callee: ends_writer (this file)
 rust/crates/writer/src/pipeline/writer/recovery.rs	claim_head	shell	recovery_step::sealed_end and cursor::claimed decide; reads the head once
 rust/crates/writer/src/pipeline/writer/recovery.rs	discard_carried_above	shell	passes the acknowledged place on where there is one and a seat
 rust/crates/writer/src/pipeline/writer/recovery.rs	elapsed	shell	reads the clock of the watch under its lock
@@ -38943,6 +38943,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	equivocated	shell	raises the 
 rust/crates/writer/src/pipeline/writer/recovery.rs	equivocation	shell	unpacks the two seals of an equivocation refusal and passes every other error on
 rust/crates/writer/src/pipeline/writer/recovery.rs	judge	shell	lasting::after decides whether to tell and recovery_step::lasted how long; stores both under the lock
 rust/crates/writer/src/pipeline/writer/recovery.rs	note_recovery_began	shell	starts the watch of a writer that has an epoch to recover
+rust/crates/writer/src/pipeline/writer/recovery.rs	of	shell	Projects typed log answers and anomaly kinds into Refused and RefusalKind. Only the definite segment diagnostic returned by answers::attempt selects a key wait or a reseal. The group-commit laws bind all three projections.
 rust/crates/writer/src/pipeline/writer/recovery.rs	opened_from	shell	cursor::opening decides; reads the predecessor of the oldest segment and checks the basis of a parked image
 rust/crates/writer/src/pipeline/writer/recovery.rs	over	shell	lasting::after decides; stores its answer under the lock
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_after_failure	shell	logs a recovery that did not finish
