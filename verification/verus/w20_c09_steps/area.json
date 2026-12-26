@@ -65,13 +65,13 @@
     "proof::encounter_step::admits_metric": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::is_one_place": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::motion_fault": "rust/crates/geometry/src/encounters/encounter_step.rs",
-    "proof::encounter_step::elapsed": "rust/crates/geometry/src/encounters/encounter_step.rs",
-    "proof::encounter_step::overlap": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::time_step::offsets": "rust/crates/geometry/src/encounters/time_step.rs",
+    "proof::time_step::intersection": "rust/crates/geometry/src/encounters/time_step.rs",
     "proof::encounter_step::pair_count": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::pair_room": "rust/crates/geometry/src/encounters/encounter_step.rs",
-    "proof::encounter_step::times_meet": "rust/crates/geometry/src/encounters/encounter_step.rs",
-    "proof::encounter_step::is_new_pair": "rust/crates/geometry/src/encounters/encounter_step.rs",
-    "proof::encounter_step::exceeds": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::time_step::overlaps": "rust/crates/geometry/src/encounters/time_step.rs",
+    "proof::time_step::fresh_pair": "rust/crates/geometry/src/encounters/time_step.rs",
+    "proof::time_step::record_pair": "rust/crates/geometry/src/encounters/time_step.rs",
     "proof::encounter_step::cover_parts": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::top_rows::heap_layout": "rust/crates/query-operators/src/sort/top_rows.rs",
     "proof::top_rows::heap_bytes": "rust/crates/query-operators/src/sort/top_rows.rs",
@@ -96,11 +96,42 @@
     "proof::laws::a_fresh_slot_is_anchored": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::a_replay_fits_one_page": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::motions_that_meet_overlap": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::a_paid_pair_always_has_a_slot": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::an_admitted_heap_can_stage_one_more_source": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::each_batch_precedes_the_next": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::sources_stay_within_the_kept_rows": "verification/verus/w20_c09_steps/laws.rs"
   },
   "controls": {
+    "w20_c09_admits_metric": {
+      "defect": "Admits an undefined radius.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "latitude_ok && radius_finite && !(negative || too_far)", "replace": "latitude_ok && !(negative || too_far)"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "function": "admits_metric", "category": "postcondition not satisfied"}]
+    },
+    "w20_c09_is_one_place": {
+      "defect": "Treats seam aliases as different places.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "(same_longitude || whole_turn) && same_latitude", "replace": "same_longitude && same_latitude"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "function": "is_one_place", "category": "postcondition not satisfied"}]
+    },
+    "w20_c09_motion_fault": {
+      "defect": "Rejects a stationary instant as reversed time.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "if from > to { Some(MotionFault::Reversed) }", "replace": "if from >= to { Some(MotionFault::Reversed) }"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "function": "motion_fault", "category": "postcondition not satisfied"}]
+    },
+    "w20_c09_pair_count": {
+      "defect": "Counts both orders of each motion pair.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "motions.saturating_mul(motions - 1) / 2", "replace": "motions.saturating_mul(motions - 1)"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "function": "pair_count", "category": "postcondition not satisfied"}]
+    },
+    "w20_c09_pair_room": {
+      "defect": "Forgets to reserve room for the first excess candidate.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "if possible > maximum { maximum + 1 }", "replace": "if possible > maximum { maximum }"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "function": "pair_room", "category": "postcondition not satisfied"}]
+    },
+    "w20_c09_cover_parts": {
+      "defect": "Drops the western half of a seam-crossing cover.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "if crosses_seam { Cover::Split }", "replace": "if crosses_seam { Cover::Single }"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "function": "cover_parts", "category": "postcondition not satisfied"}]
+    },
     "top_k_allocates_limit": {
       "defect": "Reserve every slot before seeing any rows.",
       "mutate": [

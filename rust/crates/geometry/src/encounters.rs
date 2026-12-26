@@ -10,6 +10,9 @@ use crate::{
 
 pub mod geodesic;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod encounter_step;
+use encounter_step::{Cover, MotionFault};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod time_step;
 
 /// One declared separation model governs candidate dilation and refinement.
@@ -111,12 +114,12 @@ pub struct Encounter {
 }
 
 fn metric_scales(reference_latitude: f64, within_m: f64) -> Result<[f64; 2], GeometryRefusal> {
-    if !reference_latitude.is_finite()
-        || reference_latitude.abs() > 90.0
-        || !within_m.is_finite()
-        || within_m < 0.0
-        || within_m > 100_000_000.0
-    {
+    if !encounter_step::admits_metric(
+        reference_latitude.is_finite() && reference_latitude.abs() <= 90.0,
+        within_m.is_finite(),
+        within_m < 0.0,
+        within_m > 100_000_000.0,
+    ) {
         return Err(crate::invalid(
             "Encounter metric needs a WGS84 reference latitude and radius 0..100000000 metres",
         ));
@@ -146,16 +149,17 @@ impl Motion {
     /// instant cannot describe motion between different locations, and
     /// antipodal fixes fix no unique arc.
     pub fn validate(&self) -> Result<(), GeometryRefusal> {
-        if self.from > self.to {
-            return Err(crate::invalid("Trajectory time anchors must be ordered"));
-        }
         let [start, end] = self.points;
-        let stationary =
-            start[1] == end[1] && (start[0] == end[0] || (start[0] - end[0]).abs() == 360.0);
-        if self.from == self.to && !stationary {
-            return Err(crate::invalid("An instantaneous path has one position"));
+        let stationary = encounter_step::is_one_place(
+            start[1] == end[1],
+            start[0] == end[0],
+            (start[0] - end[0]).abs() == 360.0,
+        );
+        match encounter_step::motion_fault(self.from, self.to, stationary) {
+            Some(MotionFault::Reversed) => Err(crate::invalid("Trajectory time anchors must be ordered")),
+            Some(MotionFault::MovingInstant) => Err(crate::invalid("An instantaneous path has one position")),
+            None => crate::trajectory::validate_motion(start, end),
         }
-        crate::trajectory::validate_motion(start, end)
     }
 
     fn at(&self, time: i64) -> Pos {
@@ -229,19 +233,17 @@ pub fn padded_boxes(
     let east = bounds[2] + longitude_padding + crate::TOLERANCE;
     let south = (bounds[1] - latitude_padding - crate::TOLERANCE).max(-90.0);
     let north = (bounds[3] + latitude_padding + crate::TOLERANCE).min(90.0);
-    if east - west >= 360.0 {
-        return vec![[-180.0, south, 180.0, north]];
-    }
+    let spans_world = east - west >= 360.0;
     let turns = ((west + 180.0) / 360.0).floor();
     let west = west - 360.0 * turns;
     let east = east - 360.0 * turns;
-    if east > 180.0 {
-        vec![
+    match encounter_step::cover_parts(spans_world, east > 180.0) {
+        Cover::World => vec![[-180.0, south, 180.0, north]],
+        Cover::Split => vec![
             [west, south, 180.0, north],
             [-180.0, south, east - 360.0, north],
-        ]
-    } else {
-        vec![[west, south, east, north]]
+        ],
+        Cover::Single => vec![[west, south, east, north]],
     }
 }
 
@@ -257,11 +259,8 @@ pub fn candidates(
 ) -> Result<Vec<(usize, usize)>, GeometryRefusal> {
     metric.validate()?;
     work.allocate(motions.len().saturating_mul(256))?;
-    let possible = motions
-        .len()
-        .saturating_mul(motions.len().saturating_sub(1))
-        / 2;
-    let capacity = possible.min(maximum.saturating_add(1));
+    let possible = encounter_step::pair_count(motions.len());
+    let capacity = encounter_step::pair_room(possible, maximum);
     let bytes = capacity.saturating_mul(std::mem::size_of::<(usize, usize)>())
         .saturating_add(motions.len().saturating_mul(std::mem::size_of::<usize>()));
     work.allocate(bytes)?;
@@ -506,6 +505,10 @@ mod tests {
             points: [[-180.0, 2.0], [180.0, 2.0]],
         };
         seam.validate()?;
+        assert!(Motion { from: 1, ..seam }.validate().is_err());
+        assert!(metric_scales(90.0, 100_000_000.0).is_ok());
+        assert!(metric_scales(90.0, f64::NAN).is_err());
+        assert!(metric_scales(91.0, 0.0).is_err());
         Ok(())
     }
 

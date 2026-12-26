@@ -33372,6 +33372,12 @@
         "rtdb_geometry::cells::id::next_level": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::one_of_a_level": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::quarter": "rust/crates/geometry/src/cells/id.rs",
+        "rtdb_geometry::encounters::encounter_step::admits_metric": "rust/crates/geometry/src/encounters/encounter_step.rs",
+        "rtdb_geometry::encounters::encounter_step::cover_parts": "rust/crates/geometry/src/encounters/encounter_step.rs",
+        "rtdb_geometry::encounters::encounter_step::is_one_place": "rust/crates/geometry/src/encounters/encounter_step.rs",
+        "rtdb_geometry::encounters::encounter_step::motion_fault": "rust/crates/geometry/src/encounters/encounter_step.rs",
+        "rtdb_geometry::encounters::encounter_step::pair_count": "rust/crates/geometry/src/encounters/encounter_step.rs",
+        "rtdb_geometry::encounters::encounter_step::pair_room": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::time_step::fresh_pair": "rust/crates/geometry/src/encounters/time_step.rs",
         "rtdb_geometry::encounters::time_step::intersection": "rust/crates/geometry/src/encounters/time_step.rs",
         "rtdb_geometry::encounters::time_step::offsets": "rust/crates/geometry/src/encounters/time_step.rs",
@@ -35182,6 +35188,42 @@
           "file": "rust/crates/geometry/src/offset_step.rs",
           "find": "pub(crate) fn valid_distance(finite: bool, nonnegative: bool) -> bool {\n    finite && nonnegative\n}",
           "replace": "pub(crate) fn valid_distance(finite: bool, nonnegative: bool) -> bool {\n    nonnegative\n}"
+        },
+        "w20_c09_admits_metric": {
+          "function": "rtdb_geometry::encounters::encounter_step::admits_metric",
+          "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+          "find": "latitude_ok && radius_finite && !(negative || too_far)",
+          "replace": "latitude_ok && !(negative || too_far)"
+        },
+        "w20_c09_cover_parts": {
+          "function": "rtdb_geometry::encounters::encounter_step::cover_parts",
+          "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+          "find": "if crosses_seam { Cover::Split }",
+          "replace": "if crosses_seam { Cover::Single }"
+        },
+        "w20_c09_is_one_place": {
+          "function": "rtdb_geometry::encounters::encounter_step::is_one_place",
+          "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+          "find": "(same_longitude || whole_turn) && same_latitude",
+          "replace": "same_longitude && same_latitude"
+        },
+        "w20_c09_motion_fault": {
+          "function": "rtdb_geometry::encounters::encounter_step::motion_fault",
+          "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+          "find": "if from > to { Some(MotionFault::Reversed) }",
+          "replace": "if from >= to { Some(MotionFault::Reversed) }"
+        },
+        "w20_c09_pair_count": {
+          "function": "rtdb_geometry::encounters::encounter_step::pair_count",
+          "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+          "find": "motions.saturating_mul(motions - 1) / 2",
+          "replace": "motions.saturating_mul(motions - 1)"
+        },
+        "w20_c09_pair_room": {
+          "function": "rtdb_geometry::encounters::encounter_step::pair_room",
+          "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+          "find": "if possible > maximum { maximum + 1 }",
+          "replace": "if possible > maximum { maximum }"
         },
         "w20_c10_measure_closed_ring": {
           "function": "rtdb_geometry::measure::measure_step::closed_ring",

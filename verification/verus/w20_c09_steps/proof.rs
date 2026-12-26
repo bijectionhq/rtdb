@@ -16,6 +16,10 @@ mod sum_step;
 mod believed_step;
 #[path = "../../../rust/crates/typed/src/query/resumable/equality/equality_step.rs"]
 mod equality_step;
+#[path = "../../../rust/crates/geometry/src/encounters/encounter_step.rs"]
+mod encounter_step;
+#[path = "../../../rust/crates/geometry/src/encounters/time_step.rs"]
+mod time_step;
 
 mod laws;
 

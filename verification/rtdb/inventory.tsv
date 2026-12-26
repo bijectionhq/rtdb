@@ -3320,6 +3320,7 @@ rust/crates/geometry/src/encounters.rs	cover_reach	verus	keep	r-w4-query	A cover
 rust/crates/geometry/src/encounters.rs	w20_c09_steps	verus	keep	r-w1-core	W20-C09: Pure decisions for feed pages, exact sums, believed rows, join traversals, encounter searches and Top-K heaps. (w20_c09_steps)	inferred	active
 rust/crates/geometry/src/encounters.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	inferred	active
 rust/crates/geometry/src/encounters/encounter_step.rs	w20_c09_steps	verus	keep	r-w1-core	W20-C09: Pure decisions for feed pages, exact sums, believed rows, join traversals, encounter searches and Top-K heaps. (w20_c09_steps)	design	active
+rust/crates/geometry/src/encounters/time_step.rs	w20_c09_steps	verus	keep	r-w1-core	W20-C09: Pure decisions for feed pages, exact sums, believed rows, join traversals, encounter searches and Top-K heaps. (w20_c09_steps)	design	active
 rust/crates/geometry/src/encounters/time_step.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	design	active
 rust/crates/geometry/src/float.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
 rust/crates/geometry/src/float.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active

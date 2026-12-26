@@ -1,10 +1,26 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{believed_step, equality_step, sum_step};
+use crate::{encounter_step, time_step};
 use crate::{top_k_step, top_rows};
 use vstd::prelude::*;
 
 verus! {
+
+/// Candidate pruning retains exactly the closed time spans that refinement can align.
+fn motions_that_meet_overlap(left: [i64; 2], right: [i64; 2])
+    requires left@[0] <= left@[1], right@[0] <= right@[1],
+{
+    let (from, to) = time_step::intersection(left, right);
+    let meet = time_step::overlaps(left, right);
+    assert(meet == (from <= to));
+}
+
+fn a_paid_pair_always_has_a_slot(motions: usize, maximum: usize, index: usize) {
+    let possible = encounter_step::pair_count(motions);
+    let capacity = encounter_step::pair_room(possible, maximum);
+    assert((index < capacity) == (index < possible && index <= maximum));
+}
 
 /// Each live source accounts for a survivor, including the batch being considered.
 fn sources_stay_within_the_kept_rows(
