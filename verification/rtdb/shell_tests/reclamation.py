@@ -1883,8 +1883,7 @@ class ReclamationShellTests(ShellCase):
             ("let db = Db(ended.db());", "let db = Db(Uuid::nil());"),
             ("head.pool != log.db.pool || head.value.recorded() != ended.end()", "head.value.recorded() != ended.end()"),
             ("head.value.recorded() != ended.end()", "head.value.recorded() < ended.end()"),
-            ("rtdb_log::checked_head(&log, &head.value)?;
-            if head.pool != log.db.pool ||",
+            ("rtdb_log::checked_head(&log, &head.value)?;\n            if head.pool != log.db.pool ||",
              "let _ = rtdb_log::checked_head(&log, &head.value); if head.pool != log.db.pool ||"),
         ):
             self.check_rejected_replacements(
