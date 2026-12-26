@@ -1,5 +1,5 @@
 {
-  "summary": "What no list of codes can let go: memory that runs out, a cancelled query, a read that fails, a missing right and a broken invariant stop the query (can_be_of_a_row). Which failure is of a row, so that a false conjunct or another row can let it go, is_of_a_row in row_codes.rs says by this rule and by a list of codes. Read, not proved: the list, and that each reader asks it.",
+  "summary": "Only a listed, eligible kind can become a row error. A statement error travels unchanged through the outer Result, including cancellation and memory exhaustion even for a listed name. The caller supplies code membership and must propagate the outer result.",
   "caller_sources": [
     "rust/crates/lang/src/row_codes.rs"
   ],
@@ -7,9 +7,37 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs"
+    "proof::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
+    "proof::row_failure::scope": "rust/crates/lang/src/row_failure.rs",
+    "proof::row_failure::place_failure": "rust/crates/lang/src/row_failure.rs"
   },
   "controls": {
+    "unlisted_errors_are_suppressed": {
+      "defect": "A newly introduced incorrect code can be discarded by a false predicate.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/row_failure.rs",
+        "find": "if listed && can_be_of_a_row(kind)",
+        "replace": "if can_be_of_a_row(kind)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/row_failure.rs",
+        "function": "scope",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "statement_error_becomes_inner_error": {
+      "defect": "An interrupted query appears to have failed on one row.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/row_failure.rs",
+        "find": "Scope::Statement => Err(failure),",
+        "replace": "Scope::Statement => Ok(Err(failure)),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/row_failure.rs",
+        "function": "place_failure",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "memory_that_runs_out_is_let_go": {
       "defect": "A query without memory answers as if a row had failed.",
       "mutate": [

@@ -49352,6 +49352,8 @@
         "rtdb_lang::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
+        "rtdb_lang::row_failure::place_failure": "rust/crates/lang/src/row_failure.rs",
+        "rtdb_lang::row_failure::scope": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::series_args_step::null_series": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_members::IntegerSeries::at": "rust/crates/lang/src/series_members.rs",
@@ -49854,6 +49856,18 @@
           "file": "rust/crates/lang/src/like_step.rs",
           "find": "            return true;\n        }\n        at += 1;",
           "replace": "            return false;\n        }\n        at += 1;"
+        },
+        "row_failure_listing_overrides_kind": {
+          "function": "rtdb_lang::row_failure::scope",
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "find": "if listed && can_be_of_a_row(kind)",
+          "replace": "if listed || can_be_of_a_row(kind)"
+        },
+        "row_error_stops_statement": {
+          "function": "rtdb_lang::row_failure::place_failure",
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "find": "Scope::Row => Ok(Err(failure)),",
+          "replace": "Scope::Row => Err(failure),"
         },
         "memory_that_runs_out_is_let_go": {
           "function": "rtdb_lang::row_failure::can_be_of_a_row",

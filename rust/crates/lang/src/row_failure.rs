@@ -28,3 +28,29 @@ pub(crate) fn can_be_of_a_row(kind: &Kind) -> bool {
         | Kind::Fault(_) | Kind::Route(_) => false,
     }
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Scope { Row, Statement }
+
+/// Listing a code cannot make memory exhaustion or a statement failure suppressible.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Row) <==> (listed && (kind is Unsupported ||
+        (kind matches Kind::Incorrect(why) && why != IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)))),
+))]
+pub(crate) fn scope(kind: &Kind, listed: bool) -> Scope {
+    if listed && can_be_of_a_row(kind) { Scope::Row } else { Scope::Statement }
+}
+
+/// Only an inner error can be discarded by a later predicate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    scope is Row ==> out == Ok::<Result<T, E>, E>(Err::<T, E>(failure)),
+    scope is Statement ==> out == Err::<Result<T, E>, E>(failure),
+))]
+pub(crate) fn place_failure<T, E>(scope: Scope, failure: E) -> Result<Result<T, E>, E> {
+    match scope {
+        Scope::Row => Ok(Err(failure)),
+        Scope::Statement => Err(failure),
+    }
+}

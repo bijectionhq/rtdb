@@ -18910,6 +18910,8 @@ rust/crates/lang/src/regex.rs	invalid_replacement	shell	Attaches INVALID_REPLACE
 rust/crates/lang/src/regex.rs	is_match	shell	Calls the compiled regex engine directly
 rust/crates/lang/src/regex.rs	parse	shell	Folds regex_work::RegexFlags::with_flag over characters and reports the first refused character as INVALID_FLAG.
 rust/crates/lang/src/regex.rs	pattern_limit	shell	Attaches PATTERN_LIMIT to the supplied wording
+rust/crates/lang/src/row_codes.rs	is_of_a_row	shell	Projects the Row variant of failure_scope. The code list lookup in failure_scope remains open.
+rust/crates/lang/src/row_codes.rs	of_a_row	shell	Forwards successful values and sends the original anomaly to place_failure with its computed scope. The code list lookup in failure_scope remains open.
 rust/crates/lang/src/series.rs	cardinality	shell	Wraps IntegerSeries::cardinality as a SQL INTEGER and maps null or temporal results of prepare to NULL or a type refusal. Open callee prepare.
 rust/crates/lang/src/series.rs	materialize	shell	Reserves the slots selected by series_step and appends successive members under check_due. Open callees prepare and next_value.
 rust/crates/lang/src/series.rs	mismatch	shell	Attaches FUNCTION_TYPE_MISMATCH to the fixed GENERATE_SERIES argument diagnostic.

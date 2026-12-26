@@ -6,18 +6,23 @@
 
 use rtdb_value::error::{Anomaly, Code, Result};
 
-use crate::row_failure::can_be_of_a_row;
+use crate::row_failure::{self, Scope};
+
+fn failure_scope(failure: &Anomaly) -> Scope {
+    let listed = OF_A_ROW.iter().any(|code| code.name == failure.code.name);
+    row_failure::scope(&failure.kind, listed)
+}
 
 /// Whether `failure` says that an expression has no value for a row, and nothing of the query.
 pub fn is_of_a_row(failure: &Anomaly) -> bool {
-    can_be_of_a_row(&failure.kind) && OF_A_ROW.iter().any(|code| code.name == failure.code.name)
+    matches!(failure_scope(failure), Scope::Row)
 }
 
 /// What an expression gave for a row: its value, or the failure of the row. A failure that stops the query is the outer error.
 pub fn of_a_row<T>(read: Result<T>) -> Result<Result<T>> {
     match read {
-        Err(failure) if !is_of_a_row(&failure) => Err(failure),
-        read => Ok(read),
+        Ok(value) => Ok(Ok(value)),
+        Err(failure) => row_failure::place_failure(failure_scope(&failure), failure),
     }
 }
 
@@ -102,7 +107,25 @@ const OF_A_ROW: &[Code] = &[
     crate::errors::UNSUPPORTED,
 ];
 
-/// (Unrun.)
+#[cfg(test)]
+#[test]
+fn only_row_errors_remain_inside_the_result_and_diagnostics_are_unchanged() {
+    use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
+
+    let row = Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "dividing this row");
+    let cancelled = Anomaly::from_code(crate::errors::CANCELLED, "cancelled at this row");
+    let memory = Anomaly::from_code(rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED, "no room");
+    let limit = Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget));
+    assert_eq!(row_failure::scope(&limit, true), Scope::Statement);
+    assert_eq!(row_failure::scope(&row.kind, false), Scope::Statement);
+    assert_eq!(of_a_row(Ok(7)), Ok(Ok(7)));
+    assert_eq!(of_a_row::<i32>(Err(row.clone())), Ok(Err(row)));
+    for stop in [cancelled, memory] {
+        assert_eq!(row_failure::scope(&stop.kind, true), Scope::Statement);
+        assert_eq!(of_a_row::<i32>(Err(stop.clone())), Err(stop));
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn only_a_listed_code_is_of_a_row_and_no_listed_one_stops_the_query() {
