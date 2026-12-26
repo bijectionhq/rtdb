@@ -31,6 +31,9 @@ pub(super) enum EraseTurn {
         out is Settled <==> owed is None,
         out matches EraseTurn::At(at) ==> owed->Some_0 <= at < write && (head matches Some(newest) ==> newest < at),
         out matches EraseTurn::NoRoom(at) ==> owed->Some_0 <= at && write <= at,
+        out matches EraseTurn::At(at) ==> (at == owed->Some_0 || (head matches Some(h) && at as int == h as int + 1)),
+        out matches EraseTurn::NoRoom(at) ==> (head matches Some(h) ==> h < at || (h == i64::MAX && at == h)),
+        out matches EraseTurn::NoRoom(at) ==> (at == owed->Some_0 || (head matches Some(h) && (at as int == h as int + 1 || (h == i64::MAX && at == h)))),
 ))]
 pub(super) fn erase_turn(owed: Option<i64>, head: Option<i64>, write: i64) -> EraseTurn {
     let Some(owed) = owed else { return EraseTurn::Settled };

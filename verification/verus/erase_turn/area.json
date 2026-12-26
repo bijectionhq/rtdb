@@ -10,12 +10,31 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::no_feasible_resolution_is_refused": "verification/verus/erase_turn/laws.rs",
+    "proof::laws::exhausted_head_refuses_at_max": "verification/verus/erase_turn/laws.rs",
     "proof::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
     "proof::laws::a_write_never_passes_an_owed_erase": "verification/verus/erase_turn/laws.rs",
     "proof::laws::a_resolution_stands_between_the_head_and_the_write": "verification/verus/erase_turn/laws.rs",
     "proof::laws::a_settled_member_decides": "verification/verus/erase_turn/laws.rs"
   },
   "controls": {
+    "the_resolution_skips_free_time": {
+      "defect": "A member with no head delays a feasible resolution to the write itself and spuriously refuses the write.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+          "find": "        _ => owed,",
+          "replace": "        None if owed < write => write,\n        _ => owed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+          "function": "erase_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_write_goes_first": {
       "defect": "A write with no room before it is decided while an erase is owed, so the row it replaces is never refunded.",
       "mutate": [

@@ -24,4 +24,23 @@ fn a_settled_member_decides(head: Option<i64>, write: i64) {
     assert(turn is Settled);
 }
 
+/// Any feasible cut witnesses that the chosen cut exists and is the earliest one.
+fn no_feasible_resolution_is_refused(owed: i64, head: Option<i64>, candidate: i64, write: i64)
+    requires
+        owed <= candidate < write,
+        head matches Some(h) ==> h < candidate,
+{
+    let turn = erase_turn(Some(owed), head, write);
+    assert(turn is At);
+    if let EraseTurn::At(at) = turn {
+        assert(at <= candidate);
+    }
+}
+
+/// At the last timestamp a successor does not exist, even if the debt is older.
+fn exhausted_head_refuses_at_max(owed: i64, write: i64) {
+    let turn = erase_turn(Some(owed), Some(i64::MAX), write);
+    assert(turn matches EraseTurn::NoRoom(at) && at == i64::MAX);
+}
+
 }

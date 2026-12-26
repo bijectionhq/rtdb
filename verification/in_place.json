@@ -64265,6 +64265,12 @@
           "find": "        Some(b) => b <= now,",
           "replace": "        Some(b) => b < now,"
         },
+        "the_resolution_skips_free_time": {
+          "function": "rtdb_typed_memory::memory::erase_turn::erase_turn",
+          "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+          "find": "        _ => owed,",
+          "replace": "        None if owed < write => write,\n        _ => owed,"
+        },
         "the_resolution_takes_the_head_cut": {
           "function": "rtdb_typed_memory::memory::erase_turn::erase_turn",
           "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
