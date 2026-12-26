@@ -53865,6 +53865,9 @@
         "rtdb_plan::parameters::parameter_step::bound_value": "rust/crates/plan/src/parameter_step.rs",
         "rtdb_plan::parameters::parameter_step::covers_slots": "rust/crates/plan/src/parameter_step.rs",
         "rtdb_plan::parameters::parameter_step::parameter_number": "rust/crates/plan/src/parameter_step.rs",
+        "rtdb_plan::patch::patch_step::clock": "rust/crates/plan/src/patch_step.rs",
+        "rtdb_plan::patch::patch_step::date_literal": "rust/crates/plan/src/patch_step.rs",
+        "rtdb_plan::patch::patch_step::timestamp_parts": "rust/crates/plan/src/patch_step.rs",
         "rtdb_plan::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::is_whole_sort": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
@@ -54467,6 +54470,24 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "IdentityRead::Text if cast => UuidCell::Parse,",
           "replace": "IdentityRead::Text if !cast => UuidCell::Parse,"
+        },
+        "plan_patch_time_overrides_explicit_now": {
+          "function": "rtdb_plan::patch::patch_step::clock",
+          "file": "rust/crates/plan/src/patch_step.rs",
+          "find": "if !explicit && !lower",
+          "replace": "if !lower"
+        },
+        "plan_patch_time_forgets_the_fraction": {
+          "function": "rtdb_plan::patch::patch_step::timestamp_parts",
+          "file": "rust/crates/plan/src/patch_step.rs",
+          "find": "Some((seconds as i64, fraction as u32))",
+          "replace": "Some((seconds as i64, 0))"
+        },
+        "plan_patch_date_treats_days_as_ticks": {
+          "function": "rtdb_plan::patch::patch_step::date_literal",
+          "file": "rust/crates/plan/src/patch_step.rs",
+          "find": "Some(DateLiteral::Millis(ticks)),",
+          "replace": "Some(DateLiteral::Millis(day)),"
         },
         "plan_plain_run": {
           "function": "rtdb_plan::access_step::plain_run",

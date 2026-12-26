@@ -3189,7 +3189,8 @@ rust/crates/plan/src/optimize_step.rs	rust/crates/plan	kernel	19	18	0	0	0	0	0	0	
 rust/crates/plan/src/output_sources.rs	rust/crates/plan	kernel+test	7	5	0	0	0	0	0	0	2	0	5	0	output_sources
 rust/crates/plan/src/parameter_step.rs	rust/crates/plan	kernel	6	4	0	0	0	0	0	0	0	2	4	0	plan_parameters
 rust/crates/plan/src/parameters.rs	rust/crates/plan	kernel+test	14	0	0	5	0	0	0	4	3	2	0	0	-
-rust/crates/plan/src/patch.rs	rust/crates/plan	kernel	15	0	0	5	0	8	0	0	0	2	0	0	-
+rust/crates/plan/src/patch.rs	rust/crates/plan	kernel	15	0	0	5	0	0	0	8	0	2	0	0	-
+rust/crates/plan/src/patch_step.rs	rust/crates/plan	kernel	5	3	0	0	0	0	0	0	0	2	3	0	plan_parameters
 rust/crates/plan/src/physical.rs	rust/crates/plan	kernel+test	26	0	0	3	0	11	1	4	2	5	0	0	-
 rust/crates/plan/src/physical_step.rs	rust/crates/plan	kernel+test	19	10	0	0	0	0	0	0	5	4	10	0	w19_c16_steps;w20_c05_steps
 rust/crates/plan/src/plan_shape.rs	rust/crates/plan	kernel	7	2	0	0	0	0	0	0	0	5	2	0	apply_shapes;rule_shapes;test_places
@@ -3226,7 +3227,7 @@ rust/crates/plan/tests/generic_admission.rs	rust/crates/plan	test	2	0	0	0	0	0	0	
 rust/crates/plan/tests/like_regex.rs	rust/crates/plan	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/plan/tests/nth_admission.rs	rust/crates/plan	test	3	0	0	0	0	0	0	0	3	0	0	0	-
 rust/crates/plan/tests/null_typing.rs	rust/crates/plan	test	3	0	0	0	0	0	0	0	3	0	0	0	-
-rust/crates/plan/tests/patch_endpoints.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	4	0	0	0	-
+rust/crates/plan/tests/patch_endpoints.rs	rust/crates/plan	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/plan/tests/row_limits.rs	rust/crates/plan	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/plan/tests/set_equality.rs	rust/crates/plan	test	3	0	0	0	0	0	0	0	3	0	0	0	-
 rust/crates/plan/tests/simple_case.rs	rust/crates/plan	test	2	0	0	0	0	0	0	0	2	0	0	0	-

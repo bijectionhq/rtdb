@@ -20510,6 +20510,13 @@ rust/crates/plan/src/parameters.rs	bind	shell	Checks covers_slots before collect
 rust/crates/plan/src/parameters.rs	bind_slot	shell	Projects supplied values and slot tags for bind_value and translates refusal to a PATCH endpoint anomaly
 rust/crates/plan/src/parameters.rs	get	shell	Formats bound_value's missing slot number as a MISSING_PARAMETER anomaly
 rust/crates/plan/src/parameters.rs	parameter	shell	Projects the existing parameter index from Fixed or returns None for a literal
+rust/crates/plan/src/patch.rs	at_timestamp	shell	Wraps the converted timestamp in the At variant
+rust/crates/plan/src/patch.rs	far_date	shell	Builds the DATE_OUT_OF_RANGE anomaly for date_literal overflow
+rust/crates/plan/src/patch.rs	from_timestamp	shell	Delegates microsecond splitting to Instant's conversion from Timestamp
+rust/crates/plan/src/patch.rs	from_value	shell	Reads date or timestamp tags and routes timestamp_parts to Instant or CivilDateTime construction according to zone presence
+rust/crates/plan/src/patch.rs	invalid_endpoint	shell	Builds the fixed PATCH_ENDPOINT anomaly for an invalid temporal value
+rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes to the session zone, passing absolute instants through
+rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
 rust/crates/plan/src/physical.rs	children	shell	Borrows the fixed input array already held in the physical shape or an empty slice for leaves
 rust/crates/plan/src/physical.rs	name	shell	Renders an existing scan path or physical operator label and delegates mark correlation to physical_step::correlated_mark
 rust/crates/plan/src/physical.rs	planned	shell	Passes claim and point-set presence to access_step::scan_path

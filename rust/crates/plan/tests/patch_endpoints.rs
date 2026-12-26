@@ -92,3 +92,41 @@ fn an_endpoint_that_no_microsecond_literal_holds_is_refused() {
             rtdb_plan::Expr::Literal(V::timestamp((seconds - 1) * 1_000_000, U::Microsecond, zone).unwrap()));
     }
 }
+
+#[test]
+fn endpoint_ticks_before_the_epoch_keep_the_fraction_in_the_previous_second() {
+    for (unit, fraction) in [
+        (U::Second, 0), (U::Millisecond, 999_000_000),
+        (U::Microsecond, 999_999_000), (U::Nanosecond, 999_999_999),
+    ] {
+        for zone in [Some("UTC".to_owned()), None] {
+            let value = V::timestamp(-1, unit, zone).unwrap();
+            let at = PatchDateTime::from_value(&value).unwrap();
+            assert_eq!(at.resolve(ZoneId::utc()).unwrap(), Instant::new(-1, fraction).unwrap());
+        }
+    }
+}
+
+#[test]
+fn date_endpoints_use_the_narrowest_exact_representation() {
+    use rtdb_plan::Expr;
+    for day in [i32::MIN, i32::MAX] {
+        assert_eq!(PatchDateTime::Date { epoch_day: i64::from(day) }.to_expr().unwrap(), Expr::Literal(V::DateDay(day)));
+    }
+    for day in [i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1] {
+        assert_eq!(PatchDateTime::Date { epoch_day: day }.to_expr().unwrap(), Expr::Literal(V::DateMilli(day * 86_400_000)));
+    }
+    for epoch_day in [i64::MIN, i64::MAX] {
+        assert!(PatchDateTime::Date { epoch_day }.to_expr().is_err());
+    }
+}
+
+#[test]
+fn only_the_omitted_upper_endpoint_reaches_the_end_of_time() {
+    use rtdb_plan::{Expr, ScalarId};
+    let now = Expr::call(ScalarId::CurrentTimestamp, vec![]).unwrap();
+    assert_eq!(PatchEndpoint::Default.to_expr(true).unwrap(), now);
+    assert_eq!(PatchEndpoint::CurrentTime.to_expr(true).unwrap(), now);
+    assert_eq!(PatchEndpoint::CurrentTime.to_expr(false).unwrap(), now);
+    assert_eq!(PatchEndpoint::Default.to_expr(false).unwrap(), Expr::Literal(V::instant(i64::MAX, U::Microsecond, "UTC")));
+}

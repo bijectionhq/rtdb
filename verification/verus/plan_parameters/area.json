@@ -1,7 +1,8 @@
 {
-  "summary": "Every declared parameter slot has a supplied value. Only ordinary slots normalize undefined values to SQL null. A PATCH endpoint retains its temporal or absent value and rejects any other value. Surplus arguments survive unchanged.",
+  "summary": "Every declared parameter slot has a supplied value. Only ordinary slots normalize undefined values to SQL null. A PATCH endpoint retains its temporal or absent value and rejects any other value. Surplus arguments survive unchanged. PATCH timestamps retain a nonnegative fractional second, dates require an exact representation, and only the omitted upper bound reaches the end of time.",
   "caller_sources": [
-    "rust/crates/plan/src/parameters.rs"
+    "rust/crates/plan/src/parameters.rs",
+    "rust/crates/plan/src/patch.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -11,9 +12,65 @@
     "proof::parameter_step::parameter_number": "rust/crates/plan/src/parameter_step.rs",
     "proof::parameter_step::bound_value": "rust/crates/plan/src/parameter_step.rs",
     "proof::parameter_step::bind_value": "rust/crates/plan/src/parameter_step.rs",
+    "proof::patch_step::clock": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::date_literal": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::timestamp_parts": "rust/crates/plan/src/patch_step.rs",
+    "proof::laws::wide_dates_start_at_midnight": "verification/verus/plan_parameters/laws.rs",
     "proof::laws::untyped_tail": "verification/verus/plan_parameters/laws.rs"
   },
   "controls": {
+    "patch_time_overrides_explicit_now": {
+      "defect": "An explicit CURRENT_TIMESTAMP upper bound becomes the end of time.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "find": "if !explicit && !lower",
+        "replace": "if !lower"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "function": "clock",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "patch_time_forgets_the_fraction": {
+      "defect": "The subsecond part of a timestamp disappears.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "find": "Some((seconds as i64, fraction as u32))",
+        "replace": "Some((seconds as i64, 0))"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "function": "timestamp_parts",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "patch_date_treats_days_as_ticks": {
+      "defect": "A date outside the day representation is read in milliseconds without scaling.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "find": "Some(DateLiteral::Millis(ticks)),",
+        "replace": "Some(DateLiteral::Millis(day)),"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "function": "date_literal",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "patch_date_mistakes_milliseconds_for_microseconds": {
+      "defect": "A wide date is reconstructed with a thousandth of its actual distance from the epoch.",
+      "mutate": [{
+        "file": "verification/verus/plan_parameters/laws.rs",
+        "find": "timestamp_parts((ticks as i128) * 1_000_000)",
+        "replace": "timestamp_parts((ticks as i128) * 1_000)"
+      }],
+      "expect": [{
+        "file": "verification/verus/plan_parameters/laws.rs",
+        "function": "wide_dates_start_at_midnight",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "plan_parameter_zero_based_error": {
       "defect": "The missing parameter is reported by its internal slot index.",
       "mutate": [{

@@ -6,12 +6,17 @@ use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, MILLIS_PER_DAY},
     error::{Anomaly, Result},
     instant_text::Instant,
-    logical::{LogicalType, ScalarType, TimeUnit},
+    logical::{LogicalType, TimeUnit},
     timestamp::Timestamp,
     value::Value,
     zone::ZoneId,
 };
 use serde::{Deserialize, Serialize};
+
+#[path = "patch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod patch_step;
+use patch_step::{Clock, DateLiteral, clock, date_literal, timestamp_parts};
 
 use crate::{Expr, parameters::ParameterIndex};
 
@@ -54,9 +59,7 @@ impl PatchDateTime {
                 Ok(Self::from_date(date))
             }
             Value::Timestamp { value, unit, timezone, .. } => {
-                let sp = unit.units_per_second();
-                let secs = value.div_euclid(sp);
-                let nanos = (value.rem_euclid(sp) * (1_000_000_000 / sp)) as u32;
+                let (secs, nanos) = timestamp_parts(unit.nanos(*value)).ok_or_else(invalid_endpoint)?;
                 if timezone.is_some() {
                     Ok(Self::Instant(Instant::new(secs, nanos)?))
                 } else {
@@ -93,11 +96,10 @@ impl PatchDateTime {
                 Expr::Literal(Value::instant(instant.as_micros()?.0, TimeUnit::Microsecond, "UTC"))
             }
             Self::Date { epoch_day } => {
-                if let Ok(days) = i32::try_from(epoch_day) {
-                    Expr::Literal(Value::DateDay(days))
-                } else {
-                    Expr::Literal(Value::DateMilli(epoch_day.checked_mul(MILLIS_PER_DAY).ok_or_else(far_date)?))
-                }
+                Expr::Literal(match date_literal(epoch_day, MILLIS_PER_DAY).ok_or_else(far_date)? {
+                    DateLiteral::Days(days) => Value::DateDay(days),
+                    DateLiteral::Millis(ticks) => Value::DateMilli(ticks),
+                })
             }
             Self::LocalDateTime { epoch_day, nano_of_day } => {
                 let local = CivilDateTime::new(CivilDate::from_epoch_day(epoch_day)?, nano_of_day)?;
@@ -131,13 +133,11 @@ impl PatchEndpoint {
 
     /// Converts this endpoint into an expression for downstream temporal scan bounds / COALESCE.
     pub fn to_expr(self, lower: bool) -> Result<Expr> {
-        let instant_type = LogicalType::Scalar(ScalarType::Timestamp {
-            unit: TimeUnit::Microsecond,
-            timezone: Some("UTC".into()),
-        });
         Ok(match self {
-            Self::Default if !lower => Expr::Literal(Value::instant(i64::MAX, TimeUnit::Microsecond, "UTC")),
-            Self::Default | Self::CurrentTime => Expr::call(crate::ScalarId::CurrentTimestamp, vec![])?,
+            Self::Default | Self::CurrentTime => match clock(matches!(self, Self::CurrentTime), lower) {
+                Clock::End(micros) => Expr::Literal(Value::instant(micros, TimeUnit::Microsecond, "UTC")),
+                Clock::Now => Expr::call(crate::ScalarId::CurrentTimestamp, vec![])?,
+            },
             Self::At(dt) => dt.to_expr()?,
             Self::Parameter(idx) => Expr::Parameter {
                 index: idx.0,
