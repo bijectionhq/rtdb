@@ -1,6 +1,6 @@
 //! A write that came to nothing on a basis that nobody confirmed is resolved again.
 
-use crate::basis::{Found, JudgedAt, judged_at};
+use crate::basis::{JudgedAt, judged_at};
 use crate::found_step::{Came, found};
 use vstd::prelude::*;
 
@@ -10,7 +10,7 @@ verus! {
 fn nothing_found_on_an_unsettled_basis_is_kept(empty: bool) -> (at: JudgedAt)
     ensures at is Fresh == empty,
 {
-    judged_at(false, found(Came::Resolved { empty }, false))
+    judged_at(false, found(Came::Resolved { empty }))
 }
 
 }

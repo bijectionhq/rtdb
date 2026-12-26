@@ -4950,7 +4950,7 @@ rust/crates/session/src/connection/native/transaction_evidence.rs	hosted_transac
 rust/crates/session/src/connection/open_write.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	inferred	active
 rust/crates/session/src/connection/placed_write.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
 rust/crates/session/src/connection/placed_write.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	inferred	active
-rust/crates/session/src/connection/placed_write/found_step.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
+rust/crates/session/src/connection/placed_write/found_step.rs	found_writes	verus	keep	r-w4-query	An unsettled write is resolved again for empty effects or a retryable failure, preserving cancellation and attachment loss (found_writes)	design	active
 rust/crates/session/src/connection/write_retry.rs	outcome	verus	keep	r-w1-core	RTDB.Core.Outcome: an unknown fate is never told as a refusal or as transient, a refusal is never sent again, and a client reads a private cause as a stand-in made from the fate alone	design	active
 rust/crates/session/src/connection/write_retry.rs	segment_boundary	verus	keep	r-w2-fold	Caller preserves status uncertainty during lookup and converts the exact receipt version and time to the session key	design	active
 rust/crates/session/src/connection/write_retry.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	inferred	active

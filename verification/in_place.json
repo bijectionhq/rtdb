@@ -51849,6 +51849,8 @@
         "rtdb_session::connection::control::show_step::progress_shown": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::connection::control::show_step::tells_progress": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::connection::placed_write::found_step::found": "rust/crates/session/src/connection/placed_write/found_step.rs",
+        "rtdb_session::connection::placed_write::found_step::resolution_basis": "rust/crates/session/src/connection/placed_write/found_step.rs",
+        "rtdb_session::connection::placed_write::found_step::staged_failure": "rust/crates/session/src/connection/placed_write/found_step.rs",
         "rtdb_session::connection::write_retry::write_retry_step::aborted": "rust/crates/session/src/connection/write_retry_step.rs",
         "rtdb_session::connection::write_retry::write_retry_step::comparison": "rust/crates/session/src/connection/write_retry_step.rs",
         "rtdb_session::connection::write_retry::write_retry_step::definite_miss": "rust/crates/session/src/connection/write_retry_step.rs",
@@ -52015,6 +52017,36 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "a_database_cancellation_is_retried": {
+          "function": "rtdb_session::connection::placed_write::found_step::staged_failure",
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "stopped: detached || request_cancelled || cancelled",
+          "replace": "stopped: detached || cancelled"
+        },
+        "a_lost_attachment_is_retried": {
+          "function": "rtdb_session::connection::placed_write::found_step::staged_failure",
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "stopped: detached || request_cancelled || cancelled",
+          "replace": "stopped: request_cancelled || cancelled"
+        },
+        "a_settled_resolution_is_discarded": {
+          "function": "rtdb_session::connection::placed_write::found_step::resolution_basis",
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "judged_at(settled, found(came))",
+          "replace": "judged_at(false, found(came))"
+        },
+        "a_stop_is_taken_for_a_failure": {
+          "function": "rtdb_session::connection::placed_write::found_step::found",
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "if stopped { Found::Stopped } else { Found::Failed }",
+          "replace": "Found::Failed"
+        },
+        "an_empty_resolution_counts_as_writes": {
+          "function": "rtdb_session::connection::placed_write::found_step::found",
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "if empty { Found::Nothing } else { Found::Writes }",
+          "replace": "Found::Writes"
+        },
         "a_release_without_a_user": {
           "function": "rtdb_session::node_runtime::registry::lease_step::released",
           "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",

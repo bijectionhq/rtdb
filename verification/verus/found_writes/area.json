@@ -1,5 +1,5 @@
 {
-  "summary": "What a session's own resolution of its writes came to, before anything is sent.",
+  "summary": "A first resolution at an unsettled basis needs a fresh read exactly for an empty write or a failure another basis may cure. A staged failure preserves cancellation by the request or the database, and the loss of the transaction attachment.",
   "caller_sources": [
     "rust/crates/session/src/connection/placed_write.rs"
   ],
@@ -8,9 +8,62 @@
   ],
   "required_functions": {
     "proof::found_step::found": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "proof::found_step::resolution_basis": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "proof::found_step::staged_failure": "rust/crates/session/src/connection/placed_write/found_step.rs",
     "proof::laws::nothing_found_on_an_unsettled_basis_is_kept": "verification/verus/found_writes/laws.rs"
   },
   "controls": {
+    "a_lost_attachment_is_retried": {
+      "defect": "A detached staged transaction retries against another attachment.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "stopped: detached || request_cancelled || cancelled",
+          "replace": "stopped: request_cancelled || cancelled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "staged_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_cancellation_is_retried": {
+      "defect": "A database cancellation is treated as a stale error until the local token is cancelled.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "stopped: detached || request_cancelled || cancelled",
+          "replace": "stopped: detached || cancelled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "staged_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_resolution_is_discarded": {
+      "defect": "An empty resolution is reopened even when the transaction already showed its basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "judged_at(settled, found(came))",
+          "replace": "judged_at(false, found(came))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "resolution_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_empty_resolution_counts_as_writes": {
       "defect": "A commit that changed nothing is told from a basis that nobody confirmed",
       "mutate": [

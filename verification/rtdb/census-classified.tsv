@@ -22701,6 +22701,7 @@ rust/crates/session/src/connection/control.rs	visible_show_databases	shell	thin 
 rust/crates/session/src/connection/control.rs	wrap_execute_list	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/open_write.rs	apply	shell	passes the call on with its own arguments
 rust/crates/session/src/connection/open_write.rs	prepare_basis	shell	passes the call on with its own arguments; open callees: capture (session/src/connection/placed_write.rs)
+rust/crates/session/src/connection/placed_write.rs	admit_first_attempt	shell	projects the staged result, cancellation token and error kinds into staged_failure and resolution_basis and returns their choice
 rust/crates/session/src/connection/placed_write.rs	apply	shell	passes the call on with its own arguments
 rust/crates/session/src/connection/placed_write.rs	open_batch_optimistic	shell	takes one optimistic read with its confirmation and opens the batch over it; open callees: write_read_optimistic (session/src/serving/multi.rs), into_read (session/src/serving/multi.rs)
 rust/crates/session/src/connection/write_retry.rs	cause	shell	passes the writer error tags to erase_held and send_cause

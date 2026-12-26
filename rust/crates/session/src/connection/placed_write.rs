@@ -18,12 +18,12 @@ use crate::txn::Submitting;
 use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
-use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{JudgedAt, judged_at, opens_confirmed, settled}};
+use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{JudgedAt, opens_confirmed, settled}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod found_step;
 
-use found_step::{Came, found};
+use found_step::{Came, resolution_basis, staged_failure};
 
 /// How a session write opens its resolution read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,13 +165,15 @@ pub(crate) async fn recorded_commit(
 fn admit_first_attempt(
     resolved: Result<FirstAttempt>, settled: bool, cancellation: &CancellationToken,
 ) -> Result<FirstAttempt> {
-    let (came, stopped) = match &resolved {
-        Ok(FirstAttempt::Unread(resolved) | FirstAttempt::Read(resolved)) => (Came::Resolved { empty: resolved.ops.is_empty() }, false),
+    let came = match &resolved {
+        Ok(FirstAttempt::Unread(resolved) | FirstAttempt::Read(resolved)) => Came::Resolved { empty: resolved.ops.is_empty() },
         Ok(FirstAttempt::None) => return resolved,
-        Err(error) => (Came::Failed, cancellation.is_cancelled() || error.code == crate::errors::TRANSACTION_ATTACHMENT
-            || error.code == rtdb_database::errors::REQUEST_CANCELLED),
+        Err(error) => staged_failure(
+            cancellation.is_cancelled(), error.code == crate::errors::TRANSACTION_ATTACHMENT,
+            error.code == rtdb_database::errors::REQUEST_CANCELLED,
+        ),
     };
-    match judged_at(settled, found(came, stopped)) {
+    match resolution_basis(settled, came) {
         JudgedAt::Kept => resolved,
         JudgedAt::Fresh => Ok(FirstAttempt::None),
     }
@@ -195,9 +197,9 @@ where
         let (confirmed, outcome) = optimistic().await?;
         let came = match &outcome {
             Ok(claimed) => Came::Resolved { empty: claimed.ops.is_empty() },
-            Err(_) => Came::Failed,
+            Err(_) => Came::Failed { stopped: cancellation.is_cancelled() },
         };
-        if judged_at(settled(confirmed, false), found(came, cancellation.is_cancelled())) == JudgedAt::Kept { return outcome; }
+        if resolution_basis(settled(confirmed, false), came) == JudgedAt::Kept { return outcome; }
     }
     linearizable().await
 }
@@ -405,6 +407,26 @@ mod tests {
         assert!(!claimed.ops.is_empty());
         assert_eq!(optimistic_calls.load(Ordering::SeqCst), 0);
         assert_eq!(linearizable_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn cancellation_from_the_token_or_the_database_prevents_a_second_staged_resolution() {
+        let token = CancellationToken::new();
+        let cancelled = Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "cancelled");
+        assert_eq!(
+            admit_first_attempt(Err(cancelled), false, &token).err().unwrap().code,
+            rtdb_database::errors::REQUEST_CANCELLED,
+        );
+        token.cancel();
+        let failed = Anomaly::from_code(crate::errors::STATEMENT_KIND, "failed");
+        assert_eq!(
+            admit_first_attempt(Err(failed), false, &token).err().unwrap().code,
+            crate::errors::STATEMENT_KIND,
+        );
+        assert!(matches!(
+            admit_first_attempt(Ok(FirstAttempt::Unread(empty_write())), false, &token).unwrap(),
+            FirstAttempt::None
+        ));
     }
 
     #[test]
