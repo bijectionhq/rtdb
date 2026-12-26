@@ -4542,6 +4542,7 @@ rust/crates/lang/src/integer_result.rs	operator_row	verus	keep	r-w4-query	RTDB.Q
 rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
 rust/crates/lang/src/interval_cast.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
 rust/crates/lang/src/interval_field.rs	interval_fields	verus	keep	r-w4-query	The qualifier measures a single integer in its declared unit (interval_fields).	design	active
+rust/crates/lang/src/interval_field.rs	protocol_parser_steps	verus	keep	r-w4-query	The six evaluator fields are the targets of SQL interval qualifier lowering (protocol_parser_steps).	design	active
 rust/crates/lang/src/interval_field.rs	w8_qlss_steps	verus	keep	r-w1-core	Qualifier validation uses the declared SQL field directly (w8_qlss_steps).	design	active
 rust/crates/lang/src/interval_fields.rs	interval_fields	verus	keep	r-w4-query	Select each compound qualifier's pattern and field positions, measure fields under one sign, scale a single integer, bound text scratch and guard decimal seconds by coefficient size and scale (interval_fields).	design	active
 rust/crates/lang/src/kernel.rs	lang_kernel	verus	keep	r-w4-query	Evaluation invokes the callback selected for the requested row or column (lang_kernel).	design	active
@@ -6018,6 +6019,7 @@ rust/crates/sql-indexes/src/vector/read/read_step.rs	w23_c02_steps	verus	keep	r-
 rust/crates/sql-indexes/src/vector_step.rs	w23_c03_steps	verus	keep	r-w1-core	W23-C03: Pure decisions for EDN reading, CloudWatch points, step meters, vector indexes and global subscriptions. (w23_c03_steps)	design	active
 rust/crates/sql-syntax/src/ast.rs	sql_ident	verus	keep	r-w4-query	Ident passes the decoded text and quoting flag to normalize for case folding (Verus sql_ident)	design	active
 rust/crates/sql-syntax/src/budget.rs	w7_db_cell_sql_steps	verus	keep	r-w4-query	Parser recursion depth and expression tree height use bounded level transitions (w7_db_cell_sql_steps)	design	active
+rust/crates/sql-syntax/src/date_time_field.rs	protocol_parser_steps	verus	keep	r-w4-query	EXTRACT and interval casts bind the parsed temporal field directly (protocol_parser_steps).	design	active
 rust/crates/sql-syntax/src/diagnostic.rs	w7_db_cell_sql_steps	verus	keep	r-w4-query	Furthest failure payloads in encounter order, tied expectations given the membership result, detail precedence and least enclosing byte span (w7_db_cell_sql_steps)	design	active
 rust/crates/sql-syntax/src/infix.rs	sql_infix	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
 rust/crates/sql-syntax/src/lexer.rs	w17_c05_steps	verus	keep	r-w1-core	W17-C05: Pure decisions for resumed group pages, the reservation book, SQL lexemes, message counts, census aggregates and key hashes. (w17_c05_steps)	inferred	active

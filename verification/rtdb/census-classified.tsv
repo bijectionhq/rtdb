@@ -27519,8 +27519,9 @@ rust/crates/sql/src/syntax_walk.rs	xtql	shell	Default reader callback leaves the
 rust/crates/sql/src/types.rs	cast_target	shell	Dispatches cast syntax to target constructors and applies the same lowering recursively to array elements
 rust/crates/sql/src/types.rs	decimal_target	shell	Translates decimal_cast into a plan target or the existing scale and precision diagnostics
 rust/crates/sql/src/types.rs	decimal_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/types.rs	extract_field_name	shell	Maps an absent extract_name to the SQL field syntax diagnostic.
 rust/crates/sql/src/types.rs	fraction_digits	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/types.rs	interval_field	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/types.rs	interval_field	shell	Formats the parsed field in the diagnostic when qualifier_field rejects it.
 rust/crates/sql/src/types.rs	interval_target	shell	Projects written interval fields and narrows the fractional precision from interval_digits into the plan qualifier
 rust/crates/sql/src/types.rs	literal	shell	Maps AST literals to value constructors and routes NumericShape to its parser or grammar refusal
 rust/crates/sql/src/types.rs	numeric_shape	shell	Reads point and exponent markers from token text for sql_step::numeric_shape

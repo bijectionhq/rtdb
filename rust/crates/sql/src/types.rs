@@ -71,38 +71,11 @@ fn interval_target(
 }
 
 pub(crate) fn interval_field(field: ast::DateTimeField) -> Result<rtdb_plan::IntervalField> {
-    use ast::DateTimeField as A;
-    use rtdb_plan::IntervalField as F;
-    Ok(match field {
-        A::Year => F::Year,
-        A::Month => F::Month,
-        A::Day => F::Day,
-        A::Hour => F::Hour,
-        A::Minute => F::Minute,
-        A::Second => F::Second,
-        other => return Err(error(format!("Unsupported interval field: {other:?}"))),
-    })
+    sql_step::qualifier_field(field).ok_or_else(|| error(format!("Unsupported interval field: {field:?}")))
 }
 
 pub(crate) fn extract_field_name(field: ast::DateTimeField) -> Result<&'static str> {
-    use ast::DateTimeField as A;
-    Ok(match field {
-        A::Year => "YEAR",
-        A::Month => "MONTH",
-        A::Day => "DAY",
-        A::Hour => "HOUR",
-        A::Minute => "MINUTE",
-        A::Second => "SECOND",
-        A::TimezoneHour => "TIMEZONE_HOUR",
-        A::TimezoneMinute => "TIMEZONE_MINUTE",
-        A::Dow => "DOW",
-        A::Isodow => "ISODOW",
-        A::Doy => "DOY",
-        A::Week => "WEEK",
-        A::Quarter => "QUARTER",
-        A::Epoch => "EPOCH",
-        _ => return Err(error("Unsupported EXTRACT field syntax")),
-    })
+    sql_step::extract_name(field).ok_or_else(|| error("Unsupported EXTRACT field syntax"))
 }
 
 /// The digits of a second that a temporal type names, refused beyond nine whatever the source is.

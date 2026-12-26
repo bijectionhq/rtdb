@@ -128,6 +128,8 @@
     "proof::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_target": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::qualifier_field": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::extract_name": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::interval_digits": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::interval_precision_allowed": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::overlaps_arity_valid": "rust/crates/sql/src/sql_step.rs",
@@ -1862,6 +1864,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "sql_week_is_an_interval_day": {
+      "defect": "A WEEK field passes as a DAY qualifier.",
+      "mutate": [{"file": "rust/crates/sql/src/sql_step.rs", "find": "DateTimeField::Day => Some(IntervalField::Day)", "replace": "DateTimeField::Day | DateTimeField::Week => Some(IntervalField::Day)"}],
+      "expect": [{"file": "rust/crates/sql/src/sql_step.rs", "function": "qualifier_field", "category": "postcondition not satisfied"}]
+    },
+    "sql_extract_loses_iso_weekday": {
+      "defect": "An ISO weekday is read as a Sunday-based weekday.",
+      "mutate": [{"file": "rust/crates/sql/src/sql_step.rs", "find": "A::Isodow => \"ISODOW\"", "replace": "A::Isodow => \"DOW\""}],
+      "expect": [{"file": "rust/crates/sql/src/sql_step.rs", "function": "extract_name", "category": "postcondition not satisfied"}]
     },
     "sql_cast_implicit_zone": {
       "defect": "Introduce the session timezone on a local timestamp.",

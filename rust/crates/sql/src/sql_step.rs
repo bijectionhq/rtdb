@@ -6,6 +6,85 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_lang::IntervalField;
+use rtdb_sql_syntax::ast::{DateTimeField, DateTimeField as A};
+
+/// Interval syntax accepts only the six fields with a place in a qualifier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(IntervalField::Year)) <==> field is Year,
+    (out == Some(IntervalField::Month)) <==> field is Month,
+    (out == Some(IntervalField::Day)) <==> field is Day,
+    (out == Some(IntervalField::Hour)) <==> field is Hour,
+    (out == Some(IntervalField::Minute)) <==> field is Minute,
+    (out == Some(IntervalField::Second)) <==> field is Second,
+))]
+pub(crate) fn qualifier_field(field: DateTimeField) -> Option<IntervalField> {
+    match field {
+        DateTimeField::Year => Some(IntervalField::Year),
+        DateTimeField::Month => Some(IntervalField::Month),
+        DateTimeField::Day => Some(IntervalField::Day),
+        DateTimeField::Hour => Some(IntervalField::Hour),
+        DateTimeField::Minute => Some(IntervalField::Minute),
+        DateTimeField::Second => Some(IntervalField::Second),
+        _ => None,
+    }
+}
+
+/// EXTRACT and interval casts accept different subsets of the parsed field vocabulary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match field {
+        DateTimeField::Year => out matches Some(s) && s@ == "YEAR"@,
+        DateTimeField::Month => out matches Some(s) && s@ == "MONTH"@,
+        DateTimeField::Day => out matches Some(s) && s@ == "DAY"@,
+        DateTimeField::Hour => out matches Some(s) && s@ == "HOUR"@,
+        DateTimeField::Minute => out matches Some(s) && s@ == "MINUTE"@,
+        DateTimeField::Second => out matches Some(s) && s@ == "SECOND"@,
+        DateTimeField::TimezoneHour => out matches Some(s) && s@ == "TIMEZONE_HOUR"@,
+        DateTimeField::TimezoneMinute => out matches Some(s) && s@ == "TIMEZONE_MINUTE"@,
+        DateTimeField::Dow => out matches Some(s) && s@ == "DOW"@,
+        DateTimeField::Isodow => out matches Some(s) && s@ == "ISODOW"@,
+        DateTimeField::Doy => out matches Some(s) && s@ == "DOY"@,
+        DateTimeField::Week => out matches Some(s) && s@ == "WEEK"@,
+        DateTimeField::Quarter => out matches Some(s) && s@ == "QUARTER"@,
+        DateTimeField::Epoch => out matches Some(s) && s@ == "EPOCH"@,
+        _ => out is None,
+    },
+))]
+pub(crate) fn extract_name(field: DateTimeField) -> Option<&'static str> {
+    Some(match field {
+        A::Year => "YEAR",
+        A::Month => "MONTH",
+        A::Day => "DAY",
+        A::Hour => "HOUR",
+        A::Minute => "MINUTE",
+        A::Second => "SECOND",
+        A::TimezoneHour => "TIMEZONE_HOUR",
+        A::TimezoneMinute => "TIMEZONE_MINUTE",
+        A::Dow => "DOW",
+        A::Isodow => "ISODOW",
+        A::Doy => "DOY",
+        A::Week => "WEEK",
+        A::Quarter => "QUARTER",
+        A::Epoch => "EPOCH",
+        _ => return None,
+    })
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn interval_fields_stop_at_seconds_and_extract_distinguishes_the_calendar_and_zone_parts() {
+    assert_eq!(qualifier_field(A::Second), Some(IntervalField::Second));
+    for (field, name) in [(A::Dow, "DOW"), (A::Isodow, "ISODOW"), (A::Doy, "DOY"),
+        (A::TimezoneHour, "TIMEZONE_HOUR"), (A::TimezoneMinute, "TIMEZONE_MINUTE"), (A::Week, "WEEK")] {
+        assert_eq!(qualifier_field(field), None);
+        assert_eq!(extract_name(field), Some(name));
+    }
+    for field in [A::Timezone, A::Millennium, A::Century, A::Decade, A::Millisecond, A::Microsecond, A::Nanosecond] {
+        assert_eq!(qualifier_field(field), None);
+        assert_eq!(extract_name(field), None);
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const MAX_SQL_DECIMAL_PRECISION: u64 = 64;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
