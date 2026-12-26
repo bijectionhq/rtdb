@@ -13170,6 +13170,7 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	with_page_directory	shel
 rust/crates/fold-persisted/src/persisted/page_reader.rs	with_point_directory	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	zone_map	shell	gives back what `directory`, `zone_map` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/point_routes.rs	excludes	shell	looks up the predecessor for this digest pair under the lock and passes both branch bounds, pool identity and fingerprint to Complete::excludes
+rust/crates/fold-persisted/src/persisted/point_routes.rs	learn	shell	obtains the branch endpoints and learning_charge, checks for a cached key under the lock and reserves the charge before allocating Gathered
 rust/crates/fold-persisted/src/persisted/point_routes.rs	observe	shell	adds the id's route fingerprint to Gathered
 rust/crates/fold-persisted/src/persisted/point_routes.rs	observe_block	shell	forwards every block fingerprint to Gathered::add
 rust/crates/fold-persisted/src/persisted/read_demand.rs	basis_ahead	shell	puts one fixed error code and its text together; its caller has already refused

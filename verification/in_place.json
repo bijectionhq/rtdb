@@ -30465,6 +30465,8 @@
         "rtdb_fold_persisted::persisted::point_evidence::Gathered::add": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::Gathered::complete": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::Gathered::of": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+        "rtdb_fold_persisted::persisted::point_evidence::after_insertion": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+        "rtdb_fold_persisted::persisted::point_evidence::learning_charge": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::rank": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::end": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
         "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::has_room": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
@@ -31002,6 +31004,18 @@
           "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
           "find": "TimeUnit::Nanosecond => None,",
           "replace": "TimeUnit::Nanosecond => Some(ticks),"
+        },
+        "a_route_uses_double_the_pool_share": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::after_insertion",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "let share = pool / 64;",
+          "replace": "let share = pool / 32;"
+        },
+        "an_unaddressable_route_is_free": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::learning_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "Some(prints) => after_insertion(pool, 1024, prints),\n        None => None,",
+          "replace": "Some(prints) => after_insertion(pool, 1024, prints),\n        None => Some(0),"
         },
         "a_route_crosses_pools": {
           "function": "rtdb_fold_persisted::persisted::point_evidence::Complete::excludes",

@@ -1,9 +1,22 @@
 //! A file that a read leaves out for stored evidence has no row of the id.
 
-use crate::point_evidence::{Complete, Gathered};
+use crate::point_evidence::{Complete, Gathered, after_insertion, learning_charge};
 use vstd::prelude::*;
 
 verus! {
+
+/// Evicting all older routes always makes room for an admitted reservation.
+/// Every route kept alongside it remains within both caps.
+fn an_admitted_route_fits_after_eviction(pool: usize, rows: usize, held: usize) {
+    if let Some(charge) = learning_charge(pool, rows) {
+        let alone = after_insertion(pool, 0, charge);
+        assert(alone == Some(charge));
+        if let Some(total) = after_insertion(pool, held, charge) {
+            assert(total == held + 4 * rows + 1024);
+            assert(total <= pool / 64 && total <= 4_194_304);
+        }
+    }
+}
 
 /// A route from a different pool or branch cannot exclude a file, even for an absent print.
 /// A fingerprint collision always keeps the file.

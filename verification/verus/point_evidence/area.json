@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::point_evidence::after_insertion": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::learning_charge": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::laws::an_admitted_route_fits_after_eviction": "verification/verus/point_evidence/laws.rs",
     "proof::point_evidence::rank": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::point_evidence::Gathered::of": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::point_evidence::Gathered::add": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
@@ -17,6 +20,40 @@
     "proof::laws::an_id_without_its_fingerprint_has_no_row": "verification/verus/point_evidence/laws.rs"
   },
   "controls": {
+    "the_last_byte_cannot_be_used": {
+      "defect": "A route that fills the pool share exactly is evicted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "charge > limit - held",
+          "replace": "charge >= limit - held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "function": "after_insertion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_route_costs_nothing": {
+      "defect": "The reservation ignores the index and queue overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "Some(prints) => after_insertion(pool, 1024, prints),",
+          "replace": "Some(prints) => after_insertion(pool, 0, prints),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "function": "learning_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_neighboring_branch_excludes_the_file": {
       "defect": "The last earlier route is used even after its upper bound.",
       "mutate": [

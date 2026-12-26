@@ -11,6 +11,30 @@ use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The cache may keep at most a sixty-fourth of its pool and at most four MiB.
+/// A failed insertion asks the caller to evict a route before retrying.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (held + charge <= pool / 64 && held + charge <= 4_194_304),
+    out matches Some(total) ==> total == held + charge,
+))]
+pub(crate) fn after_insertion(pool: usize, held: usize, charge: usize) -> Option<usize> {
+    let share = pool / 64;
+    let limit = if share < 4_194_304 { share } else { 4_194_304 };
+    if held > limit || charge > limit - held { None } else { Some(held + charge) }
+}
+
+/// One u32 fingerprint per row plus both key copies, tree and queue slack and reservation bookkeeping.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (4 * rows + 1024 <= pool / 64 && 4 * rows + 1024 <= 4_194_304),
+    out matches Some(bytes) ==> bytes == 4 * rows + 1024,
+))]
+pub(crate) fn learning_charge(pool: usize, rows: usize) -> Option<usize> {
+    match rows.checked_mul(4) {
+        Some(prints) => after_insertion(pool, 1024, prints),
+        None => None,
+    }
+}
+
 /// The fingerprints of the rows seen so far, of a number that is known before.
 pub(crate) struct Gathered {
     prints: Vec<u32>,

@@ -6,7 +6,7 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::CatalogTrie;
 use rtdb_value::id::Iid;
-use super::point_evidence::{Complete, Gathered};
+use super::point_evidence::{Complete, Gathered, after_insertion, learning_charge};
 use rtdb_format::run_index::{Membership, route_fingerprint};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -60,8 +60,6 @@ impl PointRoutes {
         )
     }
 
-    fn limit(pool: &MemoryBudget) -> usize { (pool.limit_bytes() / 64).min(4 << 20) }
-
     pub(super) fn learn(
         &self, pool: &Arc<MemoryBudget>, files: Files, iid: Iid, depth: usize, rows: usize,
     ) -> Option<Learning> {
@@ -70,9 +68,8 @@ impl PointRoutes {
         let (lower, upper) = rtdb_format::branch_ends(&iid.0, depth);
         let (lower, upper) = (Iid(lower), Iid(upper));
         let key = (files, lower);
-        // Include both key copies, tree and queue slack and reservation bookkeeping.
-        let bytes = rtdb_value::byte_sum::ByteSum::of(size_of::<u32>()).times(rows).plus(1024).get()?;
-        if bytes > Self::limit(pool) || self.0.lock().routes.contains_key(&key) { return None; }
+        let bytes = learning_charge(pool.limit_bytes(), rows)?;
+        if self.0.lock().routes.contains_key(&key) { return None; }
         let charge = pool.reserve(bytes).ok()?;
         Some(Learning { key, upper, fingerprints: Gathered::of(rows), charge })
     }
@@ -83,12 +80,13 @@ impl PointRoutes {
         let route = Route { upper, fingerprints, charge };
         let mut entries = self.0.lock();
         if entries.routes.contains_key(&learned) { return; }
-        let limit = Self::limit(route.charge.budget());
-        while entries.bytes + route.charge.bytes() > limit {
+        let pool = route.charge.budget().limit_bytes();
+        let total = loop {
+            if let Some(total) = after_insertion(pool, entries.bytes, route.charge.bytes()) { break total; }
             let Some(key) = entries.order.pop_front() else { return };
             if let Some(route) = entries.routes.remove(&key) { entries.bytes -= route.charge.bytes(); }
-        }
-        entries.bytes += route.charge.bytes();
+        };
+        entries.bytes = total;
         entries.order.push_back(learned);
         entries.routes.insert(learned, route);
     }
@@ -131,6 +129,16 @@ mod tests {
         assert!(!routes.excludes(&pool, Files([3; 32], FILES.1), point));
         assert!(!routes.excludes(&pool, Files(FILES.0, [3; 32]), point));
         assert!(!routes.excludes(&MemoryBudget::new(1 << 20), FILES, point));
+    }
+
+    #[test]
+    fn route_charges_fit_both_caps_without_wrapping() {
+        assert_eq!(learning_charge(1028 * 64, 1), Some(1028));
+        assert_eq!(learning_charge(1028 * 64 - 1, 1), None);
+        assert_eq!(learning_charge(usize::MAX, usize::MAX), None);
+        assert_eq!(after_insertion(usize::MAX, 4_194_303, 1), Some(4_194_304));
+        assert_eq!(after_insertion(usize::MAX, 4_194_304, 1), None);
+        assert_eq!(after_insertion(usize::MAX, usize::MAX, 1), None);
     }
 
     #[test]
