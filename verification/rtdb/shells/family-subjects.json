@@ -40,7 +40,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "MR projects the hit from the admitted row and the logical member cut": "SubjectHit::from_row\\(DatabaseId\\(cut\\.basis\\.database_id\\(\\)\\), row, cut\\.system_time\\)",
+        "MR projects the hit from the admitted row and the logical member cut": "(?s)let custody_edep = owner\\.owner_read_evidence\\(\\)\\.edep_at\\(cut\\.basis\\.version\\(\\)\\)\\?;.*?if !query\\.predicate\\.admits_place\\(&place\\) \\{\\s*return Err\\(.*?query\\.predicate\\.places = \\[place\\.clone\\(\\)\\]\\.into\\(\\);\\s*query\\.predicate\\.families\\.clear\\(\\);.*?let page = read::read_subject_candidates\\(\\s*&source, &mut budget, defined, &query, cut, scope, owner\\.erasure_fingerprint\\(\\),\\s*owner\\.incarnation_at\\(cut\\.basis\\.position\\(\\)\\), after, rows,\\s*\\)\\.await\\?;\\s*SubjectPart::from_candidates\\(page, place, DatabaseId\\(cut\\.basis\\.database_id\\(\\)\\), cut\\.system_time, custody_edep\\)",
         "MR clips ordered section entries to the certified cell window": "sections\\.retaining\\(\\|entry\\| window\\.contains\\(Cell::At\\(Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\)\\)"
       }
     },
@@ -49,7 +49,8 @@
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "FS1 embedded projects the admitted member's masked binding row": "require_subject_routes\\(scope, label_column, &routes\\.places, &routes\\.families\\)\\?;[\\s\\S]*?self\\.read_at\\([\\s\\S]*?SubjectHit::from_row\\(member, row, read\\.cut\\.system_time\\)"
+        "FS1 embedded projects the admitted member's masked binding row": "(?s)let member = DatabaseId\\(self\\.id\\);.*?\\(family\\.erase_epoch\\(\\), family\\.closed_units\\(member\\), family\\.reflect\\(member, held\\)\\?\\).*?SubjectAccess::CheckRoutes => require_subject_routes\\(scope, label_column, &routes\\.places, &routes\\.families\\)\\?,.*?if !routes\\.admits_place\\(&place\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let scan = SubjectScan::for_table\\(\\s*name\\.clone\\(\\), \\[place\\.clone\\(\\)\\]\\.into\\(\\), BTreeSet::new\\(\\), subject, Version\\(ceiling\\),.*?let source = source::MemorySections::new\\(self, cut, scope, held, &carries, &erased\\);\\s*let mut budget = source::Budget::new\\(budget\\);\\s*let page = read::read_subject_candidates\\(\\s*&source, &mut budget, &table\\.def, &scan\\.page\\(limit, None\\), cut, scope,\\s*erasure_fingerprint\\(&erased\\), self\\.state\\.incarnation, after, rows,\\s*\\)\\.await\\?;\\s*SubjectPart::from_candidates\\(page, place, member, cut\\.system_time, cover\\)\\.ok_or_else\\(invalid\\)\\?.*?if family\\.erase_epoch\\(\\) != epoch \\{\\s*report\\.observe_cover\\(family\\.mask_cover\\(member\\)\\?\\)\\?;\\s*let kind = Kind::Unavailable\\([^;]+;\\s*return Err\\(",
+        "FS1 resumes inside the current place or selects the first remaining exact or family place": "(?s)let after = if index == start \\{ position\\.after \\} else \\{ None \\};\\s*let \\(place, after\\) = match after \\{\\s*Some\\(at\\) if !at\\.suffix\\.is_empty\\(\\) => \\(Some\\(at\\.place\\.clone\\(\\)\\), Some\\(at\\)\\),\\s*at => \\{\\s*let \\(mut next, ranges\\) = SubjectScan::places_after\\(routes, at\\.as_ref\\(\\)\\.map\\(\\|pos\\| pos\\.place\\.as_slice\\(\\)\\)\\);\\s*for \\(lo, hi\\) in ranges \\{\\s*if let Some\\(\\(_, place\\)\\) = table\\.place_directory\\.range::<_, Vec<u8>>\\(lo\\.\\.hi\\)\\.next\\(\\)\\s*&& next\\.as_ref\\(\\)\\.is_none_or\\(\\|previous\\| place < previous\\)\\s*\\{\\s*next = Some\\(place\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*\\(next, None\\).*?result = part\\.finish\\(ceiling, index as u32, 0, held\\.tables\\.contains_key\\(&binding::attachment_table\\(\\)\\), cover\\);\\s*break;"
       }
     },
     {
@@ -81,7 +82,33 @@
         "rust/crates/typed/src/erase/binding.rs"
       ],
       "require": {
-        "The embedded member merges windows by the exclusive logical row key": "let size = PageSize\\(crate::query::effective_limit\\(limit\\)\\);\\s*let before = \\|left: &Keyset, right: &Keyset\\| Keyset::compare\\(&order, left, right\\)\\.is_lt\\(\\);\\s*let page = parts\\.into_iter\\(\\)\\s*\\.reduce\\(\\|page, part\\| page\\.merge\\(part, size, before\\)\\)\\s*\\.unwrap_or_default\\(\\)\\s*\\.moved_on\\(after, before\\)\\?;[\\s\\S]*?next: page\\.stop,"
+        "Each binding hit uses the admitted member and time and retains the candidate position": "let hits = page\\.rows\\.into_iter\\(\\)\\.map\\(\\|\\(row, _\\)\\| SubjectHit::from_row\\(member, row, time\\)\\)\\.collect::<Option<Vec<_>>>\\(\\)\\?;\\s*Some\\(Self \\{\\s*hits,\\s*next: page\\.next\\.or_else\\(\\|\\| Some\\(SubjectCandidatePosition \\{ suffix: Vec::new\\(\\), place \\}\\)\\),\\s*custody_edep,\\s*rows_scanned: page\\.examined,",
+        "A binding continuation wins over advancing to the attachment relation": "let next = match self\\.next \\{\\s*Some\\(after\\) => Some\\(MemberSubjectPosition \\{ table, part, after: Some\\(after\\) \\}\\),\\s*None if table == 0 && attachments => Some\\(MemberSubjectPosition \\{ table: 1, \\.\\.Default::default\\(\\) \\}\\),\\s*None => None,\\s*\\};\\s*SubjectPage \\{\\s*ceiling, hits: self\\.hits, next, custody_edep: cover\\.max\\(self\\.custody_edep\\), rows_scanned: self\\.rows_scanned,",
+        "Named and family routes both start strictly after the completed place": "let named = routes\\.places\\.iter\\(\\)\\.find\\(\\|place\\| after\\.is_none_or\\(\\|after\\| place\\.as_slice\\(\\) > after\\)\\)\\.cloned\\(\\);\\s*let start = after\\.map\\(\\|after\\| successor\\(&ordered_place\\(after\\)\\)\\);\\s*let ranges = routes\\.families\\.iter\\(\\)\\.filter_map\\(move \\|family\\| \\{\\s*let \\(mut lo, hi\\) = crate::seek::family_entries\\(family\\);\\s*if let Some\\(start\\) = &start && &lo < start \\{ lo\\.clone_from\\(start\\); \\}\\s*\\(lo < hi\\)\\.then_some\\(\\(lo, hi\\)\\)\\s*\\}\\);\\s*\\(named, ranges\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "The subject scan resumes its strict bounded ordered plan at the last candidate": "(?s)pub async fn read_subject_candidates<.*?let mut plan = ordered_row_plan\\(&defined\\.def, query, order, None\\)\\s*\\.ok_or_else\\([^;]+\\?;\\s*if let Some\\(after\\) = after \\{\\s*plan\\.after_candidate\\(after\\.suffix, after\\.place\\);\\s*\\}\\s*let context = SectionPageCut \\{ cut, scope: scope\\.read_fingerprint\\(\\), erasures, incarnation \\};\\s*let mut work = OrderedRowWork \\{ limit: read_step::bounded_subject_work\\(limit\\.get\\(\\), SECTION_PAGE_WORK\\), examined: 0, strict: true \\};\\s*let \\(answer, _\\) = ordered_answer\\(&ServingRanked\\(source\\), PageBoundary::Captured\\(&context\\), defined, query, &plan, &query\\.predicate\\.places,\\s*scope\\.for_table\\(source\\.visibility_column\\(&defined\\.def\\.table\\.table_ref\\(\\)\\)\\.is_some\\(\\)\\),\\s*&mut AnswerErasure::default\\(\\), budget, None, &mut work, None\\)\\.await\\?;\\s*let \\(rows, next\\) = match answer \\{\\s*Answer::Rows \\{ rows, resume: None \\} => \\(rows, None\\),\\s*Answer::SectionRows \\{ rows, resume: SectionCursor \\{ position: SectionPosition::Rows \\{ suffix, place \\}, \\.\\. \\} \\} =>\\s*\\(rows, Some\\(SubjectCandidatePosition \\{ suffix, place \\}\\)\\),\\s*_ => return Err\\([^;]+;\\s*Ok\\(SubjectCandidates \\{ rows, next, examined: work\\.examined as u32 \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/ordered_merge/page.rs"
+      ],
+      "require": {
+        "The ordered range includes equal place ties only within an unfinished row": "(?s)let ties = match cursor\\.1 \\{\\s*Some\\(at\\) => match lex::compare\\(place, at\\) \\{\\s*Ordering::Greater => true,\\s*Ordering::Equal => within_row,\\s*Ordering::Less => false,\\s*\\},\\s*None => false,\\s*\\};.*?clip\\(range, position_key\\(prefix, cursor\\.0\\), !reverse, ties\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/seek.rs"
+      ],
+      "require": {
+        "An ordered candidate cursor excludes the completed row in its place": "(?s)pub fn after_candidate\\(&mut self, suffix: Vec<u8>, place: Vec<u8>\\) \\{\\s*self\\.cursor = Some\\(OrderedCursor \\{ suffix, place: Some\\(place\\), within_row: false \\}\\);\\s*\\}.*?let \\(lo, hi\\) = match &self\\.cursor \\{\\s*Some\\(after\\) => page::after\\(\\s*\\(lo, hi\\), &prefix\\[\\.\\.suffix_start\\], place, self\\.reverse, \\(after\\.suffix\\.as_slice\\(\\), after\\.place\\.as_deref\\(\\)\\), after\\.within_row,"
       }
     },
     {

@@ -18,6 +18,8 @@ class StorageShellTests(ShellCase):
              "self.sync_directory()?;", ""),
             ("reopening takes the existing WAL and its measured length under the checkpoint lock",
              "file.metadata()?.len()", "0"),
+            ("reopening takes the existing WAL and its measured length under the checkpoint lock",
+             "clear_staging(&directory.root.join(name))?;", ""),
             ("a local register goes through its live writer when present",
              "writer.journal.register(&mut self.database, &[], apply)", "Ok(apply(&mut self.database))"),
             ("a cursor handle changes only after the registered advance succeeds",
@@ -28,6 +30,8 @@ class StorageShellTests(ShellCase):
              "file.barrier()?;", ""),
             ("a blocking checkpoint stops the writer until the covered image and new WAL are durable",
              "save_full(directory, format, db, sequence)?;", ""),
+            ("a blocking checkpoint stops the writer until the covered image and new WAL are durable",
+             "let settled: Vec<_> = self.checkpointable_erases(db).collect();", "let settled: Vec<_> = Vec::new();"),
             ("mirror publication is uncertain from switching until successful return",
              "self.publication = Publication::Uncertain", "self.publication = Publication::Settled"),
         ):

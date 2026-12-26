@@ -779,6 +779,10 @@ class TransactionShellTests(ShellCase):
     def test_embedded_retained_hold_capture_seeks_only_selected_unit_postings(self):
         law = "embedded retained hold capture seeks only the selected unit posting prefixes"
         for original, mutant in (
+            ("Self::hold_state_tables(&state, digests, units, closed,",
+             "Self::hold_state_tables(&state, closed.clone(), units, closed,"),
+            ("self.unit_row_keys(units).into_iter().filter_map(move |key| self.rows.get(&key))",
+             "self.rows.values()"),
             ("for event in table.unit_events(&digests)", "for event in table.rows.values().flatten()"),
             ("self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))",
              "self.unit_keys.range(unit.0.to_vec()..).take_while(move |_| true)"),
@@ -5193,6 +5197,15 @@ class TransactionShellTests(ShellCase):
              "let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();\n        pending.push((handle, HeldAnswer { body, erasure: answer.erasure().clone() }));", "let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();\n        pending.push((handle, HeldAnswer { body, erasure: AnswerErasure::default() }));"),
             ("embedded held custody binds its address to its own unit dependencies",
              "|record| self.stage_read_answer(record, &mut pending),", "|_| Ok(None),"),
+            ("embedded held custody binds its address to its own unit dependencies",
+             "memory_step::publication_check(empty_range, !pending.is_empty())",
+             "memory_step::publication_check(false, !pending.is_empty())"),
+            ("embedded held custody binds its address to its own unit dependencies",
+             "matches!(check, PublicationCheck::MaskAndRecords) && closed != erased", "false"),
+            ("Embedded publication checks the mask on every empty range and all pending records",
+             "PublicationCheck::MaskAndRecords", "PublicationCheck::Records"),
+            ("Embedded publication checks the mask on every empty range and all pending records",
+             "PublicationCheck::Records", "PublicationCheck::NoCheck"),
             ("shared page recording retains each answer and each fused component with its own dependencies",
              "scope, &component, input).await?;", "scope, query, answer).await?;"),
             ("shared page recording retains each answer and each fused component with its own dependencies",
@@ -5907,6 +5920,8 @@ class TransactionShellTests(ShellCase):
              "publication.map(|live| live.0), units", "None, units"),
             ("embedded adjudication checks the same generation evidence at its ordered time",
              "lease.and_then(|lease| lease.at(time))", "None"),
+            ("embedded adjudication checks the same generation evidence at its ordered time",
+             "&view, visibility, admitted, at.lower, |request|", "&view, visibility, admitted, time, |request|"),
             ("the ordered generation decision uses a live clock observation",
              "} else if request.has_generation_lease() {", "} else if false {"),
         ):
