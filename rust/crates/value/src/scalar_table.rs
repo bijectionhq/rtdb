@@ -181,6 +181,15 @@ pub open spec fn number(scalar: ScalarType) -> bool {
     }
 }
 
+/// Numbers use the numeric reader. Intervals, URIs and relation names need the value reader.
+pub open spec fn list_readable(scalar: ScalarType) -> bool {
+    &&& !number(scalar)
+    &&& !(scalar is Interval)
+    &&& !(scalar is IntervalMonthDayMicro)
+    &&& !(scalar is Uri)
+    &&& !(scalar is RegClass)
+}
+
 /// A column of `kind` holds other columns.
 pub open spec fn holds_columns(kind: ColumnKind) -> bool {
     match kind {
@@ -403,6 +412,20 @@ pub fn signed_type(scalar: &ScalarType) -> Option<ScalarType> {
         ScalarType::U32 => Some(ScalarType::I32),
         ScalarType::U64 => Some(ScalarType::I64),
         _ => None,
+    }
+}
+
+/// Whether the scalar list has a reader for this logical type, including its extension.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == list_readable(*scalar)))]
+pub(crate) fn list_reader(scalar: &ScalarType) -> bool {
+    match scalar {
+        ScalarType::Bool | ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Binary | ScalarType::FixedSizeBinary(_)
+        | ScalarType::Uuid | ScalarType::Oid | ScalarType::RegProc | ScalarType::DateDay | ScalarType::DateMilli
+        | ScalarType::Time { .. } | ScalarType::Timestamp { .. } | ScalarType::Duration(_) => true,
+        ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 | ScalarType::U8 | ScalarType::U16
+        | ScalarType::U32 | ScalarType::U64 | ScalarType::F16 | ScalarType::F32 | ScalarType::F64
+        | ScalarType::Decimal { .. } | ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro | ScalarType::Uri
+        | ScalarType::RegClass => false,
     }
 }
 

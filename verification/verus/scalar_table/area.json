@@ -12,12 +12,15 @@
     "rust/crates/columnar/src/read_allocation.rs",
     "rust/crates/columnar/src/schema.rs",
     "rust/crates/format/src/ipc_decimal.rs",
-    "rust/crates/format/src/ordered_index_key.rs"
+    "rust/crates/format/src/ordered_index_key.rs",
+    "rust/crates/value/src/scalar_list.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::scalar_table::list_reader": "rust/crates/value/src/scalar_table.rs",
+    "proof::laws::list_selection_follows_the_declared_type": "verification/verus/scalar_table/laws.rs",
     "proof::declared::instant": "rust/crates/format/src/ordered_index_key/declared.rs",
     "proof::declared::comparison": "rust/crates/format/src/ordered_index_key/declared.rs",
     "proof::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
@@ -50,6 +53,21 @@
     "proof::scalar_table::is_number": "rust/crates/value/src/scalar_table.rs"
   },
   "controls": {
+    "relation_names_use_the_procedure_reader": {
+      "defect": "Admit a relation name because it shares a physical integer with a procedure name.",
+      "mutate": [{"file":"rust/crates/value/src/scalar_table.rs","find":"| ScalarType::RegClass => false,","replace":"=> false, ScalarType::RegClass => true,"}],
+      "expect": [{"file":"rust/crates/value/src/scalar_table.rs","function":"list_reader","category":"postcondition not satisfied"}]
+    },
+    "binary_and_uuid_share_only_the_plain_reader": {
+      "defect": "Discard the UUID reader even for a UUID extension on a field of the correct width.",
+      "mutate": [{"file":"rust/crates/value/src/scalar_table.rs","find":"| ScalarType::Uuid | ScalarType::Oid | ScalarType::RegProc | ScalarType::DateDay","replace":"=> true, ScalarType::Uuid => false, ScalarType::Oid | ScalarType::RegProc | ScalarType::DateDay"}],
+      "expect": [{"file":"rust/crates/value/src/scalar_table.rs","function":"list_reader","category":"postcondition not satisfied"}]
+    },
+    "a_numeric_carrier_displaces_its_extension": {
+      "defect": "Reject every extension on a numeric carrier before checking its logical reader.",
+      "mutate": [{"file":"verification/verus/scalar_table/laws.rs","find":"let reads = list_reader(&scalar);","replace":"let reads = !is_number(column.kind) && list_reader(&scalar);"}],
+      "expect": [{"file":"verification/verus/scalar_table/laws.rs","function":"list_selection_follows_the_declared_type","category":"assertion failed"}]
+    },
     "local_time_gets_an_instant_key": {
       "defect": "Admit a local timestamp to the instant family.",
       "mutate": [{"file":"rust/crates/format/src/ordered_index_key/declared.rs","find":"zoned && matches!(unit, TimeUnit::Microsecond)","replace":"matches!(unit, TimeUnit::Microsecond)"}],

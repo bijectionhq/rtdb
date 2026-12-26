@@ -276,6 +276,12 @@ class SystemShellTests(ShellCase):
 
     def test_scalar_list_reads(self):
         for law, original, mutant in (
+            ("list selection passes the declared extension to the column reader before filtering",
+             "column_scalar(field, extension)", "column_scalar(field, None)"),
+            ("list selection passes the declared extension to the column reader before filtering",
+             "Some(ExtensionType::from_name(name)?)", "ExtensionType::from_name(name)"),
+            ("list selection passes the declared extension to the column reader before filtering",
+             ".filter(crate::scalar_table::list_reader)", ""),
             ("the list stores the original array only after storage admission and local time checks",
              "judge_local_times(array.as_ref())?;", "let _ = judge_local_times(array.as_ref());"),
             ("the list stores the original array only after storage admission and local time checks",

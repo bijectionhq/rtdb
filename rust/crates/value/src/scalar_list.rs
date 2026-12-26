@@ -48,15 +48,7 @@ impl ScalarList {
             None => None,
             Some(name) => Some(ExtensionType::from_name(name)?),
         };
-        column_scalar(field, extension).ok().flatten().filter(|scalar| match scalar {
-            ScalarType::Bool | ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Binary | ScalarType::FixedSizeBinary(_)
-            | ScalarType::Uuid | ScalarType::Oid | ScalarType::RegProc | ScalarType::DateDay | ScalarType::DateMilli
-            | ScalarType::Time { .. } | ScalarType::Timestamp { .. } | ScalarType::Duration(_) => true,
-            ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 | ScalarType::U8 | ScalarType::U16
-            | ScalarType::U32 | ScalarType::U64 | ScalarType::F16 | ScalarType::F32 | ScalarType::F64
-            | ScalarType::Decimal { .. } | ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro | ScalarType::Uri
-            | ScalarType::RegClass => false,
-        })
+        column_scalar(field, extension).ok().flatten().filter(crate::scalar_table::list_reader)
     }
 
     pub fn leaf_type(field: &Field) -> Option<LogicalType> {
@@ -254,6 +246,23 @@ fn judge_local_time(array: &dyn Array, index: usize) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_reader_depends_on_the_extension_even_when_the_storage_is_identical() {
+        let reader = |kind, name: &str| {
+            let metadata = [(EXTENSION_NAME_KEY.to_owned(), name.to_owned())].into_iter().collect();
+            ScalarList::supported_type(&Field::new("element", kind, false).with_metadata(metadata))
+        };
+        assert_eq!(reader(DataType::Int32, "rtdb.oid"), Some(ScalarType::Oid));
+        assert_eq!(reader(DataType::Int32, "rtdb.regproc"), Some(ScalarType::RegProc));
+        assert_eq!(reader(DataType::Int32, "rtdb.regclass"), None);
+        assert_eq!(reader(DataType::Utf8, "rtdb.keyword"), Some(ScalarType::Keyword));
+        assert_eq!(reader(DataType::Utf8, "rtdb.uri"), None);
+        assert_eq!(reader(DataType::Utf8, "rtdb.oid"), None);
+        assert_eq!(reader(DataType::Utf8, "unknown"), None);
+        assert_eq!(ScalarList::supported_type(&Field::new("element", DataType::Int32, false)), None);
+        assert_eq!(ScalarList::supported_type(&Field::new("element", DataType::Utf8, false)), Some(ScalarType::Utf8));
+    }
 
     #[test]
     fn a_numeric_child_does_not_make_its_container_a_scalar_leaf() {

@@ -57,6 +57,23 @@ proof fn a_type_has_one_column(a: Stored, b: Stored, scalar: ScalarType)
 {
 }
 
+/// Reader selection follows the logical type even when a numeric column carries an extension.
+fn list_selection_follows_the_declared_type(column: Stored, zone: Option<String>, parameters: Option<(i32, i32)>) -> (reads: bool)
+    ensures reads == (exists|s: ScalarType| #[trigger] denotes(column, s) && beside(s, zone, parameters) && list_readable(s)),
+{
+    let ghost own = zone;
+    let Some(scalar) = scalar_of(column, zone, parameters) else { return false; };
+    let reads = list_reader(&scalar);
+    proof {
+        assert(denotes(column, scalar));
+        assert forall|s: ScalarType| #[trigger] denotes(column, s) && beside(s, own, parameters) implies s == scalar by {
+            a_column_has_one_type(column, s, scalar, own, parameters);
+        }
+        assert(reads == list_readable(opened(scalar)));
+    }
+    reads
+}
+
 /// SCALAR-TABLE-3. A type that was written into a column is read back from it.
 fn a_written_type_is_read_back(scalar: ScalarType, zone: Option<String>, parameters: Option<(i32, i32)>) -> (out: bool)
     requires beside(scalar, zone, parameters),

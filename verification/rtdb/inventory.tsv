@@ -10241,6 +10241,7 @@ rust/crates/value/src/rows.rs	join_key	verus	keep	r-w1-core	One key for a row of
 rust/crates/value/src/rows.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
 rust/crates/value/src/same_value.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/scalar_list.rs	coercion	verus	keep	r-w4-query	One judge says what is refused when a number or a local time enters a type, and why (coercion)	design	active
+rust/crates/value/src/scalar_list.rs	scalar_table	verus	keep	r-w4-query	The extension and column determine which logical reader can lend a list element.	design	active
 rust/crates/value/src/scalar_list.rs	w20_c08_steps	verus	keep	r-w1-core	W20-C08: Pure steps for control seats, scalar lists, paged index runs, hosted turns, page bounds and list unnesting. (w20_c08_steps)	inferred	active
 rust/crates/value/src/scalar_list/scalar_list_step.rs	w20_c08_steps	verus	keep	r-w1-core	W20-C08: Pure steps for control seats, scalar lists, paged index runs, hosted turns, page bounds and list unnesting. (w20_c08_steps)	design	active
 rust/crates/value/src/scalar_order.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active

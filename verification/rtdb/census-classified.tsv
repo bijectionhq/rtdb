@@ -37011,9 +37011,10 @@ rust/crates/value/src/retry_identity.rs	serialize	shell	writes the fields of eac
 rust/crates/value/src/scalar_list.rs	active_cell	shell	follows the tag of a union to its leg
 rust/crates/value/src/scalar_list.rs	binary	shell	lends_cell decides; lends the bytes
 rust/crates/value/src/scalar_list.rs	judge_local_time	shell	judges_row decides whether refusal of coercion is asked
-rust/crates/value/src/scalar_list.rs	leaf_type	shell	maps the result of leaf_storage using scalar and numeric field readers, with supported_type still open
-rust/crates/value/src/scalar_list.rs	new	shell	passes the source types to takes_storage and propagates the time check, with supported_type, is_mixture and judge_local_times still open
+rust/crates/value/src/scalar_list.rs	leaf_type	shell	maps leaf_storage to the scalar or numeric field reader
+rust/crates/value/src/scalar_list.rs	new	shell	passes the field and array types to takes_storage and propagates the time check before keeping either
 rust/crates/value/src/scalar_list.rs	slice	shell	slices the array
+rust/crates/value/src/scalar_list.rs	supported_type	shell	reads the extension and column type and passes the result to scalar_table::list_reader
 rust/crates/value/src/scalar_list.rs	utf8	shell	lends_cell decides; lends the text
 rust/crates/value/src/settle.rs	join_line	shell	logkeeper_law::join_line decides
 rust/crates/value/src/settle.rs	record_at	shell	logkeeper_law::record_at decides
