@@ -11250,6 +11250,7 @@ verification/rtdb/shells/root-publication-exclusive.json	-	shell	keep	r-w6-tenur
 verification/rtdb/shells/root-ranking-coordinates.json	-	shell	keep	r-w3-reclaim	root ranking admits the published version frontier with the physical root coordinates [rtdb-erasure, rtdb-reclaim]	design	active
 verification/rtdb/shells/root-sketches.json	-	shell	keep	r-shard-xact	a shard's flush folds its publications into the head it planned them at [rtdb-writer]	design	active
 verification/rtdb/shells/route-journal.json	-	shell	keep	eg-multi-route	the named incarnation orders the same observed restore marker below the durable birth generation [rtdb-cell, rtdb-adapter-server]	design	active
+verification/rtdb/shells/router-pass.json	-	shell	keep	r-w1-core	Router maintenance retires outlived models first, pins activation and commits at the observed epoch and erase plan [rtdb-writer]	design	active
 verification/rtdb/shells/row-addresses.json	-	shell	keep	r-w2-fold	a local slot carries only its table and receipt [rtdb-fold-persisted, rtdb-tx]	design	active
 verification/rtdb/shells/row-deadline-head.json	-	shell	keep	r-shard-xact	a custody duty's rows use its placed key and have no lifetime (R63) [rtdb-typed, rtdb-log, rtdb-typed-memory, rtdb-adapter-api, rtdb-history, rtdb-writer, rtdb-fold-persisted, rtdb-adapter-server, rtdb-cell]	design	active
 verification/rtdb/shells/row-deadline-move.json	-	shell	keep	eg-multi-route	a parked move independently authenticates an Anchor at its floor [rtdb-cell, rtdb-log, rtdb-fold-persisted]	design	active

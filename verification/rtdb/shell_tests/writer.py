@@ -10,6 +10,67 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_router_pass_retires_models_first_and_commits_under_the_observed_plan(self):
+        for law, original, mutant in (
+            ("only a writer starts a pass and it retires outlived models before reading places",
+             "Role::Follower => None,", "Role::Follower => Some(0),"),
+            ("only a writer starts a pass and it retires outlived models before reading places",
+             "self.take_outlived_models(&mut pass).await?;", ""),
+            ("a failed taint batch retries each model separately and remembers individual failures",
+             "self.take_models(pass, ids.clone()).await.is_ok()", "self.take_models(pass, ids.clone()).await.is_err()"),
+            ("a failed taint batch retries each model separately and remembers individual failures",
+             "self.take_models(pass, BTreeSet::from([id.clone()]))", "self.take_models(pass, BTreeSet::new())"),
+            ("a failed taint batch retries each model separately and remembers individual failures",
+             "failed.insert(id);", ""),
+            ("a taint counts as work only after commit under the observed basis and erase plan",
+             "RouterChange::Taint { ids,", "RouterChange::Taint { ids: BTreeSet::new(),"),
+            ("a taint counts as work only after commit under the observed basis and erase plan",
+             "request).await?;\n        pass.worked = true;", "request).await.ok();\n        pass.worked = true;"),
+            ("activation pins its cut before commit and calibration takes the observed plan",
+             "activation_pin = Some(self.pin_read(head.cut().basis.version()).await?.0);",
+             "drop(self.pin_read(head.cut().basis.version()).await?);"),
+            ("activation pins its cut before commit and calibration takes the observed plan",
+             "calibrate_generation(pass, id, publisher.planned,", "calibrate_generation(pass, id, rtdb_fold_core::erasure::LedgerMark::empty(),"),
+            ("calibration measures the pinned activation and commits before recording progress",
+             "let (_pin, held) =", "let (_, held) ="),
+            ("calibration measures the pinned activation and commits before recording progress",
+             "self.commit_router_calibration(pass.epoch, planned, calibration).await?;", ""),
+            ("training marks work and requests its flush after committing at the planned head",
+             "self.commit_router(pass.epoch, publisher.planned, request.clone()).await?;", ""),
+            ("a place failure stops the pass on loss of its writer epoch",
+             "keeps_seat(self.routing_epoch(), pass.epoch)", "keeps_seat(Some(pass.epoch), pass.epoch)"),
+            ("only a committed training counts and an error goes to the seat check",
+             "Err(error) => self.note_failure(pass, scope, error)?,", "Err(_) => {},"),
+            ("only a committed training counts and an error goes to the seat check",
+             "Ok(TrainingStep::Flat) => {}", "Ok(TrainingStep::Flat) => return Ok(1),"),
+            ("a generation awaiting a flush or waiting for work records no progress",
+             "GenerationStep::Waits => return Ok(()),", "GenerationStep::Waits => self.router_progress().record(id.clone(), true),"),
+        ):
+            self.check_rejected_replacements("router-pass", law, original, (mutant,))
+
+    def test_router_pass_preserves_its_budgets_cancellation_and_failure(self):
+        for law, original, mutant in (
+            ("training and immediate flushes stay within their separate budgets",
+             "may_train(trained, TRAININGS)", "may_train(0, TRAININGS)"),
+            ("training and immediate flushes stay within their separate budgets",
+             "flushes += 1;", ""),
+            ("the deadline preserves unfinished work and cancellation stops new work",
+             "is_late(run.as_nanos(), time.as_nanos())", "is_late(run.as_millis(), time.as_nanos())"),
+            ("the deadline preserves unfinished work and cancellation stops new work",
+             "leaves_work(pass.unfinished, cancelled, late)", "leaves_work(false, cancelled, late)"),
+            ("the deadline preserves unfinished work and cancellation stops new work",
+             "stops(cancelled, late)", "stops(false, late)"),
+            ("the final flush respects cancellation and an idle pass returns its failure",
+             "flushes_last(pass.awaiting_flush, pass.cancellation.is_cancelled())", "flushes_last(pass.awaiting_flush, false)"),
+            ("the final flush respects cancellation and an idle pass returns its failure",
+             "Some(error) if fails => Err(error)", "Some(error) if fails => Ok(false)"),
+            ("the final flush respects cancellation and an idle pass returns its failure",
+             "follows_soon(pass.worked, pass.unfinished)", "follows_soon(pass.worked, false)"),
+            ("both place lists rotate from the position of the observed head",
+             "start(turn, places.len())", "start(0, places.len())"),
+        ):
+            self.check_rejected_replacements("router-pass", law, original, (mutant,))
+
     def test_writerless_boundary_binds_the_seat_checkpoint_and_erasure_ledgers(self):
         for law, original, mutant in (
             ("the seat continues the sealed end on the observed segment",
