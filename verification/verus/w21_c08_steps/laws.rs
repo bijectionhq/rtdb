@@ -1,5 +1,6 @@
 //! What the steps of the six production callers give together.
 
+use crate::{equality_step, footprint_step, visibility_step};
 use vstd::prelude::*;
 
 verus! {
@@ -42,6 +43,13 @@ proof fn a_lost_sum_is_never_forgotten(met: bool, drifted: bool, so_far: bool, l
 }
 
 
+
+/// Even a known equivalence class cannot discharge a nullable column's self-comparison.
+fn implied_columns_are_distinct(same: bool, a: Option<usize>, b: Option<usize>) -> (out: bool)
+    ensures out <==> !same && a is Some && a == b,
+{
+    equality_step::implies(same, equality_step::same_class(a, b))
+}
 
 /// Classes are an equivalence between the columns that have one.
 proof fn classes_are_an_equivalence(a: Option<usize>, b: Option<usize>, c: Option<usize>)

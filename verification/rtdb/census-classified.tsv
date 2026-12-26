@@ -34767,15 +34767,14 @@ rust/crates/native-api/src/grpc/changes.rs	tables	shell	parses table names under
 rust/crates/native-api/src/grpc/changes.rs	v1_changes	shell	resolves the merged database with read access and forwards the request
 rust/crates/native-api/src/grpc/changes.rs	write_change_image	shell	joins the synthetic image columns with cells selected by user_cell
 rust/crates/native-api/src/grpc/changes.rs	write_values	shell	builds and serializes Arrow columns under checked field, image and stream reservations
-rust/crates/plan/src/rules/equalities.rs	class	shell	one lookup of the label
-rust/crates/plan/src/rules/equalities.rs	connection	shell	finds the first field on the right whose class one on the left has
-rust/crates/plan/src/rules/equalities.rs	constant_equality	shell	equality_step::column_first picks the sides; compares their exact types; open callees: exact_equality_type (this file)
-rust/crates/plan/src/rules/equalities.rs	equality_constants	shell	implied and equality_step::is_fresh decide; writes each predicate
-rust/crates/plan/src/rules/equalities.rs	equation	shell	equality_step::equation decides; compares the exact types of two columns; open callees: exact_equality_type (this file)
-rust/crates/plan/src/rules/equalities.rs	imply	shell	equality_step::same_class and implies decide; reads an equation of two columns
-rust/crates/plan/src/rules/equalities.rs	new	shell	equality_step::has_classes and equal_columns::classes decide; labels each field
-rust/crates/plan/src/rules/equalities.rs	record	shell	equality_step::is_new_constant decides on each part of a conjunction
-rust/crates/plan/src/rules/equalities.rs	typed_position	shell	equality_step::typed_position decides; compares the type of the field
+rust/crates/plan/src/rules/equalities.rs	class	shell	Looks up the stored label by column identifier.
+rust/crates/plan/src/rules/equalities.rs	constant_equality	shell	Uses column_first to orient the comparison and compares the two admitted scalar types.
+rust/crates/plan/src/rules/equalities.rs	equality_constants	shell	Materializes the predicates selected by implied and is_fresh from schema fields and known constants.
+rust/crates/plan/src/rules/equalities.rs	equation	shell	Reads the two column references and passes matching exact positions to equality_step::equation.
+rust/crates/plan/src/rules/equalities.rs	exact_equality_type	shell	Unwraps the optional type and borrows its scalar for exact_scalar.
+rust/crates/plan/src/rules/equalities.rs	imply	shell	Reads column identifiers and labels for same_class and implies.
+rust/crates/plan/src/rules/equalities.rs	new	shell	Collects equations and indexes the labels returned by equal_columns::classes when has_classes holds.
+rust/crates/plan/src/rules/equalities.rs	typed_position	shell	Passes the schema lookup and field type comparison to equality_step::typed_position.
 rust/crates/query-operators/src/sort/flat_order.rs	bind	shell	checks kind compatibility and downcasts the Arrow storage
 rust/crates/query-operators/src/sort/flat_order.rs	bytes	shell	reads a binary cell only for a non-word sort kind
 rust/crates/query-operators/src/sort/flat_order.rs	cells	shell	reads ordering words or complete byte slices according to the kind

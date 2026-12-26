@@ -53268,6 +53268,7 @@
         "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::rules::equalities::equality_step::column_first": "rust/crates/plan/src/rules/equalities/equality_step.rs",
         "rtdb_plan::rules::equalities::equality_step::equation": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+        "rtdb_plan::rules::equalities::equality_step::exact_scalar": "rust/crates/plan/src/rules/equalities/equality_step.rs",
         "rtdb_plan::rules::equalities::equality_step::has_classes": "rust/crates/plan/src/rules/equalities/equality_step.rs",
         "rtdb_plan::rules::equalities::equality_step::implies": "rust/crates/plan/src/rules/equalities/equality_step.rs",
         "rtdb_plan::rules::equalities::equality_step::is_fresh": "rust/crates/plan/src/rules/equalities/equality_step.rs",
@@ -54487,6 +54488,12 @@
           "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
           "find": "        (Some(a), Some(b)) => Some((a, b)),\n        _ => None,\n    }\n}\n\n/// Columns have",
           "replace": "        (Some(a), Some(_)) => Some((a, a)),\n        _ => None,\n    }\n}\n\n/// Columns have"
+        },
+        "w21_c08_equality_exact_scalar": {
+          "function": "rtdb_plan::rules::equalities::equality_step::exact_scalar",
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "| ScalarType::I64 | ScalarType::Utf8 | ScalarType::Uuid)",
+          "replace": "| ScalarType::F64 | ScalarType::I64 | ScalarType::Utf8 | ScalarType::Uuid)"
         },
         "w21_c08_equality_has_classes": {
           "function": "rtdb_plan::rules::equalities::equality_step::has_classes",

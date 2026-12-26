@@ -52,6 +52,7 @@
     "proof::merge_step::is_new_key": "rust/crates/typed/src/ordered_merge/merge_step.rs",
     "proof::release_step::holds_any": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
     "proof::release_step::covering_statement": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+    "proof::equality_step::exact_scalar": "rust/crates/plan/src/rules/equalities/equality_step.rs",
     "proof::equality_step::column_first": "rust/crates/plan/src/rules/equalities/equality_step.rs",
     "proof::equality_step::typed_position": "rust/crates/plan/src/rules/equalities/equality_step.rs",
     "proof::equality_step::equation": "rust/crates/plan/src/rules/equalities/equality_step.rs",
@@ -68,6 +69,7 @@
     "proof::laws::a_lost_sum_is_never_forgotten": "verification/verus/w21_c08_steps/laws.rs",
     "proof::laws::a_seat_is_read_back": "verification/verus/w21_c08_steps/laws.rs",
     "proof::laws::an_ended_range_offers_no_candidate": "verification/verus/w21_c08_steps/laws.rs",
+    "proof::laws::implied_columns_are_distinct": "verification/verus/w21_c08_steps/laws.rs",
     "proof::laws::classes_are_an_equivalence": "verification/verus/w21_c08_steps/laws.rs",
     "proof::laws::an_equation_names_both_columns": "verification/verus/w21_c08_steps/laws.rs"
   },
@@ -374,6 +376,45 @@
         {
           "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
           "function": "covering_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_equality_exact_scalar": {
+      "defect": "Admits floating point columns to exact equality classes.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "| ScalarType::I64 | ScalarType::Utf8 | ScalarType::Uuid)",
+          "replace": "| ScalarType::F64 | ScalarType::I64 | ScalarType::Utf8 | ScalarType::Uuid)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "function": "exact_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c08_nullable_self_comparison": {
+      "defect": "The implementation and its contract both accept self-comparisons on a nullable column.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "    same_class && !same_column\n",
+          "replace": "    same_class\n"
+        },
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "out <==> (same_class && !same_column)",
+          "replace": "out <==> same_class"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c08_steps/laws.rs",
+          "function": "implied_columns_are_distinct",
           "category": "postcondition not satisfied"
         }
       ]

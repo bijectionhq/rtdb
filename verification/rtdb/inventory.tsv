@@ -19285,6 +19285,8 @@ rust/crates/value/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07:
 rust/crates/value/src/lex.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/logical/scalar_type.rs	w21_c01_steps	verus	keep	r-w1-core	W21-C01: Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes. (w21_c01_steps)	design	active
 rust/crates/value/src/logical/time_unit.rs	w21_c01_steps	verus	keep	r-w1-core	W21-C01: Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes. (w21_c01_steps)	design	active
+rust/crates/value/src/logical/scalar_type.rs	w21_c08_steps	verus	keep	r-w1-core	W21-C08: Scalar types admitted to exact planner equalities.	design	active
+rust/crates/value/src/logical/time_unit.rs	w21_c08_steps	verus	keep	r-w1-core	W21-C08: Time units carried by the production scalar type.	design	active
 rust/crates/value/src/text_order.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/timestamp.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/unit_digest/stored.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active

@@ -12,8 +12,7 @@ mod equality_step;
 fn exact_equality_type(ty: &LogicalType) -> Option<ScalarType> {
     let ty = match ty { LogicalType::Maybe(inner) => inner, ty => ty };
     match ty {
-        LogicalType::Scalar(ty @ (ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32
-            | ScalarType::I64 | ScalarType::Utf8 | ScalarType::Uuid)) => Some(ty.clone()),
+        LogicalType::Scalar(ty) if equality_step::exact_scalar(ty) => Some(ty.clone()),
         _ => None,
     }
 }
@@ -136,6 +135,20 @@ mod tests {
     use crate::Field;
 
     #[test]
+    fn a_reversed_parameter_must_have_the_same_exact_scalar_type() {
+        let comparison = |column, parameter| Expr::binary(
+            BinaryOp::Eq,
+            Expr::Parameter { index: 0, data_type: LogicalType::Scalar(parameter) },
+            Expr::Column { id: ColumnId(4), data_type: LogicalType::Scalar(column).maybe() },
+        );
+        let exact = comparison(ScalarType::I64, ScalarType::I64);
+        assert!(matches!(constant_equality(&exact), Some((ColumnId(4), Expr::Parameter { index: 0, .. }))));
+        assert!(constant_equality(&comparison(ScalarType::I64, ScalarType::I32)).is_none());
+        assert!(constant_equality(&comparison(ScalarType::F64, ScalarType::F64)).is_none());
+        assert!(constant_equality(&comparison(ScalarType::Uuid, ScalarType::Uuid)).is_some());
+    }
+
+    #[test]
     fn a_column_that_equals_itself_is_not_implied() {
         let field = |id: u32| Field {
             id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false,
@@ -146,6 +159,7 @@ mod tests {
         let atoms = [equal(0, 1), equal(1, 2)];
         let classes = EqualityClasses::new(&atoms, &Schema::new(fields.to_vec()).unwrap());
         assert!(classes.imply(&equal(0, 2)));
+        assert!(!classes.imply(&equal(0, 0)));
         assert!(!classes.imply(&equal(0, 3)));
         assert!(!classes.imply(&equal(3, 3)));
     }

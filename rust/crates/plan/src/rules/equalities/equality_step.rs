@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -18,6 +19,16 @@ pub open spec fn shares(one: Option<usize>, other: Option<usize>) -> bool { one 
 
 pub open spec fn fresh(known: bool, derived: bool) -> bool { !known && !derived }
 
+}
+
+/// The planner only propagates constants over these scalar types, without any coercion.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ((*ty) is Bool || (*ty) is I8 || (*ty) is I16 || (*ty) is I32
+        || (*ty) is I64 || (*ty) is Utf8 || (*ty) is Uuid),
+))]
+pub(crate) fn exact_scalar(ty: &ScalarType) -> bool {
+    matches!(ty, ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32
+        | ScalarType::I64 | ScalarType::Utf8 | ScalarType::Uuid)
 }
 
 /// The side that is compared as a column, and then the side that is compared with it.
