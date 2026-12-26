@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused. An overdraft, which may go beyond its parent, gives its parent back no more than the parent gave, and gives up its turn only when it holds nothing beyond it. For any sequence of releases bounded by the original holders' charges, every prefix conserves the sum of the parent charge, reserve and releases, including any pending charge. After cancellation the reserve and parent balances depend only on how many bytes the original holders released.",
+  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused. An overdraft, which may go beyond its parent, gives its parent back no more than the parent gave, and gives up its turn only when it holds nothing beyond it. For any sequence of releases bounded by the original holders' charges, every prefix conserves the sum of the parent charge, reserve and releases, including any pending charge. A second pending claim inherits the first successful charge's permit and must fit beside it. After reverse cancellation of both charges the reserve and parent balances depend only on how many bytes the original holders released.",
   "caller_sources": [
     "rust/crates/typed/src/workspace.rs",
     "rust/crates/typed/src/maintained/ranked_state.rs",
@@ -40,10 +40,62 @@
     "proof::laws::rollback_after_release": "verification/verus/byte_budget/laws.rs",
     "proof::laws::prefix_fits": "verification/verus/byte_budget/laws.rs",
     "proof::laws::rollback_after_releases": "verification/verus/byte_budget/laws.rs",
+    "proof::laws::overlapping_overdraft_claims": "verification/verus/byte_budget/laws.rs",
     "proof::laws::the_parent_gets_back_what_it_gave": "verification/verus/byte_budget/laws.rs",
     "proof::laws::one_overdraft_at_a_time_goes_beyond": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
+    "another_pending_claim_omits_its_bytes": {
+      "defect": "The rival obtains a zero-byte charge even though its actual amount would overflow beside the pending claim.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "rollback_after_releases(funded, reserve, second, drops, permit, second_available, waited)",
+          "replace": "rollback_after_releases(funded, reserve, 0, drops, permit, second_available, waited)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "overlapping_overdraft_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_claim_discards_its_permit": {
+      "defect": "The first claim refuses an available turn and the rival then races against the wrong balance.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "if needs_turn(reserve, first, permit.is_some()) { first_available } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "overlapping_overdraft_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_rival_returns_parent_credit": {
+      "defect": "After the rival cancels, the first pending charge leaves the parent holding the share that other releases spent.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "parent -= first - cancelled;",
+          "replace": "let _ = cancelled;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "overlapping_overdraft_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "intervening_release_shortchanges_the_parent": {
       "defect": "The reserve pays its part of a release but the parent never receives its part.",
       "mutate": [

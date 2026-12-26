@@ -59,4 +59,16 @@ theorem cancel_pending (parent excess pending : Nat) (drops : List Nat)
   simp only [refunds_exact, List.sum_append, List.sum_cons, List.sum_nil, Prod.mk.injEq]
   omega
 
+/-- A second claim can unwind before or after the first.
+The same holders can split their releases across the two cancellations. -/
+theorem cancel_overlapping (parent excess first second : Nat) (before between : List Nat)
+    (owned : before.sum + between.sum ≤ parent + excess) :
+    refunds (excess + first + second) (before ++ [second] ++ between ++ [first]) =
+      refunds excess (before ++ between) ∧
+    refunds (excess + first + second) (before ++ [first] ++ between ++ [second]) =
+      refunds excess (before ++ between) ∧
+    (refunds excess (before ++ between)).2 ≤ parent := by
+  simp only [refunds_exact, List.sum_append, List.sum_cons, List.sum_nil, Prod.mk.injEq]
+  omega
+
 end RTDB.System.Overdraft

@@ -135,6 +135,44 @@ fn rollback_after_releases<T>(
     (parent, balance, permit, charged)
 }
 
+/// Two claims can pass the same early limit check before either reaches its own counter.
+/// The second sees the first charge if it succeeded and can reuse its permit.
+/// The original holders release while the claims are pending, then the claims unwind in reverse order.
+fn overlapping_overdraft_claims<T>(
+    funded: usize, beyond: usize, first: usize, second: usize, drops: &[usize],
+    turn: Option<T>, first_available: Option<T>, second_available: Option<T>, waited: bool,
+) -> (out: (usize, usize, Option<T>, bool, bool))
+    requires
+        released_prefix(drops@, drops@.len() as int) <= funded + beyond,
+        (waited || beyond > 0) ==> turn is Some,
+    ensures
+        out.3 <==> beyond + first <= usize::MAX && ((turn is Some) || (first_available is Some)),
+        out.4 == if out.3 {
+            beyond + first + second <= usize::MAX
+        } else {
+            beyond + second <= usize::MAX && ((turn is Some) || (second_available is Some))
+        },
+        out.0 <= funded,
+        out.0 + out.1 + released_prefix(drops@, drops@.len() as int) == funded + beyond,
+        out.1 == if released_prefix(drops@, drops@.len() as int) < beyond {
+            beyond - released_prefix(drops@, drops@.len() as int)
+        } else { 0 },
+        out.2 == if waited || out.1 > 0 || (!out.3 && !out.4 && drops@.len() == 0) { turn } else { None },
+{
+    let mut reserve = beyond;
+    let mut permit = turn;
+    let candidate = if needs_turn(reserve, first, permit.is_some()) { first_available } else { None };
+    let earlier = hold(&mut reserve, first, &mut permit, candidate).is_ok();
+    proof { prefix_fits(drops@, 0); }
+    let (mut parent, mut balance, mut retained, later) =
+        rollback_after_releases(funded, reserve, second, drops, permit, second_available, waited);
+    if earlier {
+        let cancelled = repay(&mut balance, first, &mut retained, waited);
+        parent -= first - cancelled;
+    }
+    (parent, balance, retained, earlier, later)
+}
+
 /// An overdraft holds `funded` bytes of its parent's room and `beyond` bytes more. A release of `bytes` leaves exactly the rest
 /// of both, and the parent gets back no byte that it did not give.
 fn the_parent_gets_back_what_it_gave(funded: usize, beyond: usize, bytes: usize) -> (out: (usize, usize))
