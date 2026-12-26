@@ -46,7 +46,7 @@ pub fn request_digest(request: &proto::PublishRequest) -> [u8; 32] {
 
 /// Checks that a verified commitment answers this exact request, including its terminal part and seal kind.
 pub fn check_request(commitment: &proto::PublicationReplyCommitment, request: &proto::PublishRequest) -> Result<()> {
-    if commitment.request_sha256.as_ref() != request_digest(request).as_slice() {
+    if !publication_step::binds_digest(&commitment.request_sha256, &request_digest(request)) {
         return Err(invalid());
     }
     Ok(())
@@ -109,7 +109,8 @@ pub fn seal(commitment: &mut proto::PublicationReplyCommitment, cell: &str, pool
 /// and [`open`] do.
 pub fn verify(commitment: &proto::PublicationReplyCommitment, slot: &PoolSignerSlot) -> Result<PublicationReplySeal> {
     let statement = Signed::<PublicationReplySeal>::from_bytes(&commitment.seal)?.verify(slot.key())?;
-    if statement.activation != slot.version() || statement.commitment != commitment_digest(commitment)? {
+    let signed = publication_step::at_activation(statement.activation, slot.version(), statement.commitment).ok_or_else(invalid)?;
+    if !publication_step::binds_digest(&signed, &commitment_digest(commitment)?) {
         return Err(invalid());
     }
     Ok(statement)
@@ -122,7 +123,7 @@ pub fn open(
     commitment_digest(commitment)?;
     let digest: [u8; 32] = Sha256::digest(&bytes).into();
     if !super::pool_step::complete_payload(
-        commitment.length, bytes.len(), commitment.reply_sha256.as_ref() == digest.as_slice(),
+        commitment.length, bytes.len(), publication_step::binds_digest(&commitment.reply_sha256, &digest),
     ) {
         return Err(invalid());
     }
@@ -178,7 +179,14 @@ mod tests {
         let signer = PoolSigner::new(1, &[7; 32]);
         seal(&mut commitment, "cell", "pool", &signer).unwrap();
         assert_eq!(verify(&commitment, &signer.slot()).unwrap().pool, "pool");
+        assert!(verify(&commitment, &PoolSigner::new(2, &[7; 32]).slot()).is_err());
         check_request(&commitment, &request).unwrap();
+        let short = commitment.request_sha256.slice(..31);
+        let mut extended_digest = commitment.request_sha256.to_vec();
+        extended_digest.push(0);
+        for request_sha256 in [short, Bytes::from(extended_digest)] {
+            assert!(check_request(&proto::PublicationReplyCommitment { request_sha256, ..commitment.clone() }, &request).is_err());
+        }
         assert_eq!(open(&commitment, bytes.clone()).unwrap(), reply);
         assert!(open(&commitment, bytes.slice(1..)).is_err());
         let wrong_length = proto::PublicationReplyCommitment { length: commitment.length + 1, ..commitment.clone() };

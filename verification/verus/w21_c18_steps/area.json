@@ -24,6 +24,9 @@
     "proof::cut_step::erased_at": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::pin_scope": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::feed_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+    "proof::publication_step::at_activation": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+    "proof::publication_step::binds_digest": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+    "proof::laws::publication_binds_the_selected_slot": "verification/verus/w21_c18_steps/laws.rs",
     "proof::publication_step::part_location": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
     "proof::publication_step::span_bounds": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
     "proof::publication_step::last_finite": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
@@ -218,6 +221,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "older_activation_serves_publication": {
+      "defect": "A signature from a previous activation is accepted at a newer slot.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/publication/publication_step.rs","find":"if signed == selected { Some(digest) } else { None }\n}","replace":"if signed <= selected { Some(digest) } else { None }\n}"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/publication/publication_step.rs","function":"at_activation","category":"postcondition not satisfied"}]
+    },
+    "publication_accepts_any_digest_of_the_right_size": {
+      "defect": "An unrelated request or reply of the right digest width is accepted.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/publication/publication_step.rs","find":"    same\n}","replace":"    carried.len() == 32\n}"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/publication/publication_step.rs","function":"binds_digest","category":"postcondition not satisfied"}]
     },
     "w21_c18_publication_part_location": {
       "defect": "Appends an unnamed part.",

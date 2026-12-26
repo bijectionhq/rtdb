@@ -317,6 +317,8 @@
         "rtdb_adapter_api::evidence::member_read::member_read_step::statement_header": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
         "rtdb_adapter_api::evidence::member_read::member_read_step::statement_items": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
         "rtdb_adapter_api::evidence::member_read::member_read_step::wire_fields": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+        "rtdb_adapter_api::evidence::publication::publication_step::at_activation": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+        "rtdb_adapter_api::evidence::publication::publication_step::binds_digest": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::finish_seal": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::is_seal": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::last_cell": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
@@ -2255,6 +2257,18 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
           "find": "(false, true) => None,",
           "replace": "(false, true) => Some(false),"
+        },
+        "older_activation_serves_publication": {
+          "function": "rtdb_adapter_api::evidence::publication::publication_step::at_activation",
+          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "find": "if signed == selected { Some(digest) } else { None }\n}",
+          "replace": "if signed <= selected { Some(digest) } else { None }\n}"
+        },
+        "publication_accepts_any_digest_of_the_right_size": {
+          "function": "rtdb_adapter_api::evidence::publication::publication_step::binds_digest",
+          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "find": "    same\n}",
+          "replace": "    carried.len() == 32\n}"
         },
         "w21_c18_publication_finish_seal": {
           "function": "rtdb_adapter_api::evidence::publication::publication_step::finish_seal",

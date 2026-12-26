@@ -6,6 +6,23 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Select the digest from the statement only at the activation this slot serves.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if signed == selected { Some(digest) } else { None },
+))]
+pub(super) fn at_activation(signed: u64, selected: u64, digest: [u8; 32]) -> Option<[u8; 32]> {
+    if signed == selected { Some(digest) } else { None }
+}
+
+/// All bytes of the request, reply or commitment digest must match, including its width.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> carried@ == computed@))]
+pub(super) fn binds_digest(carried: &[u8], computed: &[u8; 32]) -> bool {
+    let same = carried == computed.as_slice();
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(carried@ =~= computed@); } }
+    same
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn limit(end: Option<u64>) -> int {

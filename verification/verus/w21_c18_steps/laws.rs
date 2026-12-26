@@ -5,6 +5,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A seal for a different activation cannot answer, even with an identical commitment.
+fn publication_binds_the_selected_slot(signed: u64, selected: u64, digest: [u8; 32], expected: &[u8; 32]) {
+    let admitted = match publication_step::at_activation(signed, selected, digest) {
+        Some(carried) => publication_step::binds_digest(carried.as_slice(), expected),
+        None => false,
+    };
+    assert(admitted <==> signed == selected && digest@ == expected@);
+}
+
 proof fn a_frame_needs_a_seal(sealed: bool)
     ensures (cut_step::tip_shape(sealed, true) is Some) <==> sealed,
 {

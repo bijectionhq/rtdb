@@ -34246,12 +34246,15 @@ rust/crates/adapter-api/src/evidence/member_read.rs	require_live	shell	maps the 
 rust/crates/adapter-api/src/evidence/member_read.rs	seal	shell	opens the proved actor before signing the scope and digest
 rust/crates/adapter-api/src/evidence/member_read.rs	verify	shell	verifies the pool signature and delegated binding before opening the actor
 rust/crates/adapter-api/src/evidence/publication.rs	append	shell	Resolves the part address and appends the normalized span after CellRange validation.
+rust/crates/adapter-api/src/evidence/publication.rs	check_request	shell	Passes the canonical request digest and the commitment field to binds_digest
 rust/crates/adapter-api/src/evidence/publication.rs	commitment_digest	shell	Checks the commitment shape and hashes the encoding without its seal.
 rust/crates/adapter-api/src/evidence/publication.rs	decode_cbor	shell	Reads one seal with the checked arity and rejects trailing bytes.
 rust/crates/adapter-api/src/evidence/publication.rs	encode_cbor	shell	Writes the fields with the verified seal arity.
 rust/crates/adapter-api/src/evidence/publication.rs	invalid	shell	Constructs the typed invalid commitment anomaly.
+rust/crates/adapter-api/src/evidence/publication.rs	open	shell	Checks framing through complete_payload and publication_reply, delegates field checks and admits the dependency on a decoded refusal
 rust/crates/adapter-api/src/evidence/publication.rs	request_digest	shell	Hashes the canonical protobuf request.
 rust/crates/adapter-api/src/evidence/publication.rs	seal	shell	Encodes and signs the commitment for the active pool.
+rust/crates/adapter-api/src/evidence/publication.rs	verify	shell	Verifies the signature with the selected key, then passes the signed statement to at_activation and binds_digest
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	census_drop	shell	decodes a hold decision after valid_drop pairs it with the epoch
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	census_member	shell	encodes the member and receipt using member_epoch and disposal_pending
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	database_id	shell	decodes the fixed width identifier and checks named_database
