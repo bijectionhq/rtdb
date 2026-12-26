@@ -2,6 +2,7 @@
   "summary": "Pure database read and handle, erase audit, SQL section, lifecycle desk and restore record decisions.",
   "caller_sources": [
     "rust/crates/database/src/read_files.rs",
+    "rust/crates/database/src/confirmed_head.rs",
     "rust/crates/database/src/lib.rs",
     "rust/crates/erasure/src/passes/erasure/audit.rs",
     "rust/crates/fold-persisted/src/index/sql.rs",
@@ -28,6 +29,7 @@
     "proof::handle_step::follower_finished": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::seat_head": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::governing": "rust/crates/database/src/handle_step.rs",
+    "proof::handle_step::keyed_history": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::holds_writer": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::kept_refusal": "rust/crates/database/src/handle_step.rs",
     "proof::content_step::remembered": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -77,6 +79,40 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "keyed_history_accepts_unsigned": {
+      "defect": "A head without signed addresses admits keyed changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "signed && !placed",
+          "replace": "!placed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "function": "keyed_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_history_accepts_placed": {
+      "defect": "A placed head admits keyed changes based on signatures alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "signed && !placed",
+          "replace": "signed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/handle_step.rs",
+          "function": "keyed_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unjudged_rows_count_as_clean": {
       "defect": "A search without a finding settles even when relevant rows remain unread.",
       "mutate": [{

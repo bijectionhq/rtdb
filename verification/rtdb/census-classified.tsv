@@ -6997,6 +6997,7 @@ rust/crates/database/src/confirmed_head.rs	definition	shell	passes the call to r
 rust/crates/database/src/confirmed_head.rs	feed_definition	shell	passes the confirmed registers and cursor to read_applied_feed_definition
 rust/crates/database/src/confirmed_head.rs	of	shell	passes the head that confirmed_head gives
 rust/crates/database/src/confirmed_head.rs	place_row	shell	passes the confirmed fold, table and key to the transaction placer
+rust/crates/database/src/confirmed_head.rs	require_keyed_history	shell	projects placement and signature availability into handle_step::keyed_history and maps refusal to INCOMPLETE
 rust/crates/database/src/delivery.rs	answer_window	shell	wraps DeliveryDeadline::answer_window on the supplied clocks
 rust/crates/database/src/delivery.rs	bounded_by	shell	delegates clock and window comparisons to DeliveryDeadline
 rust/crates/database/src/delivery.rs	check	shell	forwards the custody check

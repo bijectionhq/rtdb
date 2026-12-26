@@ -45,7 +45,7 @@ impl ConfirmedHead {
     /// version it does (`AdapterChanges::Touches::named_by`).
     pub(crate) fn require_keyed_history(&self) -> Result<()> {
         let meta = &self.0.registers().fold().meta;
-        if meta.placed() || meta.index().addresses_signed_from().is_none() {
+        if !crate::handle_step::keyed_history(meta.placed(), meta.index().addresses_signed_from().is_some()) {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires complete signed receipt history"));
         }
         Ok(())
@@ -55,4 +55,14 @@ impl ConfirmedHead {
     pub fn place_row(&self, table: &TableName, key: &[u8]) -> Result<rtdb_value::cell::Cell> {
         rtdb_tx::typed::placer::place_row(self.0.registers().fold(), table, key)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn keyed_history_refuses_placed_heads_even_with_signed_addresses() {
+    use crate::handle_step::keyed_history;
+    assert!(keyed_history(false, true));
+    assert!(!keyed_history(false, false));
+    assert!(!keyed_history(true, true));
+    assert!(!keyed_history(true, false));
 }

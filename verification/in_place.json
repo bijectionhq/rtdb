@@ -15617,6 +15617,7 @@
         "rtdb_database::feeds::window_events::oldest_first": "rust/crates/database/src/feeds/window_events.rs",
         "rtdb_database::handle_step::follower_finished": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::handle_step::governing": "rust/crates/database/src/handle_step.rs",
+        "rtdb_database::handle_step::keyed_history": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::handle_step::holds_writer": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::handle_step::kept_refusal": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::handle_step::seat_head": "rust/crates/database/src/handle_step.rs",
@@ -15752,6 +15753,18 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "keyed_history_accepts_unsigned": {
+          "function": "rtdb_database::handle_step::keyed_history",
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "signed && !placed",
+          "replace": "!placed"
+        },
+        "keyed_history_accepts_placed": {
+          "function": "rtdb_database::handle_step::keyed_history",
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "signed && !placed",
+          "replace": "signed"
+        },
         "feed_removal_requires_predecessor": {
           "function": "rtdb_database::feeds::batch_order::closes",
           "file": "rust/crates/database/src/feeds/batch_order.rs",

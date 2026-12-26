@@ -78,3 +78,11 @@ pub(crate) fn holds_writer(epoch: Option<u64>) -> bool {
 pub(crate) fn kept_refusal<E>(error: E, no_writer: bool) -> Option<E> {
     if no_writer { None } else { Some(error) }
 }
+
+/// Keyed changes need a single receipt history with a known signing boundary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (placed || !signed),
+))]
+pub(crate) fn keyed_history(placed: bool, signed: bool) -> bool {
+    signed && !placed
+}
