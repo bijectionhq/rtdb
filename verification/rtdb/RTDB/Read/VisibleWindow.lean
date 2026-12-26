@@ -88,6 +88,33 @@ def within (from_ to_ : Int) (view : View V) : View V :=
 def Covers (from_ to_ : Int) (kept : List (Version V)) : Prop :=
   ∀ t, from_ ≤ t → t < to_ → (show_ kept t).isSome
 
+/-- An unread version could move the visible start only in the gap between the last known end and the window. -/
+def canShift (lower window : Int) (ended : Option Int) : Prop :=
+  ∃ t, ended.getD lower ≤ t ∧ t < window
+
+/-- Only a put that starts before the window can have a start to refine. -/
+def needsProbe (put : Bool) (lower window : Int) : Prop :=
+  put = true ∧ canShift lower window none
+
+theorem shift_gap (lower window : Int) (ended : Option Int) :
+    canShift lower window ended ↔ ended.getD lower < window := by
+  constructor
+  · rintro ⟨t, bound, before⟩
+    exact Int.lt_of_le_of_lt bound before
+  · intro before
+    exact ⟨ended.getD lower, Int.le_refl _, before⟩
+
+/-- Clipping to a newer end can close a gap but cannot create one that the first probe skipped. -/
+theorem probe_keeps_every_shift (put : Bool) (lower window : Int) (ended : Option Int)
+    (clipped : lower ≤ ended.getD lower) :
+    (needsProbe put lower window ∧ canShift lower window ended) ↔
+      put = true ∧ canShift lower window ended := by
+  constructor
+  · exact fun h => ⟨h.1.1, h.2⟩
+  · rintro ⟨shown, gap⟩
+    refine ⟨⟨shown, (shift_gap _ _ _).mpr ?_⟩, gap⟩
+    exact Int.lt_of_le_of_lt clipped ((shift_gap _ _ _).mp gap)
+
 /-- The stop rule's law: once `kept` covers the window, the dropped tail folds
 to the unit over it, whatever the tail holds. -/
 theorem tail_is_unit_within (from_ to_ : Int) (kept dropped : List (Version V))

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_start_at_the_window_triggers_a_probe",
+    "file": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+    "find": "ensures out == (put && from < window),",
+    "replace": "ensures out == (put && from <= window),",
+    "theorem": "link_start_probe"
+  },
+  {
+    "name": "the_last_newer_end_is_ignored",
+    "file": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+    "find": "Some(bound) => bound < window, None => from < window",
+    "replace": "Some(bound) => from < window, None => from < window",
+    "theorem": "link_undecided_spec"
+  },
+  {
     "name": "an_equal_time_ignores_the_transaction",
     "file": "verification/verus/visible_slices/laws.rs",
     "find": "y.0 < x.0 || (y.0 == x.0 && (y.1 < x.1 || (y.1 == x.1 && y.2 < x.2)))",

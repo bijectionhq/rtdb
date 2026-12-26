@@ -1971,14 +1971,14 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs	rust/crate
 rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs	rust/crates/fold-persisted	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs	rust/crates/fold-persisted	kernel	19	18	0	0	0	0	0	0	0	1	18	0	w25_c05_steps;w8_ffc_steps
 rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs	rust/crates/fold-persisted	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	undone_versions
-rust/crates/fold-persisted/src/persisted/visible.rs	rust/crates/fold-persisted	kernel+test	36	0	0	10	0	3	1	8	14	0	0	0	-
+rust/crates/fold-persisted/src/persisted/visible.rs	rust/crates/fold-persisted	kernel+test	38	0	0	10	0	0	1	11	16	0	0	0	-
 rust/crates/fold-persisted/src/persisted/visible/believed.rs	rust/crates/fold-persisted	kernel+test	44	0	0	6	0	0	0	22	16	0	0	0	-
 rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w15_c02_steps
 rust/crates/fold-persisted/src/persisted/visible/gather.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	visible_slices
 rust/crates/fold-persisted/src/persisted/visible/receipt.rs	rust/crates/fold-persisted	kernel	2	1	0	0	0	0	0	0	0	1	1	0	decided_once;receipt_lifetime;receipt_visibility
 rust/crates/fold-persisted/src/persisted/visible/scan.rs	rust/crates/fold-persisted	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	visible_slices
 rust/crates/fold-persisted/src/persisted/visible/selection.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	receipt_lifetime;receipt_visibility
-rust/crates/fold-persisted/src/persisted/visible/start.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	visible_slices
+rust/crates/fold-persisted/src/persisted/visible/start.rs	rust/crates/fold-persisted	kernel	3	1	2	0	0	0	0	0	0	0	3	0	visible_slices
 rust/crates/fold-persisted/src/read.rs	rust/crates/fold-persisted	kernel+test	55	0	0	12	0	3	1	27	11	1	0	0	-
 rust/crates/fold-persisted/src/read/capture.rs	rust/crates/fold-persisted	kernel+test	72	0	0	26	0	0	0	31	14	1	0	0	-
 rust/crates/fold-persisted/src/read/capture/capture_step.rs	rust/crates/fold-persisted	kernel	9	7	0	0	0	0	0	0	0	2	7	0	w17_c03_steps

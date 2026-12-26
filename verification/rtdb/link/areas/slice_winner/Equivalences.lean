@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Core.Temporal.OrderedRead
+import RTDB.Read.VisibleWindow
 
 /-! The version an instant of a row shows. Verus `a_row_shows_its_winners` concludes `wins` of the slices
 `Timeline::take` answers. `outranks_iff_later` reads the rank as the order of the model's events. -/
@@ -7,6 +8,16 @@ import RTDB.Core.Temporal.OrderedRead
 namespace RTDB.Link.slice_winner
 
 open RTDB.Core.Temporal (Outranks Wins)
+open RTDB.Read.VisibleWindow (canShift needsProbe shift_gap)
+
+theorem link_start_probe (put : Bool) (lower window : Int) :
+    start_probe put lower window ↔ needsProbe put lower window := by
+  simp [start_probe, needsProbe, shift_gap]
+
+theorem link_undecided_spec (lower window : Int) (ended : Option Int) :
+    undecided_spec lower window ended ↔ canShift lower window ended := by
+  rw [shift_gap]
+  cases ended <;> simp [undecided_spec]
 
 theorem link_outranks (x y : Int × Nat × Nat) : outranks x y ↔ Outranks x y := Iff.rfl
 
@@ -48,5 +59,8 @@ theorem link_wins (ranks : List (Int × Nat × Nat)) (defines : Int → Bool) (i
 
 #print axioms link_outranks
 #print axioms link_wins
+#print axioms link_start_probe
+#print axioms link_undecided_spec
+#print axioms RTDB.Read.VisibleWindow.probe_keeps_every_shift
 
 end RTDB.Link.slice_winner

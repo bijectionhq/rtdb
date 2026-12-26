@@ -196,7 +196,7 @@ pub(super) fn open_start(headers: &[EventHeader], from: i64, to: i64) -> Option<
     let index = by_valid(headers);
     let edge = rtdb_typed::changes::window_edges(&index, from, to).find(|edge| edge.side == rtdb_typed::changes::EdgeSide::Before)?;
     let shown = headers[edge.position];
-    if shown.op != EventOp::Put { return None; }
+    if !start::start_probe(shown.op == EventOp::Put, edge.from, edge.to) { return None; }
     let ended = edge.bound(&index).map(|position| edge.reach(index.span(position)));
     start::undecided(edge.from, edge.to, ended).map(|start| (start, shown))
 }
@@ -235,6 +235,29 @@ mod tests {
     }
 
     const ALWAYS: (i64, i64) = (i64::MIN, i64::MAX);
+
+    #[test]
+    fn only_a_crossing_put_has_an_undecided_start_after_the_last_newer_end() {
+        let shown = put(1, (0, 20)).header();
+        let earlier = put(2, (2, 6)).header();
+        let later = event(3, (5, 8), StoredOperation::DELETE).header();
+        assert_eq!(open_start(&[shown], 10, 12), Some((0, shown)));
+        assert_eq!(open_start(&[later, earlier, shown], 10, 12), Some((8, shown)));
+        assert_eq!(open_start(&[later, earlier, shown], 8, 12), None);
+        assert_eq!(open_start(&[later, earlier, shown], 7, 12), None);
+        assert_eq!(open_start(&[shown], 0, 12), None);
+    }
+
+    #[test]
+    fn only_live_coverage_of_a_narrow_window_supplies_a_closure() {
+        let row = put(1, (0, 20)).header();
+        let partial = put(2, (2, 6)).header();
+        let all = VisibleHistory::<StoredEvent>::default();
+        assert!(all.live_closure(&[put(3, ALWAYS).header()]).is_none());
+        let history = VisibleHistory::<StoredEvent>::within(rtdb_typed::changes::HistoryWindow::between(0, 20));
+        assert!(history.live_closure(&[partial]).is_none());
+        assert_eq!(history.live_closure(&[partial, row]), Some(std::collections::BTreeSet::from([0, 1])));
+    }
 
     #[test]
     fn a_later_commit_position_can_displace_a_settled_unpositioned_put() {

@@ -7,12 +7,24 @@ use super::prior_slices::PriorSlices;
 use super::page_statement::{defined_by, keeps_newest, newest};
 use super::scan::{narrow, Scan};
 use super::standing::{may_stand, recorded, stands, Standing};
-use super::start::undecided;
+use super::start::{start_probe, undecided};
 use super::timeline::{shown, Edit, Timeline};
 use super::window_step::{self, bounded, closed, crossed, listed};
 use vstd::prelude::*;
 
 verus! {
+
+/// A put can move its visible start exactly while a newer end leaves a nonempty gap.
+fn probing_preserves_every_movable_start(put: bool, from: i64, window: i64, ended: Option<i64>)
+    requires ended matches Some(end) ==> from <= end <= window,
+{
+    let probe = start_probe(put, from, window);
+    let lower = match ended { Some(end) => end, None => from };
+    let next = if probe { undecided(from, window, ended) } else { None };
+    assert(next is Some <==> put && lower < window);
+    assert(next is Some ==> next == Some(lower));
+    assert(!probe ==> !put || lower >= window);
+}
 
 /// When the live prefix settles the row, looking for persisted versions still admits a newer offer.
 /// Only a narrow window with an unsettled prefix bypasses recency altogether.

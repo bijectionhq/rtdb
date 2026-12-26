@@ -4,6 +4,21 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_only_the_left_puts_unresolved_gap_opens_a_start(self):
+        closure = "default histories keep the full prefix and only settled narrow windows use a live closure"
+        start = "a movable start belongs to the put at the left edge and uses its own clipped newer bound"
+        for law, original, mutant in (
+            (closure, "Self::within(rtdb_typed::changes::HistoryWindow::always())", "Self::within(window)"),
+            (closure, "if !scan::narrow(from, to)", "if scan::narrow(from, to)"),
+            (closure, "HistoryWindow::settles(self.window.clone(), edits)", "HistoryWindow::settles(self.window.clone(), edits.skip(1))"),
+            (closure, "window_closure(&by_valid(headers), from, to)", "window_closure(&by_valid(headers), to, from)"),
+            (start, "edge.side == rtdb_typed::changes::EdgeSide::Before", "edge.side == rtdb_typed::changes::EdgeSide::After"),
+            (start, "start_probe(shown.op == EventOp::Put,", "start_probe(true,"),
+            (start, "edge.reach(index.span(position))", "edge.reach(index.span(edge.position))"),
+            (start, "start::undecided(edge.from, edge.to, ended)", "start::undecided(edge.from, edge.to, None)"),
+        ):
+            self.check_rejected_replacements("version-time", law, original, (mutant,))
+
     def test_seek_and_displacement_preserve_the_originating_block_and_slot(self):
         cursor = "a cursor reuses only the standing block and its own mask"
         result = "a seek returns the origin and sample of the checked slot after charging decode growth"

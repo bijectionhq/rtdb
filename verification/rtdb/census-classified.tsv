@@ -14355,10 +14355,13 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	hides	
 rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	record_delta	shell	one record of a stamped delta; open callee: record_delta (format/src/timeseries.rs)
 rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	validate_row_count	shell	one bounds check of the stored masks; open callee: validate_row_count (format/src/timeseries.rs)
 rust/crates/fold-persisted/src/persisted/visible.rs	by_valid	shell	gives the valid time of each version; an erase is valid at every time
+rust/crates/fold-persisted/src/persisted/visible.rs	default	shell	uses HistoryWindow::always and the same empty prefix constructor as a requested window under version-time
 rust/crates/fold-persisted/src/persisted/visible.rs	finish_closure	shell	Installs the collected events and reports completion through Scan::with_settlement.
 rust/crates/fold-persisted/src/persisted/visible.rs	insert	shell	Passes the owned vector and both window bounds to gather and records its settlement result on the current scan.
+rust/crates/fold-persisted/src/persisted/visible.rs	live_closure	shell	combines narrow and HistoryWindow::settles before asking window_closure about the same headers and bounds under version-time
 rust/crates/fold-persisted/src/persisted/visible.rs	offer_of	shell	gives back what `offered`, `header` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/visible.rs	offered	shell	Projects full EventHeader precedence, both valid-time endpoints and the erase tag into the gather input.
+rust/crates/fold-persisted/src/persisted/visible.rs	open_start	shell	projects the before edge into start_probe and passes its clipped bound to undecided with the same version under version-time
 rust/crates/fold-persisted/src/persisted/visible.rs	seen	shell	Offers each admitted row once to the history and inserts precisely those accepted by wants.
 rust/crates/fold-persisted/src/persisted/visible.rs	settled_system_from	shell	Projects the final event's system time through the Scan settlement predicate.
 rust/crates/fold-persisted/src/persisted/visible.rs	wants	shell	asks `wanted` unless the closure of the window decides

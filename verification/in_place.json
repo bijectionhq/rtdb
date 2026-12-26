@@ -36425,6 +36425,7 @@
         "rtdb_fold_persisted::persisted::visible::scan::narrow": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
         "rtdb_fold_persisted::persisted::visible::selection::select": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
         "rtdb_fold_persisted::persisted::visible::start::defined": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+        "rtdb_fold_persisted::persisted::visible::start::start_probe": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
         "rtdb_fold_persisted::persisted::visible::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
         "rtdb_fold_persisted::read::capture::capture_step::capped_cut": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
         "rtdb_fold_persisted::read::capture::capture_step::earlier": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
@@ -37064,6 +37065,18 @@
           "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
           "find": "-> bool { through <= held }",
           "replace": "-> bool { through >= held }"
+        },
+        "a_put_that_starts_at_the_window_needs_a_probe": {
+          "function": "rtdb_fold_persisted::persisted::visible::start::start_probe",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+          "find": "    put && from < window\n",
+          "replace": "    put && from <= window\n"
+        },
+        "a_newer_end_at_the_window_leaves_a_gap": {
+          "function": "rtdb_fold_persisted::persisted::visible::start::undecided",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+          "find": "if start < window { Some(start) } else { None }",
+          "replace": "if start <= window { Some(start) } else { None }"
         },
         "a_newer_version_settles_the_basis": {
           "function": "rtdb_fold_persisted::persisted::visible::start::defined",

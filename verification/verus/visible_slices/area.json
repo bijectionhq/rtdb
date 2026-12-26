@@ -10,6 +10,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::start::start_probe": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+    "proof::laws::probing_preserves_every_movable_start": "verification/verus/visible_slices/laws.rs",
     "proof::image::permits_image": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs",
     "proof::valid_coverage::ValidCoverage::new": "rust/crates/value/src/valid_coverage.rs",
     "proof::valid_coverage::ValidCoverage::begun": "rust/crates/value/src/valid_coverage.rs",
@@ -86,6 +88,11 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "a_delete_seeks_a_visible_start": {
+      "defect": "A delete crossing the left edge triggers a search for a put.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/visible/start.rs","find":"    put && from < window\n","replace":"    from < window\n"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/visible/start.rs","function":"start_probe","category":"postcondition not satisfied"}]
+    },
     "an_unheld_label_exposes_the_image": {
       "defect": "A put with a named label outside the read set is shown.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs", "find": "Some(held) => held,", "replace": "Some(_) => true,"}],
