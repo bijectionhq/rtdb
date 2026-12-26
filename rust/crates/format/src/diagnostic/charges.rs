@@ -42,6 +42,44 @@ pub(super) fn writing(parsed: usize) -> Option<usize> {
     }
 }
 
+/// The fields that belong to the anomaly before counting its context.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures exact(out, message + diagnostics + 256)))]
+pub(super) fn header(message: usize, diagnostics: usize) -> Option<usize> {
+    match message.checked_add(diagnostics) {
+        Some(fields) => fields.checked_add(256),
+        None => None,
+    }
+}
+
+/// Storage local to a JSON node. Arrays reserve a slot for each place, including the unused ones.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Storage {
+    String(usize),
+    Array { capacity: usize, slot: usize },
+    Object,
+    Scalar,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    exact(out, match storage {
+        Storage::String(bytes) => bytes + 128,
+        Storage::Array { capacity, slot } => capacity * slot,
+        Storage::Object | Storage::Scalar => 128,
+    }),
+))]
+pub(super) fn node(storage: Storage) -> Option<usize> {
+    match storage {
+        Storage::String(bytes) => bytes.checked_add(128),
+        Storage::Array { capacity, slot } => capacity.checked_mul(slot),
+        Storage::Object | Storage::Scalar => Some(128),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures exact(out, held + child)))]
+pub(super) fn with_child(held: usize, child: usize) -> Option<usize> {
+    held.checked_add(child)
+}
+
 /// Include the entire key capacity and a map entry before descending into the value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures exact(out, held + capacity + 256)))]
 pub(super) fn with_key(held: usize, capacity: usize) -> Option<usize> {
@@ -66,4 +104,21 @@ fn owner_and_scratch_charges_include_the_last_byte() {
     assert_eq!(reading((m - 4096) / 64 + 1), None);
     assert_eq!(writing((m - 4096) / 8), Some(m - 7));
     assert_eq!(writing((m - 4096) / 8 + 1), None);
+}
+
+#[cfg(test)]
+#[test]
+fn the_header_and_each_child_need_their_whole_allocation() {
+    let m = usize::MAX;
+    assert_eq!(header(m - 300, 44), Some(m));
+    assert_eq!(header(m - 300, 45), None);
+    assert_eq!(header(m, 1), None);
+    assert_eq!(node(Storage::String(m - 128)), Some(m));
+    assert_eq!(node(Storage::String(m - 127)), None);
+    assert_eq!(node(Storage::Array { capacity: m / 2, slot: 2 }), Some(m - 1));
+    assert_eq!(node(Storage::Array { capacity: m / 2 + 1, slot: 2 }), None);
+    assert_eq!(node(Storage::Object), Some(128));
+    assert_eq!(node(Storage::Scalar), Some(128));
+    assert_eq!(with_child(m - 1, 1), Some(m));
+    assert_eq!(with_child(m, 1), None);
 }

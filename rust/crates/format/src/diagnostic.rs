@@ -46,22 +46,33 @@ impl Eq for RetainedAnomaly {}
 
 fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
     fn json(value: &serde_json::Value) -> Result<usize> {
+        use charges::{Storage, node};
+        use serde_json::Value;
+
         match value {
-            serde_json::Value::String(value) => value.capacity().checked_add(128).ok_or_else(allocation_overflow),
-            serde_json::Value::Array(values) => values.iter().try_fold(values.capacity().checked_mul(std::mem::size_of::<serde_json::Value>()).ok_or_else(allocation_overflow)?, |bytes, value| bytes.checked_add(json(value)?).ok_or_else(allocation_overflow)),
-            serde_json::Value::Object(values) => values.iter().try_fold(128usize, |bytes, (key, value)| {
-                let keyed = charges::with_key(bytes, key.capacity()).ok_or_else(allocation_overflow)?;
-                keyed.checked_add(json(value)?).ok_or_else(allocation_overflow)
-            }),
-            _ => Ok(128),
+            Value::String(value) => node(Storage::String(value.capacity())).ok_or_else(allocation_overflow),
+            Value::Array(values) => {
+                let storage = Storage::Array { capacity: values.capacity(), slot: std::mem::size_of::<Value>() };
+                let slots = node(storage).ok_or_else(allocation_overflow)?;
+                values.iter().try_fold(slots, |bytes, value| {
+                    charges::with_child(bytes, json(value)?).ok_or_else(allocation_overflow)
+                })
+            }
+            Value::Object(values) => {
+                let base = node(Storage::Object).ok_or_else(allocation_overflow)?;
+                values.iter().try_fold(base, |bytes, (key, value)| {
+                    let keyed = charges::with_key(bytes, key.capacity()).ok_or_else(allocation_overflow)?;
+                    charges::with_child(keyed, json(value)?).ok_or_else(allocation_overflow)
+                })
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) => node(Storage::Scalar).ok_or_else(allocation_overflow),
         }
     }
-    let base = error.message.as_ref().map_or(0, String::capacity)
-        .checked_add(error.diagnostics.retained_bytes()).and_then(|bytes| bytes.checked_add(256))
+    let base = charges::header(error.message.as_ref().map_or(0, String::capacity), error.diagnostics.retained_bytes())
         .ok_or_else(allocation_overflow)?;
     error.context.iter().try_fold(base, |bytes, (key, value)| {
         let keyed = charges::with_key(bytes, key.capacity()).ok_or_else(allocation_overflow)?;
-        keyed.checked_add(json(value)?).ok_or_else(allocation_overflow)
+        charges::with_child(keyed, json(value)?).ok_or_else(allocation_overflow)
     })
 }
 

@@ -14386,7 +14386,11 @@ rust/crates/format/src/derived.rs	object_key	shell	passes the fields of the reco
 rust/crates/format/src/derived.rs	same_definition	shell	gathers the equalities of the fields; derived_step::same_address, same_columns and same_definition decide
 rust/crates/format/src/derived.rs	serialize	shell	writes the text or number of the value through serde
 rust/crates/format/src/derived.rs	validate_name	shell	names::names_index decides; words the refusal
+rust/crates/format/src/diagnostic.rs	anomaly_bytes	shell	reads the message and diagnostic capacities and folds context entries through header, with_key and with_child
+rust/crates/format/src/diagnostic.rs	encode	shell	shares an existing wire reservation or funds the Serde buffer at charges::writing before encoding
+rust/crates/format/src/diagnostic.rs	eq	shell	delegates equality to the two retained Anomaly values
 rust/crates/format/src/diagnostic.rs	from_json	shell	reserves the reading and retained charges around Serde and a copy of the input bytes
+rust/crates/format/src/diagnostic.rs	json	shell	projects Serde storage and capacities into node and folds child and key charges over the borrowed containers
 rust/crates/format/src/diagnostic.rs	new	shell	reserves the native retained charge and attaches it to the diagnostic
 rust/crates/format/src/dod.rs	misread	shell	Wraps the timestamp decoder's reason as damage.
 rust/crates/format/src/dod.rs	misread_page	shell	Renders the page decoder's code or row-count fault.

@@ -38910,8 +38910,11 @@
         "rtdb_format::derived::names::names_index": "rust/crates/format/src/derived/names.rs",
         "rtdb_format::derived::names::names_kind": "rust/crates/format/src/derived/names.rs",
         "rtdb_format::derived::names::patched_by": "rust/crates/format/src/derived/names.rs",
+        "rtdb_format::diagnostic::charges::header": "rust/crates/format/src/diagnostic/charges.rs",
+        "rtdb_format::diagnostic::charges::node": "rust/crates/format/src/diagnostic/charges.rs",
         "rtdb_format::diagnostic::charges::reading": "rust/crates/format/src/diagnostic/charges.rs",
         "rtdb_format::diagnostic::charges::retained": "rust/crates/format/src/diagnostic/charges.rs",
+        "rtdb_format::diagnostic::charges::with_child": "rust/crates/format/src/diagnostic/charges.rs",
         "rtdb_format::diagnostic::charges::with_key": "rust/crates/format/src/diagnostic/charges.rs",
         "rtdb_format::diagnostic::charges::writing": "rust/crates/format/src/diagnostic/charges.rs",
         "rtdb_format::dod::directory::Entry::stands": "rust/crates/format/src/dod/directory.rs",
@@ -40414,6 +40417,18 @@
           "find": "matches!(width, 32 |",
           "replace": "matches!(width as u16, 32 |"
         },
+        "diagnostic_array_loses_slot_width": {
+          "function": "rtdb_format::diagnostic::charges::node",
+          "file": "rust/crates/format/src/diagnostic/charges.rs",
+          "find": "capacity.checked_mul(slot)",
+          "replace": "Some(capacity)"
+        },
+        "diagnostic_child_saturates": {
+          "function": "rtdb_format::diagnostic::charges::with_child",
+          "file": "rust/crates/format/src/diagnostic/charges.rs",
+          "find": "held.checked_add(child)",
+          "replace": "Some(held.saturating_add(child))"
+        },
         "diagnostic_drops_context_entry": {
           "function": "rtdb_format::diagnostic::charges::with_key",
           "file": "rust/crates/format/src/diagnostic/charges.rs",
@@ -40425,6 +40440,12 @@
           "file": "rust/crates/format/src/diagnostic/charges.rs",
           "find": "parsed.checked_add(n)",
           "replace": "parsed.checked_add(0)"
+        },
+        "diagnostic_header_omits_fields": {
+          "function": "rtdb_format::diagnostic::charges::header",
+          "file": "rust/crates/format/src/diagnostic/charges.rs",
+          "find": "message.checked_add(diagnostics)",
+          "replace": "Some(message)"
         },
         "diagnostic_read_drops_scratch": {
           "function": "rtdb_format::diagnostic::charges::reading",

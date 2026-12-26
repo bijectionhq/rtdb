@@ -3210,8 +3210,8 @@ rust/crates/format/src/dated_file.rs	dated_file	verus	keep	r-w4-query	RTDB.Read.
 rust/crates/format/src/derived.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	inferred	active
 rust/crates/format/src/derived/derived_step.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	design	active
 rust/crates/format/src/derived/names.rs	w16_c10_steps	verus	keep	r-w1-core	Derived kind names occupy one storage component and fit the index alphabet	design	active
-rust/crates/format/src/diagnostic.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds the parsed fields, any retained wire image and codec scratch with checked charges for every context key	design	active
-rust/crates/format/src/diagnostic/charges.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds the parsed fields, any retained wire image and codec scratch with checked charges for every context key	design	active
+rust/crates/format/src/diagnostic.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds its header, every context key, reserved JSON slots, nested values, retained wire image and codec scratch	design	active
+rust/crates/format/src/diagnostic/charges.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds its header, every context key, reserved JSON slots, nested values, retained wire image and codec scratch	design	active
 rust/crates/format/src/dod.rs	dod_directory	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	inferred	active
 rust/crates/format/src/dod.rs	page_codes	verus	keep	r-w1-core	Codes of a series page (no Lean rule): a page of timestamps and an integer of a decimal page read back as written, and the stored width holds every code (page_codes)	inferred	active
 rust/crates/format/src/dod.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active

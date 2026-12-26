@@ -70,6 +70,10 @@
     "proof::census_step::intersects": "rust/crates/format/src/census_step.rs",
     "proof::census_step::bucket_index": "rust/crates/format/src/census_step.rs",
     "proof::census_step::hash_counters": "rust/crates/format/src/census_step.rs",
+    "proof::charges::header": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::node": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::with_child": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::laws::one_context_entry": "verification/verus/w21_c16_steps/laws.rs",
     "proof::charges::reading": "rust/crates/format/src/diagnostic/charges.rs",
     "proof::charges::writing": "rust/crates/format/src/diagnostic/charges.rs",
     "proof::charges::retained": "rust/crates/format/src/diagnostic/charges.rs",
@@ -104,6 +108,21 @@
       "defect": "A writer whose scratch exceeds addressable memory admits a truncated charge.",
       "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "escaped.checked_add(4096)", "replace": "Some(escaped.saturating_add(4096))"}],
       "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "writing", "category": "postcondition not satisfied"}]
+    },
+    "diagnostic_array_slot_omitted": {
+      "defect": "The array charge counts places without their width.",
+      "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "capacity.checked_mul(slot)", "replace": "Some(capacity)"}],
+      "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "node", "category": "postcondition not satisfied"}]
+    },
+    "diagnostic_header_omitted": {
+      "defect": "The fields exclude the header allocation.",
+      "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "fields.checked_add(256)", "replace": "Some(fields)"}],
+      "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "header", "category": "postcondition not satisfied"}]
+    },
+    "diagnostic_child_omitted": {
+      "defect": "A parent consumes a nested value without charging it.",
+      "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "held.checked_add(child)", "replace": "Some(held)"}],
+      "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "with_child", "category": "postcondition not satisfied"}]
     },
     "diagnostic_key_ignored": {
       "defect": "Context keys take no space.",

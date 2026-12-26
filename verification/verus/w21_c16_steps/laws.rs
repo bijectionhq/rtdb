@@ -24,6 +24,16 @@ fn retained_wire_has_its_own_charge(parsed: usize, wire: usize) {
     }
 }
 
+/// A complete context entry includes its key, child and both map and diagnostic overheads.
+fn one_context_entry(message: usize, diagnostics: usize, key: usize, child: usize) {
+    let total = if let Some(fields) = crate::charges::header(message, diagnostics) {
+        if let Some(keyed) = crate::charges::with_key(fields, key) {
+            crate::charges::with_child(keyed, child)
+        } else { None }
+    } else { None };
+    assert(crate::charges::exact(total, message + diagnostics + key + child + 512));
+}
+
 fn reading_covers_writing_at_the_same_size(bytes: usize) {
     if let Some(read) = crate::charges::reading(bytes) {
         match crate::charges::writing(bytes) {
