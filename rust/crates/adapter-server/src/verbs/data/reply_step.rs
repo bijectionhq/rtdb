@@ -62,8 +62,12 @@ pub(super) fn answer_work<T>(described: Option<bool>, report: bool, work: Option
 
 /// Both positions must be stated, including a cap at genesis.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (marker is Some && cap is Some && cap->0 < marker->0 && same_database && same_time),
+    ensures out == (match marker {
+        None => false,
+        Some(restored) => match cap { None => false, Some(through) => through < restored && same_database && same_time },
+    }),
 ))]
+// lean-link: data_call_step = RTDB.Read.DataAdmission.undoSpan
 pub(super) fn spans_undone(marker: Option<u64>, cap: Option<u64>, same_database: bool, same_time: bool) -> bool {
     match (marker, cap) {
         (Some(at), Some(through)) => through < at && same_database && same_time,
@@ -72,16 +76,44 @@ pub(super) fn spans_undone(marker: Option<u64>, cap: Option<u64>, same_database:
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> valid && expected != Some(false),
+    ensures out == (valid && expected != Some(false)),
 ))]
+// lean-link: data_call_step = RTDB.Read.DataAdmission.surviving
 pub(super) fn is_of_database(valid: bool, expected: Option<bool>) -> bool {
     valid && !matches!(expected, Some(false))
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Endpoint {
+    pub(super) valid: bool,
+    pub(super) position: Option<u64>,
+    pub(super) time: Option<i64>,
+}
+
+/// Both cuts must pass the wire checks independently. Their positions differ but their times agree.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> marker.valid && cap.valid && expected != Some(false) && same_database
+        && marker.position is Some && cap.position is Some && cap.position->0 < marker.position->0
+        && marker.time == cap.time,
+))]
+pub(super) fn undo_fits(marker: Endpoint, cap: Endpoint, expected: Option<bool>, same_database: bool) -> bool {
+    let same_time = match (marker.time, cap.time) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) => true,
+        (None, Some(_)) | (Some(_), None) => false,
+    };
+    is_of_database(marker.valid, expected) && cap.valid
+        && spans_undone(marker.position, cap.position, same_database, same_time)
+}
+
 /// An inherited cut can lie on the inclusive boundary, never beyond it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (position is Some && (through is Some ==> position->0 <= through->0)),
+    ensures out == (match position {
+        None => false,
+        Some(point) => match through { None => true, Some(limit) => point <= limit },
+    }),
 ))]
+// lean-link: data_call_step = RTDB.Read.DataAdmission.inherited
 pub(super) fn within_inheritance(position: Option<u64>, through: Option<u64>) -> bool {
     match (position, through) {
         (Some(at), Some(end)) => at <= end,
@@ -150,6 +182,20 @@ mod tests {
         assert!(!spans_undone(Some(1), Some(0), true, false));
         assert!(!is_of_database(true, Some(false)));
         assert!(!is_of_database(false, None));
+    }
+
+    #[test]
+    fn a_valid_marker_never_repairs_a_malformed_cap_or_a_mismatched_time() {
+        let marker = Endpoint { valid: true, position: Some(5), time: Some(0) };
+        let cap = Endpoint { valid: true, position: Some(4), time: Some(0) };
+        assert!(undo_fits(marker, cap, Some(true), true));
+        assert!(!undo_fits(marker, cap, Some(false), true));
+        assert!(!undo_fits(marker, cap, None, false));
+        assert!(!undo_fits(marker, Endpoint { valid: false, ..cap }, None, true));
+        assert!(!undo_fits(marker, Endpoint { time: None, ..cap }, None, true));
+        assert!(!undo_fits(marker, Endpoint { time: Some(1), ..cap }, None, true));
+        let genesis = Endpoint { valid: true, position: Some(0), time: None };
+        assert!(undo_fits(Endpoint { time: None, ..marker }, genesis, None, true));
     }
 
     #[test]

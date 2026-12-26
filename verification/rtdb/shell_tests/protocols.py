@@ -658,6 +658,18 @@ class ProtocolsShellTests(ShellCase):
             "adapter-controls", "a refusal of a write that is made of a bare reason or a bare status",
             "impl WriteRefused {", ("impl From<Reason> for WriteRefused {",))
 
+    def test_undo_keeps_both_endpoints(self):
+        for original, mutation in (
+            ("endpoint(marker), endpoint(cap)", "endpoint(cap), endpoint(marker)"),
+            ("cap.database_id == marker.database_id", "true"),
+            ("valid: valid_read_cut(cut)", "valid: valid_read_cut(marker)"),
+            ("position: cut.position, time: cut.time_micros", "position: cut.position, time: marker.time_micros"),
+        ):
+            self.check_rejected_replacements(
+                "adapter-controls", "undo checks each endpoint against the requested database and marker time",
+                original, (mutation,),
+            )
+
     def test_read_work_is_bound_to_the_corresponding_answer(self):
         for original, mutation in (
             ("page.work.get(index)", "page.work.first()"),

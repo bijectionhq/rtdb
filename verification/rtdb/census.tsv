@@ -320,8 +320,8 @@ rust/crates/adapter-server/src/verbs.rs	rust/crates/adapter-server	kernel	89	0	0
 rust/crates/adapter-server/src/verbs/acknowledge_step.rs	rust/crates/adapter-server	kernel	4	2	0	0	0	0	0	0	0	2	2	0	answer_fit;cursor_acknowledgement;w20_c05_steps
 rust/crates/adapter-server/src/verbs/answer_step.rs	rust/crates/adapter-server	kernel+test	16	10	0	0	0	0	0	0	3	3	10	0	answer_fit;w20_c05_steps
 rust/crates/adapter-server/src/verbs/change_step.rs	rust/crates/adapter-server	kernel+test	12	6	0	0	0	0	0	0	5	1	6	0	change_page_fit
-rust/crates/adapter-server/src/verbs/data.rs	rust/crates/adapter-server	kernel	11	0	0	0	0	2	0	9	0	0	0	0	-
-rust/crates/adapter-server/src/verbs/data/reply_step.rs	rust/crates/adapter-server	kernel+test	16	10	0	0	0	0	0	0	5	1	10	0	w20_c05_steps
+rust/crates/adapter-server/src/verbs/data.rs	rust/crates/adapter-server	kernel	11	0	0	0	0	1	0	10	0	0	0	0	-
+rust/crates/adapter-server/src/verbs/data/reply_step.rs	rust/crates/adapter-server	kernel+test	19	8	3	0	0	0	0	0	6	2	11	0	w20_c05_steps
 rust/crates/adapter-server/src/verbs/directory.rs	rust/crates/adapter-server	kernel	58	0	0	0	0	0	0	58	0	0	0	0	-
 rust/crates/adapter-server/src/verbs/directory/census_step.rs	rust/crates/adapter-server	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	directory_reach
 rust/crates/adapter-server/src/verbs/directory/directory_step.rs	rust/crates/adapter-server	kernel+test	44	34	0	0	0	0	0	0	7	3	34	0	w18_c10_steps;w19_c02_steps

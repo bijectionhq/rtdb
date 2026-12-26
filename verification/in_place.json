@@ -4065,6 +4065,7 @@
         "rtdb_adapter_server::verbs::data::reply_step::needs_exact_seal": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::data::reply_step::page_is_whole": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::data::reply_step::spans_undone": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::undo_fits": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::data::reply_step::within_inheritance": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::census_step::group_fits": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
@@ -5348,6 +5349,12 @@
           "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
           "find": "through < at && same_database && same_time",
           "replace": "through < at && same_time"
+        },
+        "undo_borrows_marker_time": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::undo_fits",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "match (marker.time, cap.time)",
+          "replace": "match (marker.time, marker.time)"
         },
         "undo_at_own_cap": {
           "function": "rtdb_adapter_server::verbs::data::reply_step::spans_undone",

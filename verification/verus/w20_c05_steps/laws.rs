@@ -7,6 +7,16 @@ use crate::{census_step, named_rows};
 
 verus! {
 
+/// Every inheritance horizon that covers the restored marker covers the surviving prefix too.
+fn undo_preserves_inheritance(marker: reply_step::Endpoint, cap: reply_step::Endpoint, expected: Option<bool>, end: Option<u64>) {
+    let accepted = reply_step::undo_fits(marker, cap, expected, true);
+    let includes_marker = reply_step::within_inheritance(marker.position, end);
+    let includes_cap = reply_step::within_inheritance(cap.position, end);
+    assert(accepted && includes_marker ==> includes_cap);
+    assert(accepted ==> marker.time == cap.time && marker.valid && cap.valid);
+    assert(accepted ==> expected != Some(false));
+}
+
 fn a_marker_above_its_cap_states_its_position(marker: Option<u64>, cap: Option<u64>) {
     let undone = reply_step::spans_undone(marker, cap, true, true);
     let recorded = answer_step::outcome_position(marker, true, true);

@@ -53,4 +53,28 @@ theorem no_writer_admits_an_oversized_sweep_cursor {epoch cursor bound : Nat}
   unfold sweepScope
   omega
 
+/-- A read refusal may name a surviving cut only in the requested database, if one was supplied. -/
+def surviving (valid : Bool) (expected : Option Bool) : Prop :=
+  valid = true ∧ expected ≠ some false
+
+def undoSpan (marker cap : Option Nat) (sameDatabase sameTime : Bool) : Prop :=
+  match marker, cap with
+  | some restored, some through => through < restored ∧ sameDatabase = true ∧ sameTime = true
+  | _, _ => False
+
+def inherited (position through : Option Nat) : Prop :=
+  match position, through with
+  | none, _ => False
+  | some _, none => True
+  | some point, some limit => point ≤ limit
+
+theorem surviving_prefix {marker cap horizon : Option Nat} {database time valid : Bool} {expected : Option Bool}
+    (address : surviving valid expected) (undo : undoSpan marker cap database time)
+    (inside : inherited marker horizon) :
+    expected ≠ some false ∧ database = true ∧ time = true ∧ inherited cap horizon := by
+  cases marker <;> cases cap <;> simp [undoSpan] at undo
+  exact ⟨address.2, undo.2.1, undo.2.2, by
+    cases horizon <;> simp [inherited] at inside ⊢
+    exact Nat.le_trans (Nat.le_of_lt undo.1) inside⟩
+
 end RTDB.Read.DataAdmission

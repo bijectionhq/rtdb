@@ -27,6 +27,31 @@ theorem link_sweep_scope (epoch cursor bound : Nat) :
   unfold sweep_scope RTDB.Read.DataAdmission.sweepScope
   omega
 
+theorem link_is_of_database (valid : Bool) (expected : Option Bool) :
+    is_of_database valid expected ↔ RTDB.Read.DataAdmission.surviving valid expected := by
+  simp [is_of_database, RTDB.Read.DataAdmission.surviving]
+
+theorem link_spans_undone (marker cap : Option Nat) (database time : Bool) :
+    spans_undone marker cap database time ↔ RTDB.Read.DataAdmission.undoSpan marker cap database time := by
+  cases marker <;> cases cap <;> simp [spans_undone, RTDB.Read.DataAdmission.undoSpan, and_assoc]
+
+theorem link_within_inheritance (position through : Option Nat) :
+    within_inheritance position through ↔ RTDB.Read.DataAdmission.inherited position through := by
+  cases position <;> cases through <;> simp [within_inheritance, RTDB.Read.DataAdmission.inherited]
+
+theorem surviving_prefix {marker cap horizon : Option Nat} {database time valid : Bool} {expected : Option Bool}
+    (address : is_of_database valid expected) (undo : spans_undone marker cap database time)
+    (inside : within_inheritance marker horizon) :
+    expected ≠ some false ∧ database = true ∧ time = true ∧ within_inheritance cap horizon := by
+  rw [link_is_of_database] at address
+  rw [link_spans_undone] at undo
+  rw [link_within_inheritance] at inside ⊢
+  exact RTDB.Read.DataAdmission.surviving_prefix address undo inside
+
+#print axioms link_is_of_database
+#print axioms link_spans_undone
+#print axioms link_within_inheritance
+#print axioms surviving_prefix
 #print axioms link_sweep_scope
 #print axioms RTDB.Read.DataAdmission.full_sweep_cursor
 #print axioms RTDB.Read.DataAdmission.no_writer_admits_an_oversized_sweep_cursor

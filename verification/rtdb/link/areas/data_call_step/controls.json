@@ -1,5 +1,33 @@
 [
   {
+    "name": "undo_survives_in_a_foreign_database",
+    "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "find": "out == (valid && expected != Some(false))",
+    "replace": "out == (valid && expected != Some(true))",
+    "theorem": "link_is_of_database"
+  },
+  {
+    "name": "marker_is_its_own_cap",
+    "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "find": "through < restored && same_database && same_time",
+    "replace": "through <= restored && same_database && same_time",
+    "theorem": "link_spans_undone"
+  },
+  {
+    "name": "missing_cap_counts_as_genesis",
+    "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "find": "match cap { None => false, Some(through)",
+    "replace": "match cap { None => true, Some(through)",
+    "theorem": "link_spans_undone"
+  },
+  {
+    "name": "inheritance_excludes_its_last_cut",
+    "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "find": "Some(limit) => point <= limit",
+    "replace": "Some(limit) => point < limit",
+    "theorem": "link_within_inheritance"
+  },
+  {
     "name": "a_partial_revision_check_is_enough",
     "file": "rust/crates/domain/src/names/syntax.rs",
     "find": "distinct > 0 && distinct <= 8 && checked == distinct",

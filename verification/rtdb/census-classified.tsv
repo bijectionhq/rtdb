@@ -2400,6 +2400,7 @@ rust/crates/adapter-server/src/verbs/data.rs	handoff_cut	shell	passes the handof
 rust/crates/adapter-server/src/verbs/data.rs	page_cut	shell	decodes the named cut and optional speculative header and projects evidence presence
 rust/crates/adapter-server/src/verbs/data.rs	raised_floor	shell	passes the requested database and floor to admit_raise and preserves the unsettled effect on rejection
 rust/crates/adapter-server/src/verbs/data.rs	read_page	shell	projects counts into page_is_whole and each original work slot into answer_work then runs the plan and clock decoders
+rust/crates/adapter-server/src/verbs/data.rs	read_refusal	shell	extracts the surviving cut fields by refusal variant for valid_read_cut, within_inheritance, is_of_database and undo_fits and renders invalid replies as internal errors
 rust/crates/adapter-server/src/verbs/data.rs	recorded_refusal	shell	checks database identity and the timed position via outcome_cut and outcome_position
 rust/crates/adapter-server/src/verbs/directory.rs	anchor_of	shell	maps each anchor of the evidence to its case
 rust/crates/adapter-server/src/verbs/directory.rs	attach_recovery_coverage	shell	reads the latest certificate; verify_latest_cell_cut decides

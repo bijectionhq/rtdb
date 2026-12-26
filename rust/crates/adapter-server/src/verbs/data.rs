@@ -158,12 +158,13 @@ pub(crate) fn read_refusal(
         Reason::Undone(undone) => {
             let marker = undone.restored_marker.as_ref().ok_or_else(invalid)?;
             let cap = undone.cap.as_ref().ok_or_else(invalid)?;
-            if !reply_step::is_of_database(valid_read_cut(marker), database.map(|expected| expected == marker.database_id.as_ref()))
-                || !valid_read_cut(cap)
-                || !reply_step::spans_undone(
-                    marker.position, cap.position, cap.database_id == marker.database_id, marker.time_micros == cap.time_micros,
-                )
-            {
+            let endpoint = |cut: &proto::Cut| reply_step::Endpoint {
+                valid: valid_read_cut(cut), position: cut.position, time: cut.time_micros,
+            };
+            if !reply_step::undo_fits(
+                endpoint(marker), endpoint(cap), database.map(|expected| expected == marker.database_id.as_ref()),
+                cap.database_id == marker.database_id,
+            ) {
                 return Err(invalid());
             }
             return Ok(());

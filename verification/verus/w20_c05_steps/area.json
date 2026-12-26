@@ -50,6 +50,8 @@
     "proof::reply_step::answer_work": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::laws::each_reported_slot_preserves_its_receipt": "verification/verus/w20_c05_steps/laws.rs",
     "proof::reply_step::spans_undone": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::undo_fits": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::laws::undo_preserves_inheritance": "verification/verus/w20_c05_steps/laws.rs",
     "proof::reply_step::is_of_database": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::within_inheritance": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::may_name_events": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
@@ -98,6 +100,16 @@
     "proof::laws::a_longer_probe_reserves_no_less": "verification/verus/w20_c05_steps/laws.rs"
   },
   "controls": {
+    "malformed_surviving_cap": {
+      "defect": "A valid marker vouches for a malformed surviving cap.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/data/reply_step.rs","find":"is_of_database(marker.valid, expected) && cap.valid","replace":"is_of_database(marker.valid, expected)"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/data/reply_step.rs","function":"undo_fits","category":"postcondition not satisfied"}]
+    },
+    "undone_times_need_only_be_present": {
+      "defect": "Different stated timestamps are treated as the same restoration.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/data/reply_step.rs","find":"(Some(left), Some(right)) => left == right,","replace":"(Some(_), Some(_)) => true,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/data/reply_step.rs","function":"undo_fits","category":"postcondition not satisfied"}]
+    },
     "missing_answer_is_unreported": {
       "defect": "A page without work reporting omits the answer at a counted slot.",
       "mutate": [{"file":"rust/crates/adapter-server/src/verbs/data/reply_step.rs","find":"(Some(_), false, None) => AnswerWork::Unreported","replace":"(_, false, None) => AnswerWork::Unreported"}],
