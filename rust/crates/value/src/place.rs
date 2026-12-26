@@ -12,14 +12,14 @@ mod place_step;
 
 pub use key::{row_key_into, split_key};
 #[cfg(verus_keep_ghost)]
-pub use key::row_key_spec;
+pub use key::{is_at, row_key_spec};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod range;
 
 pub use range::place_key_range;
 #[cfg(verus_keep_ghost)]
-pub use range::{holds, is_at};
+pub use range::holds;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

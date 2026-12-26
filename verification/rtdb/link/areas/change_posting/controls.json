@@ -28,6 +28,13 @@
     "theorem": "link_every_row_posted"
   },
   {
+    "name": "the_id_selects_the_place",
+    "file": "rust/crates/value/src/place/key.rs",
+    "find": "exists|id: Seq<u8>| key == #[trigger] row_key_spec(place, id)",
+    "replace": "exists|id: Seq<u8>| key == #[trigger] row_key_spec(id, place)",
+    "theorem": "link_is_at"
+  },
+  {
     "name": "a_key_names_two_rows",
     "file": "rust/crates/typed/src/seek/posting.rs",
     "find": "place.len() <= 65535 && key ==",

@@ -13,6 +13,33 @@ pub open spec fn row_key_spec(place: Seq<u8>, id: Seq<u8>) -> Seq<u8> {
     let length = if place.len() < 65535 { place.len() as nat } else { 65535 };
     seq![(length / 256) as u8, (length % 256) as u8] + place + id
 }
+
+/// The key of some row at `place`.
+// lean-link: change_posting = RTDB.Core.ChangePosting.IsAt
+pub open spec fn is_at(key: Seq<u8>, place: Seq<u8>) -> bool {
+    exists|id: Seq<u8>| key == #[trigger] row_key_spec(place, id)
+}
+
+/// The length bytes prevent an id from making up the rest of another place's name.
+pub proof fn one_row(place: Seq<u8>, id: Seq<u8>, other: Seq<u8>, second: Seq<u8>)
+    requires
+        place.len() <= 65535, other.len() <= 65535,
+        row_key_spec(place, id) == row_key_spec(other, second),
+    ensures place == other, id == second,
+{
+    let key = row_key_spec(place, id);
+    assert(key[0] == (place.len() / 256) as u8 && key[1] == (place.len() % 256) as u8);
+    assert(key[0] == (other.len() / 256) as u8 && key[1] == (other.len() % 256) as u8);
+    assert(place.len() == other.len());
+    assert forall|i: int| 0 <= i < place.len() implies place[i] == other[i] by {
+        assert(key[2 + i] == place[i] && key[2 + i] == other[i]);
+    }
+    assert(place =~= other);
+    assert forall|i: int| 0 <= i < id.len() implies id[i] == second[i] by {
+        assert(key[2 + place.len() + i] == id[i] && key[2 + place.len() + i] == second[i]);
+    }
+    assert(id =~= second);
+}
 }
 
 /// Replace a scratch buffer with one storage key.

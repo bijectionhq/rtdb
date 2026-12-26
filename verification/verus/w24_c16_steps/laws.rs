@@ -1,6 +1,7 @@
 //! Composition laws for the register, typed values, clocks and resolution records.
 
 use crate::{declared, domain_step, effects_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
+use crate::{key::{is_at, one_row, row_key_spec}, range::{holds, place_key_range}};
 use vstd::prelude::*;
 
 verus! {
@@ -81,6 +82,26 @@ proof fn framing_preserves_the_signed_body(domain: Seq<u8>, revision: u64, body:
 proof fn a_place_list_never_starts_like_a_family(count: usize)
     ensures place_step::header(Some(count))[0] != place_step::header(None)[0],
 {
+}
+
+/// The range includes every id of this place and excludes even a longer place with the same prefix.
+fn a_range_selects_exactly_its_place(place: &[u8], other: &[u8], id: &[u8])
+    requires place@.len() <= 65535, other@.len() <= 65535,
+{
+    let range = place_key_range(place).unwrap();
+    let key = place_step::owned_key(other, id);
+    proof {
+        assert(holds(range, key@) == is_at(key@, place@));
+        if holds(range, key@) {
+            let second = choose|second: Seq<u8>| key@ == #[trigger] row_key_spec(place@, second);
+            one_row(other@, id@, place@, second);
+        }
+        if place@ == other@ {
+            assert(key@ == row_key_spec(place@, id@));
+            assert(is_at(key@, place@));
+        }
+        assert(holds(range, key@) == (place@ == other@));
+    }
 }
 
 proof fn a_family_digest_includes_the_length_and_every_byte(family: Seq<u8>)

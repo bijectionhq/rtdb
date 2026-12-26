@@ -48,6 +48,14 @@ theorem link_row_key_spec (place id : Bytes) : row_key_spec place id = rowKey pl
   simp only [row_key_spec, rowKey]
   rw [length, high, low]
 
+theorem link_is_at (stored place : Bytes) : is_at stored place ↔ IsAt stored place := by
+  simp only [is_at, IsAt, link_row_key_spec]
+
+theorem a_place_range_selects_exactly_its_rows {place other id : Bytes}
+    (fits : place.length ≤ 65535) (also : other.length ≤ 65535) :
+    is_at (row_key_spec other id) place ↔ place = other := by
+  rw [link_is_at, link_row_key_spec, isAt_rowKey_iff fits also]
+
 theorem link_change_of (stored : Bytes) (position : Nat) (posted : Bytes) :
     change_of stored position posted ↔ ChangeOf stored position posted := by
   simp only [change_of, ChangeOf, link_row_key_spec, link_changes_key_spec, and_assoc]
@@ -105,6 +113,8 @@ theorem a_production_batch_posts {Rec V : Type}
   RTDB.System.Compose.StoredHistory.KeysOfATable.a_batch_posts ((link_every_row_posted _ _ _).mp contract) edits erases written
 
 #print axioms link_row_key_spec
+#print axioms link_is_at
+#print axioms a_place_range_selects_exactly_its_rows
 #print axioms link_change_of
 #print axioms link_every_row_posted
 #print axioms a_production_batch_posts

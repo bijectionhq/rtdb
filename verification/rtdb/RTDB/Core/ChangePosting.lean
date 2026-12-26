@@ -51,6 +51,17 @@ theorem row_key_names_one_row {place other id second : Bytes} (fits : place.leng
   have last := byte_is_its_value (by omega) (by omega) low
   exact List.append_inj rest (by omega)
 
+/-- The place range holds precisely the storage keys of some row at that place. -/
+def IsAt (stored place : Bytes) : Prop := ∃ id : Bytes, stored = rowKey place id
+
+theorem isAt_rowKey_iff {place other id : Bytes} (fits : place.length ≤ 65535) (also : other.length ≤ 65535) :
+    IsAt (rowKey other id) place ↔ place = other := by
+  constructor
+  · rintro ⟨second, same⟩
+    exact (row_key_names_one_row fits also same.symm).1
+  · rintro rfl
+    exact ⟨id, rfl⟩
+
 /-- `posted` is the change entry's key for the row at storage key `stored`. -/
 def ChangeOf (stored : Bytes) (position : Nat) (posted : Bytes) : Prop :=
   ∃ place id : Bytes, place.length ≤ 65535 ∧ stored = rowKey place id ∧ posted = key place position id

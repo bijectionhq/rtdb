@@ -12,6 +12,10 @@ mod big_endian;
 mod declared;
 #[path = "../../../rust/crates/value/src/place/key.rs"]
 mod key;
+#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+mod index_key;
+#[path = "../../../rust/crates/value/src/place/range.rs"]
+mod range;
 #[path = "../../../rust/crates/tx/src/founder_authority_step.rs"]
 mod founder_authority_step;
 #[path = "../../../rust/crates/value/src/domain_step.rs"]

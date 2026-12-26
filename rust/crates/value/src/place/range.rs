@@ -3,11 +3,11 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use super::key::row_key_spec;
+use super::key::{is_at, row_key_spec};
 use super::key::row_key_into;
 use crate::index_key::successor;
 #[cfg(verus_keep_ghost)]
-use crate::{index_key::{below_successor, extends, extension_is_not_before}, lex};
+use crate::{index_key::{below_successor, extends, extension_is_not_before, successor_spec}, lex};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -18,8 +18,15 @@ pub open spec fn holds(range: (Vec<u8>, Option<Vec<u8>>), key: Seq<u8>) -> bool 
     !lex::before(key, range.0@) && (range.1 matches Some(end) ==> lex::before(key, end@))
 }
 
-/// The key of some row at `place`.
-pub open spec fn is_at(key: Seq<u8>, place: Seq<u8>) -> bool { exists|id: Seq<u8>| key == #[trigger] row_key_spec(place, id) }
+/// Both endpoints have a canonical representation, even where no key follows the prefix.
+pub open spec fn whole_range(range: (Vec<u8>, Option<Vec<u8>>), place: Seq<u8>) -> bool {
+    &&& place.len() <= 65535
+    &&& range.0@ == row_key_spec(place, Seq::empty())
+    &&& match range.1 {
+        Some(end) => end@.len() > 0 && end@ == successor_spec(range.0@),
+        None => successor_spec(range.0@).len() == 0,
+    }
+}
 
 /// The keys that the length and the bytes of a place begin are the keys of its rows.
 proof fn begins(key: Seq<u8>, place: Seq<u8>)
@@ -46,6 +53,7 @@ proof fn begins(key: Seq<u8>, place: Seq<u8>)
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> place@.len() <= 65535,
+        out matches Some(range) ==> whole_range(range, place@),
         out matches Some(range) ==> forall|key: Seq<u8>| #[trigger] holds(range, key) <==> is_at(key, place@),
 ))]
 pub fn place_key_range(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {

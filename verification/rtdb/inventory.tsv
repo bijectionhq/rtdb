@@ -9340,6 +9340,7 @@ rust/crates/value/src/index_key/bound.rs	primary_walk	verus	keep	r-w4-query	RTDB
 rust/crates/value/src/index_key/bound.rs	seek_window	verus	keep	r-w4-query	RTDB.Query.IndexBounds window_exact, Exact.both: the window of a typed seek holds exactly the present values that satisfy its comparisons	design	active
 rust/crates/value/src/index_key/bound.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
 rust/crates/value/src/index_key/bound.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/index_key/bound.rs	w24_c16_steps	verus	keep	r-w1-core	The lexicographic successor bounds the storage keys of one place	inferred	active
 rust/crates/value/src/index_key/bound.rs	walk_ranges	verus	keep	r-w4-query	WALK-RANGES-1: the pages over the rows of a table show each selected row once, in the order of the walk	design	active
 rust/crates/value/src/index_key/bound.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
 rust/crates/value/src/index_key/comparison.rs	ordered_selection	verus	keep	r-w4-query	RTDB.Repr.Heap for the ordered page: comparator-decided ties, canonical order and conserved heads; a comparison's range holds exactly the rows that answer it	design	active
@@ -9880,7 +9881,8 @@ rust/crates/value/src/place/key.rs	change_posting	verus	keep	r-w11-adapter	RTDB.
 rust/crates/value/src/place/key.rs	change_reach	verus	keep	r-w4-query	RTDB.Core.ChangePosting CHANGE-REACH-1: the ranges a guard seeks hold the change entry of every later batch at its places and families	design	active
 rust/crates/value/src/place/key.rs	cursor_binding	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
 rust/crates/value/src/place/key.rs	id_bounds	verus	keep	r-w4-query	ID-BOUNDS-1: a read by ids misses no row that its filter takes, and an early page is held for just the keys that it looked at	design	active
-rust/crates/value/src/place/key.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	inferred	active
+rust/crates/value/src/place/key.rs	w24_c16_steps	verus	keep	r-w1-core	RTDB.Core.ChangePosting.row_key_names_one_row and IsAt for places with a 16-bit length	design	active
+rust/crates/value/src/place/range.rs	w24_c16_steps	verus	keep	r-w1-core	The range of a place has canonical endpoints and includes exactly the row keys at that place (RTDB.Core.ChangePosting.IsAt)	design	active
 rust/crates/value/src/place/selector.rs	w24_c15_steps	verus	keep	r-w1-core	W24-C15: Pure decisions for BM25 lengths, key heads, actor reachability, pending writes, staging authority and place families. (w24_c15_steps)	inferred	active
 rust/crates/value/src/place/selector_step.rs	w24_c15_steps	verus	keep	r-w1-core	W24-C15: Pure decisions for BM25 lengths, key heads, actor reachability, pending writes, staging authority and place families. (w24_c15_steps)	design	active
 rust/crates/value/src/place_step.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active

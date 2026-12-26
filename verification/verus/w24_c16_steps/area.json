@@ -66,6 +66,10 @@
     "proof::resolve_step::resolution_metadata": "rust/crates/tx/src/transact/decide/resolve_step.rs",
     "proof::resolve_step::takes_models": "rust/crates/tx/src/transact/decide/resolve_step.rs",
     "proof::resolve_step::request_payload": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "proof::key::one_row": "rust/crates/value/src/place/key.rs",
+    "proof::range::begins": "rust/crates/value/src/place/range.rs",
+    "proof::range::place_key_range": "rust/crates/value/src/place/range.rs",
+    "proof::laws::a_range_selects_exactly_its_place": "verification/verus/w24_c16_steps/laws.rs",
     "proof::place_step::owned_key": "rust/crates/value/src/place_step.rs",
     "proof::place_step::has_ranges": "rust/crates/value/src/place_step.rs",
     "proof::place_step::starts_at_place": "rust/crates/value/src/place_step.rs",
@@ -89,6 +93,45 @@
     "proof::laws::a_family_digest_includes_the_length_and_every_byte": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "an_unbounded_range_has_an_empty_end": {
+      "defect": "An unbounded place ends at an explicit empty byte string.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "find": "    Some(range)\n}",
+        "replace": "    Some((range.0, Some(Vec::new())))\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "function": "place_key_range",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_longest_place_is_refused": {
+      "defect": "The last length that fits the two bytes loses all its rows.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "find": "if place.len() > 65535 { return None; }",
+        "replace": "if place.len() >= 65535 { return None; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "function": "place_key_range",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_range_also_selects_equal_length_neighbors": {
+      "defect": "A reader accepts any place of the requested length.",
+      "mutate": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "find": "assert(holds(range, key@) == (place@ == other@));",
+        "replace": "assert(holds(range, key@) == (place@.len() == other@.len()));"
+      }],
+      "expect": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "function": "a_range_selects_exactly_its_place",
+        "category": "assertion failed"
+      }]
+    },
     "effects_wall_label_loses_its_reading": {
       "defect": "The caller labels every query at the epoch.",
       "mutate": [{

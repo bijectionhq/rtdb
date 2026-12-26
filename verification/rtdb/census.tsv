@@ -5130,7 +5130,7 @@ rust/crates/value/src/id/table.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8
 rust/crates/value/src/identity.rs	rust/crates/value	kernel	10	9	0	1	0	0	0	0	0	0	9	0	value_identity
 rust/crates/value/src/iid_order.rs	rust/crates/value	kernel+test	4	1	2	0	0	0	0	0	1	0	3	0	bound_erases;closed_bounds;keyed_index;left_entries;missed_erases;named_versions;page_chain;write_touch
 rust/crates/value/src/index_key.rs	rust/crates/value	kernel+test	18	0	0	3	0	3	0	0	12	0	0	0	-
-rust/crates/value/src/index_key/bound.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	0	0	0	2	0	aggregate_stop;change_reach;interval_tree;key_reading;ordered_selection;page_note;page_steps;primary_walk;walk_ranges;window_rows
+rust/crates/value/src/index_key/bound.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	0	0	0	2	0	aggregate_stop;change_reach;interval_tree;key_reading;ordered_selection;page_note;page_steps;primary_walk;w24_c16_steps;walk_ranges;window_rows
 rust/crates/value/src/index_key/comparison.rs	rust/crates/value	kernel	3	0	2	0	0	0	0	0	0	1	2	0	-
 rust/crates/value/src/index_key/cut.rs	rust/crates/value	kernel+test	4	0	2	0	0	0	0	0	1	1	2	0	-
 rust/crates/value/src/index_key/field.rs	rust/crates/value	kernel	6	4	1	0	0	0	0	0	0	1	5	0	change_reach;entity_handle;key_reading;ordered_selection;row_identity;timeline_tree;value_identity;w20_c16_steps
@@ -5213,7 +5213,7 @@ rust/crates/value/src/percentile.rs	rust/crates/value	kernel	4	2	2	0	0	0	0	0	0	0
 rust/crates/value/src/period_relation.rs	rust/crates/value	kernel+test	13	4	4	0	0	1	0	0	3	1	8	0	period_relation
 rust/crates/value/src/place.rs	rust/crates/value	kernel+test	13	0	0	1	0	3	0	1	8	0	0	0	-
 rust/crates/value/src/place/key.rs	rust/crates/value	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
-rust/crates/value/src/place/range.rs	rust/crates/value	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
+rust/crates/value/src/place/range.rs	rust/crates/value	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/value/src/place/selector.rs	rust/crates/value	kernel+test	7	0	0	0	0	5	0	0	1	1	0	0	-
 rust/crates/value/src/place/selector_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps
 rust/crates/value/src/place_step.rs	rust/crates/value	kernel	9	8	1	0	0	0	0	0	0	0	9	0	w24_c16_steps
