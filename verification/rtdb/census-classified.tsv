@@ -15480,8 +15480,15 @@ rust/crates/lang/src/catalog.rs	volatility	shell	thin function catalog wrapper d
 rust/crates/lang/src/catalog.rs	window	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	with_builtins	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/context.rs	check_cancelled	shell	the cancellation's check decides; open callees: check (this file)
+rust/crates/lang/src/context.rs	entropy	shell	Projects the entropy port or returns the typed NO_ENTROPY anomaly
+rust/crates/lang/src/context.rs	format_regclass	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
+rust/crates/lang/src/context.rs	format_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	observed	shell	Converts WallTime through query_instant and forwards the floor to observed_instant
 rust/crates/lang/src/context.rs	reserve	shell	the budget decides
+rust/crates/lang/src/context.rs	resolve_regclass	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
+rust/crates/lang/src/context.rs	resolve_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
+rust/crates/lang/src/context.rs	writes_relation	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
+rust/crates/lang/src/context.rs	writes_schema	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/functions/arithmetic.rs	abs_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	calendar_shift	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	ceil_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
@@ -19456,6 +19463,8 @@ rust/crates/query-operators/src/sort/batches.rs	take_offset_usize	shell	thin sor
 rust/crates/query-operators/src/sort/batches.rs	track_semantic_batch	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query-operators/src/sort/batches.rs	types_cover_scalar	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query-operators/src/sort/batches.rs	working_set	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
+rust/crates/query-operators/src/sort/top_k.rs	absent_source	shell	Constructs the typed missing source page anomaly
+rust/crates/query-operators/src/sort/top_k.rs	offer	shell	Reserves the capacity from selection_capacity before delegating the row choice to top_rows::offer
 rust/crates/query-operators/src/spill.rs	apply	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	arrow_stream_length	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	begin_frame	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
@@ -19702,7 +19711,10 @@ rust/crates/query-operators/src/window.rs	tell_reuse	shell	sets one counter wher
 rust/crates/query-operators/src/window.rs	validate	shell	passes the keys to validate_distinct_types
 rust/crates/query-operators/src/window.rs	window_size	shell	names the refusal of an inventory that is too large
 rust/crates/query-operators/src/window.rs	with_input_order	shell	binds the partition column and opens the sort unless the input keeps its order
+rust/crates/query-operators/src/window/top_k.rs	cmp	shell	Delegates to the stored candidate order without comparing the batch payload
+rust/crates/query-operators/src/window/top_k.rs	eq	shell	Delegates to the stored candidate order without comparing the batch payload
 rust/crates/query-operators/src/window/top_k.rs	from_plan	shell	Copies the planned count and order only when window_step::admits_heap accepts the runtime bounds
+rust/crates/query-operators/src/window/top_k.rs	partial_cmp	shell	Delegates to the stored candidate order without comparing the batch payload
 rust/crates/query-scan/src/bound_merge.rs	next_batch	shell	reads the input that verified `bound_tie::turn` names; open callees: front_mut (query-scan/src/scan_parts.rs), next_batch (this file)
 rust/crates/query-scan/src/page_metadata.rs	build	shell	hands each kind of predicate to its own builder
 rust/crates/query-scan/src/page_metadata.rs	byte_slice	shell	the bytes of each kind of value, one arm each
@@ -21837,6 +21849,9 @@ rust/crates/sql-indexes/src/spatial.rs	spatial_entries	shell	walks postings of t
 rust/crates/sql-indexes/src/spatial.rs	spatial_plugin	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	spatial_ranges	shell	walks postings of the kinds and covers that spatial_step names
 rust/crates/sql-indexes/src/spatial.rs	validate	shell	option and column checks of spatial_step with their typed refusals
+rust/crates/sql-syntax/src/ast.rs	exprs	shell	Views the tuple payload or borrows the scalar as a singleton slice
+rust/crates/sql-syntax/src/ast.rs	span	shell	Projects the stored tuple span or the scalar expression span
+rust/crates/sql-syntax/src/budget.rs	charge_bytes	shell	Retains the reservation from the memory port for each nonzero charge
 rust/crates/sql-syntax/src/budget.rs	charge_work	shell	Installs the parser_step::charge_work total or translates refusal into PARSE_WORK_LIMIT
 rust/crates/sql-syntax/src/budget.rs	enter	shell	Commits the advance_level result only after charge_work succeeds
 rust/crates/sql-syntax/src/budget.rs	grow_tree	shell	Installs the advance_level result or translates refusal into PARSE_DEPTH_LIMIT
@@ -22560,8 +22575,10 @@ rust/crates/sql/src/parse.rs	visit_window_spec	shell	thin SQL parser parameter-a
 rust/crates/sql/src/parse.rs	xtql	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/period.rs	instant_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/period.rs	overlaps	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/plan_ids.rs	allocate_symbol	shell	Installs and returns the checked counter returned by next_u64
 rust/crates/sql/src/plan_ids.rs	compile_inline	shell	Hands the current binder and parameter counter to compile_query_in
 rust/crates/sql/src/plan_ids.rs	field	shell	Forwards the field declaration to Binder::field
+rust/crates/sql/src/plan_ids.rs	internal_parameter	shell	Returns the previous parameter index after next_usize succeeds
 rust/crates/sql/src/plan_ids.rs	parameter	shell	Forwards index and type to Binder::parameter
 rust/crates/sql/src/plan_ids.rs	parameter_capture	shell	Pairs the internal parameter with the captured field expression at the same index
 rust/crates/sql/src/plan_ids.rs	symbol	shell	Formats the supplied name with the allocated symbol
@@ -22614,6 +22631,11 @@ rust/crates/sql/src/subquery.rs	scope	shell	selects among cases and passes refus
 rust/crates/sql/src/subquery.rs	single_column	shell	takes its decision from the verified `is_single`, and moves values around it
 rust/crates/sql/src/subquery.rs	unnested_array	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/sql/src/subquery.rs	written_out	shell	selects among cases and passes refusals on; nothing here is proved
+rust/crates/sql/src/syntax_walk.rs	literal	shell	Default SyntaxReader callback acknowledges the event without changing state
+rust/crates/sql/src/syntax_walk.rs	read_expr	shell	Runs read_expr_parts under the stack growth guard
+rust/crates/sql/src/syntax_walk.rs	read_exprs	shell	Forwards each expression in iterator order and propagates the first reader error
+rust/crates/sql/src/syntax_walk.rs	table	shell	Default SyntaxReader callback acknowledges the event without changing state
+rust/crates/sql/src/syntax_walk.rs	xtql	shell	Default SyntaxReader callback acknowledges the event without changing state
 rust/crates/sql/src/types.rs	decimal_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/types.rs	fraction_digits	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/types.rs	interval_field	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
