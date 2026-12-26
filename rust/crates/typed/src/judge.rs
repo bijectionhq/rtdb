@@ -669,7 +669,6 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         None => None,
     };
     let guest = live_plan.and_then(|(plan, amount)| plan.guest().map(|(vm, limits)| (vm, amount, limits)));
-    let inventory = live_plan.and_then(|(plan, _)| plan.inventory());
     let mut judged = conditional::Adds::new();
     let mut writes = Vec::with_capacity(adds.len());
     // The opening decides each distinct cell and its expiry independently. Only the
@@ -709,9 +708,8 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?;
         }
         let previous = counter_value(live, &add.column, mutation)?;
-        let accepted = match inventory {
-            Some(table) => *usize::try_from(previous).ok().and_then(|index| table.get(index))
-                .ok_or(Refusal::CounterBound { mutation })? == 1,
+        let accepted = match live_plan {
+            Some((plan, _)) => plan.accepts_state(previous).ok_or(Refusal::CounterBound { mutation })?,
             None => true,
         };
         // A false cell cannot conceal unavailable evidence for a later cell. A live opening cannot expire by extension. A

@@ -36,22 +36,22 @@
 -- Sequencing ordinary adds agrees on the positive writes and refuses on a bound miss instead of selecting the keyed empty arm.
 -- Refilling stock cannot turn a live recorded loss into a win or clear a payload conflict.
 -- Lapse ends retry disclosure without reversing either put.
--- An installed inventory predicate binds the IR, runtime, export and exhaustive boolean table for a unit decrement.
--- Its capacity is 1 through 4095 and its zero byte must deny.
--- The deployment owner authenticates the target and supplies bounded export answers for its exact domain.
--- After charging the plan, registration enumerates stock in ascending order through the target maximum.
--- Missing evidence or interruption before complete installation publishes no partial plan.
--- Accepting two and four does not imply accepting three, and interval refusal cannot replace a recorded denial.
--- For a contiguous nonempty acceptance interval, shift both endpoints down by one for the standalone Add.
--- At a covered live predecessor the ordered program results agree exactly on accepted points.
--- Outside the image both this shifted Add and the lookup refuse, even if a wider Bounds plan would spend.
+-- A finite transition fixes one nonzero signed delta on one bounded counter and accepts only multiplier one.
+-- The inclusive signed predecessor interval contains 1 through 4096 points.
+-- The installer authenticates the target and supplies a nonempty opaque artifact identity and one boolean per predecessor.
+-- After charging the plan, registration enumerates the interval in ascending order.
+-- Every enabled predecessor plus its delta must be representable and remain inside the interval.
+-- A missing answer, invalid enabled step or interrupted installation publishes no partial plan.
+-- The writer indexes the installed table by the ordered predecessor minus the lower bound.
+-- A missing point refuses the request, while a disabled point records the empty alternative.
+-- For example an interval spanning two enabled points may also contain a disabled point.
 -- A bound invocation retains its immutable plan across registry loss, while a new bind requires the named registration.
 -- Registration reserves one read and write, five fuel, the complete image and encoded plan, and sixteen bytes for amount and input.
--- Only unit amounts bind, and an out-of-domain predecessor refuses before any indexed decision.
+-- The image consists of the four-byte artifact length, artifact bytes and one byte per predecessor.
 -- Clear the support of an absent observation too, and check later evidence after a failed bound.
 -- A registered alternative occupies the key with no writes or condition results.
 -- For the same birth, principal and full key, equal scaled adds alone do not identify a retry.
--- The registered digest commits to the unscaled plan, limits and evaluator including the inventory image.
+-- The registered digest commits to the unscaled plan, limits and evaluator including the finite transition image.
 -- A nonzero registered delta and checked scaling distinguish positive multipliers within a plan.
 -- A conflicting comparison leaves the original response, including the selected arm, available to an authorized matching retry.
 -- A caught-up replacement reads that response through the retained prefix unless a covering erase or restore removed its body or expiry intervened.

@@ -188,19 +188,20 @@ In particular the R126 deciding-owner counter in `spec/transaction.allium` has i
 
 ## Registered counter procedures
 
-The passive registry retains a checked group and either bounds alone, a trusted metered adapter, or the exhaustive boolean table of an inventory export.
+The passive registry retains a checked group and either bounds alone, a trusted metered adapter, or a finite transition table.
 Its digest commits to the evaluator kind, entire artifact, ordered targets, signed deltas and limits.
-The deployment owner authenticates the export and target and supplies the current writer epoch, database, principal and visibility.
-The Tier-1 installer compares bounded VM and Wasm answers for the same export and domain before calling Registry::register_inventory.
-The registry charges the complete digest input and scratch space before collecting a canonical byte at every stock from zero through the target maximum.
-A missing answer or an accepting zero leaves the registry unchanged.
-The callback is trusted deployment input, and RTDB cannot authenticate the named runtime from its digest alone.
-This pass takes at most 4096 lookups and retains one byte per point, with no guest callback in the writer.
-The entry remains live for already bound calls after registry loss.
-A new bind requires registration, while a decoded request can only compare against an existing receipt.
-For inventory, lookup at stock two and stock one under a reserve of one yields a put of one and a recorded empty alternative respectively.
-A bounded mutation with a minimum result of one would instead refuse at stock one.
-An interval accepting two and four would also sell at three even if the installed export denies there.
+The deployment owner authenticates the artifact and target and supplies the current writer epoch, database, principal and visibility.
+`Registry::register_transition` fixes a single signed step on one bounded cell.
+The installer supplies a nonempty opaque artifact identity and the decision at each signed predecessor in ascending order.
+The registry charges one read and write, five fuel, the serialized plan, sixteen bytes of scratch, the length-prefixed identity and one byte per state before collecting answers.
+The inclusive bounds cover at most 4096 states.
+A missing answer or an enabled step leaving the interval aborts installation.
+A bound call keeps its immutable plan even after registry loss.
+A new bind requires registration and multiplier one, while a decoded request can only compare against an existing receipt.
+The writer checks access before indexing the table by the live predecessor minus the lower bound.
+A negative or unrepresentable offset and an offset beyond the table refuse the call.
+A disabled point records the empty alternative even if both neighbors are enabled.
+For example a step of two over the interval from minus three to one may be enabled only at minus three and minus one.
 The condition opens a valid-time slice at the assigned instant and treats an absent, expired or null counter as zero.
 Unreadable or erased inputs refuse before guest execution.
 Fuel and byte limits charge each evaluation, excluding host row materialization, prefetch, retries, publication and physical storage.

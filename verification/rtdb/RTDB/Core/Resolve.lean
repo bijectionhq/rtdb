@@ -370,6 +370,48 @@ theorem registered_add_exact (spec : BoundedAdd) (amount scaled current result :
   rw [bounded_add_exact]
   simp only [(bound_delta_is_exact _ _ _ bound).2]
 
+/-- A fixed signed step is enabled by its predecessor, indexed from the lower
+bound. Missing points refuse the request before alternative selection. -/
+def transitionSelection (cell : CounterCell) (table : List Bool) (spec : BoundedAdd) (current : Int64) :
+    Except ProgramRefusal (Option Int64) :=
+  if spec.min.toInt ≤ current.toInt then
+    match table[(current.toInt - spec.min.toInt).toNat]? with
+    | none => .error (.counterOutOfBounds cell)
+    | some false => .ok none
+    | some true => .ok (spec.apply current)
+  else .error (.counterOutOfBounds cell)
+
+theorem transition_selection_exact (cell : CounterCell) (table : List Bool) (spec : BoundedAdd)
+    (current next : Int64) :
+    transitionSelection cell table spec current = .ok (some next) ↔
+      spec.min.toInt ≤ current.toInt ∧ table[(current.toInt - spec.min.toInt).toNat]? = some true ∧
+      spec.min.toInt ≤ current.toInt + spec.delta.toInt ∧ current.toInt + spec.delta.toInt ≤ spec.max.toInt ∧
+      next.toInt = current.toInt + spec.delta.toInt := by
+  by_cases above : spec.min.toInt ≤ current.toInt
+  · rw [transitionSelection, ite_eq_left above]
+    cases point : table[(current.toInt - spec.min.toInt).toNat]? with
+    | none => simp
+    | some accepted => cases accepted <;> simp [above, bounded_add_exact]
+  · simp [transitionSelection, above]
+
+theorem transition_domain (cell : CounterCell) (table : List Bool) (spec : BoundedAdd) (current : Int64)
+    (size : (table.length : Int) = spec.max.toInt - spec.min.toInt + 1) :
+    transitionSelection cell table spec current = .error (.counterOutOfBounds cell) ↔
+      current.toInt < spec.min.toInt ∨ spec.max.toInt < current.toInt := by
+  by_cases above : spec.min.toInt ≤ current.toInt
+  · by_cases inside : (current.toInt - spec.min.toInt).toNat < table.length
+    · have point := List.getElem?_eq_getElem inside
+      have good : ¬ (current.toInt < spec.min.toInt ∨ spec.max.toInt < current.toInt) := by omega
+      rw [transitionSelection, ite_eq_left above, point]
+      exact iff_of_false (by cases table[(current.toInt - spec.min.toInt).toNat] <;> simp) good
+    · have outside : spec.max.toInt < current.toInt := by omega
+      have missing : table[(current.toInt - spec.min.toInt).toNat]? = none :=
+        List.getElem?_eq_none (Nat.le_of_not_gt inside)
+      rw [transitionSelection, ite_eq_left above, missing]
+      simp [outside]
+  · have below : current.toInt < spec.min.toInt := by omega
+    simp [transitionSelection, above, below]
+
 /-- The inventory image is indexed by the predecessor, while the bound tests the sum.
 An absent image point is a refusal, distinct from an installed false byte. -/
 def inventorySelection (cell : CounterCell) (table : List Bool) (capacity stock : Int64) :
@@ -381,36 +423,27 @@ def inventorySelection (cell : CounterCell) (table : List Bool) (capacity stock 
     | some true => .ok (BoundedAdd.apply ⟨-1, 0, capacity⟩ stock)
   else .error (.counterOutOfBounds cell)
 
+/-- A unit decrement at floor zero is one instance of a finite transition. -/
+theorem inventory_is_transition (cell : CounterCell) (table : List Bool) (capacity stock : Int64) :
+    transitionSelection cell table ⟨-1, 0, capacity⟩ stock = inventorySelection cell table capacity stock := by
+  simp [transitionSelection, inventorySelection, show (0 : Int64).toInt = 0 by rfl]
+
 theorem inventory_selection_exact (cell : CounterCell) (table : List Bool) (capacity stock next : Int64) :
     inventorySelection cell table capacity stock = .ok (some next) ↔
       0 ≤ stock.toInt ∧ table[stock.toInt.toNat]? = some true ∧
       0 ≤ stock.toInt + (-1 : Int64).toInt ∧ stock.toInt + (-1 : Int64).toInt ≤ capacity.toInt ∧
       next.toInt = stock.toInt + (-1 : Int64).toInt := by
-  by_cases nonnegative : 0 ≤ stock.toInt
-  · cases point : table[stock.toInt.toNat]? with
-    | none => rw [inventorySelection, ite_eq_left nonnegative, point]; simp
-    | some accepted =>
-      rw [inventorySelection, ite_eq_left nonnegative, point]
-      cases accepted <;> simp [nonnegative, bounded_add_exact]
-  · simp [inventorySelection, nonnegative]
+  simpa [inventory_is_transition, show (0 : Int64).toInt = 0 by rfl] using
+    (transition_selection_exact cell table ⟨-1, 0, capacity⟩ stock next)
 
-/-- At the installed image length the lookup is total precisely on the declared domain. -/
 theorem inventory_domain (cell : CounterCell) (table : List Bool) (capacity stock : Int64)
     (size : (table.length : Int) = capacity.toInt + 1) :
     inventorySelection cell table capacity stock = .error (.counterOutOfBounds cell) ↔
       stock.toInt < 0 ∨ capacity.toInt < stock.toInt := by
-  by_cases nonnegative : 0 ≤ stock.toInt
-  · by_cases inside : stock.toInt.toNat < table.length
-    · have point := List.getElem?_eq_getElem inside
-      have good : ¬ (stock.toInt < 0 ∨ capacity.toInt < stock.toInt) := by omega
-      rw [inventorySelection, ite_eq_left nonnegative, point]
-      exact iff_of_false (by cases table[stock.toInt.toNat] <;> simp) good
-    · have outside : capacity.toInt < stock.toInt := by omega
-      have missing : table[stock.toInt.toNat]? = none := List.getElem?_eq_none (Nat.le_of_not_gt inside)
-      rw [inventorySelection, ite_eq_left nonnegative, missing]
-      simp [outside]
-  · have negative : stock.toInt < 0 := by omega
-    simp [inventorySelection, nonnegative, negative]
+  have width : (table.length : Int) = capacity.toInt - (0 : Int64).toInt + 1 := by
+    simpa [show (0 : Int64).toInt = 0 by rfl] using size
+  simpa [inventory_is_transition, show (0 : Int64).toInt = 0 by rfl] using
+    (transition_domain cell table ⟨-1, 0, capacity⟩ stock width)
 
 /-- The installer supplies partial answers. Missing evidence aborts registration. -/
 def specializeInventory (capacity : Int64) (answer : Nat → Option Bool) : Option (List Bool) := do

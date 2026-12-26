@@ -3173,7 +3173,7 @@ fn procedure_frame_replays_without_the_evaluator() {
 }
 
 #[test]
-fn inventory_installation_requires_every_point_and_preserves_holes_and_identity() {
+fn transition_installation_requires_every_point_and_preserves_holes_and_identity() {
     use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};
     let mut registry = Registry::default();
     let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
@@ -3182,7 +3182,7 @@ fn inventory_installation_requires_every_point_and_preserves_holes_and_identity(
         retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
     };
     let mut seen = Vec::new();
-    let missing = registry.register_inventory(counter(-1, None), limits, [7; 32], [8; 32], "sell", |stock| {
+    let missing = registry.register_transition(counter(-1, None), limits, b"threshold/v1", |stock| {
         seen.push(stock);
         if stock == 10 { return Err(Rejected::Fuel); }
         Ok(matches!(stock, 2 | 4))
@@ -3192,12 +3192,12 @@ fn inventory_installation_requires_every_point_and_preserves_holes_and_identity(
 
     let mut complete = Registry::default();
     let holes = |stock| Ok(matches!(stock, 2 | 4));
-    let digest = complete.register_inventory(counter(-1, None), limits, [7; 32], [8; 32], "sell", holes).unwrap();
+    let digest = complete.register_transition(counter(-1, None), limits, b"threshold/v1", holes).unwrap();
     assert_eq!(registry.bind(call(digest)), Err(Rejected::UnknownProcedure));
     let request = complete.bind(call(digest)).unwrap();
-    let changed = complete.register_inventory(counter(-1, None), limits, [7; 32], [8; 32], "sell",
+    let changed = complete.register_transition(counter(-1, None), limits, b"threshold/v1",
         |stock| Ok((2..=4).contains(&stock))).unwrap();
-    let replaced = complete.register_inventory(counter(-1, None), limits, [7; 32], [9; 32], "sell", holes).unwrap();
+    let replaced = complete.register_transition(counter(-1, None), limits, b"threshold/v2", holes).unwrap();
     for other in [changed, replaced] {
         assert_ne!(super::fingerprint(&request).unwrap(), super::fingerprint(&complete.bind(call(other)).unwrap()).unwrap());
     }
@@ -3219,13 +3219,71 @@ fn inventory_installation_requires_every_point_and_preserves_holes_and_identity(
 }
 
 #[test]
-fn specialized_inventory_guard_reads_the_predecessor_and_keeps_erasure_checks() {
+fn signed_transition_indexes_from_its_lower_bound_and_admits_positive_steps() {
+    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};
+    let mut registry = Registry::default();
+    let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
+    let cell = BoundedAdd { min: -3, max: 1, ..counter(2, None) };
+    let digest = registry.register_transition(cell.clone(), limits, b"step", |n| Ok(n == -3 || n == -1)).unwrap();
+    let request = registry.bind(ExecProcedure {
+        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
+        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
+    }).unwrap();
+    for state in [-3, -1] {
+        assert!(matches!(outcome(&holding(counter_row(state, None)), &request),
+            BatchOutcome::Writes { branch: Branch::Primary, writes, .. }
+                if matches!(writes.first(), Some(Write::Put { row, .. }) if row.columns["balance"] == Value::Int64(state + 2))));
+    }
+    for state in [-2, 0, 1] {
+        assert!(matches!(outcome(&holding(counter_row(state, None)), &request),
+            BatchOutcome::Writes { branch: Branch::Alternative, writes, .. } if writes.is_empty()));
+    }
+    for state in [i64::MIN, -4, 2, i64::MAX] {
+        assert_eq!(decide(&holding(counter_row(state, None)), &request).unwrap_err(),
+            Refusal::CounterBound { mutation: 0 }.at(rtdb_typed::submit::SubmitSite::Condition));
+    }
+    assert_eq!(registry.register_transition(cell, limits, b"step", |n| Ok(n == 0)), Err(Rejected::InvalidPlan));
+}
+
+#[test]
+fn transition_checks_width_and_overflow_before_publishing_a_plan() {
+    use rtdb_typed::procedure::{Limits, MAX_TRANSITION_STATES, Registry, Refusal as Rejected};
+    let mut registry = Registry::default();
+    let limits = Limits { fuel: 5, memory_bytes: 8192, reads: 1, writes: 1 };
+    let max = i64::from(MAX_TRANSITION_STATES);
+    for (min, max) in [(0, max), (11, 10), (i64::MIN, i64::MAX)] {
+        let cell = BoundedAdd { min, max, ..counter(1, None) };
+        assert_eq!(registry.register_transition(cell, limits, b"step", |_| unreachable!()), Err(Rejected::InvalidPlan));
+    }
+    let cell = BoundedAdd { min: i64::MAX - max + 1, max: i64::MAX, ..counter(1, None) };
+    assert_eq!(registry.register_transition(cell.clone(), limits, b"", |_| unreachable!()), Err(Rejected::InvalidPlan));
+    assert_eq!(registry.register_transition(cell.clone(), limits, b"step", |_| Ok(true)), Err(Rejected::InvalidPlan));
+    assert!(registry.register_transition(cell, limits, b"step", |n| Ok(n < i64::MAX)).is_ok());
+}
+
+#[test]
+fn transition_reserves_the_complete_image_before_asking_for_an_answer() {
+    use rtdb_typed::procedure::{Limits, Registry, Refusal as Rejected};
+    let mut registry = Registry::default();
+    let cell = counter(1, None);
+    let artifact = [42; 1000];
+    let mut limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
+    // Both limits below have four decimal digits, keeping the encoded plan size fixed.
+    let plan_bytes = serde_json::to_vec(&([&cell], limits)).unwrap().len() as u32;
+    limits.memory_bytes = plan_bytes + 16 + 4 + artifact.len() as u32 + 11;
+    let short = Limits { memory_bytes: limits.memory_bytes - 1, ..limits };
+    assert_eq!(registry.register_transition(cell.clone(), short, &artifact, |_| unreachable!()), Err(Rejected::Memory));
+    assert!(registry.register_transition(cell, limits, &artifact, |n| Ok(n < 10)).is_ok());
+}
+
+#[test]
+fn finite_transition_reads_the_predecessor_and_keeps_erasure_checks() {
     use rtdb_typed::procedure::{ExecProcedure, Limits, Registry};
     let mut registry = Registry::default();
     let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
     use rtdb_typed::procedure::Refusal as Rejected;
     let mut install = |budget, evaluate: fn(i64) -> Result<bool, Rejected>| {
-        registry.register_inventory(counter(-1, None), budget, [7; 32], [7; 32], "sell", evaluate)
+        registry.register_transition(counter(-1, None), budget, b"threshold/v1", evaluate)
     };
     assert_eq!(install(limits, |_| Ok(true)), Err(Rejected::InvalidPlan));
     assert_eq!(install(Limits { fuel: 4, ..limits }, |_| unreachable!()), Err(Rejected::Fuel));
