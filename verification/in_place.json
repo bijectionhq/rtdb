@@ -96481,6 +96481,7 @@
         "rtdb_typed_memory::memory::retention_step::cursor_stand_transition": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::event_list_ended": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::fresh_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::observed_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -96493,6 +96494,7 @@
         "rtdb_typed_memory::memory::retention_step::should_end_floor_commit": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::snapshot_pin_in_bounds": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::tells_no_more_reaction": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::window_admits": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::cut_retained": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::erases_reflected": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::event_form": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
@@ -97849,6 +97851,18 @@
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "find": "pub fn census_scope_admitted(has_all_row_access: bool) -> bool {\n    has_all_row_access\n}",
           "replace": "pub fn census_scope_admitted(has_all_row_access: bool) -> bool {\n    true\n}"
+        },
+        "clock_window_excludes_opening": {
+          "function": "rtdb_typed_memory::memory::retention_step::window_admits",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(start) => stamp >= start",
+          "replace": "Some(start) => stamp > start"
+        },
+        "clock_ignores_sibling_order": {
+          "function": "rtdb_typed_memory::memory::retention_step::fresh_time",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "let stamp = later_time(family, next);",
+          "replace": "let stamp = next;"
         },
         "physical_witness_lost_to_order": {
           "function": "rtdb_typed_memory::memory::retention_step::clock_witness",

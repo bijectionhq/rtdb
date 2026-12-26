@@ -66,6 +66,64 @@ pub fn next_time(lower: Option<i64>, ordered: Option<i64>) -> Option<i64> {
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum StampRefusal {
+    ClockExhausted,
+    WindowPending,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match opens { None => true, Some(start) => start <= stamp }),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.windowAdmits
+pub fn window_admits(stamp: i64, opens: Option<i64>) -> bool {
+    match opens { Some(start) => stamp >= start, None => true }
+}
+
+/// A physical clock may use the family order, but cannot jump to the requested opening.
+/// A logical clock may choose that opening and ignores sibling time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Err(StampRefusal::ClockExhausted) <==> ordered == Some(i64::MAX),
+    out == Err(StampRefusal::WindowPending) <==> match (lower, opens) {
+        (Some(bound), Some(start)) => bound < start
+            && (ordered matches Some(head) ==> head as int + 1 < start)
+            && (family matches Some(sibling) ==> sibling < start),
+        _ => false,
+    },
+    out matches Ok(stamp) ==> (
+        (ordered matches Some(head) ==> head < stamp)
+        && (opens matches Some(start) ==> start <= stamp)
+        && match lower {
+            Some(bound) => bound <= stamp && (family matches Some(sibling) ==> sibling <= stamp)
+                && (stamp == bound || family == Some(stamp)
+                    || (ordered matches Some(head) && stamp as int == head as int + 1)),
+            None => opens == Some(stamp)
+                || (ordered matches Some(head) && stamp as int == head as int + 1)
+                || (ordered is None && opens is None && stamp == 0),
+        }
+    ),
+))]
+pub fn fresh_time(
+    lower: Option<i64>, ordered: Option<i64>, family: Option<i64>, opens: Option<i64>,
+) -> Result<i64, StampRefusal> {
+    let next = match next_time(lower, ordered) {
+        Some(at) => at,
+        None => return Err(StampRefusal::ClockExhausted),
+    };
+    match lower {
+        Some(_) => {
+            let stamp = later_time(family, next);
+            if window_admits(stamp, opens) { Ok(stamp) } else { Err(StampRefusal::WindowPending) }
+        }
+        None => match ordered {
+            Some(_) => Ok(later_time(opens, next)),
+            None => Ok(observed_time(opens, None)),
+        },
+    }
+}
+
 /// State transition for the `Retention::done` set when recording a cursor stand.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

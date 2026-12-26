@@ -30832,6 +30832,7 @@ rust/crates/typed-memory/src/memory/retention.rs	extend_refused	shell	thin reten
 rust/crates/typed-memory/src/memory/retention.rs	finalize_sealed_page	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	external_bound	shell	projects an optional microsecond reading from the local clock variant
 rust/crates/typed-memory/src/memory/retention.rs	floor	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
+rust/crates/typed-memory/src/memory/retention.rs	fresh_stamp	shell	converts order, family time and window opening to microseconds and wraps the result of fresh_time
 rust/crates/typed-memory/src/memory/retention.rs	has_settlements	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	held_changes	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	install	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step

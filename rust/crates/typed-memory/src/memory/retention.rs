@@ -26,7 +26,7 @@ use rtdb_typed::{
 };
 use rtdb_value::labels::ReaderScope;
 
-use super::{MemoryDatabase, Result, Shared, ended_rows::EndedRows, retention_step};
+use super::{MemoryDatabase, Result, Shared, StampRefusal, ended_rows::EndedRows, retention_step};
 
 /// Authority for time on a single writer. A clock-driven database accepts an
 /// external lower bound. Only a logical fixture advances its clock by ordering.
@@ -35,12 +35,6 @@ use super::{MemoryDatabase, Result, Shared, ended_rows::EndedRows, retention_ste
 pub enum LocalClock {
     External(WitnessedLower),
     Logical,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StampRefusal {
-    ClockExhausted,
-    WindowPending,
 }
 
 impl LocalClock {
@@ -71,21 +65,9 @@ impl LocalClock {
     pub fn fresh_stamp(
         self, ordered: Option<Timestamp>, family: Option<Timestamp>, opens: Option<Timestamp>,
     ) -> Result<Timestamp, StampRefusal> {
-        match self {
-            Self::External(_) => {
-                let stamp = self.next_stamp(ordered).ok_or(StampRefusal::ClockExhausted)?;
-                let stamp = family.map_or(stamp, |at| at.max(stamp));
-                if opens.is_some_and(|at| stamp < at) { return Err(StampRefusal::WindowPending); }
-                Ok(stamp)
-            }
-            Self::Logical => match ordered {
-                Some(_) => {
-                    let stamp = self.next_stamp(ordered).ok_or(StampRefusal::ClockExhausted)?;
-                    Ok(opens.map_or(stamp, |at| at.max(stamp)))
-                }
-                None => Ok(opens.unwrap_or(Timestamp(0))),
-            },
-        }
+        retention_step::fresh_time(
+            self.external_bound(), ordered.map(|at| at.0), family.map(|at| at.0), opens.map(|at| at.0),
+        ).map(Timestamp)
     }
 
     /// The first available stamp. Advancing the stamp never advances the witness.
@@ -112,10 +94,16 @@ fn observed_and_assigned_time_never_authorize_physical_expiry() {
     assert!(rtdb_value::lapse::lapsed(Timestamp(100), LocalClock::Logical.witness(head)));
     assert_eq!(physical.next_stamp(Some(Timestamp(i64::MAX))), None);
     assert_eq!(physical.fresh_stamp(head, None, Some(Timestamp(122))), Err(StampRefusal::WindowPending));
+    assert_eq!(physical.fresh_stamp(head, None, Some(Timestamp(121))), Ok(Timestamp(121)));
+    assert_eq!(physical.fresh_stamp(None, Some(Timestamp(110)), Some(Timestamp(111))), Err(StampRefusal::WindowPending));
+    assert_eq!(physical.fresh_stamp(None, Some(Timestamp(110)), Some(Timestamp(110))), Ok(Timestamp(110)));
     let assigned = physical.fresh_stamp(head, Some(Timestamp(125)), Some(Timestamp(122))).unwrap();
     assert_eq!(assigned, Timestamp(125));
     assert_eq!(physical.witness(Some(assigned)).unwrap().as_micros(), 99);
     assert_eq!(LocalClock::Logical.fresh_stamp(head, None, Some(Timestamp(122))), Ok(Timestamp(122)));
+    assert_eq!(LocalClock::Logical.fresh_stamp(None, Some(Timestamp(125)), Some(Timestamp(-5))), Ok(Timestamp(-5)));
+    assert_eq!(LocalClock::Logical.fresh_stamp(head, Some(Timestamp(125)), Some(Timestamp(-5))), Ok(Timestamp(121)));
+    assert_eq!(LocalClock::Logical.fresh_stamp(Some(Timestamp(i64::MAX)), None, None), Err(StampRefusal::ClockExhausted));
     assert_eq!(physical.fresh_stamp(Some(Timestamp(i64::MAX)), None, None), Err(StampRefusal::ClockExhausted));
 }
 

@@ -17,6 +17,19 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_sibling_can_open_the_window_but_not_advance_the_witness(lower: i64, sibling: i64) {
+    let order = retention_step::fresh_time(Some(lower), None, Some(sibling), Some(sibling));
+    let allowed = retention_step::window_admits(sibling, Some(sibling));
+    assert(allowed);
+    assert(order is Ok);
+    if let Ok(stamp) = order {
+        assert(stamp >= sibling && stamp >= lower);
+        assert(stamp == sibling || stamp == lower);
+        let witness = retention_step::clock_witness(Some(lower), Some(stamp));
+        assert(witness == Some(lower));
+    }
+}
+
 fn assigned_time_cannot_advance_physical_expiry(lower: i64, ordered: i64) {
     let seen = retention_step::observed_time(Some(lower), Some(ordered));
     let assigned = retention_step::next_time(Some(lower), Some(ordered));

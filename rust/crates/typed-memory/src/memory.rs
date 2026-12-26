@@ -96,7 +96,8 @@ mod source_step;
 
 pub use decided::DecidedSubmit;
 pub use controls::RegisterBasis;
-pub use retention::{CursorPin, IndexedSealedChanges, LocalClock, StampRefusal};
+pub use retention::{CursorPin, IndexedSealedChanges, LocalClock};
+pub use retention_step::StampRefusal;
 
 use engine_step::{CountAction, Covered, PriorSight, TakenImage};
 use rtdb_history::certificate::CutEvidence;

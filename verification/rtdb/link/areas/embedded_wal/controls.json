@@ -1,5 +1,12 @@
 [
   {
+    "name": "wait_at_exact_opening",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "Some(start) => start <= stamp",
+    "replace": "Some(start) => start < stamp",
+    "theorem": "link_window_admits"
+  },
+  {
     "name": "order_replaces_physical_witness",
     "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "find": "Some(bound) => Some(bound), None => ordered",

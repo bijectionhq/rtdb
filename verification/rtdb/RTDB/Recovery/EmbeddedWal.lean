@@ -113,6 +113,20 @@ def laterTime (prior : Option Int) (offered : Int) : Int :=
   | none => offered
   | some held => max held offered
 
+def windowAdmits (stamp : Int) (opens : Option Int) : Prop :=
+  match opens with
+  | none => True
+  | some start => start ≤ stamp
+
+/-- A sibling may open a window without moving the physical witness.
+At the exact endpoint admission no longer waits. -/
+theorem sibling_order_at_opening {candidate start : Int} (early : candidate < start)
+    (sibling lower : Int) :
+    (windowAdmits (laterTime (some sibling) candidate) (some start) ↔ start ≤ sibling) ∧
+      windowAdmits (laterTime (some start) candidate) (some start) ∧
+      clockWitness (some lower) (some (laterTime (some sibling) candidate)) = some lower := by
+  simp [windowAdmits, laterTime, clockWitness] <;> omega
+
 /-- Folding a physical witness preserves the greatest offered lower bound.
 Even an arbitrarily late assigned order cannot authorize expiry beyond it. -/
 theorem physical_witness_after_order (prior : Option Int) (offered : Int) (ordered : Option Int) :

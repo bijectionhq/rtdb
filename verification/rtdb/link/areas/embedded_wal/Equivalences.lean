@@ -5,6 +5,13 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_window_admits (stamp : Int) (opens : Option Int) :
+    window_admits stamp opens ↔ EmbeddedWal.windowAdmits stamp opens := by
+  cases opens <;> simp [window_admits, EmbeddedWal.windowAdmits]
+
+#print axioms link_window_admits
+#print axioms EmbeddedWal.sibling_order_at_opening
+
 theorem link_clock_witness (lower ordered : Option Int) :
     clock_witness lower ordered = EmbeddedWal.clockWitness lower ordered := by
   cases lower <;> rfl
