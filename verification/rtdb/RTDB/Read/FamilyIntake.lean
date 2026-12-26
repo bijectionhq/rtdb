@@ -646,4 +646,138 @@ theorem registered_recovery_requires_live_writer
   have same : mode = .registered := Option.some.inj (bound_history_preserves_mode _ path)
   rw [same, registered_seal_requires_live_writer]
 
+namespace Registered
+
+/-- Only the image is persistent. Commitment denotes the exact Standing
+identity, including the suspension receipt or the identity of a resume. -/
+structure Image where
+  member : Nat
+  epoch : Nat
+  held : Bool
+  commitment : Nat
+  deriving DecidableEq
+
+/-- Lease and version are abstract identities for a live membership and
+one register installation. They are never decoded from an image. -/
+structure Link where
+  lease : Nat
+  version : Nat
+  image : Image
+  deriving DecidableEq
+
+structure Member where
+  saved : Image
+  live : Option Link
+  deriving DecidableEq
+
+def reopen (saved : Image) : Member := ⟨saved, none⟩
+
+def bind (m : Member) (candidate : Link) : Option Member :=
+  if m.live = none ∧ m.saved = candidate.image then
+    some ⟨m.saved, some candidate⟩
+  else none
+
+theorem rebind_exact (saved : Image) (link : Link) :
+    bind (reopen saved) link = some ⟨saved, some link⟩ ↔ saved = link.image := by
+  by_cases same : saved = link.image <;> simp [bind, reopen, same]
+
+theorem single_registration (saved : Image) (first second : Link) :
+    bind ⟨saved, some first⟩ second = none := by
+  simp [bind]
+
+/-- Supply the member and epoch from the order independently of the link. -/
+structure Demand where
+  member : Nat
+  epoch : Nat
+  deriving DecidableEq
+
+def current (m : Member) (d : Demand) (link : Link) : Prop :=
+  m.live = some link ∧ m.saved = link.image ∧
+  m.saved.member = d.member ∧ m.saved.epoch = d.epoch
+
+def fresh (m : Member) (d : Demand) (link : Link) : Prop :=
+  current m d link ∧ m.saved.held = false
+
+theorem no_link_after_reopen (saved : Image) (d : Demand) (link : Link) :
+    ¬ current (reopen saved) d link := by
+  simp [current, reopen]
+
+theorem rebind_excludes_original (old next : Link) (d : Demand)
+    (changed : old.lease ≠ next.lease ∨ old.version ≠ next.version) :
+    ¬ current ⟨next.image, some next⟩ d old := by
+  intro valid
+  have same : next = old := Option.some.inj valid.1
+  subst next
+  simp at changed
+
+theorem copied_suspension_stays_closed (saved : Image) (link : Link) (d : Demand)
+    (held : saved.held = true) :
+    ¬ fresh ⟨saved, some link⟩ d link := by
+  simp [fresh, held]
+
+/-- A suspension can leave the epoch unchanged. Compare the old link and
+the entire register before replacing both with one publication. -/
+def replace (m : Member) (old next : Link) : Option Member :=
+  if m.live = some old ∧ m.saved = old.image ∧ next.lease = old.lease ∧
+      next.image.member = old.image.member ∧ next.version ≠ old.version then
+    some ⟨next.image, some next⟩
+  else none
+
+theorem publication_invalidates_prior_link {m out : Member} {old next : Link}
+    (issued : replace m old next = some out) (d : Demand) :
+    out.saved = next.image ∧ ¬ current out d old := by
+  unfold replace at issued
+  split at issued
+  · rename_i h
+    have same := Option.some.inj issued
+    subst out
+    exact ⟨rfl, rebind_excludes_original old next d (Or.inr (Ne.symm h.2.2.2.2))⟩
+  · contradiction
+
+/-- A caller cannot supply a shorter list for a two-party operation.
+This describes fresh authority only. Replay and inherited settlement
+carry no fresh order. Restore and disposal have separate fence rules. -/
+inductive Order where
+  | submit (writer : Demand)
+  | control (writer : Demand)
+  | reserve (parent : Demand)
+  | split (parent : Demand)
+  | succeed (parent child : Demand)
+
+def required : Order → List Demand
+  | .submit w | .control w | .reserve w | .split w => [w]
+  | .succeed p c => [p, c]
+
+abbrev Directory := Nat → Option Member
+abbrev Loans := Nat → Option Link
+
+def borrow (dir : Directory) (links : Loans) (d : Demand) : Prop :=
+  ∃ m l, dir d.member = some m ∧ links d.member = some l ∧ fresh m d l
+
+def admits (dir : Directory) (links : Loans) (order : Order) : Prop :=
+  ∀ d ∈ required order, borrow dir links d
+
+theorem succession_borrows_both (dir : Directory) (links : Loans) (parent child : Demand) :
+    admits dir links (.succeed parent child) ↔
+      borrow dir links parent ∧ borrow dir links child := by
+  simp [admits, required]
+
+theorem member_exact {dir : Directory} {links : Loans} {order : Order}
+    (ok : admits dir links order) {d : Demand} (needed : d ∈ required order) :
+    ∃ m l, dir d.member = some m ∧ links d.member = some l ∧
+      m.live = some l ∧ m.saved = l.image ∧ l.image.member = d.member ∧
+      l.image.epoch = d.epoch ∧ l.image.held = false := by
+  obtain ⟨m, l, found, lent, ⟨bound, same, owner, epoch⟩, active⟩ := ok d needed
+  rw [same] at owner epoch active
+  exact ⟨m, l, found, lent, bound, same, owner, epoch, active⟩
+
+theorem supplies_seal {dir : Directory} {links : Loans} {order : Order}
+    (ok : admits dir links order) {d : Demand} (needed : d ∈ required order) :
+    ∃ l, links d.member = some l ∧ permitsSeal .registered .registered d.member d.epoch
+      (.registered l.image.member l.image.epoch l.image.held) := by
+  obtain ⟨_, l, _, lent, _, _, owner, epoch, active⟩ := member_exact ok needed
+  exact ⟨l, lent, by simp [permitsSeal, owner, epoch, active]⟩
+
+end Registered
+
 end RTDB.Read.FamilyIntake
