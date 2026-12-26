@@ -5823,6 +5823,7 @@ rust/crates/plan/src/join_push.rs	row_batch_policy	verus	keep	r-w4-query	Batch f
 rust/crates/plan/src/join_push.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/join_push.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
 rust/crates/plan/src/join_push.rs	w25_c10_steps	verus	keep	r-w1-core	W25-C10: Pure steps for the build side and row counts of a join, the lane that a request names and the rest before a pass, and the exact order of two numbers. (w25_c10_steps)	design	active
+rust/crates/plan/src/join_push.rs	w7_query_plan_steps	verus	keep	r-w4-query	Singleton decorrelation puts the non-extended side first and excludes cardinality checks (w7_query_plan_steps, link join_push).	design	active
 rust/crates/plan/src/key_sides.rs	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/plan/src/names_once.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active

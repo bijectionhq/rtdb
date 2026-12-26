@@ -88,7 +88,7 @@
     "proof::decorrelate_step::small_literal_schema_ok": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::small_literal_row_count_ok": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::singleton_outer_product_ok": "rust/crates/plan/src/decorrelate_step.rs",
-    "proof::decorrelate_step::singleton_outer_preserved_left": "rust/crates/plan/src/decorrelate_step.rs",
+    "proof::decorrelate_step::singleton_outer_inputs": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::keyed_collection_agg_ok": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::mark_test_polarity": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::unnest_comparison_allowed": "rust/crates/plan/src/decorrelate_step.rs",
@@ -100,7 +100,7 @@
     "proof::decorrelate_step::outer_computed_guard_polarity": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::lift_join_uncorrelated_safe": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::widen_nullable_action": "rust/crates/plan/src/decorrelate_step.rs",
-    "proof::decorrelate_step::lifted_join_is_cross": "rust/crates/plan/src/decorrelate_step.rs",
+    "proof::decorrelate_step::lifted_join": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::laws::snapshot_consensus_and_visibility_hold": "verification/verus/w7_query_plan_steps/laws.rs",
     "proof::laws::batch_keys_bounds_and_admission_hold": "verification/verus/w7_query_plan_steps/laws.rs",
     "proof::laws::batch_join_dispatch_and_spill_bounds_hold": "verification/verus/w7_query_plan_steps/laws.rs",
@@ -1436,21 +1436,34 @@
       ]
     },
     "decorr_singleton_preserved_allows_both": {
-      "defect": "Preserved-side helper returns Some(true) when both is_left and is_right are true.",
+      "defect": "A full join is treated as preserving only its left input.",
       "mutate": [
         {
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "find": "    if is_left && !is_right {\n        Some(true)",
-          "replace": "    if is_left {\n        Some(true)"
+          "find": "JoinKind::Inner | JoinKind::Full | JoinKind::Semi",
+          "replace": "JoinKind::Full => Some((left, right, condition)),\n        JoinKind::Inner | JoinKind::Semi"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "function": "singleton_outer_preserved_left",
+          "function": "singleton_outer_inputs",
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decorr_singleton_right_keeps_left": {
+      "defect": "A right join gives the singleton rewrite its nullable input first.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "find": "JoinKind::Right => Some((right, left, condition)),",
+        "replace": "JoinKind::Right => Some((left, right, condition)),"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "function": "singleton_outer_inputs",
+        "category": "postcondition not satisfied"
+      }]
     },
     "decorr_keyed_collection_allows_distinct": {
       "defect": "Keyed collection aggregate guard admits DISTINCT aggregates.",
@@ -1652,19 +1665,32 @@
         }
       ]
     },
+    "decorr_lifted_join_loses_condition": {
+      "defect": "The lift discards the uncorrelated part of the ON predicate.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "find": "    (kind, kept)\n}",
+        "replace": "    (kind, None)\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "function": "lifted_join",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "decorr_lifted_join_cross_inverted": {
       "defect": "Lifted join cross-join predicate is inverted.",
       "mutate": [
         {
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "find": "    kept_empty\n}",
-          "replace": "    !kept_empty\n}"
+          "find": "if kept.is_none() { JoinKind::Cross }",
+          "replace": "if kept.is_some() { JoinKind::Cross }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "function": "lifted_join_is_cross",
+          "function": "lifted_join",
           "category": "postcondition not satisfied"
         }
       ]

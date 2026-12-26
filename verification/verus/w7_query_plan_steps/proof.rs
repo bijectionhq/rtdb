@@ -12,6 +12,8 @@ mod arithmetic_step;
 mod catalog_step;
 #[path = "../../../rust/crates/plan/src/binary_op.rs"]
 mod binary_op;
+#[path = "../../../rust/crates/plan/src/join_push.rs"]
+mod join_push;
 #[path = "../../../rust/crates/plan/src/decorrelate_step.rs"]
 mod decorrelate_step;
 

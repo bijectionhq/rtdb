@@ -500,8 +500,7 @@ fn singleton_outer_sides<'a>(
     dependent: &'a Relation,
 ) -> Option<(&'a Arc<Relation>, &'a Arc<Relation>, &'a Option<Expr>)> {
     let RelationNode::Join { left, right, kind, condition } = dependent.node() else { return None };
-    let preserved_left = decorrelate_step::singleton_outer_preserved_left(*kind == JoinKind::Left, *kind == JoinKind::Right)?;
-    Some(if preserved_left { (left, right, condition) } else { (right, left, condition) })
+    decorrelate_step::singleton_outer_inputs(*kind, left, right, condition)
 }
 
 // With one preserved row, the original outer join visits its matches in dependent-source order.
@@ -1538,8 +1537,8 @@ fn lift_inner_join(left: &Arc<Relation>, right: &Arc<Relation>, condition: &Opti
     let mut computed = left.computed;
     computed.extend(right.computed);
     let Some((filters, kept)) = split_inner_join_condition(condition, &computed, left.filters.beside(right.filters), correlation) else { return Ok(None) };
-    let kind = if decorrelate_step::lifted_join_is_cross(kept.is_empty()) { JoinKind::Cross } else { JoinKind::Inner };
-    Ok(Some(Lifted { base: Arc::new(Relation::join(left.base, right.base, kind, kept.condition())?), filters, computed }))
+    let (kind, condition) = decorrelate_step::lifted_join(kept.condition());
+    Ok(Some(Lifted { base: Arc::new(Relation::join(left.base, right.base, kind, condition)?), filters, computed }))
 }
 
 fn lift_preserved_side<'a>(

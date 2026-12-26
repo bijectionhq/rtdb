@@ -4,6 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::binary_op::BinaryOp;
+use crate::join_push::JoinKind;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -91,19 +92,19 @@ pub(crate) fn singleton_outer_product_ok(outer_count: usize, inner_count: usize)
     }
 }
 
-/// Selects which side of a `Left`/`Right` join is preserved (`Some(true)` = left, `Some(false)` = right).
+/// Put the preserved input first for the singleton rewrite and keep the original ON condition.
+/// A full join keeps both sides and a single join also checks match multiplicity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Some(true) <==> (is_left && !is_right),
-    out == Some(false) <==> (!is_left && is_right),
-    out is None <==> (is_left == is_right),
+    out is Some <==> (kind is Left || kind is Right),
+    kind is Left ==> out == Some((left, right, condition)),
+    kind is Right ==> out == Some((right, left, condition)),
 ))]
-pub(crate) fn singleton_outer_preserved_left(is_left: bool, is_right: bool) -> Option<bool> {
-    if is_left && !is_right {
-        Some(true)
-    } else if !is_left && is_right {
-        Some(false)
-    } else {
-        None
+pub(crate) fn singleton_outer_inputs<R, C>(kind: JoinKind, left: R, right: R, condition: C) -> Option<(R, R, C)> {
+    match kind {
+        JoinKind::Left => Some((left, right, condition)),
+        JoinKind::Right => Some((right, left, condition)),
+        JoinKind::Inner | JoinKind::Full | JoinKind::Semi | JoinKind::Anti
+        | JoinKind::Cross | JoinKind::Single => None,
     }
 }
 
@@ -261,10 +262,25 @@ pub(crate) fn widen_nullable_action(exact_match: bool, maybe_match: bool) -> Wid
     }
 }
 
-/// Whether an inner-join condition with `kept_empty` becomes a `Cross` join instead of `Inner`.
+/// After correlated tests lift, a cross join is valid exactly when no condition remains.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> kept_empty,
+    out.0 == (if kept is None { JoinKind::Cross } else { JoinKind::Inner }),
+    out.1 == kept,
 ))]
-pub(crate) fn lifted_join_is_cross(kept_empty: bool) -> bool {
-    kept_empty
+pub(crate) fn lifted_join<C>(kept: Option<C>) -> (JoinKind, Option<C>) {
+    let kind = if kept.is_none() { JoinKind::Cross } else { JoinKind::Inner };
+    (kind, kept)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn decorrelation_preserves_the_outer_input_and_the_retained_condition() {
+    use JoinKind::{Anti, Cross, Full, Inner, Left, Right, Semi, Single};
+    assert_eq!(singleton_outer_inputs(Left, 3, 5, Some(7)), Some((3, 5, Some(7))));
+    assert_eq!(singleton_outer_inputs(Right, 3, 5, Some(7)), Some((5, 3, Some(7))));
+    for kind in [Inner, Cross, Full, Single, Semi, Anti] {
+        assert_eq!(singleton_outer_inputs(kind, 3, 5, Some(7)), None);
+    }
+    assert_eq!(lifted_join(None::<u32>), (Cross, None));
+    assert_eq!(lifted_join(Some(false)), (Inner, Some(false)));
 }

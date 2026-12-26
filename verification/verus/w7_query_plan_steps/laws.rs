@@ -7,6 +7,7 @@ use crate::batch_join_step;
 use crate::batch_keys_step;
 use crate::catalog_step;
 use crate::decorrelate_step;
+use crate::join_push::{self, JoinKind};
 use crate::snapshot_step;
 use vstd::prelude::*;
 
@@ -144,19 +145,30 @@ fn catalog_resolution_and_scope_guards_hold(
     }
 }
 
-/// Decorrelation guards bound singleton outer cross-products at 4096, forbid lifting fallible
-/// computed columns across correlated filters, and enforce balanced group references.
+/// The singleton rewrite puts the non-extended side first and excludes cardinality checks.
+/// The remaining guards bound the product, protect fallible columns and balance group references.
 fn decorrelate_bounds_and_lift_safety_hold(
-    outer_count: usize, inner_count: usize, open_count: usize, closed_count: usize,
+    outer_count: usize, inner_count: usize, open_count: usize, closed_count: usize, kind: JoinKind,
 ) {
     let prod_ok = decorrelate_step::singleton_outer_product_ok(outer_count, inner_count);
-    let both_sides = decorrelate_step::singleton_outer_preserved_left(true, true);
+    let both_sides = decorrelate_step::singleton_outer_inputs(JoinKind::Full, outer_count, inner_count, open_count);
+    let inputs = decorrelate_step::singleton_outer_inputs(kind, outer_count, inner_count, open_count);
+    let extends_left = join_push::extends_side(kind, true);
+    let extends_right = join_push::extends_side(kind, false);
+    let lifted = decorrelate_step::lifted_join(Some(open_count));
     let fallible_lift = decorrelate_step::settle_lifted_allowed(false, true, true);
     let balanced = decorrelate_step::respects_groups_balanced(open_count, closed_count);
     let non_pos_fetch = decorrelate_step::positive_fetch_rows(0);
     let widen_exact = decorrelate_step::widen_nullable_action(true, false);
     let widen_reject = decorrelate_step::widen_nullable_action(false, false);
     assert(both_sides is None);
+    assert(inputs is Some <==> (extends_left != extends_right && !(kind is Single)));
+    if let Some((preserved, supplied, condition)) = inputs {
+        assert(preserved == (if extends_left { inner_count } else { outer_count }));
+        assert(supplied == (if extends_left { outer_count } else { inner_count }));
+        assert(condition == open_count);
+    }
+    assert(lifted == (JoinKind::Inner, Some(open_count)));
     assert(!fallible_lift);
     assert(balanced <==> open_count == closed_count);
     assert(!non_pos_fetch);

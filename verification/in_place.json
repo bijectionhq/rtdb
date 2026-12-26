@@ -74662,13 +74662,13 @@
         "rtdb_plan::decorrelate_step::filtered_left_unnest_mode": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::keyed_collection_agg_ok": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::lift_join_uncorrelated_safe": "rust/crates/plan/src/decorrelate_step.rs",
-        "rtdb_plan::decorrelate_step::lifted_join_is_cross": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::lifted_join": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::mark_test_polarity": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::outer_computed_guard_polarity": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::positive_fetch_rows": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::respects_groups_balanced": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::settle_lifted_allowed": "rust/crates/plan/src/decorrelate_step.rs",
-        "rtdb_plan::decorrelate_step::singleton_outer_preserved_left": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::singleton_outer_inputs": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::singleton_outer_product_ok": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::small_literal_row_count_ok": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::small_literal_schema_ok": "rust/crates/plan/src/decorrelate_step.rs",
@@ -75145,10 +75145,16 @@
           "replace": "    true\n}"
         },
         "decorr_lifted_join_cross_inverted": {
-          "function": "rtdb_plan::decorrelate_step::lifted_join_is_cross",
+          "function": "rtdb_plan::decorrelate_step::lifted_join",
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "find": "    kept_empty\n}",
-          "replace": "    !kept_empty\n}"
+          "find": "if kept.is_none() { JoinKind::Cross }",
+          "replace": "if kept.is_some() { JoinKind::Cross }"
+        },
+        "decorr_lifted_join_loses_condition": {
+          "function": "rtdb_plan::decorrelate_step::lifted_join",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    (kind, kept)\n}",
+          "replace": "    (kind, None)\n}"
         },
         "decorr_mark_polarity_flips_true": {
           "function": "rtdb_plan::decorrelate_step::mark_test_polarity",
@@ -75181,10 +75187,16 @@
           "replace": "    !any_computed_correlated\n}"
         },
         "decorr_singleton_preserved_allows_both": {
-          "function": "rtdb_plan::decorrelate_step::singleton_outer_preserved_left",
+          "function": "rtdb_plan::decorrelate_step::singleton_outer_inputs",
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "find": "    if is_left && !is_right {\n        Some(true)",
-          "replace": "    if is_left {\n        Some(true)"
+          "find": "JoinKind::Inner | JoinKind::Full | JoinKind::Semi",
+          "replace": "JoinKind::Full => Some((left, right, condition)),\n        JoinKind::Inner | JoinKind::Semi"
+        },
+        "decorr_singleton_right_keeps_left": {
+          "function": "rtdb_plan::decorrelate_step::singleton_outer_inputs",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "JoinKind::Right => Some((right, left, condition)),",
+          "replace": "JoinKind::Right => Some((left, right, condition)),"
         },
         "decorr_singleton_product_always_ok": {
           "function": "rtdb_plan::decorrelate_step::singleton_outer_product_ok",
