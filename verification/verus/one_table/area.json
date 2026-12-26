@@ -8,6 +8,9 @@
   ],
   "required_functions": {
     "proof::keyed::change_one": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::map_probe": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::map_replace": "rust/crates/value/src/keyed.rs",
+    "proof::laws::standard_read_after_replace": "verification/verus/one_table/laws.rs",
     "proof::laws::standard_map_frame": "verification/verus/one_table/laws.rs",
     "proof::laws::standard_get": "verification/verus/one_table/laws.rs",
     "proof::laws::standard_set": "verification/verus/one_table/laws.rs",
@@ -15,6 +18,57 @@
     "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
   },
   "controls": {
+    "the_probe_drops_a_present_row": {
+      "defect": "The standard lookup always returns a miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    map.get(key)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "map_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_replacement_discards_the_prior_row": {
+      "defect": "An overwrite is always reported as the first insert.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    map.insert(key, made)\n}",
+          "replace": "    map.insert(key, made);\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "map_replace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_sees_the_superseded_row": {
+      "defect": "The read after write always sees the old entry, even at the changed key.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "find": "if *probe == key { Some(made) } else { before.held(*probe) }",
+          "replace": "before.held(*probe)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "standard_read_after_replace",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_lookup_always_reports_absence": {
       "defect": "A lookup loses an existing value.",
       "mutate": [

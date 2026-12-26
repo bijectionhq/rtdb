@@ -5,6 +5,7 @@
 //! The Verus areas `one_table` and `keyed_index` prove [`change_one`] and [`alter`], respectively.
 //!
 //! Their standard collection laws derive lookup, insertion and set removal from the vstd operation contracts.
+//! The map laws compose the same insert and lookup that the standard adapter runs.
 //! They require a valid tree and a lawful order in which only identical keys tie.
 //! Applying these laws to an adapter still requires those premises and faithful conversion of the caller's key.
 //! Ordered range search and the persistent collections remain premises as well.
@@ -13,10 +14,10 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use std::{collections::BTreeMap, ops::Bound};
-use std::collections::BTreeSet;
+use std::ops::Bound;
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::btree::{btree_map_get_ensures, btree_map_insert_ensures}};
 
 #[cfg(not(verus_keep_ghost))]
 mod erased {
@@ -229,6 +230,21 @@ verus! {
     }
 }
 
+/// Keep the library relation even for keys for which the caller has yet to establish a lawful order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures btree_map_get_ensures(map, key, out),
+))]
+pub(crate) fn map_probe<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option<&'a V> {
+    map.get(key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures btree_map_insert_ensures(old(map), final(map), key, made, out),
+))]
+pub(crate) fn map_replace<K: Ord, V>(map: &mut BTreeMap<K, V>, key: K, made: V) -> Option<V> {
+    map.insert(key, made)
+}
+
 /// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
@@ -298,8 +314,8 @@ mod believed {
     }
 
     impl<K: Ord, V> Tables<K, V> for BTreeMap<K, V> {
-        fn get(&self, key: &K) -> Option<&V> { BTreeMap::get(self, key) }
-        fn set(&mut self, key: K, made: V) { self.insert(key, made); }
+        fn get(&self, key: &K) -> Option<&V> { super::map_probe(self, key) }
+        fn set(&mut self, key: K, made: V) { super::map_replace(self, key, made); }
     }
 
     impl<K: Ord + Ordered, V> Ascending<K, V> for BTreeMap<K, V> {

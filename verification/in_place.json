@@ -93751,6 +93751,8 @@
         "rtdb_value::keyed::keyed_step::leaves_room": "rust/crates/value/src/keyed_step.rs",
         "rtdb_value::keyed::keyed_step::lower_edge": "rust/crates/value/src/keyed_step.rs",
         "rtdb_value::keyed::keyed_step::upper_edge": "rust/crates/value/src/keyed_step.rs",
+        "rtdb_value::keyed::map_probe": "rust/crates/value/src/keyed.rs",
+        "rtdb_value::keyed::map_replace": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed_index::least_times": "rust/crates/value/src/keyed_index.rs",
         "rtdb_value::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
         "rtdb_value::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
@@ -97196,6 +97198,18 @@
           "file": "rust/crates/value/src/retry_identity/minted_step.rs",
           "find": "if horizon < 0 { 0 } else { horizon }",
           "replace": "horizon"
+        },
+        "keyed_map_probe_misses": {
+          "function": "rtdb_value::keyed::map_probe",
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    map.get(key)\n}",
+          "replace": "    None\n}"
+        },
+        "keyed_map_replace_loses_previous": {
+          "function": "rtdb_value::keyed::map_replace",
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    map.insert(key, made)\n}",
+          "replace": "    map.insert(key, made);\n    None\n}"
         },
         "w16_c04_keyed_is_new": {
           "function": "rtdb_value::keyed::keyed_step::is_new",
