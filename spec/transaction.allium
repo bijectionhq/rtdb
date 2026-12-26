@@ -290,6 +290,7 @@
 -- The field can be a condition or a limit that the caller relies on, and the request without it would do or tell more than was asked.
 -- No field is exempt, not even a retired one that asked only for evidence, and the rule holds for the Data and Cell services and for every native call.
 -- The refusal of a Data or Cell call names the message and the number of the field (InvalidRequest.unread), and that of a native call names both in its text.
+-- The same rule covers the complete SubmitReply assembled from publication pages, even if its length, digest and pool signature agree.
 -- A client refuses an answer with such a field in the same way, because the field can take back what the rest of the answer says. The outcome of a write whose answer is refused so is not known.
 -- The refusal of a native Transact leaves the retry key unsettled, because another build may have applied the same bytes.
 -- An unmet or malformed requirement is NOT_APPLIED, except on Submit, Publish and PublishPages, where it precedes the receipt lookup.

@@ -130,6 +130,11 @@ pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
     Ok(Walked { memory: walked.memory.saturating_add(own), ..walked })
 }
 
+/// A complete reply assembled outside the gRPC decoder is subject to the same rules as one frame.
+pub(super) fn check_reply_fields<M: Name>(bytes: &[u8]) -> Result<(), Status> {
+    check(bytes, schema::<M>()?, Check::Reply).map(drop)
+}
+
 /// Decodes the wire shape for status relays. Client code uses `crate::status::decode_refusal`.
 pub fn decode_refusal(bytes: &[u8]) -> Result<data::Refusal, Status> {
     check(bytes, schema::<data::Refusal>()?, Check::Refusal)?;
