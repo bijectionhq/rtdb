@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_stale_cursor_lowers_the_cut",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "find": "Some(position) => if floor < position { position } else { floor },",
+    "replace": "Some(position) => position,",
+    "theorem": "link_head_progress"
+  },
+  {
+    "name": "a_missing_seal_forgets_the_recorded_end",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "find": "        None => floor,",
+    "replace": "        None => 0u64,",
+    "theorem": "link_head_progress"
+  },
+  {
     "name": "opening_reports_nothing",
     "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
     "find": "    ensures out == if held < committed { Some(committed) } else { None },",

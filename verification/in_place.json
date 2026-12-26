@@ -2833,6 +2833,8 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::counter_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::database_bytes": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::genesis_failure": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::held_version": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::lifecycle": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::ranges_present": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::read_grant": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -2840,6 +2842,7 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::seal_failure": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::transport_failure": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::transport_fits": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::unheld_version": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::subscription::opening::Reported::position": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::subscription::opening::Reported::report": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::subscription::opening::Reported::starting_at": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
@@ -5232,6 +5235,24 @@
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
           "find": "    units <= limit\n}",
           "replace": "    units < limit\n}"
+        },
+        "watch_stale_cursor": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_progress",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "if position > floor { return position; }",
+          "replace": "return position;"
+        },
+        "watch_forgets_cursor": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::held_version",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "        Some(version) => version,",
+          "replace": "        Some(_) => unheld,"
+        },
+        "watch_hides_unseen_end": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::unheld_version",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "if ended || by_id { 0 } else { version }",
+          "replace": "if by_id { 0 } else { version }"
         },
         "w13_c10_pool_watch_counter_scope": {
           "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::counter_scope",

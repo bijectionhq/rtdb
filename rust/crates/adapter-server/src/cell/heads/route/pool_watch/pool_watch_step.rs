@@ -40,6 +40,40 @@ pub(crate) fn counter_scope<T>(committed: bool, scope: Option<T>) -> Option<T> {
     if committed { scope } else { None }
 }
 
+/// A cursor never lowers the starting cut, and a seal never lowers the recorded end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match observed {
+        Some(position) => if floor < position { position } else { floor },
+        None => floor,
+    },
+))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.headProgress
+pub(crate) fn head_progress(floor: u64, observed: Option<u64>) -> u64 {
+    if let Some(position) = observed {
+        if position > floor { return position; }
+    }
+    floor
+}
+
+/// An unseen live head is news only when requested by id. An unseen end is always news.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if by_id || ended { 0u64 } else { version },
+))]
+pub(crate) fn unheld_version(by_id: bool, ended: bool, version: u64) -> u64 {
+    if ended || by_id { 0 } else { version }
+}
+
+/// A stated version, including zero, takes precedence over the unheld policy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match known { Some(version) => version, None => unheld },
+))]
+pub(crate) fn held_version(known: Option<u64>, unheld: u64) -> u64 {
+    match known {
+        Some(version) => version,
+        None => unheld,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == fits(length, limit),
 ))]
@@ -116,4 +150,30 @@ pub(crate) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
         i += 1;
     }
     Some(id)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursors_and_seals_only_advance_the_point() {
+        assert_eq!(head_progress(7, None), 7);
+        assert_eq!(head_progress(7, Some(0)), 7);
+        assert_eq!(head_progress(7, Some(7)), 7);
+        assert_eq!(head_progress(7, Some(u64::MAX)), u64::MAX);
+        assert_eq!(head_progress(u64::MAX, Some(7)), u64::MAX);
+    }
+
+    #[test]
+    fn a_held_version_overrides_the_live_and_terminal_defaults() {
+        for by_id in [false, true] {
+            for ended in [false, true] {
+                let fallback = unheld_version(by_id, ended, 42);
+                assert_eq!(held_version(None, fallback), if by_id || ended { 0 } else { 42 });
+                assert_eq!(held_version(Some(0), fallback), 0);
+                assert_eq!(held_version(Some(41), fallback), 41);
+            }
+        }
+    }
 }

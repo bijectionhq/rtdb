@@ -2,6 +2,7 @@
   "summary": "Pure decisions for pool watch, change feed, native submission, typed Arrow rows, polygon topology and certified recovery images.",
   "caller_sources": [
     "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs",
     "rust/crates/adapter-server/src/data/adapter/change_feed.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",
     "rust/crates/adapter-api/src/typed/rows.rs",
@@ -31,6 +32,11 @@
     "proof::rows_step::read_has_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::list_length": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::pool_watch_step::counter_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::held_version": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::unheld_version": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::laws::a_missing_commit_remains_ahead": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::a_new_end_is_visible_without_an_id_request": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::transport_fits": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::transport_failure": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::read_grant": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -333,6 +339,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "watch_stale_cursor": {
+      "defect": "A stale cursor or seal lowers a known position.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "if position > floor { return position; }",
+        "replace": "return position;"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "head_progress",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "watch_forgets_cursor": {
+      "defect": "An existing head is replaced with the default for an unseen database.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "        Some(version) => version,",
+        "replace": "        Some(_) => unheld,"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "held_version",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "watch_hides_unseen_end": {
+      "defect": "Only databases requested by id can disclose a previously unseen end.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "if ended || by_id { 0 } else { version }",
+        "replace": "if by_id { 0 } else { version }"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "unheld_version",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w13_c10_pool_watch_counter_scope": {
       "defect": "counter_scope returns `None` instead of enforcing its decision rule.",

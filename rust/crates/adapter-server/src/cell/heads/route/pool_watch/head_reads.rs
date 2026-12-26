@@ -10,6 +10,7 @@
 use rtdb_pool_feed::{FeedPoint, HeadReads};
 
 use super::*;
+use super::pool_watch_step::{head_progress, held_version, unheld_version};
 
 /// What one database's head read is applied for.
 pub(super) struct HeadRead<'a> {
@@ -24,8 +25,8 @@ pub(super) struct HeadRead<'a> {
 /// What the follower holds. `unheld` is the head version to assume while it holds no head.
 pub(super) fn held_point(state: Option<&proto::PoolWatchDatabaseCursor>, from: u64, unheld: u64) -> FeedPoint {
     FeedPoint {
-        version: state.and_then(|state| state.head.as_ref()).map_or(unheld, |head| head.version),
-        committed: state.and_then(|state| state.committed.as_ref()).and_then(|cut| cut.position).map_or(from, |at| at.max(from)),
+        version: held_version(state.and_then(|state| state.head.as_ref()).map(|head| head.version), unheld),
+        committed: head_progress(from, state.and_then(|state| state.committed.as_ref()).and_then(|cut| cut.position)),
     }
 }
 
@@ -47,10 +48,10 @@ impl PoolWatch {
         let recorded = change.head.recorded();
         let point = FeedPoint {
             version: change.head_version,
-            committed: committed.map_or(recorded, |last| last.max(recorded)).0,
+            committed: head_progress(recorded.0, committed.map(|last| last.0)),
         };
         // A live head the follower was never given says nothing it does not know. An ended one does.
-        let unheld = if read.by_id || matches!(change.head, Head::End { .. }) { 0 } else { change.head_version };
+        let unheld = unheld_version(read.by_id, matches!(change.head, Head::End { .. }), change.head_version);
         if !seen.read(held_point(state, read.from, unheld), point) {
             return Ok(());
         }
@@ -78,7 +79,7 @@ impl PoolWatch {
         let rest = FeedChange {
             db: change.db.clone(),
             feed_key: change.feed_key.clone(),
-            head_version: state.head.as_ref().map_or(0, |head| head.version),
+            head_version: held_version(state.head.as_ref().map(|head| head.version), 0),
             kind: FeedChangeKind::Hot { writer_epoch: genesis.predecessor_end().0 },
             head: Head::hot(genesis.clone()),
             source_id: 0,

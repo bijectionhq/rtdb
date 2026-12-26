@@ -1150,6 +1150,7 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	unverified	shell	m
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_change_kind	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_event	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_horizons	shell	puts each value in the field that names it; open callees: claim (adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs)
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs	held_point	shell	projects optional protobuf cursor fields into held_version and head_progress and packs the resulting feed point
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	deliver_head	shell	reserves memory and delivers changes at the held position
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	followed_database	shell	decodes ids of cursors that can still advance
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	refuse_head	shell	sends the terminal refusal and ends the sweep

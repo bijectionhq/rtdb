@@ -1,9 +1,32 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 use crate::{change_feed_step as feed, image_step as image, native_step as native,
     pool_watch_step as watch, rows_step as rows, topology_step as topology};
 use vstd::prelude::*;
 
 verus! {
+
+/// A commit beyond the start and the cursor is still ahead if either the recorded head or a seal covers it.
+pub(crate) fn a_missing_commit_remains_ahead(
+    start: u64, cursor: Option<u64>, recorded: u64, seal: Option<u64>, commit: u64,
+)
+    requires
+        start < commit,
+        cursor matches Some(held) ==> held < commit,
+        commit <= recorded || (seal is Some && commit <= seal->0),
+{
+    let held = watch::head_progress(start, cursor);
+    let now = watch::head_progress(recorded, seal);
+    assert(held < commit <= now);
+}
+
+pub(crate) fn a_new_end_is_visible_without_an_id_request(version: u64)
+    requires version > 0,
+{
+    let fallback = watch::unheld_version(false, true, version);
+    let unseen = watch::held_version(None, fallback);
+    let seen = watch::held_version(Some(version), fallback);
+    assert(unseen < version && seen == version);
+}
 
 proof fn oversize_item_is_attributed(length: usize, limit: usize, first: u64)
     requires length > limit,

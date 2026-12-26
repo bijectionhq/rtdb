@@ -19,6 +19,30 @@ namespace RTDB.Read.WatchOpening
 def unreported (held committed : Nat) : Option Nat :=
   if held < committed then some committed else none
 
+/-- The starting cut and the recorded head are lower bounds, even if a cursor or seal is absent. -/
+def headProgress (floor : Nat) (observed : Option Nat) : Nat :=
+  max floor (observed.getD floor)
+
+/-- A commit above both starting positions remains visible through either source of head progress. -/
+theorem head_read_reaches (start recorded commit : Nat) (cursor sealEnd : Option Nat)
+    (afterStart : start < commit) (afterCursor : cursor.getD start < commit)
+    (covered : commit ≤ recorded ∨ commit ≤ sealEnd.getD recorded) :
+    unreported (headProgress start cursor) (headProgress recorded sealEnd) =
+      some (headProgress recorded sealEnd) := by
+  have past : headProgress start cursor < commit := by
+    unfold headProgress
+    rcases Nat.le_total start (cursor.getD start) with left | right
+    · rw [Nat.max_eq_right left]
+      exact afterCursor
+    · rw [Nat.max_eq_left right]
+      exact afterStart
+  have within : commit ≤ headProgress recorded sealEnd := by
+    rcases covered with head | sealed
+    · exact Nat.le_trans head (Nat.le_max_left _ _)
+    · exact Nat.le_trans sealed (Nat.le_max_right _ _)
+  unfold unreported
+  rw [if_pos (Nat.lt_of_lt_of_le past within)]
+
 /-- The feed entries reported by a subscriber that has reported everything through `held`. -/
 def follow : Nat → List Nat → List Nat
   | _, [] => []
