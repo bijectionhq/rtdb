@@ -25,6 +25,7 @@
     "proof::pool_feed_step::can_advance": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::needs_proof": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::report_missing": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::first_read": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::send_changes": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::receive": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::root_step::select_head": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
@@ -85,6 +86,7 @@
     "proof::laws::an_explicit_erase_reads_before_cancelling_the_last_version": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_surviving_version_preserves_the_clock_decision": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::resumed_sweep": "verification/verus/w22_c11_steps/laws.rs",
+    "proof::laws::unheld_sweep": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_wider_spread_cannot_advance_a_sweep": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_retained_sample_prevents_resampling": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_file_lookup_populates_only_its_own_cache_entry": "verification/verus/w22_c11_steps/laws.rs",
@@ -330,6 +332,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w22_c11_first_read_refusal_reports_absence": {
+      "defect": "A failed first read reports a database as uncovered.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "find": "Ok(None) | Err(_) => FirstRead::Retry,",
+        "replace": "Ok(None) => FirstRead::Retry, Err(_) => FirstRead::Missing,"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "function": "first_read",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w22_c11_pool_feed_report_missing": {
       "defect": "Discloses missing databases that were never requested.",

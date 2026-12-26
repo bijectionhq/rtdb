@@ -1257,6 +1257,7 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	feed_end
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	followed_database	shell	decodes ids of cursors that can still advance
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	read_covered	shell	reads the pool head only after covered_birth returns a key inside the requested feed intervals
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	refuse_head	shell	sends the terminal refusal and ends the sweep
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	run	shell	schedules bounded reads of unheld and followed ids, dispatches first_read and report_missing, and delivers a single batch of new absences before the sweep claim
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	sweep_start	shell	samples the watch clock and verifier spread
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	until_refused	shell	Forwards the received item and cancellation guard to pool_feed_step::receive.
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	changed	shell	passes each part of a change to its own function in order

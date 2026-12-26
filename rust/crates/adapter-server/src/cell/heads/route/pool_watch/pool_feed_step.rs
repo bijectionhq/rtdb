@@ -106,6 +106,30 @@ pub(super) fn report_missing(absent: bool, requested: bool) -> bool {
     absent && requested
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FirstRead<T> {
+    Open(T),
+    Missing,
+    Retry,
+}
+
+/// A read failure says nothing about coverage. An absence is news only once, until a head reopens the id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match read {
+        Ok(Some(head)) => FirstRead::Open(head),
+        Ok(None) => if told { FirstRead::Retry } else { FirstRead::Missing },
+        Err(_) => FirstRead::Retry,
+    },
+))]
+pub(super) fn first_read<T, E>(read: Result<Option<T>, E>, told: bool) -> FirstRead<T> {
+    match read {
+        Ok(Some(head)) => FirstRead::Open(head),
+        Ok(None) if !told => FirstRead::Missing,
+        Ok(None) | Err(_) => FirstRead::Retry,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (databases > 0),
 ))]
@@ -126,5 +150,17 @@ pub(super) fn receive<T, E, S>(received: Option<Result<T, E>>, live: S, closed: 
         Some(Ok(page)) => (Ok(page), Some(live)),
         Some(Err(reason)) => (Err(reason), None),
         None => (Err(closed), None),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_missing_id_is_told_once_and_a_failure_can_never_report_it() {
+    use FirstRead::*;
+    assert_eq!(first_read::<u8, ()>(Ok(None), false), Missing);
+    assert_eq!(first_read::<u8, ()>(Ok(None), true), Retry);
+    for told in [false, true] {
+        assert_eq!(first_read::<u8, _>(Err(()), told), Retry);
+        assert_eq!(first_read::<_, ()>(Ok(Some(7)), told), Open(7));
     }
 }

@@ -3144,8 +3144,18 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a database asked for by id that is not served is told as not covered",
-                "                        not_covered.insert(database);\n                    }\n                    // The reader",
-                "                    }\n                    // The reader",
+                "FirstRead::Missing => {\n                        not_covered.insert(database);",
+                "FirstRead::Missing => {",
+            ),
+            (
+                "a database asked for by id that is not served is told as not covered",
+                "pool_feed_step::first_read(head, told.contains(&database))",
+                "pool_feed_step::first_read(head, false)",
+            ),
+            (
+                "a database asked for by id that is not served is told as not covered",
+                "told.remove(&database);",
+                "",
             ),
             (
                 "a head that could not be read shows nothing",

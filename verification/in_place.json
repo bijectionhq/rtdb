@@ -3807,6 +3807,7 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::read_immediately": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::receive": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::report_missing": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::first_read": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::retain_sample": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::sample_tail": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::send_changes": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
@@ -7976,6 +7977,12 @@
           "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    requested != 0\n",
           "replace": "    requested > 1\n"
+        },
+        "w22_c11_first_read_refusal_reports_absence": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::first_read",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "find": "Ok(None) | Err(_) => FirstRead::Retry,",
+          "replace": "Ok(None) => FirstRead::Retry, Err(_) => FirstRead::Missing,"
         },
         "w22_c11_pool_feed_report_missing": {
           "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::report_missing",

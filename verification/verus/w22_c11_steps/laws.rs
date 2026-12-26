@@ -104,6 +104,16 @@ proof fn a_surviving_version_preserves_the_clock_decision(erased: usize, elapsed
 {
 }
 
+/// A failed read cannot establish absence or suppress a later opening.
+fn unheld_sweep(head: u64, told: bool) {
+    let failed = pool_feed_step::first_read::<u64, ()>(Err(()), told);
+    let empty = pool_feed_step::first_read::<u64, ()>(Ok(None), told);
+    let opened = pool_feed_step::first_read::<u64, ()>(Ok(Some(head)), told);
+    assert(failed is Retry);
+    assert((empty is Missing) <==> !told);
+    assert(opened == pool_feed_step::FirstRead::Open(head));
+}
+
 /// No cursor supplied by the request can start with an unchecked read.
 /// A checked absence can only be reported to a subscriber that asked for that id.
 fn resumed_sweep(ended: Option<bool>, absent: bool, requested: bool) {

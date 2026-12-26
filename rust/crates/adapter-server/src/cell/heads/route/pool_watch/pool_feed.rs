@@ -270,6 +270,8 @@ fn followed_database(held: &HeldCursor) -> Option<uuid::Uuid> {
 impl HeadSweep {
     /// Returns once the feed can no longer go on, having sent why.
     async fn run(self) {
+        use pool_feed_step::FirstRead;
+
         let Some(watch) = self.node.pool_watch.as_ref() else {
             let _ = self.tx.send(Err(Reason::Unavailable(Empty {}))).await;
             return;
@@ -295,18 +297,17 @@ impl HeadSweep {
                 .map(|database| async move { (database, sweep.read_covered(watch, database).await) })
                 .buffer_unordered(HEAD_READS_IN_FLIGHT);
             while let Some((database, head)) = heads.next().await {
-                match head {
-                    Ok(Some(change)) => {
+                match pool_feed_step::first_read(head, told.contains(&database)) {
+                    FirstRead::Open(change) => {
                         told.remove(&database);
                         if !self.open(watch, database, change).await {
                             return;
                         }
                     }
-                    Ok(None) => {
+                    FirstRead::Missing => {
                         not_covered.insert(database);
                     }
-                    // The reader was told nothing of it. The next sweep reads it again.
-                    Err(_) => {}
+                    FirstRead::Retry => {}
                 }
             }
             drop(heads);
@@ -330,7 +331,7 @@ impl HeadSweep {
             }
             drop(heads);
             // All at once, so the time of an answer does not tell which of the reasons it has.
-            if !self.tell_not_covered(watch, not_covered.difference(&told).copied().collect()).await {
+            if !self.tell_not_covered(watch, not_covered.iter().copied().collect()).await {
                 return;
             }
             told.extend(not_covered);
