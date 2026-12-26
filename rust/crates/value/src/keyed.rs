@@ -493,8 +493,15 @@ mod tests {
         alter(&mut map, 3, |held| held.filter(|&value| value != 10));
         assert_eq!((map.get(&3), map.get(&8)), (None, Some(&20)));
         assert_eq!((both.get(&3), both.get(&8)), (Some(&10), Some(&20)));
-        alter(&mut map, 3, |held| held.or(Some(11)));
+        alter(&mut map, 3, |held| {
+            assert_eq!(held, None);
+            Some(11)
+        });
         assert_eq!((map.get(&3), map.get(&8)), (Some(&11), Some(&20)));
+        alter(&mut map, 8, |held| held.map(|value| value + 1));
+        alter(&mut map, 8, |held| held.filter(|&value| value != 21));
+        assert_eq!((map.get(&3), map.get(&8)), (Some(&11), None));
+        assert_eq!((both.get(&3), both.get(&8)), (Some(&10), Some(&20)));
         for (map, plain) in &before { agrees_table(map, plain); }
     }
 

@@ -29,6 +29,28 @@ theorem link_defined_entry {K V : Type} [Nonempty K] [Nonempty V]
       simpa [defined_entry] using changed
     · simpa [defined_entry, same] using kept other same
 
+/-- The nested reader equation of `two_edits_in_order` is exactly a two-record run.
+Both records may name the same key, and either may delete its entry. -/
+theorem two_edits_in_order {K V : Type} [Nonempty K] [Nonempty V]
+    (before after : K → Option V) (x y : K) (first second : Option V) (i j : Nat) :
+    (∀ other, after other = defined_entry y other (defined_entry x other (before other) first) second) ↔
+      RTDB.Transaction.WholeChange.Runs [(i, .define x first), (j, .define y second)] before after := by
+  constructor
+  · intro step
+    let middle : K → Option V := fun other => defined_entry x other (before other) first
+    have left := (link_defined_entry before middle x first).mp (fun _ => rfl)
+    have right := (link_defined_entry middle after y second).mp step
+    exact .cons left (.cons right .nil)
+  · intro run
+    cases run with
+    | cons left tail =>
+      cases tail with
+      | cons right rest =>
+        cases rest
+        intro other
+        rw [(link_defined_entry _ _ _ _).mpr right other, (link_defined_entry _ _ _ _).mpr left other]
+
+#print axioms two_edits_in_order
 #print axioms link_counts
 #print axioms link_defined_entry
 

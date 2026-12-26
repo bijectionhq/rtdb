@@ -1,6 +1,6 @@
 // What a reader of another table concludes from a definition.
 
-use crate::keyed::{Shown, Tables, change_one, map_probe, map_replace, only, owned};
+use crate::keyed::{Rows, Shown, Tables, alter, change_one, defined_entry, map_probe, map_replace, only, owned};
 use std::collections::BTreeMap;
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
@@ -76,6 +76,37 @@ fn standard_read_after_replace<K: Ord, V>(
         assert(owned(found) == if *probe == key { Some(made) } else { before.held(*probe) });
     }
     previous
+}
+
+/// The second edit reads the first result on a repeated key, including a deletion.
+/// Its write takes precedence exactly at its own key.
+fn two_edits_in_order<K: Copy, V, M: Rows<K, V>, F: FnOnce(Option<V>) -> Option<V>, G: FnOnce(Option<V>) -> Option<V>>(
+    rows: &mut M, first: K, second: K, head: F, tail: G,
+)
+    requires
+        call_requires(head, (old(rows).held(first),)),
+        forall|held: Option<V>| #[trigger] call_requires(tail, (held,)),
+    ensures
+        exists|made: Option<V>| {
+            &&& #[trigger] call_ensures(head, (old(rows).held(first),), made)
+            &&& call_ensures(tail, (defined_entry(first, second, old(rows).held(second), made),), final(rows).held(second))
+            &&& forall|other: K| #[trigger] final(rows).held(other) ==
+                defined_entry(second, other, defined_entry(first, other, old(rows).held(other), made), final(rows).held(second))
+        },
+{
+    alter(rows, first, head);
+    let ghost middle = *rows;
+    let ghost made = middle.held(first);
+    alter(rows, second, tail);
+    proof {
+        assert(call_ensures(head, (old(rows).held(first),), made));
+        assert(middle.held(second) == defined_entry(first, second, old(rows).held(second), made));
+        assert(call_ensures(tail, (middle.held(second),), rows.held(second)));
+        assert forall|other: K| #[trigger] rows.held(other) ==
+            defined_entry(second, other, defined_entry(first, other, old(rows).held(other), made), rows.held(second)) by {
+            assert(middle.held(other) == defined_entry(first, other, old(rows).held(other), made));
+        }
+    }
 }
 
 /// Whether it is taken or refused, a change of the entry of `table` leaves the entry of `other`.
