@@ -1,19 +1,13 @@
 //! The cell coordinate encoded by a row identity.
 
-use serde::{Deserialize, Serialize};
-
 use crate::{id::{Iid, Place}, unit_digest::HOME_UNIT_PREFIX};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod number;
 
-/// The row's ownership key: `Home` for a row of a table no placement places, otherwise the 64-bit cell its iid starts with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub enum Cell {
-    Home,
-    At(u64),
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod routing;
+pub use routing::Cell;
 
 impl Cell {
     /// The cell of the row with `iid` at `place`: `Home` at `Home` (a home iid is a whole 16-byte digest, which names no
@@ -28,38 +22,6 @@ impl Cell {
         }
     }
 
-    /// The cell at coordinate `coordinate` of `place`; `Home` at `Home`.
-    pub fn in_place(place: Place, coordinate: u32) -> Self {
-        match place {
-            Place::Home => Self::Home,
-            Place::At(prefix) => Self::At(number::joined(prefix, coordinate)),
-        }
-    }
-
-    /// The place this cell lies in.
-    pub fn place(self) -> Place {
-        match self {
-            Self::Home => Place::Home,
-            Self::At(cell) => Place::At(number::place(cell)),
-        }
-    }
-
-    /// The coordinate within its place, `None` at `Home`.
-    pub fn coordinate(self) -> Option<u32> {
-        match self {
-            Self::Home => None,
-            Self::At(cell) => Some(number::coordinate(cell)),
-        }
-    }
-
-    /// The 64-bit cell number, `None` at `Home`.
-    pub fn number(self) -> Option<u64> {
-        match self {
-            Self::Home => None,
-            Self::At(cell) => Some(cell),
-        }
-    }
-
     /// The first eight bytes a unit minter writes, as a big-endian number.
     pub fn unit_prefix(self) -> u64 {
         match self {
@@ -67,8 +29,6 @@ impl Cell {
             Self::At(cell) => cell,
         }
     }
-
-    pub fn is_home(self) -> bool { matches!(self, Self::Home) }
 }
 
 impl Iid {
@@ -97,14 +57,6 @@ impl Iid {
     }
 }
 
-impl Place {
-    /// The cell a request anchored at this place is routed and receipted by: the first of its cells, `Cell::Home` at `Home`
-    /// (SHARD-v2 R57 §3). The anchor names the coordinator only, and a request's rows decide its participants by their own
-    /// cells, so a request anchored at a split place is coordinated by the owner of its first cell and is an Xact where its
-    /// rows lie with other owners.
-    pub fn anchor_cell(self) -> Cell { Cell::in_place(self, 0) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +79,21 @@ mod tests {
         assert_eq!(cell.coordinate(), Some(0x8000_0001));
         assert_eq!(Cell::in_place(Place::At([0, 0, 0, 7]), 0x8000_0001), cell);
         assert_eq!(Cell::Home.place(), Place::Home);
+    }
+
+    #[test]
+    fn home_and_the_last_place_route_at_both_ends() {
+        let last = Place::At([0xff; 4]);
+        assert_eq!(Place::Home.anchor_cell(), Cell::Home);
+        assert!(Cell::in_place(Place::Home, u32::MAX).is_home());
+        assert_eq!(Cell::Home.coordinate(), None);
+        assert_eq!(Cell::Home.number(), None);
+        assert_eq!(last.anchor_cell().coordinate(), Some(0));
+        let end = Cell::in_place(last, u32::MAX);
+        assert!(!end.is_home());
+        assert_eq!(end.number(), Some(u64::MAX));
+        assert_eq!(end.place(), last);
+        assert_eq!(end.coordinate(), Some(u32::MAX));
     }
 
     #[test]

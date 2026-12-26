@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 use crate::big_endian::word32;
 #[cfg(verus_keep_ghost)]
-use crate::big_endian::{bytes, bytes32, bytes_value32};
+use crate::big_endian::{bytes, bytes32, bytes_value32, value32};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -26,12 +26,17 @@ proof fn halves(high: u32, low: u32, cell: u64)
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures bytes(out) == place@ + bytes32(coordinate)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    bytes(out) == place@ + bytes32(coordinate),
+    out == value32(place@) * 0x1_0000_0000 + coordinate,
+))]
 pub(super) fn joined(place: [u8; 4], coordinate: u32) -> u64 {
     let high = word32(place);
     let cell = (high as u64) << 32 | coordinate as u64;
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert(cell == (high as u64) * 0x1_0000_0000u64 + coordinate as u64) by (bit_vector)
+            requires cell == ((high as u64) << 32u64) | coordinate as u64;
         halves(high, coordinate, cell);
         bytes_value32(place@);
         assert(place@.take(4) =~= place@);

@@ -4,6 +4,19 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 pub mod big_endian;
+#[path = "../../../rust/crates/value/src/id/place.rs"]
+mod place;
+pub use place::Place;
+mod id { pub use crate::Place; }
+#[path = "../../../rust/crates/value/src/id/placed.rs"]
+mod placed;
+#[path = "../../../rust/crates/value/src/id/row_address.rs"]
+mod row_address;
+#[path = "../../../rust/crates/value/src/cell/number.rs"]
+mod number;
+#[path = "../../../rust/crates/value/src/cell/routing.rs"]
+mod routing;
+
 #[path = "../../../rust/crates/domain/src/cell/interval.rs"]
 mod interval;
 pub use interval::{CellRange, PLACE_CELLS};

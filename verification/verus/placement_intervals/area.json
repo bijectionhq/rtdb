@@ -1,9 +1,22 @@
 {
   "summary": "Half-open placement windows lift to exactly the indicated cells, including the last cell. Intersecting two standing ranges finds a common range exactly when they overlap and both ranges cover the result.",
   "flags": ["--edition", "2024", "--no-external-by-default", "--triggers-mode", "silent"],
-  "caller_sources": ["rust/crates/domain/src/cell.rs"],
+  "caller_sources": ["rust/crates/domain/src/cell.rs", "rust/crates/value/src/cell.rs", "rust/crates/value/src/id.rs"],
   "required_functions": {
     "proof::big_endian::word32": "rust/crates/value/src/big_endian.rs",
+    "proof::number::joined": "rust/crates/value/src/cell/number.rs",
+    "proof::number::place": "rust/crates/value/src/cell/number.rs",
+    "proof::number::coordinate": "rust/crates/value/src/cell/number.rs",
+    "proof::routing::Cell::in_place": "rust/crates/value/src/cell/routing.rs",
+    "proof::routing::Cell::place": "rust/crates/value/src/cell/routing.rs",
+    "proof::routing::Cell::coordinate": "rust/crates/value/src/cell/routing.rs",
+    "proof::routing::Cell::number": "rust/crates/value/src/cell/routing.rs",
+    "proof::routing::Cell::is_home": "rust/crates/value/src/cell/routing.rs",
+    "proof::place::Place::anchor_cell": "rust/crates/value/src/cell/routing.rs",
+    "proof::row_address::of_row": "rust/crates/value/src/id/row_address.rs",
+    "proof::row_address::is_stated": "rust/crates/value/src/id/row_address.rs",
+    "proof::laws::route_round_trip": "verification/verus/placement_intervals/laws.rs",
+    "proof::laws::a_stated_row_routes_to_its_own_place": "verification/verus/placement_intervals/laws.rs",
     "proof::interval::CellRange::wide": "rust/crates/domain/src/cell/interval.rs",
     "proof::interval::CellRange::narrow": "rust/crates/domain/src/cell/interval.rs",
     "proof::interval::CellRange::end_wide": "rust/crates/domain/src/cell/interval.rs",
@@ -21,6 +34,46 @@
     "proof::laws::lifting_preserves_membership": "verification/verus/placement_intervals/laws.rs"
   },
   "controls": {
+    "the_placed_cell_is_home": {
+      "defect": "A routed coordinate loses its prefix and goes to Home.",
+      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs", "find":"Self::At(number::joined(prefix, coordinate))", "replace":"Self::Home"}],
+      "expect": [{"file":"rust/crates/value/src/cell/routing.rs", "function":"in_place", "category":"postcondition not satisfied"}]
+    },
+    "a_cell_names_the_first_place": {
+      "defect": "A placed cell always routes back to place zero.",
+      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs", "find":"Place::At(number::place(cell))", "replace":"Place::At([0; 4])"}],
+      "expect": [{"file":"rust/crates/value/src/cell/routing.rs", "function":"place", "category":"postcondition not satisfied"}]
+    },
+    "home_has_a_coordinate": {
+      "defect": "Home reports the first physical coordinate.",
+      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs", "find":"Self::Home => None,\n            Self::At(cell) => Some(number::coordinate(cell))", "replace":"Self::Home => Some(0),\n            Self::At(cell) => Some(number::coordinate(cell))"}],
+      "expect": [{"file":"rust/crates/value/src/cell/routing.rs", "function":"coordinate", "category":"postcondition not satisfied"}]
+    },
+    "a_cell_is_renumbered": {
+      "defect": "The number returned belongs to a neighbour.",
+      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs", "find":"Self::At(cell) => Some(cell),", "replace":"Self::At(cell) => Some(cell ^ 1),"}],
+      "expect": [{"file":"rust/crates/value/src/cell/routing.rs", "function":"number", "category":"postcondition not satisfied"}]
+    },
+    "zero_is_home": {
+      "defect": "The first physical cell aliases Home.",
+      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs", "find":"matches!(self, Self::Home)", "replace":"matches!(self, Self::Home | Self::At(0))"}],
+      "expect": [{"file":"rust/crates/value/src/cell/routing.rs", "function":"is_home", "category":"postcondition not satisfied"}]
+    },
+    "an_anchor_skips_the_first_cell": {
+      "defect": "The anchor can choose the wrong coordinator after a split.",
+      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs", "find":"Cell::in_place(self, 0)", "replace":"Cell::in_place(self, 1)"}],
+      "expect": [{"file":"rust/crates/value/src/cell/routing.rs", "function":"anchor_cell", "category":"postcondition not satisfied"}]
+    },
+    "the_route_round_trip_reads_the_anchor": {
+      "defect": "The decoded coordinate always comes from the first cell.",
+      "mutate": [{"file":"verification/verus/placement_intervals/laws.rs", "find":"let low = routed.coordinate();", "replace":"let low = Place::At(prefix).anchor_cell().coordinate();"}],
+      "expect": [{"file":"verification/verus/placement_intervals/laws.rs", "function":"route_round_trip", "category":"assertion failed"}]
+    },
+    "a_statement_ignores_the_requested_place": {
+      "defect": "The reader verifies the statement against its original place even when asked about a different one.",
+      "mutate": [{"file":"verification/verus/placement_intervals/laws.rs", "find":"Some(Place::At(other)), home, &stated", "replace":"Some(Place::At(prefix)), home, &stated"}],
+      "expect": [{"file":"verification/verus/placement_intervals/laws.rs", "function":"a_stated_row_routes_to_its_own_place", "category":"assertion failed"}]
+    },
     "an_empty_range_is_accepted": {
       "defect": "A singleton boundary manufactures an owner for an empty slice.",
       "mutate": [{"file":"rust/crates/domain/src/cell/interval.rs", "find":"if start < end && end <= TOP", "replace":"if start <= end && end <= TOP"}],

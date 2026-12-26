@@ -74413,6 +74413,11 @@
         "rtdb_value::cell::number::halves": "rust/crates/value/src/cell/number.rs",
         "rtdb_value::cell::number::joined": "rust/crates/value/src/cell/number.rs",
         "rtdb_value::cell::number::place": "rust/crates/value/src/cell/number.rs",
+        "rtdb_value::cell::routing::Cell::coordinate": "rust/crates/value/src/cell/routing.rs",
+        "rtdb_value::cell::routing::Cell::in_place": "rust/crates/value/src/cell/routing.rs",
+        "rtdb_value::cell::routing::Cell::is_home": "rust/crates/value/src/cell/routing.rs",
+        "rtdb_value::cell::routing::Cell::number": "rust/crates/value/src/cell/routing.rs",
+        "rtdb_value::cell::routing::Cell::place": "rust/crates/value/src/cell/routing.rs",
         "rtdb_value::claim::limits::coarsen_table": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::claim::limits::footprint_fits": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::claim::limits::region_fits": "rust/crates/value/src/claim/limits.rs",
@@ -74859,6 +74864,7 @@
         "rtdb_value::id::iid::Iid::of_row": "rust/crates/value/src/id/iid.rs",
         "rtdb_value::id::iid::Iid::partial_cmp": "rust/crates/value/src/iid_order.rs",
         "rtdb_value::id::iid::Iid::placed": "rust/crates/value/src/id/iid.rs",
+        "rtdb_value::id::place::Place::anchor_cell": "rust/crates/value/src/cell/routing.rs",
         "rtdb_value::id::place::Place::is_home": "rust/crates/value/src/id/place.rs",
         "rtdb_value::id::placed::addresses": "rust/crates/value/src/id/placed.rs",
         "rtdb_value::id::placed::at": "rust/crates/value/src/id/placed.rs",
@@ -75799,6 +75805,42 @@
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
           "find": "open_horizon(&self.bytes)",
           "replace": "{ let _ = open_horizon(&self.bytes); Timestamp(0) }"
+        },
+        "a_cell_drops_its_coordinate": {
+          "function": "rtdb_value::cell::routing::Cell::coordinate",
+          "file": "rust/crates/value/src/cell/routing.rs",
+          "find": "Self::At(cell) => Some(number::coordinate(cell)),",
+          "replace": "Self::At(_) => None,"
+        },
+        "a_cell_drops_its_place": {
+          "function": "rtdb_value::cell::routing::Cell::place",
+          "file": "rust/crates/value/src/cell/routing.rs",
+          "find": "Self::At(cell) => Place::At(number::place(cell)),",
+          "replace": "Self::At(_) => Place::Home,"
+        },
+        "a_cell_drops_its_number": {
+          "function": "rtdb_value::cell::routing::Cell::number",
+          "file": "rust/crates/value/src/cell/routing.rs",
+          "find": "Self::At(cell) => Some(cell),",
+          "replace": "Self::At(_) => None,"
+        },
+        "a_cell_is_always_home": {
+          "function": "rtdb_value::cell::routing::Cell::is_home",
+          "file": "rust/crates/value/src/cell/routing.rs",
+          "find": "matches!(self, Self::Home)",
+          "replace": "true"
+        },
+        "a_cell_routes_to_the_anchor": {
+          "function": "rtdb_value::cell::routing::Cell::in_place",
+          "file": "rust/crates/value/src/cell/routing.rs",
+          "find": "number::joined(prefix, coordinate)",
+          "replace": "number::joined(prefix, 0)"
+        },
+        "a_cell_anchor_routes_to_the_end": {
+          "function": "rtdb_value::id::place::Place::anchor_cell",
+          "file": "rust/crates/value/src/cell/routing.rs",
+          "find": "Cell::in_place(self, 0)",
+          "replace": "Cell::in_place(self, u32::MAX)"
         },
         "a_cell_has_another_coordinate_than_asked": {
           "function": "rtdb_value::cell::number::joined",

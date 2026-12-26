@@ -7178,6 +7178,9 @@ rust/crates/value/src/calendar/civil_date.rs	operator_type	verus	keep	r-w4-query
 rust/crates/value/src/calendar/civil_date.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
 rust/crates/value/src/canonical.rs	codec	verus	keep	math-core-rtdb-coverage	A catalog page decoder accepts stored bytes exactly when they equal the encoding of the page they decode to (is_encoding)	design	active
 rust/crates/value/src/canonical.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
+rust/crates/value/src/cell.rs	placement_intervals	verus	keep	r-w1-core	Public row routing and unit prefix adapters (placement_intervals)	design	active
+rust/crates/value/src/cell/number.rs	placement_intervals	verus	keep	r-w1-core	A place and its coordinate form one 64-bit cell (placement_intervals)	design	active
+rust/crates/value/src/cell/routing.rs	placement_intervals	verus	keep	r-w1-core	A routed cell gives back its place and coordinate and its anchor is first (placement_intervals)	design	active
 rust/crates/value/src/claim.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	inferred	active
 rust/crates/value/src/claim/limits.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	design	active
 rust/crates/value/src/codec.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
@@ -7607,6 +7610,7 @@ rust/crates/value/src/held.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arit
 rust/crates/value/src/held.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/id.rs	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	inferred	active
 rust/crates/value/src/id.rs	ordered_selection	verus	keep	r-w4-query	RTDB.Repr.Heap for the ordered page: comparator-decided ties, canonical order and conserved heads	inferred	active
+rust/crates/value/src/id.rs	placement_intervals	verus	keep	r-w1-core	Entry points for stated row addresses (placement_intervals)	design	active
 rust/crates/value/src/id.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/id.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/id.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	inferred	active
@@ -7627,6 +7631,7 @@ rust/crates/value/src/id/iid.rs	page_chain	verus	keep	r-w1-core	Which events a f
 rust/crates/value/src/id/iid.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/iid.rs	write_touch	verus	keep	r-w2-fold	WRITE-TOUCH-1/2/3: the conflict check is told every row that a write holds, and a moved write names its new rows	design	active
 rust/crates/value/src/id/place.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the place that a row's identifier names	inferred	active
+rust/crates/value/src/id/place.rs	placement_intervals	verus	keep	r-w1-core	A physical place or Home (placement_intervals)	design	active
 rust/crates/value/src/id/place.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/id/place.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/id/place.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
@@ -7640,6 +7645,7 @@ rust/crates/value/src/id/placed.rs	missed_erases	verus	keep	r-w2-fold	Work under
 rust/crates/value/src/id/placed.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/value/src/id/placed.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 rust/crates/value/src/id/placed.rs	placed_address	verus	keep	rtdb-recovery	RTDB.Read.KeyLog: a removal lies at the address of the row it names, so it stands in that row's log (placed::at, placed::addresses)	design	active
+rust/crates/value/src/id/placed.rs	placement_intervals	verus	keep	r-w1-core	A placed row carries its place in its first four bytes (placement_intervals)	design	active
 rust/crates/value/src/id/placed.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/placed.rs	write_touch	verus	keep	r-w2-fold	WRITE-TOUCH-1/2/3: the conflict check is told every row that a write holds, and a moved write names its new rows	design	active
 rust/crates/value/src/id/placement_class.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
@@ -7647,6 +7653,7 @@ rust/crates/value/src/id/placement_class.rs	row_placing	verus	keep	r-w1-core	RTD
 rust/crates/value/src/id/placement_rule.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/placing.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/placing.rs	row_placing	verus	keep	r-w1-core	RTDB.Writer.PlacedKeys.{rowIid, keyPlaced}: the decision and staging take a row's place from one value, and a write by _id alone of a table placed by another column is refused (row_placing)	design	active
+rust/crates/value/src/id/row_address.rs	placement_intervals	verus	keep	r-w1-core	A stated row address at a known place must start with its prefix (placement_intervals)	design	active
 rust/crates/value/src/id/table.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
 rust/crates/value/src/id/table.rs	batch_key	verus	keep	r-w2-fold	Only the batch table is stream-local and placement excludes it	design	active
 rust/crates/value/src/id/table.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
