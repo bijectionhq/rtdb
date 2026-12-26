@@ -20,8 +20,7 @@ use logkeeper_contract::{
     RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
 };
 
-use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, release_step};
-use crate::unread::accounting::{Owes, owes};
+use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, keeper_release_step as step, release_step};
 
 /// How long one request to one keeper may take in a release pass. A release appends nothing, so Logkeeper's bound on
 /// `LogConfig::call_timeout` does not limit it.
@@ -47,7 +46,8 @@ impl SegmentKeepers {
     /// Whether both name the same segment with the same keepers. The segment binds the issue time too.
     pub fn names_the_same(&self, other: &Self) -> bool {
         release_step::same_duty(
-            self.db == other.db, self.segment == other.segment, self.members == other.members, self.issued_by_ms == other.issued_by_ms,
+            self.db == other.db, self.segment == other.segment, self.members == other.members,
+            step::issued_ms(self.issued_by_ms, other.issued_by_ms),
         )
     }
 }
@@ -115,12 +115,9 @@ fn released_by(dropped: &[SignedDrop], member: &Member, segment: SegmentId, issu
 /// Judges the members of `recorded`, whose stores an operator recorded as destroyed, once each was asked. `owing` holds those
 /// that did not sign that they store nothing. A member that gave any other answer has a store, whatever the record says.
 fn released_on_record(recorded: Vec<Member>, owing: &[Owing]) -> Vec<MemberReleased> {
-    recorded.into_iter().filter_map(|member| match owing.iter().find(|owing| owing.member == member) {
-        None => Some(MemberReleased { member, stated: false }),
-        Some(owing) => match owes(owing.answered, Some(())) {
-            Owes::Destroyed(()) => Some(MemberReleased { member, stated: true }),
-            Owes::Answering | Owes::Silent => None,
-        },
+    recorded.into_iter().filter_map(|member| {
+        let outstanding = owing.iter().find(|owing| owing.member == member).map(|owing| owing.answered);
+        step::recorded_release(outstanding).map(|stated| MemberReleased { member, stated })
     }).collect()
 }
 
@@ -165,9 +162,9 @@ impl DatabaseLog {
 
     /// Whether this node's pool is the one that must ask the keepers of `kept`.
     pub fn owns_keepers_of(&self, kept: &SegmentKeepers) -> bool {
-        release_step::inspection(
+        step::owns(
             self.own_keepers.as_ref(), kept.db.same_database(&self.db), kept.db.pool == self.db.pool,
-        ).is_some()
+        )
     }
 
     /// Whether a segment of this handle's pool still has a live key, for a database that now lives in another pool or was
@@ -179,7 +176,7 @@ impl DatabaseLog {
         self.require_public_head()?;
         let head = self.head().await?;
         self.check_head(&head.value)?;
-        if head.pool == self.db.pool && !matches!(&head.value, Head::End { .. }) {
+        if step::local_head(head.pool == self.db.pool, matches!(&head.value, Head::End { .. })) {
             return Ok(true);
         }
         let mut at = match &head.value {
@@ -190,10 +187,16 @@ impl DatabaseLog {
                 None => return Ok(true),
             },
             Head::Cold(_) | Head::End { .. } => match head.value.checkpoint() {
-                Some(checkpoint) if checkpoint.db.same_database(&self.db) => Link::named(checkpoint.genesis()),
-                Some(_) => return Ok(false),
-                None => return Ok(!matches!(&head.value,
-                    Head::Cold(image) if matches!(&image.basis, RootBasis::Empty | RootBasis::Fork { .. }))),
+                Some(checkpoint) => {
+                    let Some(own) = step::checkpoint_route(&checkpoint, checkpoint.db.same_database(&self.db)) else {
+                        return Ok(false);
+                    };
+                    Link::named(own.genesis())
+                }
+                None => return Ok(step::uncheckpointed(match &head.value {
+                    Head::Cold(image) => Some(matches!(&image.basis, RootBasis::Empty | RootBasis::Fork { .. })),
+                    Head::End { .. } | Head::Hot { .. } => None,
+                })),
             },
         };
         loop {
@@ -208,18 +211,26 @@ impl DatabaseLog {
             }
             let segment = match at {
                 Link::Opened(segment) => segment,
-                Link::Named { db, id, members } => match self.segments.genesis(&db, id, &members).await {
-                    Ok(segment) if segment.id == id => segment,
-                    Ok(_) => return Err(Refusal::Corrupted),
-                    Err(_) => return Ok(true),
-                },
+                Link::Named { db, id, members } => {
+                    let read = self.segments.genesis(&db, id, &members).await.map(|segment| (segment.id.0, segment));
+                    match step::opened(id.0, read) {
+                        step::Opening::Follow(segment) => segment,
+                        step::Opening::Hold => return Ok(true),
+                        step::Opening::Corrupted => return Err(Refusal::Corrupted),
+                    }
+                }
             };
             at = match &segment.genesis.predecessor {
                 // A roll keeps its pool. Only a park, which leaves a checkpoint, comes before a move.
                 Predecessor::Segment { id, members, .. } => {
                     Link::Named { db: segment.db().clone(), id: *id, members: members.clone() }
                 }
-                Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) => Link::named(checkpoint.genesis()),
+                Predecessor::Checkpoint(checkpoint) => {
+                    let Some(own) = step::checkpoint_route(checkpoint, checkpoint.db.same_database(&self.db)) else {
+                        return Ok(false);
+                    };
+                    Link::named(own.genesis())
+                }
                 _ => return Ok(false),
             };
         }
@@ -259,8 +270,9 @@ impl DatabaseLog {
     pub async fn release_members(
         &self, erased: &RegionalSegmentDrop, kept: &SegmentKeepers, owed: &[Member], recorded: &[Member],
     ) -> ReadResult<Vec<MemberReleased>> {
-        let same_segment = kept.db.same_database(&self.db) && erased.segment == kept.segment
-            && erased.db.same_database(&self.db);
+        let same_segment = step::in_scope(
+            kept.db.same_database(&self.db), erased.db.same_database(&self.db), kept.segment.0, erased.segment.0,
+        );
         let members = owed.iter().all(|member| kept.members.contains(member));
         match release_step::may_ask(same_segment, members, self.owns_keepers_of(kept)) {
             release_step::Ask::Asks => {}

@@ -1,0 +1,152 @@
+//! Release decisions for a keeper duty and for the walk back to a pool's last segment.
+//! Logkeeper supplies the exact issue time and judges whether its signed absence settles the duty.
+//! The margin argument below is mathematical only. RTDB never estimates an issue time from another segment.
+
+#![allow(unexpected_cfgs)]
+
+use super::release_step;
+use crate::unread::accounting::{Owes, owes};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Elapsed time at the keeper, counted without a subtraction that can wrap.
+pub(super) proof fn margin_ms(issued: u64, now: u64) -> (elapsed: nat)
+    ensures
+        now < issued ==> elapsed == 0,
+        issued <= now ==> issued + elapsed == now,
+{
+    if now < issued { 0 } else { (now - issued) as nat }
+}
+
+/// The arithmetic premise of an absence judged with a waiting interval.
+/// A deadline outside the clock range has not passed, even at the last tick.
+pub(super) proof fn issued_by(issued: u64, now: u64, wait: nat) -> (passed: bool)
+    ensures passed <==> issued + wait <= now,
+{
+    let elapsed = margin_ms(issued, now);
+    issued <= now && wait <= elapsed
+}
+
+}
+
+/// Even a one-millisecond difference identifies a different duty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> stored == observed,
+))]
+pub(super) fn issued_ms(stored: u64, observed: u64) -> bool {
+    stored == observed
+}
+
+/// The same port that a fresh inspection would obtain must be available to a release.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_database && same_pool && port is Some,
+))]
+pub(super) fn owns<T>(port: Option<T>, same_database: bool, same_pool: bool) -> bool {
+    release_step::inspection(port, same_database, same_pool).is_some()
+}
+
+/// The member is on the operator's destruction record.
+/// No outstanding duty means it signed for itself. Only a silent outstanding duty can use the statement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(false) <==> outstanding is None,
+        out == Some(true) <==> outstanding == Some(false),
+        out is None <==> outstanding == Some(true),
+))]
+pub(super) fn recorded_release(outstanding: Option<bool>) -> Option<bool> {
+    match outstanding {
+        None => Some(false),
+        Some(answered) => match owes(answered, Some(())) {
+            Owes::Destroyed(()) => Some(true),
+            Owes::Answering | Owes::Silent => None,
+        },
+    }
+}
+
+/// A live head in the pool still needs its hold without a walk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_pool && !ended,
+))]
+pub(super) fn local_head(same_pool: bool, ended: bool) -> bool {
+    same_pool && !ended
+}
+
+/// Without a checkpoint only an empty or inherited cold image proves there are no local segments.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> cold_without_own_segment != Some(true),
+))]
+pub(super) fn uncheckpointed(cold_without_own_segment: Option<bool>) -> bool {
+    !matches!(cold_without_own_segment, Some(true))
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Opening<T> {
+    Hold,
+    Corrupted,
+    Follow(T),
+}
+
+/// A failed read leaves the hold intact. A successful read naming another segment is corruption.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        read is Err ==> out is Hold,
+        read matches Ok((id, segment)) ==> out == if id == named { Opening::Follow(segment) } else { Opening::Corrupted },
+))]
+pub(super) fn opened<T, E>(named: u128, read: Result<(u128, T), E>) -> Opening<T> {
+    match read {
+        Err(_) => Opening::Hold,
+        Ok((id, segment)) => if id == named { Opening::Follow(segment) } else { Opening::Corrupted },
+    }
+}
+
+/// An inherited checkpoint belongs to the parent and ends the walk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_database { Some(checkpoint) } else { None },
+))]
+pub(super) fn checkpoint_route<T>(checkpoint: T, same_database: bool) -> Option<T> {
+    if same_database { Some(checkpoint) } else { None }
+}
+
+/// Both the duty and the regional key retirement must belong to this database and name the same segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> duty_here && drop_here && named == erased,
+))]
+pub(super) fn in_scope(duty_here: bool, drop_here: bool, named: u128, erased: u128) -> bool {
+    duty_here && drop_here && named == erased
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_binds_the_exact_issue_and_both_database_names() {
+        assert!(issued_ms(u64::MAX, u64::MAX));
+        assert!(!issued_ms(6, 5));
+        assert!(!issued_ms(5, 6));
+        assert!(in_scope(true, true, 3, 3));
+        assert!(!in_scope(false, true, 3, 3));
+        assert!(!in_scope(true, false, 3, 3));
+        assert!(!in_scope(true, true, 3, 4));
+        assert!(!owns(Some(1), true, false));
+        assert!(!owns(None::<u8>, true, true));
+    }
+
+    #[test]
+    fn a_failed_open_keeps_the_hold_but_a_fork_stops_at_its_parent() {
+        assert_eq!(opened::<u8, _>(1, Err(())), Opening::Hold);
+        assert_eq!(opened::<_, ()>(1, Ok((2, 8))), Opening::Corrupted);
+        assert_eq!(opened::<_, ()>(1, Ok((1, 8))), Opening::Follow(8));
+        assert_eq!(checkpoint_route(2, false), None);
+        assert_eq!(checkpoint_route(2, true), Some(2));
+        assert!(!uncheckpointed(Some(true)));
+        assert!(uncheckpointed(Some(false)));
+        assert!(uncheckpointed(None));
+        assert!(local_head(true, false));
+        assert!(!local_head(true, true));
+    }
+}

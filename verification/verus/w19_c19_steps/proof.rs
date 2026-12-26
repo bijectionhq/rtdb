@@ -1,5 +1,15 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/log/src/database_scope/release_step.rs"]
+mod release_step;
+#[path = "../../../rust/crates/log/src/unread/accounting.rs"]
+pub(crate) mod accounting;
+mod unread {
+    pub(crate) use crate::accounting;
+}
+#[path = "../../../rust/crates/log/src/database_scope/keeper_release_step.rs"]
+mod keeper_release_step;
+
 #[path = "../../../rust/crates/log/src/lost_end_step.rs"]
 mod lost_end_step;
 #[path = "../../../rust/crates/grpc/src/status_step.rs"]

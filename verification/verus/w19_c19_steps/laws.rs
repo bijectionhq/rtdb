@@ -1,9 +1,51 @@
 //! Consequences of combining the production decisions.
 
+use crate::{handoff_step, keeper_release_step, lost_end_step, status_step};
 use vstd::prelude::*;
 
 verus! {
 
+/// When the stored and observed issue times agree, even a larger margin that would overflow the clock cannot
+/// justify release earlier. The actual keeper still has to authenticate its answer.
+fn a_larger_clock_margin_never_advances_release(
+    stored: u64, observed: u64, now: u64, Ghost(short): Ghost<nat>, Ghost(long): Ghost<nat>,
+) -> (out: bool)
+    requires short <= long,
+    ensures
+        out <==> stored == observed,
+        out && stored + long <= now ==> observed + short <= now,
+{
+    let same = keeper_release_step::issued_ms(stored, observed);
+    proof {
+        let later = keeper_release_step::issued_by(stored, now, long);
+        let earlier = keeper_release_step::issued_by(observed, now, short);
+        assert(same && later ==> earlier);
+    }
+    same
+}
+
+/// A destruction statement never discharges a keeper that can still answer for the named store.
+fn an_answering_store_keeps_its_duty(reply: crate::release_step::Reply) -> (out: Option<bool>)
+    ensures
+        reply is Other ==> out is None,
+        reply is Silent ==> out == Some(true),
+        reply matches crate::release_step::Reply::Signed { same_store } ==> (out is None) == same_store,
+{
+    keeper_release_step::recorded_release(Some(crate::release_step::answered(reply)))
+}
+
+/// Owning the port and being able to inspect a segment do not establish that its key was retired.
+fn a_release_needs_the_exact_retirement(
+    port: Option<u64>, own_pool: bool, duty_here: bool, drop_here: bool, kept: u128, erased: u128, members: bool,
+) -> (out: crate::release_step::Ask)
+    ensures
+        out is Asks <==> duty_here && drop_here && kept == erased && members && own_pool && port is Some,
+        out is Mismatch <==> !duty_here || !drop_here || kept != erased || !members,
+{
+    let retired = keeper_release_step::in_scope(duty_here, drop_here, kept, erased);
+    let own = keeper_release_step::owns(port, duty_here, own_pool);
+    crate::release_step::may_ask(retired, members, own)
+}
 
 proof fn a_silent_store_needs_no_signed_absence(silent: bool)
     ensures lost_end_step::reported(silent, !silent),

@@ -43,6 +43,8 @@ pub use head_acts::HeadActs;
 use head_acts::Route;
 pub(crate) mod keeper_release;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keeper_release_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod release_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walk_step;

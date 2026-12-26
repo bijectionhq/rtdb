@@ -41025,6 +41025,14 @@
         "rtdb_log::database_scope::history_step::extent": "rust/crates/log/src/database_scope/history_step.rs",
         "rtdb_log::database_scope::history_step::lost_through": "rust/crates/log/src/database_scope/history_step.rs",
         "rtdb_log::database_scope::history_step::read_refused": "rust/crates/log/src/database_scope/history_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::checkpoint_route": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::in_scope": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::issued_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::local_head": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::opened": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::owns": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::recorded_release": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::uncheckpointed": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::key_step::GoneKey::segment": "rust/crates/log/src/database_scope/key_step.rs",
         "rtdb_log::database_scope::key_step::after": "rust/crates/log/src/database_scope/key_step.rs",
         "rtdb_log::database_scope::key_step::described": "rust/crates/log/src/database_scope/key_step.rs",
@@ -41716,6 +41724,54 @@
           "file": "rust/crates/log/src/signed_time/witness_step.rs",
           "find": "if behind_us == unread || ahead_us == unread { None }",
           "replace": "if behind_us == unread && ahead_us == unread { None }"
+        },
+        "keeper_release_follows_foreign_checkpoint": {
+          "function": "rtdb_log::database_scope::keeper_release_step::checkpoint_route",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "    if same_database { Some(checkpoint) } else { None }",
+          "replace": "    Some(checkpoint)"
+        },
+        "keeper_release_accepts_another_segment": {
+          "function": "rtdb_log::database_scope::keeper_release_step::in_scope",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "    duty_here && drop_here && named == erased",
+          "replace": "    duty_here && drop_here"
+        },
+        "keeper_release_allows_an_older_duty": {
+          "function": "rtdb_log::database_scope::keeper_release_step::issued_ms",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "    stored == observed",
+          "replace": "    stored <= observed"
+        },
+        "keeper_release_holds_every_local_end": {
+          "function": "rtdb_log::database_scope::keeper_release_step::local_head",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "    same_pool && !ended",
+          "replace": "    same_pool"
+        },
+        "keeper_release_follows_a_different_genesis": {
+          "function": "rtdb_log::database_scope::keeper_release_step::opened",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "Ok((id, segment)) => if id == named { Opening::Follow(segment) }",
+          "replace": "Ok((id, segment)) => if id != named { Opening::Follow(segment) }"
+        },
+        "keeper_release_uses_a_foreign_port": {
+          "function": "rtdb_log::database_scope::keeper_release_step::owns",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "release_step::inspection(port, same_database, same_pool).is_some()",
+          "replace": "release_step::inspection(port, same_database, true).is_some()"
+        },
+        "keeper_release_forgets_a_silent_member": {
+          "function": "rtdb_log::database_scope::keeper_release_step::recorded_release",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "Owes::Destroyed(()) => Some(true),",
+          "replace": "Owes::Destroyed(()) => None,"
+        },
+        "keeper_release_drops_an_unconfirmed_end": {
+          "function": "rtdb_log::database_scope::keeper_release_step::uncheckpointed",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "!matches!(cold_without_own_segment, Some(true))",
+          "replace": "matches!(cold_without_own_segment, Some(false))"
         },
         "clock_envelope_authenticated_returns_none": {
           "function": "rtdb_log::clock_envelope::ClockEnvelope::authenticated",

@@ -16,6 +16,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::release_step::inspection": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::release_step::may_ask": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::release_step::answered": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::accounting::owes": "rust/crates/log/src/unread/accounting.rs",
+    "proof::laws::an_answering_store_keeps_its_duty": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::a_release_needs_the_exact_retirement": "verification/verus/w19_c19_steps/laws.rs",
     "proof::keeper_release_step::issued_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::margin_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::issued_by": "rust/crates/log/src/database_scope/keeper_release_step.rs",
@@ -90,6 +96,31 @@
     "proof::laws::a_moved_writer_cannot_claim_a_seat": "verification/verus/w19_c19_steps/laws.rs"
   },
   "controls": {
+    "keeper_release_uses_another_retirement": {
+      "defect": "Check the duty segment against itself instead of the retirement receipt.",
+      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "in_scope(duty_here, drop_here, kept, erased)", "replace": "in_scope(duty_here, drop_here, kept, kept)"}],
+      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "a_release_needs_the_exact_retirement", "category": "postcondition not satisfied"}]
+    },
+    "keeper_clock_wrap": {
+      "defect": "Count a future issue time as an extra millisecond of elapsed time.",
+      "mutate": [{"file": "rust/crates/log/src/database_scope/keeper_release_step.rs", "find": "if now < issued { 0 }", "replace": "if now < issued { 1 }"}],
+      "expect": [{"file": "rust/crates/log/src/database_scope/keeper_release_step.rs", "function": "margin_ms", "category": "postcondition not satisfied"}]
+    },
+    "keeper_wait_shortened": {
+      "defect": "Drop the comparison with the issue time on a zero wait.",
+      "mutate": [{"file": "rust/crates/log/src/database_scope/keeper_release_step.rs", "find": "issued <= now && wait <= elapsed", "replace": "wait <= elapsed"}],
+      "expect": [{"file": "rust/crates/log/src/database_scope/keeper_release_step.rs", "function": "issued_by", "category": "postcondition not satisfied"}]
+    },
+    "keeper_equates_different_issue_times": {
+      "defect": "Accept an earlier issue time while comparing the two margins.",
+      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "    same\n}", "replace": "    same || stored < observed\n}"}],
+      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "a_larger_clock_margin_never_advances_release", "category": "postcondition not satisfied"}]
+    },
+    "keeper_discards_a_response": {
+      "defect": "Treat every reply as silence in the presence of a destruction statement.",
+      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "Some(crate::release_step::answered(reply))", "replace": "Some(false)"}],
+      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "an_answering_store_keeps_its_duty", "category": "postcondition not satisfied"}]
+    },
     "measurement_geodesic": {
       "defect": "A geographic frame alone admits a non-ground operation.",
       "mutate": [

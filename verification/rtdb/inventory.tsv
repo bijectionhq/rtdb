@@ -3975,6 +3975,7 @@ rust/crates/log/src/database_scope/key_step.rs	older_keys	verus	keep	r-w1-core	K
 rust/crates/log/src/database_scope/older_keys.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
 rust/crates/log/src/database_scope/older_keys.rs	older_keys	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
 rust/crates/log/src/database_scope/release_step.rs	release_walk	verus	keep	r-w1-core	Which keepers still owe a segment	design	active
+rust/crates/log/src/database_scope/release_step.rs	w19_c19_steps	verus	keep	r-w1-core	Keeper release binds the exact retired segment and distinguishes replying stores from silent ones	design	active
 rust/crates/log/src/database_scope/terminal_segments.rs	release_walk	verus	keep	r-w1-core	Which keepers still owe a segment	design	active
 rust/crates/log/src/database_scope/walk_step.rs	segment_walk	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
 rust/crates/log/src/database_scope/whole_chain.rs	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
@@ -4214,6 +4215,7 @@ rust/crates/log/src/unread/accounting.rs	loss_accounting	verus	keep	r-w1-core	Wh
 rust/crates/log/src/unread/accounting.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
 rust/crates/log/src/unread/accounting.rs	uncovered_extent	verus	keep	r-w1-core	The extent that holds an uncovered position is found on the chain or on record, and a position is given up only when nothing on record can serve it (uncovered_extent)	design	active
 rust/crates/log/src/unread/accounting.rs	uncovered_walk	verus	keep	r-w1-core	Every asked position ends as opened, below the own log or listed as lost (uncovered_walk)	design	active
+rust/crates/log/src/unread/accounting.rs	w19_c19_steps	verus	keep	r-w1-core	Keeper release binds the exact retired segment and distinguishes replying stores from silent ones	design	active
 rust/crates/log/src/unread/asked.rs	asked_history	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
 rust/crates/log/src/unread/asked.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
 rust/crates/log/src/unread/asked.rs	uncovered_extent	verus	keep	r-w1-core	The extent that holds an uncovered position is found on the chain or on record, and a position is given up only when nothing on record can serve it (uncovered_extent)	design	active
