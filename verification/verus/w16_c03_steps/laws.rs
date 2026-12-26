@@ -5,6 +5,20 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Both listener policies retain precisely the admitted trust store.
+fn clients_use_the_imported_store<T>(anchors: usize, imported: T, mandatory: bool) {
+    let admitted = net_step::nonempty_store(anchors, imported);
+    match admitted {
+        None => { assert(anchors == 0); }
+        Some(store) => {
+            let policy = net_step::chain_policy(store, mandatory);
+            let selected = net_step::client_checks(&policy);
+            assert(anchors > 0);
+            assert(selected matches Some(actual) && *actual == imported);
+        }
+    }
+}
+
 /// Making presentation optional retains the exact chain verifier and admission callback.
 fn configured_clients_keep_checks<T>(checks: T, mandatory: bool) {
     let policy = net_step::chain_policy(checks, mandatory);

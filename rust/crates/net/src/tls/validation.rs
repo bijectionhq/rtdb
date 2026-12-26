@@ -10,7 +10,7 @@ use rustls::{
 };
 use webpki::{EndEntityCert, KeyUsage, VerifiedPath};
 
-use crate::net_step::{ClientPolicy, chain_policy, client_checks, client_mandatory};
+use crate::net_step::{ClientPolicy, chain_policy, client_checks, client_mandatory, nonempty_store};
 
 pub type PeerAdmission = Arc<dyn Fn(&CertificateDer<'_>) -> Result<(), Error> + Send + Sync>;
 
@@ -33,11 +33,9 @@ impl PeerChainVerifier {
         for root in roots {
             store.add(root.clone())?;
         }
-        if store.is_empty() {
-            return Err(Error::NoCertificatesPresented);
-        }
+        let roots = nonempty_store(store.roots.len(), store).ok_or(Error::NoCertificatesPresented)?;
         Ok(Self {
-            roots: store,
+            roots,
             provider: Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
         })
     }

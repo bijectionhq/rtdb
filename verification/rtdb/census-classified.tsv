@@ -19650,6 +19650,7 @@ rust/crates/net/src/tls/pem.rs	encode	shell	wraps standard base64 at pem_width a
 rust/crates/net/src/tls/pem.rs	identity	shell	delegates PEM parsing to rustls and chain cardinality to has_leaf
 rust/crates/net/src/tls/pem.rs	invalid	shell	constructs the typed invalid PEM anomaly
 rust/crates/net/src/tls/validation.rs	connection_proof	shell	projects peer_leaf into a keyed proof via proved_key or an anonymous peer, propagating parse errors
+rust/crates/net/src/tls/validation.rs	new	shell	imports each trust anchor with rustls, propagates malformed imports and passes the installed count and store to nonempty_store
 rust/crates/net/src/tls/validation.rs	proved_key	shell	delegates certificate parsing and key digest calculation to rtdb_crypto
 rust/crates/net/src/tls/validation.rs	root_hint_subjects	shell	returns the empty list of X.509 root hints
 rust/crates/net/src/tls/validation.rs	server_verifier	shell	wires peer admission to the same leaf after the server path verifier accepts it

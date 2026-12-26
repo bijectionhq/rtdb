@@ -19,6 +19,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::net_step::nonempty_store": "rust/crates/net/src/net_step.rs",
+    "proof::laws::clients_use_the_imported_store": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::chain_policy": "rust/crates/net/src/net_step.rs",
     "proof::net_step::client_mandatory": "rust/crates/net/src/net_step.rs",
     "proof::net_step::client_checks": "rust/crates/net/src/net_step.rs",
@@ -67,6 +69,40 @@
     "proof::ast_step::leading_unit": "rust/crates/xtql/src/ast_step.rs"
   },
   "controls": {
+    "empty_peer_trust_store": {
+      "defect": "A peer verifier starts without any installed trust anchors.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if anchors == 0 { None } else { Some(store) }",
+          "replace": "Some(store)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "nonempty_store",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "single_peer_root_refused": {
+      "defect": "A correctly installed single trust anchor cannot serve peers.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if anchors == 0 { None } else { Some(store) }",
+          "replace": "if anchors <= 1 { None } else { Some(store) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "nonempty_store",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "client_policy_inverts_requirement": {
       "defect": "A mandatory listener allows anonymous clients.",
       "mutate": [

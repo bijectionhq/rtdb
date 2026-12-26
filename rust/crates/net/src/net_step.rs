@@ -192,6 +192,16 @@ pub(crate) fn peer_leaf<T>(certificates: Option<&[T]>) -> Option<&T> {
     if has_leaf(chain.len()) { Some(&chain[0]) } else { None }
 }
 
+/// Only a nonempty import may supply the trust store used by the path verifier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> anchors == 0,
+        anchors > 0 ==> out == Some(store),
+))]
+pub(crate) fn nonempty_store<T>(anchors: usize, store: T) -> Option<T> {
+    if anchors == 0 { None } else { Some(store) }
+}
+
 /// A possession-only listener may accept anonymous clients.
 /// A listener with a trust chain checks every presented certificate, even when presentation is optional.
 pub(crate) enum ClientPolicy<T> {

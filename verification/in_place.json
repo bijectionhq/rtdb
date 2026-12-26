@@ -52079,6 +52079,7 @@
         "rtdb_net::net_step::may_dial": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::names_memory": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::nonempty_store": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::peer_window": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::pem_width": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::reserved": "rust/crates/net/src/net_step.rs",
@@ -52099,6 +52100,12 @@
           "file": "rust/crates/net/src/net_step.rs",
           "find": "    if mandatory {",
           "replace": "    if !mandatory {"
+        },
+        "empty_peer_trust_store": {
+          "function": "rtdb_net::net_step::nonempty_store",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if anchors == 0 { None } else { Some(store) }",
+          "replace": "Some(store)"
         },
         "every_try_starts_the_wait_again": {
           "function": "rtdb_net::listen::listen_step::waiting",

@@ -127,6 +127,19 @@ mod tests {
     }
 
     #[test]
+    fn a_peer_trust_store_requires_a_nonempty_successful_import() {
+        use crate::tls::validation::PeerChainVerifier;
+        use rustls::{Error, pki_types::CertificateDer};
+
+        assert!(matches!(PeerChainVerifier::new(&[]), Err(Error::NoCertificatesPresented)));
+        let (_, _, chain) = test_mtls_configs();
+        let root = chain.last().unwrap().clone();
+        let valid = PeerChainVerifier::new(std::slice::from_ref(&root)).unwrap();
+        assert_eq!(valid.root_store().roots.len(), 1);
+        assert!(PeerChainVerifier::new(&[root, CertificateDer::from(vec![1, 2, 3])]).is_err());
+    }
+
+    #[test]
     fn optional_and_required_clients_reach_admission_only_after_their_chain_checks() {
         use crate::tls::validation::PeerChainVerifier;
         use rustls::{CertificateError, Error, pki_types::UnixTime};
