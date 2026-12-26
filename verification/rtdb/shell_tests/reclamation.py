@@ -1879,8 +1879,24 @@ class ReclamationShellTests(ShellCase):
         )
 
     def test_only_a_fork_that_wrote_nothing_is_disposed_as_unwritten(self):
+        for original, replacement in (
+            ("let db = Db(ended.db());", "let db = Db(Uuid::nil());"),
+            ("head.pool != log.db.pool || head.value.recorded() != ended.end()", "head.value.recorded() != ended.end()"),
+            ("head.value.recorded() != ended.end()", "head.value.recorded() < ended.end()"),
+            ("rtdb_log::checked_head(&log, &head.value)?;
+            if head.pool != log.db.pool ||",
+             "let _ = rtdb_log::checked_head(&log, &head.value); if head.pool != log.db.pool ||"),
+        ):
+            self.check_rejected_replacements(
+                "disposal-tombstone", "disposal checks the selected head of the same pool and database at the witnessed end",
+                original, (replacement,),
+            )
         judged = "only a born fork without a registered root at its inherited log position is disposed as unwritten"
         for original, replacement in (
+            ("ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?;",
+             "ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?; } else { ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?;"),
+            ("let step = self.dispose_step(ended, &order, over_restore).await;",
+             "let order = SelectedOrder::Unnamed; let step = self.dispose_step(ended, &order, over_restore).await;"),
             ("unwritten_fork(cap.0, ended.end().0, parent.source_through)", "unwritten_fork(cap.0, ended.end().0, cap.0)"),
             ("unwritten_fork(cap.0, ended.end().0, parent.source_through)", "unwritten_fork(ended.end().0, ended.end().0, parent.source_through)"),
             ("LogEnded::unsealed_fork(db.0, &head.value, *cap)", "LogEnded::unsealed_fork(db.0, &head.value, ended.end())"),
