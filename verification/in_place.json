@@ -49047,6 +49047,8 @@
         "rtdb_tx::transact::receipts::retained::same_row": "rust/crates/tx/src/transact/receipts/retained.rs",
         "rtdb_tx::transact::receipts::retained::selected_row": "rust/crates/tx/src/transact/receipts/retained.rs",
         "rtdb_tx::transact::receipts::status::optional": "rust/crates/tx/src/transact/receipts/status.rs",
+        "rtdb_tx::transact::record_shape::text_erase_allowed": "rust/crates/tx/src/transact/record_shape.rs",
+        "rtdb_tx::transact::record_shape::addresses_match": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::record_shape::is_erasure_stated": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::record_shape::is_outcome_kept": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::recorded::Origin::append": "rust/crates/tx/src/transact/recorded.rs",
@@ -49192,6 +49194,18 @@
         "rtdb_tx::values::values_step::text_bytes": "rust/crates/tx/src/values/values_step.rs"
       },
       "controls": {
+        "record_shape_record_shape_wrong_text_erase_allowed": {
+          "function": "rtdb_tx::transact::record_shape::text_erase_allowed",
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "    same_cut && admitted && erases && covered",
+          "replace": "    same_cut && admitted && erases"
+        },
+        "record_shape_record_shape_wrong_addresses_match": {
+          "function": "rtdb_tx::transact::record_shape::addresses_match",
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "    version == position && owner == database",
+          "replace": "    version == position"
+        },
         "erase_part_wrong_row_complete": {
           "function": "rtdb_tx::transact::adapter_resolve::part_room::row_complete",
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",

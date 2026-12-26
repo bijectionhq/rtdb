@@ -52,9 +52,37 @@ pub(super) fn is_outcome_kept(refused: bool, metadata: bool, framed: bool, effec
     !refused || !metadata && (framed || !effects)
 }
 
+/// Text corrections must name only tables erased by this record, even when the table list is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (erases && same_cut && admitted && covered),
+))]
+pub(super) fn text_erase_allowed(erases: bool, same_cut: bool, admitted: bool, covered: bool) -> bool {
+    same_cut && admitted && erases && covered
+}
+
+/// A shared address belongs to the database and version being installed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (position == version && database == owner),
+))]
+pub(super) fn addresses_match(position: u64, version: u64, database: u128, owner: u128) -> bool {
+    version == position && owner == database
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrections_and_addresses_stay_with_their_record() {
+        assert!(text_erase_allowed(true, true, true, true));
+        assert!(!text_erase_allowed(false, true, true, true));
+        assert!(!text_erase_allowed(true, false, true, true));
+        assert!(!text_erase_allowed(true, true, false, true));
+        assert!(!text_erase_allowed(true, true, true, false));
+        assert!(addresses_match(9, 9, 3, 3));
+        assert!(!addresses_match(9, 8, 3, 3));
+        assert!(!addresses_match(9, 9, 3, 3 + (1 << 127)));
+    }
 
     #[test]
     fn a_deadline_runs_from_the_earlier_of_the_commit_and_the_request() {

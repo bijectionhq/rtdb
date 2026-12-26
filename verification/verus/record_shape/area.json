@@ -10,7 +10,9 @@
     "proof::record_shape::is_erasure_stated": "rust/crates/tx/src/transact/record_shape.rs",
     "proof::record_shape::is_outcome_kept": "rust/crates/tx/src/transact/record_shape.rs",
     "proof::laws::a_deadline_at_or_after_the_commit_passes": "verification/verus/record_shape/laws.rs",
-    "proof::laws::an_erase_without_a_deadline_never_passes": "verification/verus/record_shape/laws.rs"
+    "proof::laws::an_erase_without_a_deadline_never_passes": "verification/verus/record_shape/laws.rs",
+    "proof::record_shape::addresses_match": "rust/crates/tx/src/transact/record_shape.rs",
+    "proof::record_shape::text_erase_allowed": "rust/crates/tx/src/transact/record_shape.rs"
   },
   "controls": {
     "an_erase_states_no_deadline": {
@@ -128,6 +130,40 @@
         {
           "file": "verification/verus/record_shape/laws.rs",
           "function": "an_erase_without_a_deadline_never_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_shape_wrong_addresses_match": {
+      "defect": "A record installs addresses belonging to another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "    version == position && owner == database",
+          "replace": "    version == position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "addresses_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_shape_wrong_text_erase_allowed": {
+      "defect": "A correction names a table untouched by this erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "    same_cut && admitted && erases && covered",
+          "replace": "    same_cut && admitted && erases"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "text_erase_allowed",
           "category": "postcondition not satisfied"
         }
       ]

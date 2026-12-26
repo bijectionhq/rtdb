@@ -153,19 +153,22 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
 
         let tables: BTreeSet<_> = tx.effects.iter().filter(|effect| effect.is_erase())
             .filter_map(Effect::written_table).collect();
-        if !has_erase
-            || evidence.cut() != receipt.timed_cut()
-            || !before.meta.admitted_schemas().schemas()
-                .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
-            || evidence.tables().any(|table| !tables.contains(table))
-        {
+        if !record_shape::text_erase_allowed(
+            has_erase,
+            evidence.cut() == receipt.timed_cut(),
+            before.meta.admitted_schemas().schemas()
+                .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID),
+            evidence.tables().all(|table| tables.contains(table)),
+        ) {
             return Err(invalid_record());
         }
     }
     // The addresses a share or an adopted copy carries are the commit's own (SHARD-v2 R61): a record never applies the addresses of
     // another version or another database.
     if tx.row_addresses().is_some_and(|addresses| {
-        addresses.version().0 != position || addresses.database() != receipt.basis.database_id()
+        !record_shape::addresses_match(
+            position, addresses.version().0, u128::from_be_bytes(receipt.basis.database_id()), u128::from_be_bytes(addresses.database()),
+        )
     }) {
         return Err(invalid_record());
     }
