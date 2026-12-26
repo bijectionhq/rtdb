@@ -81,6 +81,15 @@ theorem a_later_failure_requires_a_fresh_record (roots : Bool) :
     ¬ CoversAudit roots false ∧ RepeatWalk false false ∧ ¬ RepeatWalk true false := by
   simp [CoversAudit, RepeatWalk]
 
+/-- A failed metadata lookup can lead to a footer read only for a lost key. -/
+def footerPermission {E : Type} (lost : Bool) (reason : E) : Except E Unit :=
+  if lost then .ok () else .error reason
+
+theorem footer_requires_key_loss {E : Type} (lost : Bool) (reason : E) :
+    (footerPermission lost reason = .ok () ↔ lost = true) ∧
+      (lost = false → footerPermission lost reason = .error reason) := by
+  cases lost <;> simp [footerPermission]
+
 /-- A row with unreadable units may belong to the erase unless its slot is already named. -/
 def NeedsReading (whole before named : Bool) : Prop :=
   (whole = true ∨ before = true) ∧ named = false

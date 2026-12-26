@@ -9579,8 +9579,12 @@ rust/crates/erasure/src/passes/erasure/census_names.rs	shown	shell	Reads mask ev
 rust/crates/erasure/src/passes/erasure/census_names.rs	standing_names	shell	Loads declarations and source masks, returning without_live_row unless names_nothing rules out all candidates
 rust/crates/erasure/src/passes/erasure/census_names.rs	subjects_of	shell	Reads each requested ledger position in order and propagates errors without turning missing input into an empty set
 rust/crates/erasure/src/passes/erasure/census_names.rs	without_live_row	shell	collects counter and group names selected by retains_name from optional row and place sightings
+rust/crates/erasure/src/passes/erasure/content.rs	audit	shell	Returns the routed pages or requires the precise routing error to permit a footer read and propagates that reading under page-successors
+rust/crates/erasure/src/passes/erasure/content.rs	emptied_versions	shell	Passes the selected trie to emptied_versions_of and propagates its result under page-successors
 rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)
+rust/crates/erasure/src/passes/erasure/content.rs	locate	shell	Forwards the erase subjects to the routed pages read under segment-unit-filter
 rust/crates/erasure/src/passes/erasure/content.rs	pages	shell	passes the call to erased_pages_of; open callees: erased_pages_of (fold-persisted/src/persisted/page_reader.rs)
+rust/crates/erasure/src/passes/erasure/content.rs	shown_versions	shell	Passes the selected physical view and its cap to held_versions_of under page-successors
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	found_unnamed	shell	Reports the positive count from by_shared_search as an audit incident and a typed refusal
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	roots_left	shell	Reads the retained roots and listing for roots_remain and propagates both read failures
 rust/crates/erasure/src/passes/erasure/fold.rs	at	shell	gives back the links that the map holds for a leaf

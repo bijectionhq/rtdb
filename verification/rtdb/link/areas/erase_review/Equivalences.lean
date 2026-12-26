@@ -68,6 +68,10 @@ theorem link_stands_again (reached answered : Bool) :
     stands_again reached answered ↔ Review.RepeatWalk reached answered := by
   cases reached <;> cases answered <;> simp [stands_again, Review.RepeatWalk]
 
+theorem link_require_lost_route {E : Type} [Nonempty E] (lost : Bool) (reason : E) :
+    require_lost_route lost reason = Review.footerPermission lost reason := by
+  cases lost <;> rfl
+
 theorem link_leave_open_spec (found judged : Bool) :
     leave_open_spec found judged ↔ Review.LeftOpen found judged := by
   cases found <;> cases judged <;> simp [leave_open_spec, Review.LeftOpen]
@@ -165,6 +169,7 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_next_stop
 #print axioms link_covers_audit
 #print axioms link_stands_again
+#print axioms link_require_lost_route
 #print axioms link_leave_open_spec
 #print axioms link_owes_reading_spec
 #print axioms link_passed_spec

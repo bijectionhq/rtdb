@@ -39,7 +39,7 @@ mod unnamed_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 
-pub(super) use content_step::Read;
+pub(super) use content_step::{Read, require_lost_route};
 pub use verdict::EraseAudit;
 use verdict::Budget;
 

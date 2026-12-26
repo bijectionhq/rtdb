@@ -1,5 +1,12 @@
 [
   {
+    "name": "every_failed_route_can_read_a_footer",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "ensures out == (if lost { Ok(()) } else { Err(error) })",
+    "replace": "ensures out == (if lost { Ok(()) } else { Ok(()) })",
+    "theorem": "link_require_lost_route"
+  },
+  {
     "name": "a_partial_walk_replaces_the_audit",
     "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
     "find": "ensures out == (knew_roots && answered)",

@@ -5,6 +5,7 @@
     "rust/crates/database/src/confirmed_head.rs",
     "rust/crates/database/src/lib.rs",
     "rust/crates/erasure/src/passes/erasure/audit.rs",
+    "rust/crates/erasure/src/passes/erasure/content.rs",
     "rust/crates/fold-persisted/src/index/sql.rs",
     "rust/crates/cell/src/lifecycle/desk/operations.rs",
     "rust/crates/writer/src/pipeline/restore.rs"
@@ -18,6 +19,7 @@
   ],
   "required_functions": {
     "proof::content_step::leave_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::require_lost_route": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::laws::a_partial_search_never_caches_a_clean_answer": "verification/verus/w14_c02_steps/laws.rs",
     "proof::read_files_step::admitted_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
     "proof::read_files_step::reported_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
@@ -326,6 +328,23 @@
         {
           "file": "rust/crates/database/src/handle_step.rs",
           "function": "kept_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "audit_footer_after_any_error": {
+      "defect": "A failure unrelated to key loss authorizes a footer read.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "if !lost { return Err(error); }",
+          "replace": "if lost { return Err(error); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "function": "require_lost_route",
           "category": "postcondition not satisfied"
         }
       ]

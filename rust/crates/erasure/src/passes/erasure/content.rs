@@ -49,10 +49,12 @@ impl<'a> FileContent<'a> {
 
     /// The audit reads from the data footer if the routing metadata is already punctured.
     pub(super) async fn audit(&self, subjects: &ErasedSubjects) -> Result<ErasedPages> {
-        match self.locate(subjects).await {
-            Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => self.pages(subjects, false).await,
-            result => result,
-        }
+        let error = match self.locate(subjects).await {
+            Ok(pages) => return Ok(pages),
+            Err(error) => error,
+        };
+        super::audit::require_lost_route(error.is(&Kind::Fault(FaultKind::KeyLost)), error)?;
+        self.pages(subjects, false).await
     }
 
     async fn pages(&self, subjects: &ErasedSubjects, routed: bool) -> Result<ErasedPages> {

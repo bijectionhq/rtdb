@@ -50,6 +50,16 @@ pub(crate) open spec fn bounded(attached: bool, unnamed: Option<u64>) -> bool {
 
 } // verus!
 
+/// A lost routing key authorizes one exact footer read. Every other failure ends the audit with that error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if lost { Ok(()) } else { Err(error) }),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.footerPermission
+pub(crate) fn require_lost_route<E>(lost: bool, error: E) -> Result<(), E> {
+    if !lost { return Err(error); }
+    Ok(())
+}
+
 /// What the pass already knows of an object, so that it is read once.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -183,6 +193,12 @@ pub(crate) fn bears_value(coarsened: Option<bool>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_routing_error_is_preserved_unless_the_metadata_key_was_lost() {
+        assert_eq!(require_lost_route(false, 37u64), Err(37));
+        assert_eq!(require_lost_route(true, 37u64), Ok(()));
+    }
 
     #[test]
     fn only_a_judged_search_without_a_finding_can_be_clean() {

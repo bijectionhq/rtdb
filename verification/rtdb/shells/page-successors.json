@@ -5,7 +5,8 @@
         "rust/crates/erasure/src/passes/erasure/content.rs"
       ],
       "require": {
-        "a metadata key loss triggers exact footer inspection and other failures propagate": "match self.locate\\(subjects\\).await \\{\\s*Err\\(error\\) if error.is\\(&Kind::Fault\\(FaultKind::KeyLost\\)\\) => self.pages\\(subjects, false\\).await,\\s*result => result,",
+        "a metadata key loss triggers exact footer inspection and other failures propagate": "fn audit\\(&self, subjects: &ErasedSubjects\\) -> Result<ErasedPages> \\{\\s*let error = match self\\.locate\\(subjects\\)\\.await \\{\\s*Ok\\(pages\\) => return Ok\\(pages\\),\\s*Err\\(error\\) => error,\\s*\\};\\s*super::audit::require_lost_route\\(error\\.is\\(&Kind::Fault\\(FaultKind::KeyLost\\)\\), error\\)\\?;\\s*self\\.pages\\(subjects, false\\)\\.await\\s*\\}",
+        "the selected view carries its fork cap and returns empty-version read errors": "fn shown_versions\\(&self, units: &\\[\\[u8; 32\\]\\], cap: Option<ForkCap>\\) -> Result<HeldVersions> \\{\\s*held_versions_of\\(self\\.buffers, self\\.memory, self\\.slug, self\\.trie, self\\.table, units, cap\\)\\.await\\s*\\}\\s*pub\\(super\\) async fn emptied_versions\\(&self\\) -> Result<HeldVersions> \\{\\s*emptied_versions_of\\(self\\.buffers, self\\.memory, self\\.trie\\)\\.await\\s*\\}",
         "the exact content reader keeps the selected trie, table and erase subjects": "erased_pages_of\\(\\s*self.buffers, self.memory, &CancellationToken::new\\(\\),\\s*self.slug, self.trie, subjects, self.table, routed,"
       }
     },
