@@ -25112,7 +25112,8 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	claimed	shell	projects e
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_claims	shell	loads the loss record and applies closes_claims before closing the writer mark
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_empty_loss	shell	reads a tagged loss and persists nothing_left after is_of validates the loss
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	custody_question	shell	reads completion and both marks before the loss record, then projects sealed_empty
-rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decide_loss_holds	shell	LossHolds::decide decides; its record is written, or its refusal passed on; open callees: decide (this file), replace_loss_holds (this file)
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decide	shell	projects the exact prior statement, loss name and reading into judge and maps its typed verdict without rebuilding the decision or time
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decide_loss_holds	shell	persists the accepted LossHolds::decide record before releasing holds and propagates every refusal
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decided	shell	projects the recorded stage to loss_step::decided for custody release
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decode	shell	parses the stored loss, rejects via storable_loss and restores the database from the key
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	encode	shell	projects loss fields to the storage format, checks storable_loss and serializes
@@ -25125,10 +25126,12 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_holds	shell	takes t
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_leaves_objects	shell	checks staged payload custody before applying the recorded loss retention rule to each group of claims
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_remains	shell	reads custody for a declared loss and closes claims only when remains returns a free loss
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_waits	shell	loads the record for a declared loss and forwards the optional recorded stage to loss_step::loss_waits
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	nothing_left	shell	passes the current stage and whole record to after_empty with the empty projection at the proposed time
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	of	shell	projects the lost database and successor and asks FrameCoordinates for the version of the durable end
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	overdue	shell	projects only the waiting timestamp and passes the alert interval to loss_step::overdue
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded	shell	maps the loss state to its stage and copies the end position and version without merging their coordinates
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded_loss	shell	reads the stored loss and maps a failed is_of check to malformed retirement
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	release_lost_holds	shell	reads the current holds and loss, passes the recorded decision to HoldRelease::decide and retries only a failed conditional release
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	replace_loss_holds	shell	skips identical records and maps unsuccessful tagged replacement to busy
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	settled	shell	projects the recorded stage to loss_step::settled
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	tagged_loss_holds	shell	one tagged read followed by LossHolds::decode and its storable_loss check

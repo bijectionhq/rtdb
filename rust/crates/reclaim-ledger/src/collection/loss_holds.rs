@@ -204,9 +204,9 @@ impl LossHolds {
             (named.database.as_u128(), named.successor.as_u128(), named.end_version.0),
             (self.loss.database.as_u128(), self.loss.successor.as_u128(), self.loss.end_version.0),
         );
-        match judge(same, standing, reading) {
+        match judge(same, standing, reading, (decision, now)) {
             Verdict::Stands => Ok(*self),
-            Verdict::Record => Ok(Self { state: LossHoldState::Decided { decision, since_micros: now }, ..*self }),
+            Verdict::Record((decision, since_micros)) => Ok(Self { state: LossHoldState::Decided { decision, since_micros }, ..*self }),
             Verdict::OtherLoss => Err(LossDecisionRefusal::OtherLoss),
             Verdict::AlreadyDecided((decision, since_micros)) => Err(LossDecisionRefusal::AlreadyDecided { decision, since_micros }),
             Verdict::UnreadAboveEnd => Err(LossDecisionRefusal::UnreadAboveEnd),
@@ -223,7 +223,9 @@ impl LossHolds {
     }
 
     fn nothing_left(&self, now: i64) -> Self {
-        if self.settled() { *self } else { Self { state: LossHoldState::NothingLeft { since_micros: now }, ..*self } }
+        loss_step::after_empty(self.recorded().stage, *self, Self {
+            state: LossHoldState::NothingLeft { since_micros: now }, ..*self
+        })
     }
 
     /// Whether nothing waits any more: the segments of the lost log may go. The objects outside it ask [`LossRemains`].
@@ -528,6 +530,7 @@ mod tests {
         let decided = waiting(AboveEnd::Unknown).decide(LOSS, released, 6).unwrap();
         assert_eq!(decided.nothing_left(7), decided);
         let empty = waiting(AboveEnd::Unknown).nothing_left(6);
+        assert_eq!(empty.nothing_left(i64::MAX), empty);
         let late = empty.decide(LOSS, LossHoldDecision::Standalone, 7).unwrap();
         assert_eq!(late.state, LossHoldState::Decided { decision: LossHoldDecision::Standalone, since_micros: 7 });
         assert_eq!(late.nothing_left(8), late, "a decision is never closed over");

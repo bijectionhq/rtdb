@@ -7,11 +7,11 @@ verus! {
 
 /// Even a repeated decision cannot answer for another incarnation.
 fn another_loss_is_refused(
-    named: (u128, u128, u64), recorded: (u128, u128, u64), standing: Standing<u64>, reading: Option<Reading>,
+    named: (u128, u128, u64), recorded: (u128, u128, u64), standing: Standing<u64>, reading: Option<Reading>, proposed: u64,
 ) -> (out: Verdict<u64>)
     ensures out is OtherLoss <==> named != recorded,
 {
-    judge(same_loss_name(named, recorded), standing, reading)
+    judge(same_loss_name(named, recorded), standing, reading, proposed)
 }
 
 /// LOSS-STEP-1: without a settled record a pass keeps what every record above the end names. Before the record exists that
@@ -56,8 +56,8 @@ fn an_empty_loss_frees_no_late_upload(end: u64, end_version: u64, claimed: Claim
     let closed = remains(true, Some(Recorded { stage: Stage::NothingLeft, end, end_version })).keeps_claimed(claimed);
     let open = remains(true, Some(Recorded { stage: Stage::Waiting, end, end_version })).keeps_claimed(claimed);
     assert(closed == open);
-    let decided = judge(true, Standing::<u64>::NothingLeft, reading);
-    assert(decided is Record);
+    let decided = judge(true, Standing::NothingLeft, reading, (end, end_version));
+    assert(decided == Verdict::Record((end, end_version)));
 }
 
 fn unsettled(record: Option<(u64, u64)>) -> (out: LossRemains)
@@ -96,11 +96,40 @@ fn claims_close_only_before_the_last_reading(lost: bool, record: Option<Recorded
     assert(last && !pass ==> (record matches Some(record) && record.stage is NothingLeft));
 }
 
+/// The first recorded decision and its timestamp survive an empty sweep and a rival decision.
+fn the_first_decision_answers_the_rival<D: Copy>(
+    first: D, when: i64, rival: D, later: i64, reading: Option<Reading>,
+)
+    requires reading matches Some(r) ==> covers(r),
+{
+    let accepted = judge(true, Standing::Waiting, reading, (first, when));
+    assert(accepted == Verdict::Record((first, when)));
+    if let Verdict::Record(held) = accepted {
+        let preserved = crate::loss_step::after_empty(Stage::Decided, Some(held), None);
+        assert(preserved == Some((first, when)));
+        let refused = judge(true, Standing::Other(held), None, (rival, later));
+        assert(refused == Verdict::AlreadyDecided((first, when)));
+    }
+}
+
+/// Empty sweeps settle a wait without changing what the claims protect.
+fn an_empty_sweep_preserves_every_claim(record: Recorded, claim: Claimed) {
+    let empty = Recorded { stage: Stage::NothingLeft, end: record.end, end_version: record.end_version };
+    let next = crate::loss_step::after_empty(record.stage, record, empty);
+    let again = crate::loss_step::after_empty(next.stage, next, empty);
+    assert(next == again);
+    let settled = crate::loss_step::settled(next.stage);
+    assert(settled);
+    let before = remains(true, Some(record)).keeps_claimed(claim);
+    let after = remains(true, Some(next)).keeps_claimed(claim);
+    assert(before == after);
+}
+
 /// LOSS-STEP-2: a recorded decision is never recorded over, whatever comes later.
-fn a_recorded_decision_lasts(same_loss: bool, decided: u64, reading: Option<Reading>) {
-    let other = judge(same_loss, Standing::Other(decided), reading);
+fn a_recorded_decision_lasts(same_loss: bool, decided: u64, reading: Option<Reading>, proposed: u64) {
+    let other = judge(same_loss, Standing::Other(decided), reading, proposed);
     assert(!(other is Record) && !(other is Stands));
-    let repeated = judge(same_loss, Standing::<u64>::Repeated, reading);
+    let repeated = judge(same_loss, Standing::<u64>::Repeated, reading, proposed);
     assert(!(repeated is Record));
 }
 
@@ -109,7 +138,7 @@ fn a_recorded_decision_lasts(same_loss: bool, decided: u64, reading: Option<Read
 fn a_reading_that_misses_holds_records_nothing(reading: Reading)
     requires !covers(reading),
 {
-    let out = judge(true, Standing::<u64>::Waiting, Some(reading));
+    let out = judge(true, Standing::<u64>::Waiting, Some(reading), 0);
     assert(!(out is Record));
 }
 

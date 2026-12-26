@@ -70552,13 +70552,16 @@
         "rtdb_reclaim_ledger::collection::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::loss_step::LossRemains::keeps_claimed": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::LossRemains::kept": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::after_empty": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::closes_claims": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::decided": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::judge": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::loss_reading": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::loss_waits": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::overdue": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::remains": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::sealed_empty": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::settled": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::storable_loss": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::writer_claim": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
@@ -70894,6 +70897,24 @@
           "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
           "find": "Regions::Absent | Regions::Behind => BeforeCut::Retry,",
           "replace": "Regions::Absent | Regions::Behind => BeforeCut::Done,"
+        },
+        "loss_step_empty_sweep_overwrites_the_first_time": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::after_empty",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "if settled(stage) { held } else { empty }",
+          "replace": "if decided(stage) { held } else { empty }"
+        },
+        "loss_step_read_at_the_successor_boundary": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::loss_reading",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "before_the_successor: successor && version <= end_version",
+          "replace": "before_the_successor: successor && version < end_version"
+        },
+        "loss_step_empty_before_erase_closure": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::sealed_empty",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Some(end) => end >= lost_end && writers_closed && erases_closed && empty,",
+          "replace": "Some(end) => end >= lost_end && writers_closed && empty,"
         },
         "loss_step_judge_ignores_other_loss": {
           "function": "rtdb_reclaim_ledger::collection::loss_step::judge",

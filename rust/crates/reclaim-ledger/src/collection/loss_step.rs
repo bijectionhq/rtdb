@@ -57,7 +57,7 @@ pub(super) fn loss_reading(
 pub(super) enum Verdict<D> {
     /// The record stays and answers.
     Stands,
-    Record,
+    Record(D),
     OtherLoss,
     AlreadyDecided(D),
     UnreadAboveEnd,
@@ -78,6 +78,7 @@ pub(super) open spec fn covers(reading: Reading) -> bool {
 /// rest on having read the holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !same_loss <==> out is OtherLoss,
+    out matches Verdict::Record(next) ==> next == proposed,
     same_loss ==> (match standing {
         Standing::Repeated => out is Stands,
         Standing::Other(decided) => out == Verdict::AlreadyDecided(decided),
@@ -89,7 +90,7 @@ pub(super) open spec fn covers(reading: Reading) -> bool {
         },
     }),
 ))]
-pub(super) fn judge<D>(same_loss: bool, standing: Standing<D>, reading: Option<Reading>) -> Verdict<D> {
+pub(super) fn judge<D>(same_loss: bool, standing: Standing<D>, reading: Option<Reading>, proposed: D) -> Verdict<D> {
     if !same_loss { return Verdict::OtherLoss; }
     match standing {
         Standing::Repeated => Verdict::Stands,
@@ -97,7 +98,7 @@ pub(super) fn judge<D>(same_loss: bool, standing: Standing<D>, reading: Option<R
         Standing::Waiting | Standing::NothingLeft => match reading {
             Some(reading) if reading.rests_on_the_end && reading.end_unknown => Verdict::UnreadAboveEnd,
             Some(reading) if reading.before_the_successor => Verdict::ReadTooEarly,
-            _ => Verdict::Record,
+            _ => Verdict::Record(proposed),
         },
     }
 }
@@ -190,6 +191,14 @@ pub(super) enum Stage {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> stage is Waiting))]
 pub(super) fn settled(stage: Stage) -> bool {
     matches!(stage, Stage::NothingLeft | Stage::Decided)
+}
+
+/// A second empty sweep must preserve both a prior decision and the time of the first empty pass.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if stage is Waiting { empty } else { held },
+))]
+pub(super) fn after_empty<T>(stage: Stage, held: T, empty: T) -> T {
+    if settled(stage) { held } else { empty }
 }
 
 /// Only a custodian's decision authorizes hold release.

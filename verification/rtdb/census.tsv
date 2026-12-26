@@ -3596,8 +3596,8 @@ rust/crates/reclaim-ledger/src/collection/late_claim.rs	rust/crates/reclaim-ledg
 rust/crates/reclaim-ledger/src/collection/late_key.rs	rust/crates/reclaim-ledger	kernel+test	13	4	0	0	0	0	0	0	4	5	4	0	late_key
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	rust/crates/reclaim-ledger	kernel	8	0	0	0	0	1	0	6	0	1	0	0	-
 rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs	rust/crates/reclaim-ledger	kernel	7	3	0	0	0	0	0	0	0	4	3	0	lease_edit_run
-rust/crates/reclaim-ledger/src/collection/loss_holds.rs	rust/crates/reclaim-ledger	kernel+test	48	0	0	0	0	4	0	25	13	6	0	0	-
-rust/crates/reclaim-ledger/src/collection/loss_step.rs	rust/crates/reclaim-ledger	kernel	19	14	0	0	0	0	0	0	0	5	14	0	loss_step
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	rust/crates/reclaim-ledger	kernel+test	49	0	0	0	0	2	0	28	13	6	0	0	-
+rust/crates/reclaim-ledger/src/collection/loss_step.rs	rust/crates/reclaim-ledger	kernel	20	15	0	0	0	0	0	0	0	5	15	0	loss_step
 rust/crates/reclaim-ledger/src/collection/object_names.rs	rust/crates/reclaim-ledger	kernel	7	7	0	0	0	0	0	0	0	0	7	0	retirement_names
 rust/crates/reclaim-ledger/src/collection/opening.rs	rust/crates/reclaim-ledger	kernel	6	0	0	4	0	2	0	0	0	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/parked.rs	rust/crates/reclaim-ledger	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-

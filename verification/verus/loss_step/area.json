@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::loss_step::after_empty": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::laws::an_empty_sweep_preserves_every_claim": "verification/verus/loss_step/laws.rs",
+    "proof::laws::the_first_decision_answers_the_rival": "verification/verus/loss_step/laws.rs",
     "proof::loss_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::loss_step::writer_claim": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::loss_step::storable_loss": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
@@ -34,6 +37,40 @@
     "proof::loss_step::overdue": "rust/crates/reclaim-ledger/src/collection/loss_step.rs"
   },
   "controls": {
+    "an_empty_sweep_loses_the_custodian_decision": {
+      "defect": "A later empty sweep overwrites a recorded custodian decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "if settled(stage) { held } else { empty }",
+          "replace": "if matches!(stage, Stage::NothingLeft) { held } else { empty }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "after_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_quotes_the_rival_statement": {
+      "defect": "The caller gets the rival decision and time in place of the first statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Standing::Other(decided) => Verdict::AlreadyDecided(decided),",
+          "replace": "Standing::Other(_) => Verdict::AlreadyDecided(proposed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unknown_directory_releases_an_upload": {
       "defect": "Failure to construct the roots directory exempts an upload from the loss hold.",
       "mutate": [
@@ -193,7 +230,7 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
           "find": "Standing::Other(decided) => Verdict::AlreadyDecided(decided),\n        Standing::Waiting | Standing::NothingLeft",
-          "replace": "Standing::Other(_) => Verdict::Record,\n        Standing::Waiting | Standing::NothingLeft"
+          "replace": "Standing::Other(_) => Verdict::Record(proposed),\n        Standing::Waiting | Standing::NothingLeft"
         }
       ],
       "expect": [
