@@ -90,12 +90,33 @@ pub(crate) fn reserved(byte: u8) -> bool {
     byte == 47 || byte == 58 || byte == 91 || byte == 93
 }
 
-/// Whether a host and a port name an endpoint that can be dialed.
+/// The caller checks Unicode whitespace and controls. No host byte may be a delimiter.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> port != 0 && host_len > 0 && !malformed,
+    ensures out <==> port != 0 && host@.len() > 0 && !blank_or_control
+        && (forall|i: int| 0 <= i < host@.len() ==> host@[i] != 47 && host@[i] != 58
+            && host@[i] != 91 && host@[i] != 93),
 ))]
-pub(crate) fn names_endpoint(port: u16, host_len: usize, malformed: bool) -> bool {
-    port != 0 && host_len > 0 && !malformed
+#[allow(clippy::indexing_slicing, reason = "The index stays below the host byte count.")]
+pub(crate) fn names_endpoint(port: u16, host: &[u8], blank_or_control: bool) -> bool {
+    if port == 0 || host.is_empty() || blank_or_control {
+        return false;
+    }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= host@.len(),
+            port != 0 && host@.len() > 0 && !blank_or_control,
+            forall|i: int| 0 <= i < at ==> host@[i] != 47 && host@[i] != 58
+                && host@[i] != 91 && host@[i] != 93,
+        decreases host@.len() - at,
+    ))]
+    while at < host.len() {
+        if reserved(host[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 /// Whether what follows `mem://` names an in-memory listener.

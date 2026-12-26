@@ -111,12 +111,11 @@ pub fn check_member_endpoint(endpoint: &str) -> Result<()> {
 fn named_member_endpoint(endpoint: &str) -> Result<(&str, u16)> {
     endpoint.rsplit_once(':')
         .and_then(|(host, port)| Some((host, port.parse().ok()?)))
-        .filter(|(host, port)| step::names_endpoint(*port, host.len(), malformed_host(host)))
+        .filter(|(host, port)| {
+            let blank_or_control = host.chars().any(|c| c.is_whitespace() || c.is_control());
+            step::names_endpoint(*port, host.as_bytes(), blank_or_control)
+        })
         .ok_or_else(|| Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid endpoint {endpoint}")))
-}
-
-fn malformed_host(host: &str) -> bool {
-    host.bytes().any(step::reserved) || host.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 fn member_address_refusal(error: logkeeper_proto::MemberAddressError) -> Anomaly {

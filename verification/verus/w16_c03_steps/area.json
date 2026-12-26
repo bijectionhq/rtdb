@@ -440,8 +440,25 @@
       "mutate": [
         {
           "file": "rust/crates/net/src/net_step.rs",
-          "find": "    port != 0 && host_len > 0 && !malformed",
-          "replace": "    host_len > 0 && !malformed"
+          "find": "if port == 0 || host.is_empty() || blank_or_control {",
+          "replace": "if port == 0 { return true; }\n    if host.is_empty() || blank_or_control {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "names_endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_trailing_delimiter": {
+      "defect": "A trailing delimiter is accepted after an ordinary byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if reserved(host[at]) {\n            return false;",
+          "replace": "if reserved(host[at]) {\n            return at > 0;"
         }
       ],
       "expect": [

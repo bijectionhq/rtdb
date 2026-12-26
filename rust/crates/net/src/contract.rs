@@ -629,6 +629,10 @@ mod tests {
         for endpoint in ["[::]:5432", "[ff02::1]:5432", "[::1]:0", "", "node.example", "node.example:0", "mem://", "node name:5432"] {
             assert_eq!(crate::check_member_endpoint(endpoint).unwrap_err().code, crate::errors::ADDRESS_KIND);
         }
+        for host in ["", "/db", "n:ode", "node[", "n]ode", "node\u{2003}", "no\0de", "π/"] {
+            assert!(crate::named_member_endpoint(&format!("{host}:42")).is_err());
+        }
+        assert_eq!(crate::named_member_endpoint("π:65535").unwrap(), ("π", u16::MAX));
         for endpoint in ["10.0.0.7:5432", "[::ffff:10.0.0.7]:5432"] {
             assert_eq!(crate::check_member_endpoint(endpoint).unwrap_err().code, crate::errors::MEMBER_IPV4);
         }
