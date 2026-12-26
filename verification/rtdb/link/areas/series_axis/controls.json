@@ -1,5 +1,12 @@
 [
   {
+    "name": "zero_step_admitted",
+    "file": "rust/crates/typed/src/series_axis.rs",
+    "find": "    every > 0 && from < to\n}",
+    "replace": "    every >= 0 && from < to\n}",
+    "theorem": "link_grid_range"
+  },
+  {
     "name": "a_column_may_have_spare_slots",
     "file": "rust/crates/typed/src/series_axis.rs",
     "find": "    entries == samples\n}",

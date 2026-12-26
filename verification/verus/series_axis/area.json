@@ -13,6 +13,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::series_axis::grid_plan": "rust/crates/typed/src/series_axis.rs",
+    "proof::series_axis::grid_range": "rust/crates/typed/src/series_axis.rs",
     "proof::series_axis::frame_size_valid": "rust/crates/typed/src/series_axis.rs",
     "proof::series_axis::column_aligned": "rust/crates/typed/src/series_axis.rs",
     "proof::laws::clipped_column": "verification/verus/series_axis/laws.rs",
@@ -39,6 +41,57 @@
     "proof::series_axis::listed_grid": "rust/crates/typed/src/series_axis.rs"
   },
   "controls": {
+    "empty_grid_range_is_valid": {
+      "defect": "A zero-width interval reaches grid alignment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "    every > 0 && from < to\n}",
+          "replace": "    every > 0 && from <= to\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "grid_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aligned_start_skipped": {
+      "defect": "An origin one full step behind the start loses the first aligned reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "let shift = if origin >= from || rem == 0",
+          "replace": "let shift = if origin >= from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "grid_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oversized_grid_allocated": {
+      "defect": "A zero-based final index equal to the maximum count slips through.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "if last >= MAX_RESAMPLE_INSTANTS as u64",
+          "replace": "if last > MAX_RESAMPLE_INSTANTS as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "grid_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "empty_frame_accepted": {
       "defect": "An empty frame reaches the last-sample calculation.",
       "mutate": [

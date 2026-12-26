@@ -23,7 +23,7 @@ use crate::series_axis;
 use crate::series_buckets::Number;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 
-use crate::series_axis::Listed;
+use crate::series_axis::{Listed, NoGrid};
 pub use crate::series_axis::{Basis, MAX_RESAMPLE_INSTANTS, Method};
 
 fn incorrect(detail: &str) -> Anomaly {
@@ -53,20 +53,13 @@ impl Instants {
     /// Every `origin + k * every` in `[from, to)`, for any integer `k`: the grid is aligned to its origin and never to
     /// `from`, so two overlapping ranges read the same instants. Counted before anything is allocated.
     pub fn every(from: i64, to: i64, every: i64, origin: i64) -> Result<Self> {
-        if every <= 0 || from >= to {
-            return Err(incorrect("A resampling grid has a positive step and a nonempty range"));
-        }
-        let (from, to, every, origin) = (i128::from(from), i128::from(to), i128::from(every), i128::from(origin));
-        let first = from + (origin - from).rem_euclid(every);
-        if first >= to {
-            return Err(incorrect("A resampling grid has no instant in its range"));
-        }
-        let count = (to - 1 - first) / every + 1;
-        if count > MAX_RESAMPLE_INSTANTS as i128 {
-            return Err(too_many());
-        }
+        let (first, count) = series_axis::grid_plan(from, to, every, origin).map_err(|why| match why {
+            NoGrid::Invalid => incorrect("A resampling grid has a positive step and a nonempty range"),
+            NoGrid::Empty => incorrect("A resampling grid has no instant in its range"),
+            NoGrid::TooMany => too_many(),
+        })?;
         // Every instant lies in `[from, to)`, so it fits.
-        Ok(Self((0..count).map(|k| (first + k * every) as i64).collect()))
+        Ok(Self((0..count).map(|k| (i128::from(first) + k as i128 * i128::from(every)) as i64).collect()))
     }
 
     pub fn as_slice(&self) -> &[i64] { &self.0 }
@@ -229,6 +222,11 @@ mod tests {
         assert_eq!(Instants::every(0, 8192, 1, 0).unwrap().as_slice().len(), 8192);
         assert!(Instants::every(0, 8193, 1, 0).is_err());
         assert!(Instants::every(i64::MIN, i64::MAX, 1, 0).is_err());
+        assert_eq!(series_axis::grid_plan(0, 10, -1, 0), Err(NoGrid::Invalid));
+        assert_eq!(series_axis::grid_plan(1, 10, 10, 0), Err(NoGrid::Empty));
+        assert_eq!(series_axis::grid_plan(i64::MIN, i64::MAX, 1, 0), Err(NoGrid::TooMany));
+        assert_eq!(Instants::every(i64::MIN, i64::MAX, i64::MAX, i64::MAX).unwrap().as_slice(), [-i64::MAX, 0]);
+        assert_eq!(Instants::every(-10, 10, 10, -20).unwrap().as_slice(), [-10, 0]);
         assert_eq!(Instants::every(i64::MAX - 1, i64::MAX, 1, i64::MIN).unwrap().as_slice(), [i64::MAX - 1]);
         assert_eq!(series_axis::listed_grid(&vec![i64::MAX; MAX_RESAMPLE_INSTANTS + 1]), Listed::TooMany);
         assert_eq!(series_axis::listed_grid(&[i64::MAX, i64::MAX]), Listed::Unordered);

@@ -59318,6 +59318,8 @@
         "rtdb_typed::series_axis::column_aligned": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::frame_bounds": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::frame_size_valid": "rust/crates/typed/src/series_axis.rs",
+        "rtdb_typed::series_axis::grid_plan": "rust/crates/typed/src/series_axis.rs",
+        "rtdb_typed::series_axis::grid_range": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::instant": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::listed_grid": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::offsets_rise": "rust/crates/typed/src/series_axis.rs",
@@ -59999,6 +60001,12 @@
           "find": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
           "replace": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
         },
+        "aligned_start_skipped": {
+          "function": "rtdb_typed::series_axis::grid_plan",
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "let shift = if origin >= from || rem == 0",
+          "replace": "let shift = if origin >= from"
+        },
         "an_admitted_plan_shows_another_request": {
           "function": "rtdb_typed::algebra::evidence::AdmittedPlan::requested",
           "file": "rust/crates/typed/src/algebra/evidence.rs",
@@ -60239,6 +60247,12 @@
           "find": "samples != 0 && samples <= MAX_FRAME_SAMPLES",
           "replace": "samples <= MAX_FRAME_SAMPLES"
         },
+        "empty_grid_range_is_valid": {
+          "function": "rtdb_typed::series_axis::grid_range",
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "    every > 0 && from < to\n}",
+          "replace": "    every > 0 && from <= to\n}"
+        },
         "every_actor_is_one": {
           "function": "rtdb_typed::fence::actor::FenceActor::cmp",
           "file": "rust/crates/typed/src/fence/actor.rs",
@@ -60442,6 +60456,12 @@
           "file": "rust/crates/typed/src/bound/timeline/span.rs",
           "find": "net: change,",
           "replace": "net: 0,"
+        },
+        "oversized_grid_allocated": {
+          "function": "rtdb_typed::series_axis::grid_plan",
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "if last >= MAX_RESAMPLE_INSTANTS as u64",
+          "replace": "if last > MAX_RESAMPLE_INSTANTS as u64"
         },
         "parent_is_read_over_the_moved_one": {
           "function": "rtdb_typed::judge::bounds::moved::Moved::read_parent",

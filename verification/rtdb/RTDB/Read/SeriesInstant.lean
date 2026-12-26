@@ -12,6 +12,10 @@ namespace Sampling
 def columnAligned (entries samples : Nat) : Prop :=
   ∀ i : Nat, i < entries ↔ i < samples
 
+/-- A positive stride and a nonempty half-open interval precede alignment. -/
+def gridRange (lo hi stride : Int) : Prop :=
+  0 < stride ∧ ∃ t : Int, lo ≤ t ∧ t < hi
+
 def advances (prior : Option Int) (sample : Int) : Prop :=
   match prior with
   | none => True

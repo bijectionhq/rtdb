@@ -178,6 +178,69 @@ pub(crate) proof fn offsets_rise(at: i64, samples: usize, spacing: Spacing, low:
 /// The most instants one resampling answers.
 pub const MAX_RESAMPLE_INSTANTS: usize = 8192;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum NoGrid {
+    Invalid,
+    Empty,
+    TooMany,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (from < to && every > 0)))]
+// lean-link: series_axis = RTDB.Read.SeriesInstant.Sampling.gridRange
+fn grid_range(from: i64, to: i64, every: i64) -> bool {
+    every > 0 && from < to
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Distance to the first aligned instant, using a nonnegative dividend on either side of the origin.
+pub open spec fn grid_shift(from: int, origin: int, width: int) -> int {
+    let rem = apart(from, origin) % width;
+    if origin >= from || rem == 0 { rem } else { width - rem }
+}
+
+}
+
+/// Count the aligned instants before allocating, including the first and excluding the range end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Err(NoGrid::Invalid) => from >= to || every <= 0,
+        Err(NoGrid::Empty) => from < to && every > 0 &&
+            from + grid_shift(from as int, origin as int, every as int) >= to,
+        Err(NoGrid::TooMany) => from < to && every > 0 &&
+            from + grid_shift(from as int, origin as int, every as int) + every * MAX_RESAMPLE_INSTANTS < to,
+        Ok((first, count)) => from <= first < to && every > 0 && 0 < count <= MAX_RESAMPLE_INSTANTS &&
+            first == from + grid_shift(from as int, origin as int, every as int) &&
+            first < from + every && first + every * (count - 1) < to <= first + every * count,
+    },
+))]
+#[allow(clippy::arithmetic_side_effects, clippy::integer_division, reason = "The step is positive and differences are wide.")]
+pub(crate) fn grid_plan(from: i64, to: i64, every: i64, origin: i64) -> Result<(i64, usize), NoGrid> {
+    if !grid_range(from, to, every) { return Err(NoGrid::Invalid); }
+    let width = every as u64;
+    let distance = if origin >= from { (origin as i128 - from as i128) as u64 } else { (from as i128 - origin as i128) as u64 };
+    let rem = distance % width;
+    #[cfg(verus_keep_ghost)]
+    proof! { lemma_mod_pos_bound(distance as int, width as int); }
+    let shift = if origin >= from || rem == 0 { rem } else { width - rem };
+    let first = from as i128 + shift as i128;
+    if first >= to as i128 { return Err(NoGrid::Empty); }
+    let span = (to as i128 - 1 - first) as u64;
+    let last = span / width;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_fundamental_div_mod(span as int, width as int);
+        lemma_mod_pos_bound(span as int, width as int);
+        assert(every * (last + 1) == every * last + every) by (nonlinear_arith);
+        if last >= MAX_RESAMPLE_INSTANTS { steps_rise(every as int, MAX_RESAMPLE_INSTANTS as int, last as int); }
+    }
+    if last >= MAX_RESAMPLE_INSTANTS as u64 { return Err(NoGrid::TooMany); }
+    Ok((first as i64, last as usize + 1))
+}
+
 /// A listed grid is checked before any sample is read.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
