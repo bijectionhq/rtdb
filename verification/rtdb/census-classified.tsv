@@ -7775,6 +7775,7 @@ rust/crates/erasure/src/footprint.rs	reach	shell	locator adapter: matches the si
 rust/crates/erasure/src/footprint.rs	routed	shell	names_pages of footprint_step.rs decides; hands the pages on
 rust/crates/erasure/src/footprint.rs	touched	shell	is_touched of footprint_step.rs decides
 rust/crates/erasure/src/footprint.rs	union	shell	union of footprint_step.rs decides; moves the side it names, or joins the two page sets
+rust/crates/erasure/src/incidents.rs	record	shell	Formats the metric and optional database identifier and sends the incident to the sink
 rust/crates/erasure/src/passes/collection.rs	account_root_pages	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	accounted	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	accounted_birth_pages	shell	thin async I/O shell over verified collection steps
@@ -7967,6 +7968,7 @@ rust/crates/erasure/src/passes/collection.rs	without_retirement	shell	thin colle
 rust/crates/erasure/src/passes/collection.rs	witnessed_lower	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	word	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	write	shell	thin collection shell; ring_step::needs_lease_write decides
+rust/crates/erasure/src/passes/collection/claims_after.rs	list	shell	Pairs the supplied prior time reading with the result of claims_listing and propagates listing errors
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	dropped_original	shell	reads the drop of the original and where it came from
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	hold_ruling	shell	of_end decides whether the incident is of this end; later_holds decides the rest
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	inventory	shell	swept_directories says the class of each family; lists the directories of each class
@@ -7986,6 +7988,9 @@ rust/crates/erasure/src/passes/collection/disposal_evidence.rs	wait	shell	names 
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	waits	shell	keeps the wait beside the verdict and answers unknown
 rust/crates/erasure/src/passes/collection/disposed_log.rs	retire	shell	settles the drops, the terminal segments and the releases, in that order; open callees: retire_terminal_segments (reclaim-ledger/src/collection.rs), settle_database_releases (reclaim-ledger/src/collection/keeper_release.rs)
 rust/crates/erasure/src/passes/collection/history_floor.rs	collection_catalog	shell	installs the catalog of the published root; open callees: page_cache (erasure/src/storage.rs)
+rust/crates/erasure/src/passes/collection/late_erase.rs	point_needs	shell	Reads the names for each withdrawable root and stops on withdrawal::may_need, propagating read failures
+rust/crates/erasure/src/passes/collection/late_erase.rs	unkept	shell	Enumerates registered root identities in retirement order after withdrawal::withdrawable filters newest and kept roots
+rust/crates/erasure/src/passes/collection/late_erase.rs	withdraw_points	shell	Withdraws standing recovery claims in unkept order and propagates failure before any collection
 rust/crates/erasure/src/passes/collector.rs	dispose	shell	calls dispose_ordered without an order; open callees: dispose_ordered (this file)
 rust/crates/erasure/src/passes/erasure.rs	accounts_for	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	check_disposed_archive	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
@@ -8070,6 +8075,7 @@ rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_files	shell	the verified
 rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_in	shell	is_read of the verified unnamed_step decides for each table and file; open callees: unnamed_rows (this file)
 rust/crates/erasure/src/passes/erasure/audit.rs	unread	shell	gathers the unread rows of each file from a field
 rust/crates/erasure/src/passes/erasure/audit.rs	value_bearing	shell	bears_value of the verified content_step decides
+rust/crates/erasure/src/passes/erasure/census_names.rs	subjects_of	shell	Reads each requested ledger position in order and propagates errors without turning missing input into an empty set
 rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)
 rust/crates/erasure/src/passes/erasure/content.rs	pages	shell	passes the call to erased_pages_of; open callees: erased_pages_of (fold-persisted/src/persisted/page_reader.rs)
 rust/crates/erasure/src/passes/erasure/fold.rs	at	shell	gives back the links that the map holds for a leaf
@@ -8168,7 +8174,11 @@ rust/crates/erasure/src/passes/erasure/images.rs	turns_before	shell	Reads ledger
 rust/crates/erasure/src/passes/erasure/images.rs	waits_for_collection	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	writer_due	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	writer_due_at	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
+rust/crates/erasure/src/passes/erasure/patch.rs	all_objects	shell	Chains whole object keys with the key projection of every overlay page
+rust/crates/erasure/src/passes/erasure/patch.rs	overlay_keys	shell	Projects the patch key from every overlay page
+rust/crates/erasure/src/passes/erasure/patch.rs	patch_key	shell	Formats the issuer, erase position, fresh identifier and kind extension and forwards key validation
 rust/crates/erasure/src/passes/erasure/patch.rs	put_metadata_patch	shell	one put of the encoded patch; open callees: put_unit (unit-store/src/unit_store.rs)
+rust/crates/erasure/src/passes/erasure/patch.rs	slot	shell	Forwards the table and full row coordinates to the subjects slot lookup
 rust/crates/erasure/src/passes/erasure/plan.rs	add_closed_unit_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	add_retired_router_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	again	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -8275,6 +8285,9 @@ rust/crates/erasure/src/passes/erasure/swap.rs	settle_partial_swap	shell	thin or
 rust/crates/erasure/src/passes/erasure/swap.rs	successors_over	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	try_settle_partial_swap	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	verify_repair_target	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
+rust/crates/erasure/src/passes/erasure/walks.rs	of	shell	Reads each birth source and passes the collected map and existing evidence to judge
+rust/crates/erasure/src/passes/erasure/walks.rs	record_joins	shell	Persists each previously judged clean join before inserting the same walk in memory
+rust/crates/erasure/src/passes/erasure/walks.rs	record_walk	shell	Writes the supplied walk fields as one progress record and returns the write result
 rust/crates/erasure/src/passes/owed_erase.rs	keeps_open	shell	raises the incident and words the refusal; open callees: raise (erasure/src/passes/erasure.rs)
 rust/crates/erasure/src/passes/owed_erase.rs	kept	shell	words a refusal
 rust/crates/erasure/src/passes/owed_erase.rs	publish	shell	answers with the one refusal of a disposal that cannot open the database
@@ -8368,11 +8381,16 @@ rust/crates/erasure/src/settlement.rs	sources_current	shell	asks discharge_sourc
 rust/crates/erasure/src/settlement.rs	standing_members	shell	lists the members that the settlement does not record as disposed
 rust/crates/erasure/src/settlement.rs	state	shell	foreign_cut of settlement_step.rs decides the refusal; asks `settlement` and wraps its answer
 rust/crates/erasure/src/storage.rs	disposed	shell	passes the call to is_disposed; open callees: is_disposed (reclaim-ledger/src/collection.rs)
+rust/crates/erasure/src/storage.rs	fork_staging	shell	Passes the object registers, domain and database to ForkStaging::new
+rust/crates/erasure/src/storage.rs	ledger_sweep_begun	shell	Reads admission before lineage and passes both observations to overlooked::sweep_begun, propagating either failure
 rust/crates/erasure/src/storage.rs	lineage_keys	shell	reads the keys of the database
 rust/crates/erasure/src/storage.rs	object_names	shell	takes the names of lineage_keys
 rust/crates/erasure/src/storage.rs	open_head	shell	reads the head image with the codec's inventory; open callees: head_image_with (fold-persisted/src/catalog/pages/root.rs)
 rust/crates/erasure/src/storage.rs	parked_retention_floor	shell	passes the call to the parked floor, which decides
+rust/crates/erasure/src/storage.rs	purge_archive	shell	Obtains the archive from the configured masking marks and store
+rust/crates/erasure/src/storage.rs	raise_ledger_short	shell	Forwards the issuer, anomaly code and operator detail to the incident sink
 rust/crates/erasure/src/storage.rs	retains_terminal_root	shell	passes the call to the parked floor, which decides
+rust/crates/erasure/src/storage.rs	unshared_buffers	shell	Constructs the buffer pool with the supplied byte limit and configured store and clock
 rust/crates/eval/src/parameters.rs	admit_list_field	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	admit_list_logical	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	arrow_backing	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
