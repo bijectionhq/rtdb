@@ -39,6 +39,27 @@ def timesLeave (flushed : Option Nat) (cut : Nat) : Nat :=
   | some tail => if tail < cut then tail else cut
   | none => 0
 
+/-- No report means the table was never rewritten.
+A report of no gap means the walk accounted for every row through the cut. -/
+def rebuildGap (first : Nat) (report : Option (Option Nat)) : Option Nat :=
+  report.getD (some first)
+
+theorem rebuildGap_clear (first cut : Nat) (report : Option (Option Nat)) :
+    liveThrough (rebuildGap first report) cut = false ↔
+      match report with
+      | none => cut < first
+      | some gap => liveThrough gap cut = false := by
+  cases report <;> simp [rebuildGap, liveThrough, Option.getD]
+
+def recordLoss (prior : Option Nat) (pos cut : Nat) (found : Bool) : Option Nat :=
+  if pos ≤ cut ∧ found = false then some (min (prior.getD pos) pos) else prior
+
+theorem recordLoss_clear (prior : Option Nat) (pos cut : Nat) (found : Bool) :
+    recordLoss prior pos cut found = none ↔ prior = none ∧ (cut < pos ∨ found = true) := by
+  by_cases low : pos ≤ cut
+  · cases found <;> simp [recordLoss, low, Nat.not_lt.mpr low]
+  · simp [recordLoss, low, Nat.lt_of_not_le low]
+
 /-- `oldest` is what production passes for the live positions `ps` at `cut`. -/
 def Views (oldest : Option Nat) (ps : List Nat) (cut : Nat) : Prop :=
   (∀ p ∈ ps, ∃ first, oldest = some first ∧ first ≤ p) ∧

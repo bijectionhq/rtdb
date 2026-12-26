@@ -227,6 +227,8 @@
         "rust/crates/fold-persisted/src/head/rewritten.rs"
       ],
       "require": {
+        "a rebuild records missing versions only after matching file counts": "if !rebuild_count\\(held, rows\\.row_count\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::REBUILT_SHORT,[\\s\\S]*?if \\*rows\\.table\\(\\) == batches_table\\(\\) \\{\\s*self\\.times\\.extend\\(rows\\.batches\\(\\)\\.flat_map\\(\\|batch\\| batch\\.headers\\(\\)\\)\\.filter_map\\(\\|row\\| batch_pos\\(row\\.iid\\)\\)\\);\\s*\\}\\s*let missing = self\\.oldest_missing\\(rows, memory\\)\\?;\\s*self\\.missing\\.insert\\(rows\\.table\\(\\)\\.clone\\(\\), missing\\);",
+        "rebuilt coverage uses each table report and the first missing batch time": "live\\.batch_times\\(\\)\\.keys\\(\\)\\.copied\\(\\)\\.find\\(\\|at\\| !self\\.times\\.contains\\(at\\)\\), flushed: None \\};\\s*let tables: Vec<Extent> = live\\.oldest_rows\\(\\)\\.iter\\(\\)\\s*\\.map\\(\\|\\(table, oldest\\)\\| Extent \\{ oldest: rebuild_gap\\(oldest\\.0, self\\.missing\\.get\\(table\\)\\.copied\\(\\)\\), flushed: None \\}\\)\\s*\\.collect\\(\\);\\s*rebuilt\\(self\\.head\\.cut\\(\\)\\.basis\\.database, times, &tables, self\\.cut\\.0\\)",
         "a rebuilt file closes the account of its table's sources": "if\\s+!account\\.closes\\(u64::from\\(rows\\.row_count\\(\\)\\)\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::REBUILT_UNACCOUNTED,"
       }
     },

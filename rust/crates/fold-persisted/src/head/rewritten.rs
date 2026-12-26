@@ -16,7 +16,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, time::R
 
 use super::HeadState;
 use crate::erasure::page_event_mask;
-use crate::live::{LiveTable, coverage::{Covered, Extent, oldest_lost, rebuilt}};
+use crate::live::{LiveTable, coverage::{Covered, Extent, oldest_lost, rebuild_count, rebuild_gap, rebuild_row, rebuilt}};
 
 /// The live versions and batch times of one head that its rebuilt files lack through a cut. It starts with all of them
 /// missing, and only [`Self::wrote`] finds some.
@@ -36,7 +36,7 @@ impl<'a> Rewritten<'a> {
     /// The rebuilt file of `rows`' table holds `held` rows, and they are `rows`. A table with no row has no file. `account`
     /// says what became of every row that the table's files and live segments record, and these rows have to close it.
     pub fn wrote(&mut self, rows: &LiveTable, held: i64, account: RebuildAccount, memory: &Arc<MemoryBudget>) -> Result<()> {
-        if held != i64::from(rows.row_count()) {
+        if !rebuild_count(held, rows.row_count()) {
             return Err(Anomaly::from_code(crate::errors::REBUILT_SHORT,
                 format!("The rebuilt file of {} holds {held} of {} rows", rows.table(), rows.row_count())));
         }
@@ -67,10 +67,10 @@ impl<'a> Rewritten<'a> {
             oldest = oldest_lost(headers.len(), oldest, self.cut.0, |row| -> Result<(u64, bool)> {
                 let header = headers.get(row)
                     .ok_or_else(|| Anomaly::from_code(crate::errors::REBUILT_SHORT, "A live batch ends before its rows do"))?;
-                let at = header.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
+                let (at, owed) = rebuild_row(header.position.map(|position| position.transaction.0), self.cut.0);
                 // The mask is asked only for a row that is not in the file, and by its header and units. A row with a cell that no
                 // reader decodes is live like any other, so the file has to hold it.
-                let found = at <= self.cut.0 && (written.contains(&header.version()) || matches!(
+                let found = owed && (written.contains(&header.version()) || matches!(
                     page_event_mask(masks, table, &batch.view().event_ref(row, batch.put_field_types())?, memory)?, EventMask::Erase,
                 ));
                 Ok((at, found))
@@ -85,7 +85,7 @@ impl<'a> Rewritten<'a> {
         let live = self.head.live();
         let times = Extent { oldest: live.batch_times().keys().copied().find(|at| !self.times.contains(at)), flushed: None };
         let tables: Vec<Extent> = live.oldest_rows().iter()
-            .map(|(table, oldest)| Extent { oldest: self.missing.get(table).copied().unwrap_or(Some(oldest.0)), flushed: None })
+            .map(|(table, oldest)| Extent { oldest: rebuild_gap(oldest.0, self.missing.get(table).copied()), flushed: None })
             .collect();
         rebuilt(self.head.cut().basis.database, times, &tables, self.cut.0)
     }

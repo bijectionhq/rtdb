@@ -1693,7 +1693,7 @@ rust/crates/fold-persisted/src/head.rs	rust/crates/fold-persisted	kernel+test	17
 rust/crates/fold-persisted/src/head/cold_input.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	cold_skip
 rust/crates/fold-persisted/src/head/frontier.rs	rust/crates/fold-persisted	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/fold-persisted/src/head/head_step.rs	rust/crates/fold-persisted	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w8_ffc_steps
-rust/crates/fold-persisted/src/head/rewritten.rs	rust/crates/fold-persisted	kernel	4	0	0	1	0	3	0	0	0	0	0	0	-
+rust/crates/fold-persisted/src/head/rewritten.rs	rust/crates/fold-persisted	kernel	4	0	0	1	0	1	0	2	0	0	0	0	-
 rust/crates/fold-persisted/src/head/row_lookup.rs	rust/crates/fold-persisted	kernel	25	0	0	0	0	0	0	24	0	1	0	0	-
 rust/crates/fold-persisted/src/head/row_lookup_step.rs	rust/crates/fold-persisted	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w21_c03_steps
 rust/crates/fold-persisted/src/head/sketches.rs	rust/crates/fold-persisted	kernel	2	0	0	0	0	1	0	1	0	0	0	0	-
@@ -1836,7 +1836,7 @@ rust/crates/fold-persisted/src/index/section_step.rs	rust/crates/fold-persisted	
 rust/crates/fold-persisted/src/index/sql.rs	rust/crates/fold-persisted	kernel+test	59	0	0	7	0	5	0	32	15	0	0	0	-
 rust/crates/fold-persisted/src/index/sql/sql_step.rs	rust/crates/fold-persisted	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w14_c02_steps
 rust/crates/fold-persisted/src/live/boundary.rs	rust/crates/fold-persisted	kernel	14	13	0	0	0	0	0	0	0	1	13	0	own_cut;segment_boundary;system_time
-rust/crates/fold-persisted/src/live/coverage.rs	rust/crates/fold-persisted	kernel+test	28	12	5	1	0	0	0	0	9	1	17	0	live_cut;root_cover
+rust/crates/fold-persisted/src/live/coverage.rs	rust/crates/fold-persisted	kernel+test	32	12	8	1	0	0	0	0	10	1	20	0	live_cut;root_cover
 rust/crates/fold-persisted/src/live/event_revision.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	system_time
 rust/crates/fold-persisted/src/live/install.rs	rust/crates/fold-persisted	kernel+test	9	5	0	0	0	0	0	0	4	0	4	0	live_install
 rust/crates/fold-persisted/src/live/mod.rs	rust/crates/fold-persisted	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-

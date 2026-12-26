@@ -33,6 +33,9 @@
     "proof::coverage::decide": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::rebuilt": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::lacking": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::rebuild_gap": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::rebuild_row": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::rebuild_count": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Extent::has_row": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Extent::holds": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Covered::through": "rust/crates/fold-persisted/src/live/coverage.rs",
@@ -106,6 +109,21 @@
     "proof::laws::the_oldest_lost_row_is_told": "verification/verus/root_cover/laws.rs"
   },
   "controls": {
+    "unwritten_table_treated_as_complete": {
+      "defect": "An unvisited table can be forgotten when publishing the rebuilt root.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/coverage.rs", "find": "Some(missing) => missing, None => Some(first)", "replace": "Some(missing) => missing, None => None"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/coverage.rs", "function": "rebuild_gap", "category": "postcondition not satisfied"}]
+    },
+    "rebuild_skips_the_last_row": {
+      "defect": "A live row exactly at the rebuild cut escapes its file obligation.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/coverage.rs", "find": "(pos, pos <= cut)", "replace": "(pos, pos < cut)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/coverage.rs", "function": "rebuild_row", "category": "postcondition not satisfied"}]
+    },
+    "short_rebuild_accepted": {
+      "defect": "A rebuilt file can be shorter than its live table.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/coverage.rs", "find": "held == rows as i64", "replace": "held <= rows as i64"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/coverage.rs", "function": "rebuild_count", "category": "postcondition not satisfied"}]
+    },
     "no_piece_outlasts_its_window": {
       "defect": "a piece that lives long enough cannot be published",
       "mutate": [

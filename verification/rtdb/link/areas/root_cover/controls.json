@@ -1,5 +1,19 @@
 [
   {
+    "name": "unwritten_table_disappears",
+    "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "find": "match report { Some(gap) => gap, None => Some(first) }",
+    "replace": "match report { Some(gap) => gap, None => None }",
+    "theorem": "link_rebuild_gap_spec"
+  },
+  {
+    "name": "row_at_the_rebuild_cut_is_ignored",
+    "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "find": "if pos <= cut && !found {",
+    "replace": "if pos < cut && !found {",
+    "theorem": "link_lacking_spec"
+  },
+  {
     "name": "lives_strict",
     "file": "rust/crates/fold-persisted/src/live/coverage.rs",
     "find": "    match oldest { Some(at) => at <= cut, None => false }",

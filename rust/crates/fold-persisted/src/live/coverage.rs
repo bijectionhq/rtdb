@@ -122,6 +122,20 @@ pub open spec fn natural(at: Option<u64>) -> Option<nat> {
     match at { Some(at) => Some(at as nat), None => None }
 }
 
+// lean-link: root_cover = RTDB.System.Compose.CutCoverage.rebuildGap
+pub open spec fn rebuild_gap_spec(first: nat, report: Option<Option<nat>>) -> Option<nat> {
+    match report { Some(gap) => gap, None => Some(first) }
+}
+
+// lean-link: root_cover = RTDB.System.Compose.CutCoverage.recordLoss
+pub open spec fn lacking_spec(prior: Option<nat>, pos: nat, cut: nat, found: bool) -> Option<nat> {
+    if pos <= cut && !found {
+        Some(match prior { Some(earlier) => if earlier < pos { earlier } else { pos }, None => pos })
+    } else {
+        prior
+    }
+}
+
 impl Extent {
     pub open spec fn live(self, cut: u64) -> bool { lives(natural(self.oldest), cut as nat) }
 
@@ -421,9 +435,35 @@ pub fn decide(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64) 
     Coverage { group: Group { times: live && !times.holds(cut), tables: owed }, root, leaving }
 }
 
+/// An unwritten table still owes every live row. A completed walk may instead report no loss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    natural(out) == rebuild_gap_spec(first as nat, match report {
+        Some(missing) => Some(natural(missing)), None => None,
+    }),
+))]
+pub(crate) fn rebuild_gap(first: u64, report: Option<Option<u64>>) -> Option<u64> {
+    match report { Some(missing) => missing, None => Some(first) }
+}
+
+/// A missing or negative position is owed even at the zero cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 as int == (match transaction { Some(raw) => if raw > 0 { raw as int } else { 0int }, None => 0int }),
+    out.1 == (out.0 <= cut),
+))]
+pub(crate) fn rebuild_row(transaction: Option<i64>, cut: u64) -> (u64, bool) {
+    let pos = match transaction { Some(raw) if raw > 0 => raw as u64, _ => 0 };
+    (pos, pos <= cut)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held as int == rows as int)))]
+pub(crate) fn rebuild_count(held: i64, rows: u32) -> bool {
+    held == rows as i64
+}
+
 /// The oldest live row that a rebuilt file lacks, after one more live row at `at`. `found` says that the file holds it,
 /// or that an erase hides it. A row above the cut is not the root's to hold.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    natural(out) == lacking_spec(natural(oldest), at as nat, cut as nat, found),
     out == (if at <= cut && !found {
         Some(match oldest { Some(held) => if held < at { held } else { at }, None => at })
     } else {
@@ -564,6 +604,20 @@ mod tests {
     const OWN: DatabaseId = DatabaseId([1; 16]);
 
     fn at(oldest: Option<u64>, flushed: Option<u64>) -> Extent { Extent { oldest, flushed } }
+
+    #[test]
+    fn a_completed_rebuild_can_clear_a_gap_but_an_unwritten_table_cannot() {
+        assert_eq!(rebuild_gap(2, None), Some(2));
+        assert_eq!(rebuild_gap(2, Some(None)), None);
+        assert_eq!(rebuild_gap(2, Some(Some(7))), Some(7));
+        for raw in [None, Some(i64::MIN), Some(0)] {
+            assert_eq!(rebuild_row(raw, 0), (0, true));
+        }
+        assert_eq!(rebuild_row(Some(7), 7), (7, true));
+        assert_eq!(rebuild_row(Some(8), 7), (8, false));
+        assert!(!rebuild_count(-1, u32::MAX));
+        assert!(rebuild_count(i64::from(u32::MAX), u32::MAX));
+    }
 
     #[test]
     fn a_table_without_a_row_at_the_cut_is_skipped_and_its_next_file_starts_where_the_last_ended() {
