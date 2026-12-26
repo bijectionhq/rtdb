@@ -65,6 +65,29 @@ def committedPage (complete speculative audit : Bool) (answers : Nat) : Prop :=
 def primaryPayload (bytes : Nat) (rankedResume rankedMeta : Bool) : Prop :=
   0 < bytes ∧ rankedResume = false ∧ rankedMeta = false
 
+def knownOpening (certificate : Option Bool) : Prop := certificate ≠ some false
+
+def cursorShape (arity bytes : Nat) (timed : Bool) : Prop :=
+  0 < bytes ∧ arity = (if timed then 2 else 1)
+
+/-- The storage key comparison takes precedence over signed valid time, even at its limits. -/
+def afterKey (greater equal : Bool) (previous next : Option Int) : Prop :=
+  match previous, next with
+  | none, none => greater = true
+  | some a, some b => greater = true ∨ (equal = true ∧ a < b)
+  | _, _ => False
+
+theorem continuation_shape {n m left right : Nat} {greater equal : Bool} {x y : Option Int}
+    (first : cursorShape n left x.isSome) (second : cursorShape m right y.isSome)
+    (progress : afterKey greater equal x y) :
+    n = m ∧ 0 < left ∧ 0 < right := by
+  cases x <;> cases y <;> simp [cursorShape, afterKey] at first second progress <;> omega
+
+theorem same_key_requires_later_time {x y : Option Int}
+    (progress : afterKey false true x y) :
+    ∃ a b, x = some a ∧ y = some b ∧ a < b := by
+  cases x <;> cases y <;> simp [afterKey] at progress ⊢ <;> assumption
+
 /-- Every part of an admitted frame fits separately.
 A repeated field that exceeds its limit in either part cannot be hidden by a smaller sibling. -/
 theorem child_budget {left right : Bool} {frame memory childFrame childMemory : Nat}
@@ -86,5 +109,7 @@ theorem one_primary_answer {complete speculative audit rankedResume rankedMeta :
 
 #print axioms child_budget
 #print axioms one_primary_answer
+#print axioms continuation_shape
+#print axioms same_key_requires_later_time
 
 end RTDB.Read.WireEvidence

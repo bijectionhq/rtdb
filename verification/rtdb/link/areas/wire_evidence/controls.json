@@ -47,5 +47,40 @@
     "find": "dependency == Some(FootprintEvidence::Unwitnessed)",
     "replace": "dependency == Some(FootprintEvidence::Unwitnessed) || dependency is None",
     "theorem": "link_permits_footprint"
+  },
+  {
+    "name": "same_valid_time_replays",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "equal && old < new",
+    "replace": "equal && old <= new",
+    "theorem": "link_after_key"
+  },
+  {
+    "name": "missing_valid_time_on_later_key",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "None => greater && next is None,",
+    "replace": "None => greater,",
+    "theorem": "link_after_key"
+  },
+  {
+    "name": "accept_empty_cursor_key",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "length > 0 && ((arity == 1",
+    "replace": "length >= 0 && ((arity == 1",
+    "theorem": "link_cursor_shape"
+  },
+  {
+    "name": "extra_timed_cursor_field",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "(arity == 2 && timed)",
+    "replace": "(arity >= 2 && timed)",
+    "theorem": "link_cursor_shape"
+  },
+  {
+    "name": "unknown_opening_passes",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "certificate is None || certificate == Some(true)",
+    "replace": "certificate is None || certificate == Some(false)",
+    "theorem": "link_known_opening"
   }
 ]

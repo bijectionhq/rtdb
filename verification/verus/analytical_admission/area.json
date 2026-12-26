@@ -38,7 +38,10 @@
     "proof::laws::exact_identity": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::same_database": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::known_opening": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
+    "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::reply_step::after_key": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::cursor_shape": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs"
   },
   "controls": {
     "nested_walk_loses_child_count": {
@@ -420,7 +423,7 @@
       "expect": [
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
-          "function": "advances",
+          "function": "after_key",
           "category": "postcondition not satisfied"
         }
       ]
@@ -437,7 +440,7 @@
       "expect": [
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
-          "function": "advances",
+          "function": "after_key",
           "category": "postcondition not satisfied"
         }
       ]
@@ -566,14 +569,14 @@
       "mutate": [
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
-          "find": "if bytes.is_empty() || arity != expected",
-          "replace": "if arity != expected"
+          "find": "length != 0 && arity == expected",
+          "replace": "arity == expected"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
-          "function": "cursor_position",
+          "function": "cursor_shape",
           "category": "postcondition not satisfied"
         }
       ]
@@ -583,14 +586,14 @@
       "mutate": [
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
-          "find": "arity != expected",
-          "replace": "arity < expected"
+          "find": "length != 0 && arity == expected",
+          "replace": "length != 0 && arity >= expected"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
-          "function": "cursor_position",
+          "function": "cursor_shape",
           "category": "postcondition not satisfied"
         }
       ]
@@ -676,6 +679,23 @@
         {
           "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
           "function": "erased_since_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inverted_key_order": {
+      "defect": "A smaller key advances even though the lexical comparison was correct.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "after_key(greater, equal, previous, next)",
+          "replace": "after_key(!greater, equal, previous, next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "advances",
           "category": "postcondition not satisfied"
         }
       ]

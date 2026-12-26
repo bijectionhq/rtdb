@@ -65,6 +65,31 @@ theorem link_primary_rows (bytes : Nat) (resume metadata : Bool) :
     primary_rows bytes resume metadata ↔ primaryPayload bytes resume metadata := by
   cases resume <;> cases metadata <;> simp [primary_rows, primaryPayload]
 
+theorem link_known_opening (certificate : Option Bool) :
+    known_opening certificate ↔ knownOpening certificate := by
+  cases certificate with
+  | none => simp [known_opening, knownOpening]
+  | some single => cases single <;> simp [known_opening, knownOpening]
+
+theorem link_cursor_shape (arity bytes : Nat) (timed : Bool) :
+    cursor_shape arity bytes timed ↔ cursorShape arity bytes timed := by
+  cases timed <;> simp [cursor_shape, cursorShape]
+
+theorem link_after_key (greater equal : Bool) (previous next : Option Int) :
+    after_key greater equal previous next ↔ afterKey greater equal previous next := by
+  cases previous <;> cases next <;> simp [after_key, afterKey]
+
+theorem resumed_page {n m left right : Nat} {greater equal : Bool} {x y : Option Int}
+    (first : cursor_shape n left x.isSome) (second : cursor_shape m right y.isSome)
+    (progress : after_key greater equal x y) :
+    n = m ∧ 0 < left ∧ 0 < right :=
+  continuation_shape ((link_cursor_shape _ _ _).mp first) ((link_cursor_shape _ _ _).mp second)
+    ((link_after_key _ _ _ _).mp progress)
+
+theorem same_storage_key {x y : Option Int} (progress : after_key false true x y) :
+    ∃ a b, x = some a ∧ y = some b ∧ a < b :=
+  same_key_requires_later_time ((link_after_key _ _ _ _).mp progress)
+
 theorem admitted_child_fits (left right : Bool) (frame memory childFrame childMemory : Nat)
     (accepted : within_budget (left || right) frame memory)
     (wire : childFrame ≤ frame) (allocation : childMemory ≤ memory) :
@@ -74,6 +99,11 @@ theorem admitted_child_fits (left right : Bool) (frame memory childFrame childMe
 #print axioms link_within_budget
 #print axioms link_one_page
 #print axioms link_primary_rows
+#print axioms link_known_opening
+#print axioms link_cursor_shape
+#print axioms link_after_key
+#print axioms resumed_page
+#print axioms same_storage_key
 #print axioms admitted_child_fits
 #print axioms link_has_record
 #print axioms link_permits_record

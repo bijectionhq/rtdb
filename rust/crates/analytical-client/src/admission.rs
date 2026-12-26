@@ -133,6 +133,20 @@ mod tests {
     use super::{Selection, reply_step::{select_cut, within_budget}};
 
     #[test]
+    fn a_later_key_cannot_gain_or_drop_a_valid_time() {
+        use super::{TypedKeyset, TypedValue::*, primary_keyset_strictly_advances};
+        let earlier = TypedKeyset { values: vec![Binary(vec![1])] };
+        let later = TypedKeyset { values: vec![Binary(vec![2])] };
+        let first = TypedKeyset { values: vec![Binary(vec![1]), TimestampMicros(i64::MIN)] };
+        let last = TypedKeyset { values: vec![Binary(vec![1]), TimestampMicros(i64::MAX)] };
+        assert!(primary_keyset_strictly_advances(Some(&earlier), &later).is_ok());
+        assert!(primary_keyset_strictly_advances(Some(&first), &last).is_ok());
+        assert!(primary_keyset_strictly_advances(Some(&last), &later).is_err());
+        let later_timed = TypedKeyset { values: vec![Binary(vec![2]), TimestampMicros(0)] };
+        assert!(primary_keyset_strictly_advances(Some(&earlier), &later_timed).is_err());
+    }
+
+    #[test]
     fn even_a_first_cursor_requires_exactly_a_key_and_optional_valid_time() {
         use super::{TypedKeyset, TypedValue::*, primary_keyset_strictly_advances};
         let key = Binary(vec![0]);

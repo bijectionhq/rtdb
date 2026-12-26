@@ -57,8 +57,9 @@ pub(super) fn envelope<T>(received: &[u8], requested: &[u8], outcome: Option<T>)
 
 /// A certificate is optional. When supplied, it must open a single log.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> certificate is None || certificate == Some(true),
+    ensures out == (certificate is None || certificate == Some(true)),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.knownOpening
 pub(super) fn known_opening(certificate: Option<bool>) -> bool {
     match certificate {
         None => true,
@@ -150,11 +151,32 @@ pub(super) fn advances(old_key: &[u8], new_key: &[u8], previous: Option<i64>, ne
     let order = lex::compare(old_key, new_key);
     let greater = matches!(order, Ordering::Less);
     let equal = matches!(order, Ordering::Equal);
+    after_key(greater, equal, previous, next)
+}
+
+/// Key order cannot change the arity of a continuation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match previous {
+        None => greater && next is None,
+        Some(old) => match next { None => false, Some(new) => greater || (equal && old < new) },
+    }),
+))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.afterKey
+fn after_key(greater: bool, equal: bool, previous: Option<i64>, next: Option<i64>) -> bool {
     match (previous, next) {
         (None, None) => greater,
         (Some(a), Some(b)) => greater || (equal && a < b),
         (Some(_), None) | (None, Some(_)) => false,
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (length > 0 && ((arity == 1 && !timed) || (arity == 2 && timed))),
+))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.cursorShape
+fn cursor_shape(arity: usize, length: usize, timed: bool) -> bool {
+    let expected = if timed { 2usize } else { 1usize };
+    length != 0 && arity == expected
 }
 
 /// Only a nonempty binary key, optionally followed by one valid time, can resume a page.
@@ -173,8 +195,7 @@ pub(super) fn cursor_position(
         Some(bytes) => bytes,
         None => return None,
     };
-    let expected = if start.is_some() { 2usize } else { 1usize };
-    if bytes.is_empty() || arity != expected {
+    if !cursor_shape(arity, bytes.len(), start.is_some()) {
         return None;
     }
     Some((bytes, start))

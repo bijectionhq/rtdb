@@ -71,6 +71,18 @@ fn exact_identity<T>(
     }
 }
 
+/// The next page has the same number of terms even when its key differs.
+fn resume_preserves_shape(a: &[u8], b: &[u8], x: Option<i64>, y: Option<i64>, n: usize, m: usize) {
+    let old = crate::reply_step::cursor_position(n, Some(a), x);
+    let new = crate::reply_step::cursor_position(m, Some(b), y);
+    if let (Some(left), Some(right)) = (old, new) {
+        let forward = advances(left.0, right.0, left.1, right.1);
+        proof! { lex::order(a@, b@); }
+        assert(forward ==> n == m && (n == 1 || n == 2));
+        assert(forward && a@ == b@ ==> n == 2);
+    }
+}
+
 /// No pair of successful page transitions can return to the original cursor.
 fn forward_only(a: &[u8], b: &[u8], x: Option<i64>, y: Option<i64>) {
     let forward = advances(a, b, x, y);
