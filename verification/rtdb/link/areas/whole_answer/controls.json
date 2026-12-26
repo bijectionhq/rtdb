@@ -37,9 +37,9 @@
   {
     "name": "a_wide_sum_escapes_into_the_finished_answer",
     "file": "rust/crates/typed/src/query/group_limits.rs",
-    "find": "Term::Wide => fragment,",
-    "replace": "Term::Wide => true,",
-    "theorem": "link_accepts"
+    "find": "term is Nonnegative || term is Negative || term is Float",
+    "replace": "term is Nonnegative || term is Negative || term is Float || term is Wide",
+    "theorem": "link_accepted"
   },
   {
     "name": "a_present_subtotal_is_subtracted",

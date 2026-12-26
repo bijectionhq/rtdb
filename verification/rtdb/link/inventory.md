@@ -561,7 +561,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`wire_permit`](areas/wire_permit/Equivalences.lean) | `link_authority_admits_spec`, `link_read_authority_spec`, `link_read_position_spec` |
 | [`peer_expiry`](areas/peer_expiry/Equivalences.lean) | `link_earlier_spec`, `link_wall_usable`, `link_live_peer`, `link_io_after_poll`, `link_can_bind`, `link_tick_window`, `link_stands_at`, `link_peer_window` |
 | [`watch_opening`](areas/watch_opening/Equivalences.lean) | `link_unreported`, `link_head_progress`, `link_unheld_version`, `link_held_version`, `link_cursor_scope`, `link_head_advances`, `link_can_advance`, `link_needs_proof`, `link_report_missing` |
-| [`whole_answer`](areas/whole_answer/Equivalences.lean) | `link_merge_sum_spec`, `link_page_end`, `link_misshapen_spec`, `link_held_or_full_spec`, `link_pages_spec`, `link_resumption_spec` |
+| [`whole_answer`](areas/whole_answer/Equivalences.lean) | `link_accepted`, `link_merge_sum_spec`, `link_page_end`, `link_misshapen_spec`, `link_held_or_full_spec`, `link_pages_spec`, `link_resumption_spec` |
 | [`whole_change`](areas/whole_change/Equivalences.lean) | `link_counts`, `link_defined_entry` |
 | [`window_opening`](areas/window_opening/Equivalences.lean) | `link_ended`, `link_wait`, `link_crossed` |
 | [`window_target`](areas/window_target/Equivalences.lean) | `link_offset_fits`, `link_lead_reads`, `link_lag_reads`, `link_numbers`, `link_lead_refused`, `link_run_reads`, `link_wins_slot` |

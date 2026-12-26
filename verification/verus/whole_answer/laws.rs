@@ -7,6 +7,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Count and extrema use the same integer domain across pages. Only a finished sum may be narrow.
+fn signed_measure_domains(value: i64, fragment: bool) {
+    let term = integer_term(value);
+    let count = accepts(Operation::Count, term, fragment);
+    let sum = accepts(Operation::Sum, term, fragment);
+    let extreme = accepts(Operation::Extreme, term, fragment);
+    assert(count <==> value >= 0);
+    assert(sum == !fragment);
+    assert(extreme);
+}
+
 /// If the whole count fits, splitting a fragment cannot introduce an intermediate overflow.
 fn two_count_pages_fit_together(held: u64, first: u64, second: u64)
     requires held + first + second <= u64::MAX,

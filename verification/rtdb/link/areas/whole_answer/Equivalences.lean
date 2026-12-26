@@ -79,12 +79,13 @@ def termOf : Term → Admission.Term
   | .Ordered => .ordered
   | .Unordered => .unordered
 
-theorem link_accepts (op : Operation) (term : Term) (fragment : Bool) :
-    accepts op term fragment =
-      RTDB.Read.WholeAggregate.Admission.accepts (measureOf op) (termOf term) fragment := by
-  cases op <;> cases term <;> cases fragment <;> rfl
+theorem link_accepted (op : Operation) (term : Term) (fragment : Bool) :
+    accepted op term fragment ↔
+      RTDB.Read.WholeAggregate.Admission.accepts (measureOf op) (termOf term) fragment = true := by
+  cases op <;> cases term <;> cases fragment <;>
+    simp [accepted, measureOf, termOf, RTDB.Read.WholeAggregate.Admission.accepts]
 
-#print axioms link_accepts
+#print axioms link_accepted
 #print axioms link_page_end
 #print axioms delivered_slice
 #print axioms link_merge_sum_spec

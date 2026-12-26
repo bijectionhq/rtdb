@@ -94813,6 +94813,7 @@
         "rtdb_typed::query::fuse::fuse_step::weight_state": "rust/crates/typed/src/query/fuse_step.rs",
         "rtdb_typed::query::group_limits::accepts": "rust/crates/typed/src/query/group_limits.rs",
         "rtdb_typed::query::group_limits::first_invalid": "rust/crates/typed/src/query/group_limits.rs",
+        "rtdb_typed::query::group_limits::integer_term": "rust/crates/typed/src/query/group_limits.rs",
         "rtdb_typed::query::group_limits::matches_width": "rust/crates/typed/src/query/group_limits.rs",
         "rtdb_typed::query::group_limits::merge_count": "rust/crates/typed/src/query/group_limits.rs",
         "rtdb_typed::query::group_limits::merge_group_count": "rust/crates/typed/src/query/group_limits.rs",
@@ -96343,6 +96344,12 @@
           "file": "rust/crates/typed/src/submit/page.rs",
           "find": "{ entries != 0 && entries <= most }",
           "replace": "{ entries <= most }"
+        },
+        "a_negative_count_is_admitted": {
+          "function": "rtdb_typed::query::group_limits::integer_term",
+          "file": "rust/crates/typed/src/query/group_limits.rs",
+          "find": "if value < 0 { Term::Negative }",
+          "replace": "if value < -1 { Term::Negative }"
         },
         "a_wide_sum_is_a_completed_value": {
           "function": "rtdb_typed::query::group_limits::accepts",

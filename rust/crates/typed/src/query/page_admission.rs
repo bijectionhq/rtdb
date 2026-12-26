@@ -205,7 +205,7 @@ fn operation(measure: &super::Measure) -> super::group_limits::Operation {
 fn scalar(value: &super::Value) -> super::group_limits::Term {
     use super::{Value, group_limits::Term};
     match value {
-        Value::Int64(n) => if *n < 0 { Term::Negative } else { Term::Nonnegative },
+        Value::Int64(n) => super::group_limits::integer_term(*n),
         Value::Float64(_) => Term::Float,
         Value::Null => Term::Null,
         other => if super::tuple_expr::in_order(other).is_ok() { Term::Ordered } else { Term::Unordered },
@@ -268,6 +268,12 @@ mod tests {
     fn groups_check_order_arity_and_the_host_value_boundary() {
         use crate::{model::Value, query::{Group, GroupFragment, Measure, MeasureFragment}};
         let group = |n| Group { key: vec![Value::Int64(n)], measures: vec![Value::Int64(8)] };
+        for n in [i64::MIN, -1, 0, i64::MAX] {
+            let term = MeasureFragment::Value(Value::Int64(n));
+            assert_eq!(mergeable(&Measure::Count, &term), n >= 0);
+            assert!(!mergeable(&Measure::Sum("n".into()), &term));
+            assert!(mergeable(&Measure::Min("n".into()), &term));
+        }
         assert!(groups(1, &[Measure::Count], &[group(1), group(2)], |_| true));
         assert!(!groups(1, &[Measure::Count], &[group(1), group(1)], |_| true));
         assert!(!groups(1, &[Measure::Count, Measure::Count], &[group(1)], |_| true));

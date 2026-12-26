@@ -33345,7 +33345,6 @@ rust/crates/typed/src/query/aggregate.rs	group_bytes	shell	Enumerates held keys 
 rust/crates/typed/src/query/aggregate.rs	integer_subtotal	shell	Decodes a nullable integer subtotal or returns the typed fragment error.
 rust/crates/typed/src/query/aggregate.rs	invalid_fragment	shell	Builds the typed fragment mismatch anomaly.
 rust/crates/typed/src/query/aggregate.rs	merge	shell	Dispatches matching shapes to count arithmetic or group staging and reports mismatches.
-rust/crates/typed/src/query/aggregate.rs	merge_groups	shell	Checks group widths and stages charged terms before committing the completed page.
 rust/crates/typed/src/query/aggregate.rs	new	shell	Maps supported query shapes to empty accumulators and reports a typed predicate error otherwise.
 rust/crates/typed/src/query/aggregate.rs	overflow	shell	Builds the typed accumulator overflow anomaly.
 rust/crates/typed/src/query/aggregate.rs	push	shell	Invokes push_bounded at the machine limit and propagates errors.
@@ -38616,11 +38615,14 @@ rust/crates/typed/src/query/page_admission.rs	admits_header	shell	joins the head
 rust/crates/typed/src/query/page_admission.rs	admits_rank	shell	notes the rank as used and asks page_admission_step::rank_admitted
 rust/crates/typed/src/query/page_admission.rs	admits_score	shell	asks page_admission_step::leg_settled for each leg, then the origin, and compares the fused score
 rust/crates/typed/src/query/page_admission.rs	answered	shell	hands the kind of the leg and what its report answers to page_admission_step::leg_answered
-rust/crates/typed/src/query/page_admission.rs	fragments	shell	checks each fragment by page_admission_step::group_shape and the values by the caller, in key order
+rust/crates/typed/src/query/page_admission.rs	fragments	shell	checks each fragment by group_shape and mergeable and passes its scalar values to the host in key order
 rust/crates/typed/src/query/page_admission.rs	fused_rows	shell	checks the width by page_admission_step::fused_width and visits each hit
-rust/crates/typed/src/query/page_admission.rs	groups	shell	checks each group by page_admission_step::group_shape and the values by the caller, in key order
+rust/crates/typed/src/query/page_admission.rs	groups	shell	checks group_shape and accepts for completed terms and passes their values to the host in key order
+rust/crates/typed/src/query/page_admission.rs	mergeable	shell	projects wide or scalar terms and asks accepts for the fragment domain
 rust/crates/typed/src/query/page_admission.rs	nearest	shell	hands the bounds to admits_nearest_join_bounds and the cursors to page_admission_step::nearest_continues
+rust/crates/typed/src/query/page_admission.rs	operation	shell	projects Count, Sum and the two extrema to their measure domains
 rust/crates/typed/src/query/page_admission.rs	order	shell	names the page order and the score ceiling of each selection
+rust/crates/typed/src/query/page_admission.rs	scalar	shell	projects scalar types through integer_term and the tuple ordering check
 rust/crates/typed/src/query/page_admission.rs	spatial	shell	visits the probes in order and adds their pairs by page_admission_step::joined_pairs
 rust/crates/typed/src/query/section.rs	context	shell	Selects the section index and appends the predicate, shape and staged changes.
 rust/crates/typed/src/query/section.rs	context_writer	shell	Initializes the digest with the selected domain and verified fixed-width header.

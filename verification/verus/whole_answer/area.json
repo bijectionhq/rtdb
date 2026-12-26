@@ -2,6 +2,7 @@
   "summary": "The end of a page of a finished answer and whether rows are left behind it, and which rows of a partition have a competition rank within its limit. Group fragments and pages share widths, each order term addresses its own vector, and committing a page releases only the excess charge. Counts and nullable integer sums merge exactly within their accumulator ranges. The order of rows, the distinctness of new keys and the size of each charge are caller obligations.",
   "caller_sources": [
     "rust/crates/typed/src/query/aggregate.rs",
+    "rust/crates/typed/src/query/page_admission.rs",
     "rust/crates/typed/src/query/group_page.rs",
     "rust/crates/typed/src/query/window.rs"
   ],
@@ -13,6 +14,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::group_limits::integer_term": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::group_limits::accepts": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::laws::signed_measure_domains": "verification/verus/whole_answer/laws.rs",
     "proof::group_limits::first_invalid": "rust/crates/typed/src/query/group_limits.rs",
     "proof::group_limits::matches_width": "rust/crates/typed/src/query/group_limits.rs",
     "proof::group_limits::merge_count": "rust/crates/typed/src/query/group_limits.rs",
@@ -41,6 +45,16 @@
     "proof::laws::a_dropped_row_changes_no_rank": "verification/verus/whole_answer/laws.rs"
   },
   "controls": {
+    "zero_count_is_negative": {
+      "defect": "A legitimate empty count is rejected.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "if value < 0 { Term::Negative }", "replace": "if value <= 0 { Term::Negative }"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_limits.rs", "function": "integer_term", "category": "postcondition not satisfied"}]
+    },
+    "rounded_fragment_is_mergeable": {
+      "defect": "A floating or narrowed subtotal can be merged as a sum fragment.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "Term::Nonnegative | Term::Negative | Term::Float => !fragment,", "replace": "Term::Nonnegative | Term::Negative | Term::Float => true,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_limits.rs", "function": "accepts", "category": "postcondition not satisfied"}]
+    },
     "wrong_width_overrides_a_bad_term": {
       "defect": "Bad arity can hide an invalid order term.",
       "mutate": [{"file": "rust/crates/typed/src/query/group_page_step.rs", "find": "if !terms_known {", "replace": "if !terms_known && arity_shared {"}],

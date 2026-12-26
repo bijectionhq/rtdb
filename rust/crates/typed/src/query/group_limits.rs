@@ -44,10 +44,17 @@ pub(super) enum CountRefusal {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct SumOverflow;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Negative <==> value < 0,
+    out is Nonnegative <==> 0 <= value,
+))]
+pub(super) fn integer_term(value: i64) -> Term {
+    if value < 0 { Term::Negative } else { Term::Nonnegative }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == accepted(op, term, fragment),
 ))]
-// lean-link: whole_answer = RTDB.Read.WholeAggregate.Admission.accepts
 pub(super) fn accepts(op: Operation, term: Term, fragment: bool) -> bool {
     match op {
         Operation::Count => match term {
@@ -70,6 +77,7 @@ pub(super) fn accepts(op: Operation, term: Term, fragment: bool) -> bool {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: whole_answer = RTDB.Read.WholeAggregate.Admission.accepts
 pub(super) open spec fn accepted(op: Operation, term: Term, fragment: bool) -> bool {
     match op {
         Operation::Count => term is Nonnegative,
