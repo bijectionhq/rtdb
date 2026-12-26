@@ -345,7 +345,6 @@ rust/crates/adapter-api/src/status/admission.rs	error_effect	shell	Reads the nes
 rust/crates/adapter-api/src/status/admission.rs	error_view	shell	Projects metadata tags and the optional feature into the typed ErrorView, including metadata_only and error_decides_the_fork.
 rust/crates/adapter-api/src/status/admission.rs	ingress_error	shell	Decodes each raw binary header after checking its fields. select_header chooses the retained value and determines when to stop.
 rust/crates/adapter-api/src/status/admission.rs	into_hint	shell	Pairs the decoded detail with its optional metadata without settling a decision.
-rust/crates/adapter-api/src/status/admission.rs	predicate	shell	Returns the borrowed metadata only for the invalid predicate wire tag.
 rust/crates/adapter-api/src/status/admission.rs	projection	shell	Projects the exchange discriminant into projects_exchange before delegating the refusal to Exchange::projection.
 rust/crates/adapter-api/src/status/admission.rs	reply_view	shell	Projects the refusal reason and its own effect into the typed ReplyView for inspected_route.
 rust/crates/adapter-api/src/status/admission.rs	retired_cut	shell	Reads the retired cut discriminant from the optional wire error.
