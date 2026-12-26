@@ -44,6 +44,84 @@ pub open spec fn at_precision(nanos: int, micros: bool) -> int {
     else { nanos / 1000 * 1000 }
 }
 
+/// Read exactly `places` decimal positions, padding on the right with zero.
+/// A negative value denotes a non-digit in a position that was read.
+pub open spec fn padded(text: Seq<u8>, places: nat) -> int
+    decreases places,
+{
+    if places == 0 { 0 }
+    else {
+        let prior = padded(text, (places - 1) as nat);
+        if places > text.len() { prior * 10 }
+        else if 48 <= text[places - 1] <= 57 { prior * 10 + (text[places - 1] - 48) }
+        else { -1 }
+    }
+}
+
+proof fn refused_prefix(text: Seq<u8>, seen: nat, places: nat)
+    requires seen <= places, !(0 <= padded(text, seen) <= i32::MAX),
+    ensures !(0 <= padded(text, places) <= i32::MAX),
+    decreases places,
+{
+    if seen < places {
+        refused_prefix(text, seen, (places - 1) as nat);
+    }
+}
+
+}
+
+#[allow(clippy::indexing_slicing, reason = "The byte read is guarded by the slice length.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 <= padded(text@, places as nat) <= i32::MAX,
+    out matches Some(value) ==> value == padded(text@, places as nat),
+))]
+fn field_digits(text: &[u8], places: usize) -> Option<i64> {
+    let (mut value, mut seen) = (0i64, 0usize);
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            seen <= places,
+            0 <= value <= i32::MAX,
+            value == padded(text@, seen as nat),
+        decreases places - seen,
+    ))]
+    while seen < places {
+        let byte = if seen < text.len() { text[seen] } else { b'0' };
+        if byte < b'0' || byte > b'9' {
+            #[cfg(verus_keep_ghost)]
+            proof! { refused_prefix(text@, seen as nat + 1, places as nat); }
+            return None;
+        }
+        value = value * 10 + (byte - b'0') as i64;
+        if value > i32::MAX as i64 {
+            #[cfg(verus_keep_ghost)]
+            proof! { refused_prefix(text@, seen as nat + 1, places as nat); }
+            return None;
+        }
+        seen += 1;
+    }
+    Some(value)
+}
+
+/// Each whole field in a compound interval is unsigned, with the sign applied later by `measured`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (text@.len() > 0 && 0 <= padded(text@, text@.len()) <= i32::MAX),
+    out matches Some(value) ==> value == padded(text@, text@.len()),
+))]
+pub(crate) fn whole_field(text: &[u8]) -> Option<i64> {
+    if text.is_empty() { None } else { field_digits(text, text.len()) }
+}
+
+/// Digits beyond the ninth are smaller than a nanosecond and never round the result up.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> padded(text@, 9) >= 0,
+    out matches Some(value) ==> (value == padded(text@, 9) && 0 <= value < 1_000_000_000),
+))]
+pub(crate) fn second_fraction(text: &[u8]) -> Option<i64> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(padded(text@, 9) < 1_000_000_000) by { reveal_with_fuel(padded, 10); }
+    }
+    field_digits(text, 9)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -104,6 +182,27 @@ pub fn measured(negative: bool, fields: Fields) -> Option<IntervalParts> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_fields_accept_leading_zeroes_and_refuse_overflow_before_signing() {
+        assert_eq!(whole_field(b""), None);
+        assert_eq!(whole_field(b"+1"), None);
+        assert_eq!(whole_field(b"1a2"), None);
+        assert_eq!(whole_field(b"0000000000000000000000000000042"), Some(42));
+        assert_eq!(whole_field(b"2147483647"), Some(i32::MAX as i64));
+        assert_eq!(whole_field(b"2147483648"), None);
+        assert_eq!(whole_field(b"21474836480000000000000"), None);
+    }
+
+    #[test]
+    fn fractions_pad_to_nine_places_and_never_round() {
+        assert_eq!(second_fraction(b""), Some(0));
+        assert_eq!(second_fraction(b"5"), Some(500_000_000));
+        assert_eq!(second_fraction(b"000000001"), Some(1));
+        assert_eq!(second_fraction(b"0000000009"), Some(0));
+        assert_eq!(second_fraction(b"999999999999"), Some(999_999_999));
+        assert_eq!(second_fraction(b"12a"), None);
+    }
 
     #[test]
     fn durations_drop_only_the_fraction_below_the_target_precision() {

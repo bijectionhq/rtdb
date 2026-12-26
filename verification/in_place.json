@@ -38297,8 +38297,12 @@
         "rtdb_lang::integer_result::result_width": "rust/crates/lang/src/integer_result.rs",
         "rtdb_lang::integer_result::sign_changed": "rust/crates/lang/src/integer_result.rs",
         "rtdb_lang::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::field_digits": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::fitting_nanos": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::refused_prefix": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::whole_field": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::with_days": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
@@ -38554,6 +38558,24 @@
           "file": "rust/crates/lang/src/places.rs",
           "find": "if start >= 1 { length } else if length + start > 1 { length + start - 1 } else { 0 };",
           "replace": "length;"
+        },
+        "interval_fields_discard_completed_digits": {
+          "function": "rtdb_lang::interval_fields::field_digits",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "    Some(value)\n}",
+          "replace": "    Some(0)\n}"
+        },
+        "interval_fields_lose_nanosecond_place": {
+          "function": "rtdb_lang::interval_fields::second_fraction",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "field_digits(text, 9)",
+          "replace": "field_digits(text, 8)"
+        },
+        "interval_fields_reject_single_digit": {
+          "function": "rtdb_lang::interval_fields::whole_field",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "if text.is_empty() { None }",
+          "replace": "if text.len() <= 1 { None }"
         },
         "interval_fields_swap_duration_precision": {
           "function": "rtdb_lang::interval_fields::duration_nanos",

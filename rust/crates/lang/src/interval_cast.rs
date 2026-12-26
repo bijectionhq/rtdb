@@ -16,7 +16,7 @@ use rtdb_value::{
 use crate::{
     EvalContext, IntervalField as F, IntervalQualifier,
     errors::{self, overflow},
-    interval_fields::{Fields, IntervalParts, duration_nanos, measured, with_days},
+    interval_fields::{Fields, IntervalParts, duration_nanos, measured, second_fraction, whole_field, with_days},
 };
 
 pub(crate) fn cast(
@@ -200,13 +200,8 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
         .map_err(|error| Anomaly::from_code(errors::REGEX_LIMIT, error.to_string()))?;
     let captures = regex.captures(text).ok_or_else(|| invalid(qualifier))?;
     let part = |index| -> Result<i64> {
-        captures
-            .get(index)
-            .ok_or_else(|| invalid(qualifier))?
-            .as_str()
-            .parse::<i32>()
-            .map(i64::from)
-            .map_err(|_| overflow())
+        let field = captures.get(index).ok_or_else(|| invalid(qualifier))?;
+        whole_field(field.as_str().as_bytes()).ok_or_else(overflow)
     };
     let negative = captures.get(1).is_some_and(|sign| sign.as_str() == "-");
     let none = Fields::default();
@@ -221,10 +216,9 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
         (F::Minute, Some(F::Second)) => (Fields { minutes: part(2)?, seconds: part(3)?, ..none }, captures.get(4)),
         _ => return Err(invalid(qualifier)),
     };
-    // A digit behind the ninth is less than a nanosecond.
-    let billionths = fraction.map_or(0, |fraction| {
-        let digits = fraction.as_str().bytes().chain(std::iter::repeat(b'0'));
-        digits.take(9).fold(0i64, |value, digit| value * 10 + i64::from(digit - b'0'))
-    });
+    let billionths = match fraction {
+        None => 0,
+        Some(part) => second_fraction(part.as_str().as_bytes()).ok_or_else(|| invalid(qualifier))?,
+    };
     measured(negative, Fields { billionths, ..fields }).ok_or_else(overflow)
 }

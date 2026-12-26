@@ -1,5 +1,5 @@
 {
-  "summary": "Interval fields sum under one sign. Duration casts cut to the target precision toward zero before narrowing. A qualifier without a DAY field combines whole days and cut nanoseconds exactly or refuses overflow. Capture assignment and the nine fraction digits are reviewed separately.",
+  "summary": "Compound intervals accept whole fields from zero through i32::MAX. Fractional seconds use nine decimal places, padding or truncating on the right. Fields sum under one sign. Duration casts cut toward zero before narrowing. A qualifier without a DAY field combines whole days and cut nanoseconds exactly or refuses overflow. Assigning regex captures to fields remains a caller obligation.",
   "caller_sources": [
     "rust/crates/lang/src/interval_cast.rs"
   ],
@@ -8,11 +8,54 @@
   ],
   "required_functions": {
     "proof::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::field_digits": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::fitting_nanos": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::refused_prefix": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::whole_field": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::with_days": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs"
   },
   "controls": {
+    "discard_completed_digits": {
+      "defect": "Return zero after reading a valid field.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "    Some(value)\n}",
+        "replace": "    Some(0)\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "field_digits",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "lose_nanosecond_place": {
+      "defect": "Read only the first eight fractional places.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "field_digits(text, 9)",
+        "replace": "field_digits(text, 8)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "second_fraction",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "reject_single_digit": {
+      "defect": "Refuse a whole field with just one digit.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "if text.is_empty() { None }",
+        "replace": "if text.len() <= 1 { None }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "whole_field",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "swap_duration_precision": {
       "defect": "Truncate nanosecond durations and leave microsecond durations uncut.",
       "mutate": [{
