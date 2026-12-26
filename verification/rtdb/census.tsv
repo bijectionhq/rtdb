@@ -4379,8 +4379,9 @@ rust/crates/typed-memory/src/durable/writer.rs	rust/crates/typed-memory	kernel+t
 rust/crates/typed-memory/src/durable/writer/writer_step.rs	rust/crates/typed-memory	kernel+test	13	8	0	0	0	0	0	0	3	2	8	0	w22_c02_steps
 rust/crates/typed-memory/src/memory.rs	rust/crates/typed-memory	kernel+test	227	0	0	11	0	6	0	195	3	12	0	0	-
 rust/crates/typed-memory/src/memory/ancestry.rs	rust/crates/typed-memory	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
-rust/crates/typed-memory/src/memory/control_step.rs	rust/crates/typed-memory	kernel+test	24	8	11	0	0	0	0	0	3	2	19	0	embedded_wal;w22_c01_steps;w23_c01_steps;w24_c20_steps
-rust/crates/typed-memory/src/memory/controls.rs	rust/crates/typed-memory	kernel	20	0	0	3	0	4	0	13	0	0	0	0	-
+rust/crates/typed-memory/src/memory/clock_step.rs	rust/crates/typed-memory	kernel+test	9	5	2	0	0	0	0	0	1	1	7	0	embedded_wal;w25_c01_steps
+rust/crates/typed-memory/src/memory/control_step.rs	rust/crates/typed-memory	kernel+test	24	8	11	0	0	0	0	0	3	2	19	0	embedded_wal;w22_c01_steps;w23_c01_steps;w24_c20_steps;w25_c01_steps
+rust/crates/typed-memory/src/memory/controls.rs	rust/crates/typed-memory	kernel	25	0	0	4	0	0	0	21	0	0	0	0	-
 rust/crates/typed-memory/src/memory/deadlines.rs	rust/crates/typed-memory	kernel	77	0	0	1	0	4	0	72	0	0	0	0	-
 rust/crates/typed-memory/src/memory/deadlines_step.rs	rust/crates/typed-memory	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w12_qtqtls_steps
 rust/crates/typed-memory/src/memory/decided.rs	rust/crates/typed-memory	kernel	25	0	0	5	0	3	0	17	0	0	0	0	-

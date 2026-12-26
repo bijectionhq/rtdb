@@ -138,6 +138,18 @@ theorem link_advances_clock (prior : Option Int) (offered : Int) :
     advances_clock prior offered ↔ EmbeddedWal.advancesClock prior offered := by
   cases prior <;> simp [advances_clock, EmbeddedWal.advancesClock]
 
+theorem link_clock_move_spec (prior : Option Int) (offered : Int) :
+    clock_move_spec prior offered = EmbeddedWal.clockRecord prior offered := by
+  cases prior <;> rfl
+
+theorem link_register_of_clock (snapshot : Option Int) (time : Int) :
+    register_of_clock snapshot time ↔ EmbeddedWal.clockRegister snapshot time := by
+  rfl
+
+#print axioms link_clock_move_spec
+#print axioms link_register_of_clock
+#print axioms EmbeddedWal.installed_clock_cannot_repeat
+
 theorem link_register_floor (retained recorded through : Nat) :
     register_floor retained recorded through ↔ EmbeddedWal.registerFloor retained recorded through := by
   simp [register_floor, EmbeddedWal.registerFloor]

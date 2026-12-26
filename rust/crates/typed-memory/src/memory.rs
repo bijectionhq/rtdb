@@ -59,6 +59,8 @@ mod ancestry;
 pub mod family;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod family_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod clock_step;
 mod controls;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_step;

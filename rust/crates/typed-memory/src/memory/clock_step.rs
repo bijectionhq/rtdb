@@ -7,6 +7,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+use super::control_step::advances_clock;
 
 /// The decision that a control record states.
 #[derive(Clone, Copy)]
@@ -32,6 +33,14 @@ pub(super) open spec fn code(control: Control) -> u8 {
     }
 }
 
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.clockRecord
+pub(super) open spec fn clock_move_spec(prior: Option<i64>, offered: i64) -> Option<i64> {
+    match prior {
+        None => Some(offered),
+        Some(held) => if held < offered { Some(offered) } else { None },
+    }
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == code(control)))]
@@ -46,10 +55,12 @@ pub(super) fn control_code(control: Control) -> u8 {
 
 /// The lower bound that a clock record installs. Nothing where it would not move the witness.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> advances,
+    out == clock_move_spec(prior, offered),
+    (out is Some) == (match prior { None => true, Some(bound) => bound < offered }),
     out matches Some(time) ==> time == offered,
 ))]
-pub(super) fn clock_move(advances: bool, offered: i64) -> Option<i64> {
+pub(super) fn clock_move(prior: Option<i64>, offered: i64) -> Option<i64> {
+    let advances = advances_clock(prior, offered);
     if advances { Some(offered) } else { None }
 }
 
@@ -83,7 +94,8 @@ pub(super) fn all_held(held: &[bool]) -> bool {
 }
 
 /// Whether the register in a clock record was witnessed at the instant of that record.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> witnessed == Some(time)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (witnessed == Some(time))))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.clockRegister
 pub(super) fn register_of_clock(witnessed: Option<i64>, time: i64) -> bool {
     match witnessed {
         Some(at) => at == time,
@@ -115,7 +127,12 @@ mod tests {
 
     #[test]
     fn a_clock_record_only_moves_the_witness_on() {
-        assert_eq!((clock_move(true, i64::MIN), clock_move(false, 5)), (Some(i64::MIN), None));
+        assert_eq!(clock_move(None, i64::MIN), Some(i64::MIN));
+        assert_eq!(clock_move(Some(i64::MIN), i64::MIN), None);
+        assert_eq!(clock_move(Some(i64::MAX), i64::MIN), None);
+        assert_eq!(clock_move(Some(i64::MAX - 1), i64::MAX), Some(i64::MAX));
+        assert!(!register_of_clock(Some(4), 5));
+        assert!(!register_of_clock(Some(6), 5));
         assert!(all_held(&[]) && all_held(&[true, true]) && !all_held(&[true, false]));
         assert!(register_of_clock(Some(5), 5) && !register_of_clock(None, 5));
         assert_eq!((published_at(Some(1), Some(2)), published_at(Some(1), None::<u8>)), (Some((1, 2)), None));

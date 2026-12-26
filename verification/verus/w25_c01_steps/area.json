@@ -45,6 +45,7 @@
     "proof::principal_revocations_step::required": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
     "proof::clock_step::control_code": "rust/crates/typed-memory/src/memory/clock_step.rs",
     "proof::clock_step::clock_move": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::clock_step::carries_register": "rust/crates/typed-memory/src/memory/clock_step.rs",
     "proof::clock_step::all_held": "rust/crates/typed-memory/src/memory/clock_step.rs",
     "proof::clock_step::register_of_clock": "rust/crates/typed-memory/src/memory/clock_step.rs",

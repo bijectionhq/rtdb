@@ -2,17 +2,13 @@
 //! The caller serializes access, retains the clock witness with each entry and supplies the durability barrier.
 //! Only the engine interprets register state, deadline slots and floor evidence.
 
-#[path = "clock_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod clock_step;
-
 use super::{MemoryDatabase, Result, ancestry, retention::Retention, snapshot::invalid};
+use super::clock_step::{Control, all_held, carries_register, clock_move, control_code, may_fire, published_at, register_of_clock};
 use super::control_step::{
-    RegisterMotion, StationaryEntry, advanced_entry, advances_clock, basis_stands, body_end, collection_admitted,
+    RegisterMotion, StationaryEntry, advanced_entry, basis_stands, body_end, collection_admitted,
     collection_request, fires, floor_agrees, follows, owes_firing, raises_floor, read_out, register_fits,
     register_floor, register_head, register_motion, same_digest, stationary_entry, witnessed_at,
 };
-use clock_step::{Control, all_held, carries_register, clock_move, control_code, may_fire, published_at, register_of_clock};
 use rtdb_history::{
     history_pin::{FloorClamp, RaisedFloor},
     row_deadline::{RowAddress, Slots},
@@ -86,7 +82,7 @@ impl MemoryDatabase {
 
     /// The lower bound that a clock record at `time` installs, where it moves the witness.
     fn clock_after(&self, time: Timestamp) -> Option<Timestamp> {
-        clock_move(advances_clock(self.storage_witness().map(|lower| lower.0), time.0), time.0).map(Timestamp)
+        clock_move(self.storage_witness().map(|lower| lower.0), time.0).map(Timestamp)
     }
 
     fn register_digest(&self) -> Result<Digest> { Ok(Sha256::digest(self.register_bytes()?).into()) }

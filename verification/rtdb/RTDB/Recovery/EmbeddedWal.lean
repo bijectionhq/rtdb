@@ -119,6 +119,29 @@ def advancesClock (prior : Option Int) (offered : Int) : Prop :=
   | none => True
   | some lower => lower < offered
 
+def clockRecord (prior : Option Int) (offered : Int) : Option Int :=
+  match prior with
+  | none => some offered
+  | some held => if held < offered then some offered else none
+
+def clockRegister (snapshot : Option Int) (time : Int) : Prop :=
+  snapshot = some time
+
+theorem installed_clock_cannot_repeat {prior snapshot : Option Int} {offered time : Int}
+    (record : clockRecord prior offered = some time)
+    (register : clockRegister snapshot time) :
+    advancesClock prior offered ∧ time = offered ∧ clockRecord snapshot offered = none := by
+  unfold clockRegister at register
+  subst snapshot
+  cases prior with
+  | none => simp [clockRecord] at record; subst time; simp [advancesClock, clockRecord]
+  | some held =>
+    by_cases newer : held < offered
+    · simp [clockRecord, newer] at record
+      subst time
+      simp [advancesClock, clockRecord, newer]
+    · simp [clockRecord, newer] at record
+
 def clockWitness (lower ordered : Option Int) : Option Int :=
   match lower with
   | some bound => some bound

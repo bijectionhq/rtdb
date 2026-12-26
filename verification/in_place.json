@@ -101078,6 +101078,13 @@
         "rtdb_typed_memory::durable::writer::writer_step::owed": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::pending_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::memory::clock_step::all_held": "rust/crates/typed-memory/src/memory/clock_step.rs",
+        "rtdb_typed_memory::memory::clock_step::carries_register": "rust/crates/typed-memory/src/memory/clock_step.rs",
+        "rtdb_typed_memory::memory::clock_step::clock_move": "rust/crates/typed-memory/src/memory/clock_step.rs",
+        "rtdb_typed_memory::memory::clock_step::control_code": "rust/crates/typed-memory/src/memory/clock_step.rs",
+        "rtdb_typed_memory::memory::clock_step::may_fire": "rust/crates/typed-memory/src/memory/clock_step.rs",
+        "rtdb_typed_memory::memory::clock_step::published_at": "rust/crates/typed-memory/src/memory/clock_step.rs",
+        "rtdb_typed_memory::memory::clock_step::register_of_clock": "rust/crates/typed-memory/src/memory/clock_step.rs",
         "rtdb_typed_memory::memory::control_step::advanced_entry": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::basis_stands": "rust/crates/typed-memory/src/memory/control_step.rs",
@@ -103284,43 +103291,43 @@
           "replace": "    shared_ledger\n"
         },
         "w25_c01_clock_all_held": {
-          "function": "rtdb_typed_memory::memory::controls::clock_step::all_held",
+          "function": "rtdb_typed_memory::memory::clock_step::all_held",
           "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
           "find": "            return false;\n",
           "replace": "            return true;\n"
         },
         "w25_c01_clock_carries_register": {
-          "function": "rtdb_typed_memory::memory::controls::clock_step::carries_register",
+          "function": "rtdb_typed_memory::memory::clock_step::carries_register",
           "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
           "find": "    !same_register\n",
           "replace": "    same_register\n"
         },
         "w25_c01_clock_clock_move": {
-          "function": "rtdb_typed_memory::memory::controls::clock_step::clock_move",
+          "function": "rtdb_typed_memory::memory::clock_step::clock_move",
           "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
           "find": "    if advances { Some(offered) } else { None }\n",
           "replace": "    Some(offered)\n"
         },
         "w25_c01_clock_control_code": {
-          "function": "rtdb_typed_memory::memory::controls::clock_step::control_code",
+          "function": "rtdb_typed_memory::memory::clock_step::control_code",
           "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
           "find": "-> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Firing => 2,\n        Control::Collection => 3,\n        Control::Clock => 4,\n    }\n}\n\n/// The lower",
           "replace": "-> u8 {\n    match control {\n        Control::Register => 2,\n        Control::Firing => 2,\n        Control::Collection => 3,\n        Control::Clock => 4,\n    }\n}\n\n/// The lower"
         },
         "w25_c01_clock_may_fire": {
-          "function": "rtdb_typed_memory::memory::controls::clock_step::may_fire",
+          "function": "rtdb_typed_memory::memory::clock_step::may_fire",
           "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
           "find": "    !terminal\n",
           "replace": "    terminal\n"
         },
         "w25_c01_clock_published_at": {
-          "function": "rtdb_typed_memory::memory::controls::clock_step::published_at",
+          "function": "rtdb_typed_memory::memory::clock_step::published_at",
           "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
           "find": "(Some(position), Some(time)) => Some((position, time)),",
           "replace": "(Some(_), Some(_)) => None,"
         },
         "w25_c01_clock_register_of_clock": {
-          "function": "rtdb_typed_memory::memory::controls::clock_step::register_of_clock",
+          "function": "rtdb_typed_memory::memory::clock_step::register_of_clock",
           "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
           "find": "None => false,",
           "replace": "None => true,"

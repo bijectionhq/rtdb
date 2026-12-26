@@ -14,6 +14,9 @@ mod local_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/control_step.rs"]
 mod control_step;
 
+#[path = "../../../rust/crates/typed-memory/src/memory/clock_step.rs"]
+mod clock_step;
+
 #[path = "../../../rust/crates/typed-memory/src/durable/local/family/family_step.rs"]
 mod family_step;
 

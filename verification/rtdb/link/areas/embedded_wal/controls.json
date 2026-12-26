@@ -140,6 +140,20 @@
     "theorem": "link_collection_admitted"
   },
   {
+    "name": "drop_first_clock",
+    "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "find": "None => Some(offered),",
+    "replace": "None => None,",
+    "theorem": "link_clock_move_spec"
+  },
+  {
+    "name": "accept_unwitnessed_clock_register",
+    "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "find": "out == (witnessed == Some(time))",
+    "replace": "out == (witnessed == Some(time) || witnessed == None)",
+    "theorem": "link_register_of_clock"
+  },
+  {
     "name": "replay_an_equal_clock",
     "file": "rust/crates/typed-memory/src/memory/control_step.rs",
     "find": "Some(lower) => lower < offered",

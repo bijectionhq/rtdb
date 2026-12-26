@@ -10,6 +10,8 @@
     "--verify-module",
     "control_step",
     "--verify-module",
+    "clock_step",
+    "--verify-module",
     "family_step",
     "--verify-module",
     "local_step",
@@ -28,6 +30,9 @@
     "proof::checkpoint_step::must_stop": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::covered": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::clock_step::clock_move": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::clock_step::register_of_clock": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::laws::installed_clock_cannot_repeat": "verification/verus/embedded_wal/laws.rs",
     "proof::control_step::advanced_entry": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::basis_stands": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
@@ -69,6 +74,11 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "retry_with_pre_install_witness": {
+      "defect": "A second replay checks the original witness after installing the register.",
+      "mutate": [{"file": "verification/verus/embedded_wal/laws.rs", "find": "clock_move(snapshot, offered)", "replace": "clock_move(prior, offered)"}],
+      "expect": [{"file": "verification/verus/embedded_wal/laws.rs", "function": "installed_clock_cannot_repeat", "category": "assertion failed"}]
+    },
     "a_refusal_only_turn_clears_the_stop": {
       "defect": "Ending a turn with no live group makes an uncertain file readable again.",
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if self.failed && !self.grouping {\n            return Ok(Ended(()));", "replace": "if self.failed && !self.grouping {\n            self.failed = false;\n            return Ok(Ended(()));"}],

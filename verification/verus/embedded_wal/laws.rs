@@ -3,6 +3,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A register accepted at the recorded instant precludes repeating that clock step.
+fn installed_clock_cannot_repeat(prior: Option<i64>, offered: i64, snapshot: Option<i64>) {
+    if let Some(time) = crate::clock_step::clock_move(prior, offered) {
+        let valid = crate::clock_step::register_of_clock(snapshot, time);
+        if valid {
+            let retry = crate::clock_step::clock_move(snapshot, offered);
+            assert(retry is None);
+        }
+    }
+}
+
 /// An already stopped writer may finish a refusal-only turn without regaining authority to answer.
 fn local_reply_after_turn<F: wal::Medium>(input: wal::Log<F>, clock: Option<Vec<u8>>)
     requires input.wf(),
