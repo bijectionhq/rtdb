@@ -24,6 +24,9 @@
     "proof::changes_step::series_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::range_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::receipt_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::fragment_address": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::receipt_time": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::laws::fragments_keep_group_time": "verification/verus/w17_c08_steps/laws.rs",
     "proof::changes_step::page_delivery": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::laws::delivery_names_its_interest": "verification/verus/w17_c08_steps/laws.rs",
     "proof::changes_step::may_be_split": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
@@ -90,6 +93,21 @@
     "proof::laws::an_analyzer_adds_one_argument": "verification/verus/w17_c08_steps/laws.rs"
   },
   "controls": {
+    "fragment_changes_place": {
+      "defect": "A second fragment points to another place.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"(same_table && same_place && same_id)","replace":"(same_table && same_id)"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","function":"fragment_address","category":"postcondition not satisfied"}]
+    },
+    "endpoint_ignores_clock": {
+      "defect": "The last group accepts an earlier page time.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"if end != time { return None; }","replace":"if end > time { return None; }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","function":"receipt_time","category":"postcondition not satisfied"}]
+    },
+    "forget_first_fragment_time": {
+      "defect": "A later fragment starts a new group clock.",
+      "mutate": [{"file":"verification/verus/w17_c08_steps/laws.rs","find":"receipt_time(Some(stamp), second, at, through, page)","replace":"receipt_time(None, second, at, through, page)"}],
+      "expect": [{"file":"verification/verus/w17_c08_steps/laws.rs","function":"fragments_keep_group_time","category":"assertion failed"}]
+    },
     "wrong_page_database": {
       "defect": "A receipt of another database reaches the delivery counter.",
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"if same_database && commit == at","replace":"if commit == at"}],

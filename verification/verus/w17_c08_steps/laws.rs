@@ -13,6 +13,16 @@ fn delivery_names_its_interest(key: [u8; 32], at: u64, first: u64, second: u64) 
     assert(left == right <==> first == second);
 }
 
+/// The first fragment pins later ones even when this group precedes the through cut.
+fn fragments_keep_group_time(first: i64, second: Option<i64>, at: u64, through: u64, page: Option<i64>) {
+    let begin = changes_step::receipt_time(None, Some(first), at, through, page);
+    if let Some(stamp) = begin {
+        let next = changes_step::receipt_time(Some(stamp), second, at, through, page);
+        assert(next is Some <==> second == Some(first));
+        assert(next is Some && at == through ==> next == page);
+    }
+}
+
 /// Images of one stream keep their distance in the table, so no two references become one.
 proof fn placing_keeps_images_apart(one: int, other: int, offset: int)
     ensures

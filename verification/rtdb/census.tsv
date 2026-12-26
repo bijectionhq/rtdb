@@ -93,8 +93,8 @@ rust/crates/adapter-api/src/typed/answer.rs	rust/crates/adapter-api	kernel+test	
 rust/crates/adapter-api/src/typed/answer_step.rs	rust/crates/adapter-api	kernel	18	18	0	0	0	0	0	0	0	0	18	0	w14_c01_steps
 rust/crates/adapter-api/src/typed/append.rs	rust/crates/adapter-api	kernel+test	45	0	0	2	0	0	0	33	8	2	0	0	-
 rust/crates/adapter-api/src/typed/append/append_step.rs	rust/crates/adapter-api	kernel	23	17	4	0	0	0	0	0	0	2	21	0	w14_c04_steps
-rust/crates/adapter-api/src/typed/changes.rs	rust/crates/adapter-api	kernel+test	52	0	0	0	0	0	0	44	7	1	0	0	-
-rust/crates/adapter-api/src/typed/changes/changes_step.rs	rust/crates/adapter-api	kernel	19	16	0	0	0	0	0	0	0	3	16	0	w17_c08_steps
+rust/crates/adapter-api/src/typed/changes.rs	rust/crates/adapter-api	kernel+test	56	0	0	0	0	2	0	45	8	1	0	0	-
+rust/crates/adapter-api/src/typed/changes/changes_step.rs	rust/crates/adapter-api	kernel	21	18	0	0	0	0	0	0	0	3	18	0	w17_c08_steps
 rust/crates/adapter-api/src/typed/changes/keyed.rs	rust/crates/adapter-api	kernel+test	28	0	0	0	0	0	0	23	5	0	0	0	-
 rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs	rust/crates/adapter-api	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w18_c09_steps
 rust/crates/adapter-api/src/typed/duty.rs	rust/crates/adapter-api	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-

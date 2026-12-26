@@ -328,6 +328,8 @@
         "rtdb_adapter_api::typed::changes::changes_step::may_be_split": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::may_lack": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::naming_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+        "rtdb_adapter_api::typed::changes::changes_step::fragment_address": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+        "rtdb_adapter_api::typed::changes::changes_step::receipt_time": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::page_delivery": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::range_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::receipt_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
@@ -2299,6 +2301,18 @@
           "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
           "find": "Kind::Other => !later,",
           "replace": "Kind::Other => true,"
+        },
+        "w17_c08_changes_fragment_address": {
+          "function": "rtdb_adapter_api::typed::changes::changes_step::fragment_address",
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "(same_table && same_place && same_id)",
+          "replace": "(same_table && same_id)"
+        },
+        "w17_c08_changes_receipt_time": {
+          "function": "rtdb_adapter_api::typed::changes::changes_step::receipt_time",
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "Some(first) if first != time",
+          "replace": "Some(first) if first > time"
         },
         "w17_c08_changes_page_delivery": {
           "function": "rtdb_adapter_api::typed::changes::changes_step::page_delivery",

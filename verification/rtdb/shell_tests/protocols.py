@@ -2172,6 +2172,20 @@ class ProtocolsShellTests(ShellCase):
         )
 
     def test_change_receipts_name_the_page_database_and_event_commit(self):
+        for original, mutant in (
+            ("let mut writer_time = None;", "let mut writer_time = cut.time_micros;"),
+            ("previous.replace(event)", "previous.take()"),
+            ("prior.interest == event.interest", "false"),
+            ("writer.event_key == receipt.event_key", "false"),
+            ("prior.table == event.table", "true"),
+            ("prior.place == event.place", "true"),
+            ("prior.id == event.id", "true"),
+            ("writer_time, commit.time_micros, at, through, cut.time_micros,", "None, commit.time_micros, at, through, cut.time_micros,"),
+            ("writer_time, commit.time_micros, at, through, cut.time_micros,", "writer_time, commit.time_micros, at, through, commit.time_micros,"),
+        ):
+            self.check_rejected_replacements(
+                "change-feed", "a hosted change receipt agrees with its page database and event commit", original, (mutant,),
+            )
         self.check_rejected_replacements(
             "change-feed", "a hosted change receipt agrees with its page database and event commit",
             "commit.database_id == cut.database_id, commit.position, at, interest,",

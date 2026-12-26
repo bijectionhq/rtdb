@@ -167,6 +167,34 @@ pub(super) fn receipt_stands(key: usize, position: Option<u64>, at: u64) -> bool
     }
 }
 
+/// A repeated delivery coordinate cannot change any part of the row address.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_interest && same_key ==> same_table && same_place && same_id),
+))]
+pub(super) fn fragment_address(
+    same_interest: bool, same_key: bool, same_table: bool, same_place: bool, same_id: bool,
+) -> bool {
+    !same_interest || !same_key || (same_table && same_place && same_id)
+}
+
+/// Every writer in a group states one time. At the endpoint it is the page time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> observed is Some && (prior is None || prior == observed)
+        && (at != through || page == observed),
+    out is Some ==> out == observed,
+))]
+pub(super) fn receipt_time(
+    prior: Option<i64>, observed: Option<i64>, at: u64, through: u64, page: Option<i64>,
+) -> Option<i64> {
+    let Some(time) = observed else { return None; };
+    if matches!(prior, Some(first) if first != time) { return None; }
+    if at == through {
+        let Some(end) = page else { return None; };
+        if end != time { return None; }
+    }
+    Some(time)
+}
+
 /// Only a full writer key at the page database and group commit can name a delivery.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> key is Some && same_database && position == Some(at),

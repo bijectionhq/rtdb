@@ -574,7 +574,7 @@ rust/crates/adapter-api/src/typed/append.rs	table	shell	refuses by name what app
 rust/crates/adapter-api/src/typed/append.rs	unique	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	valid_edit	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	well_formed	shell	Dispatches mutation payloads to their typed validators and supplies counter_bindings, names_unit and ordered_bindings with the original references and ordinal.
-rust/crates/adapter-api/src/typed/changes.rs	admit_page	shell	Projects wire coordinates and event shapes to page_delivery and Window::admit, checks range marks and passes full encoded bytes and admitted deliveries to within_limits.
+rust/crates/adapter-api/src/typed/changes.rs	admit_page	shell	Projects wire shapes and receipt coordinates to fragment_address, receipt_time, page_delivery and Window::admit, checks range marks and passes encoded bytes and delivery counts to within_limits.
 rust/crates/adapter-api/src/typed/changes.rs	check_group	shell	may_be_split decides; asks the three shapes of each event
 rust/crates/adapter-api/src/typed/changes.rs	check_layout	shell	columns_complete decides; compares the type of each column
 rust/crates/adapter-api/src/typed/changes.rs	check_receipt	shell	receipt_stands decides
@@ -613,6 +613,7 @@ rust/crates/adapter-api/src/typed/changes.rs	register_authority	shell	gives the 
 rust/crates/adapter-api/src/typed/changes.rs	replaced	shell	maps each wire statement; an unknown one states nothing
 rust/crates/adapter-api/src/typed/changes.rs	replaced_shape	shell	maps each statement to its group; statement_stands decides
 rust/crates/adapter-api/src/typed/changes.rs	replaced_to_wire	shell	maps each statement to its wire form
+rust/crates/adapter-api/src/typed/changes.rs	row_action	shell	Exhaustively projects each protobuf action to the ChangeActionTag consumed by admit_delivery, including both erase forms.
 rust/crates/adapter-api/src/typed/changes.rs	row_parts	shell	maps each action to its event
 rust/crates/adapter-api/src/typed/changes.rs	take	shell	take_image decides who takes the image
 rust/crates/adapter-api/src/typed/changes.rs	to_wire	shell	encodes each event, then the images, then moves the references

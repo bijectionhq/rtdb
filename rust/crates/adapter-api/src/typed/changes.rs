@@ -227,18 +227,19 @@ pub fn admit_page(
             }
             let interest = event.interest.ok_or(InvalidPage::Receipt)?;
             let Some(receipt) = &event.writer_receipt else { return Ok(None); };
-            if limits.is_some() && previous.replace(event).is_some_and(|prior|
-                prior.interest == event.interest
-                    && prior.writer_receipt.as_ref().is_some_and(|prior| prior.event_key == receipt.event_key)
-                    && (prior.table != event.table || prior.place != event.place || prior.id != event.id))
+            if limits.is_some() && let Some(prior) = previous.replace(event)
+                && !changes_step::fragment_address(
+                    prior.interest == event.interest,
+                    prior.writer_receipt.as_ref().is_some_and(|writer| writer.event_key == receipt.event_key),
+                    prior.table == event.table, prior.place == event.place, prior.id == event.id,
+                )
             {
                 return Err(InvalidPage::Receipt);
             }
             let commit = receipt.commit.as_ref().ok_or(InvalidPage::Receipt)?;
-            let time = commit.time_micros.ok_or(InvalidPage::Receipt)?;
-            if *writer_time.get_or_insert(time) != time || (at == through && cut.time_micros != Some(time)) {
-                return Err(InvalidPage::Receipt);
-            }
+            writer_time = Some(changes_step::receipt_time(
+                writer_time, commit.time_micros, at, through, cut.time_micros,
+            ).ok_or(InvalidPage::Receipt)?);
             let delivery = changes_step::page_delivery(
                 receipt.event_key.as_ref().try_into().ok(), commit.database_id == cut.database_id, commit.position, at, interest,
             ).ok_or(InvalidPage::Receipt)?;
@@ -778,6 +779,15 @@ mod tests {
         let mut displaced = page.clone();
         displaced.groups[0].events[1].id = Bytes::from_static(b"b");
         assert_eq!(read(&displaced), Err(InvalidPage::Receipt));
+        let mut moved = page.clone();
+        moved.groups[0].events[1].place = Bytes::from_static(b"away");
+        assert_eq!(read(&moved), Err(InvalidPage::Receipt));
+        let mut unstamped = page.clone();
+        unstamped.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().time_micros = None;
+        assert_eq!(read(&unstamped), Err(InvalidPage::Receipt));
+        let mut untimed = page.clone();
+        untimed.through.as_mut().unwrap().time_micros = None;
+        assert_eq!(read(&untimed), Err(InvalidPage::Receipt));
         let mut changed = page.clone();
         changed.through.as_mut().unwrap().time_micros = Some(42);
         assert_eq!(read(&changed), Err(InvalidPage::Receipt));
