@@ -66,6 +66,29 @@ pub(super) fn scratch_bytes(count: usize, stride: usize) -> usize {
     count.saturating_mul(stride)
 }
 
+/// A full location vector doubles its capacity, starting with one location.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out > 0, out == if held == 0 { 1usize } else { held },
+))]
+pub(super) fn grown_by(held: usize) -> usize {
+    if held == 0 { 1 } else { held }
+}
+
+/// Only a newest-first run may settle a prefix before all its headers have been read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ordered && located == next))]
+pub(super) fn checks_prefix(ordered: bool, located: usize, next: usize) -> bool {
+    ordered && located == next
+}
+
+/// Double the gap between prefix checks without wrapping the last check back to zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if 2 * checked > usize::MAX { usize::MAX as int } else { 2 * checked },
+    0 < checked < usize::MAX ==> checked < out,
+))]
+pub(super) fn next_check(checked: usize) -> usize {
+    checked.saturating_mul(2)
+}
+
 /// Histories split across pages need the newest page first, even for a feed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -111,6 +134,16 @@ pub(super) fn page_rank(newest: Option<i64>) -> i64 {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_ordered_prefixes_stop_at_the_next_check() {
+        assert_eq!((grown_by(0), grown_by(8)), (1, 8));
+        assert!(checks_prefix(true, 8, 8));
+        assert!(!checks_prefix(false, 8, 8) && !checks_prefix(true, 7, 8));
+        assert_eq!(next_check(8), 16);
+        assert_eq!(next_check(usize::MAX / 2 + 1), usize::MAX);
+        assert_eq!(next_check(usize::MAX), usize::MAX);
+    }
 
     #[test]
     fn only_a_nonempty_set_of_settled_rows_can_skip_archive_runs() {

@@ -1,11 +1,33 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{believed_step, envelope_step, local_step, predicate_step, text_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn a_size_is_capped_only_where_it_has_no_address(held: usize, stride: usize) {
+    let count = believed_step::grown_by(held);
+    let bytes = believed_step::scratch_bytes(count, stride);
+    assert(held == 0 ==> bytes == stride);
+    assert(held > 0 && held * stride <= usize::MAX ==> bytes == held * stride);
+    assert(held * stride > usize::MAX ==> bytes == usize::MAX);
+}
 
+fn an_open_row_has_the_least_position(other: Option<u64>, inherits: bool) {
+    let open = believed_step::position_of(None);
+    let known = believed_step::position_of(other);
+    let least = believed_step::earlier_settled(known, open);
+    let from = believed_step::archive_floor(inherits, Some(least));
+    assert(from == 0);
+}
 
+fn each_check_looks_further(ordered: bool, located: usize, next: usize) {
+    let check = believed_step::checks_prefix(ordered, located, next);
+    let after = believed_step::next_check(next);
+    assert(check ==> ordered && located == next);
+    assert(check && 0 < located < usize::MAX ==> located < after);
+    assert(check && located == usize::MAX ==> after == usize::MAX);
+}
 
 /// A null on the left decides a concatenation, whatever the right operand is.
 proof fn a_null_decides_before_the_right_operand(right: Option<bool>)

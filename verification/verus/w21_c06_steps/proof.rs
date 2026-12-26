@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs"]
+mod believed_step;
 #[path = "../../../rust/crates/eval/src/run/column/text/text_step.rs"]
 mod text_step;
 #[path = "../../../rust/crates/identity/src/local/local_step.rs"]

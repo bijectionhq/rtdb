@@ -10949,7 +10949,6 @@ rust/crates/fold-persisted/src/history/address_history.rs	encode	shell	puts each
 rust/crates/fold-persisted/src/history/address_history.rs	keyed	shell	gives back what `keyed_windows`, `commit` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/address_history.rs	remove_all	shell	removes each commit that the range names
 rust/crates/fold-persisted/src/history/address_history.rs	rewind	shell	removes each commit above the cap
-rust/crates/fold-persisted/src/history/address_history.rs	signer	shell	hands its line to `signers::signer`
 rust/crates/fold-persisted/src/history/address_history.rs	trim_below	shell	moves the start by `signed_line::trimmed` and removes each commit below the floor
 rust/crates/fold-persisted/src/history/address_history.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/address_history.rs	validate	shell	refuses by `signed_line::started`, `signers::turns_within`, `signers::on_line` and `signers::signer`, each over every element

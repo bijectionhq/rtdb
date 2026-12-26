@@ -55,19 +55,19 @@ fn live_locations(
     for (offset, header) in headers.iter().copied().enumerate() {
         if !admits(header) { continue; }
         if located.len() == located.capacity() {
-            let more = located.len().max(1);
+            let more = believed_step::grown_by(located.len());
             // Locations, their sort and the transient vectors of wanted().
             let per = believed_step::scratch_bytes(8, size_of::<(EventHeader, usize)>());
             Arc::get_mut(&mut scratch).ok_or_else(miss)?.extend(believed_step::scratch_bytes(more, per))?;
             located.reserve_exact(more);
         }
         located.push((header, offset));
-        if ordered && located.len() == next {
+        if believed_step::checks_prefix(ordered, located.len(), next) {
             let prefix: Vec<_> = located.iter().map(|(header, _)| *header).collect();
             // Include the first unwanted header so take_wanted also records
             // that an older tail exists. No omitted version can precede it.
             if believed_step::leaves_older(history.wanted(&prefix), prefix.len()) { break; }
-            next = next.saturating_mul(2);
+            next = believed_step::next_check(next);
         }
     }
     if !ordered { located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence())); }

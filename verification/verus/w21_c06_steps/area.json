@@ -16,18 +16,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::held_step::capped_product": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::grown_by": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::checks_prefix": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::next_check": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::leaves_older": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::earlier_settled": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::position_of": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::archive_floor": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::may_add": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::page_route": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::open_mode": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
-    "proof::held_step::newest_time": "rust/crates/fold-persisted/src/persisted/read_set/believed/held_step.rs",
+    "proof::believed_step::scratch_bytes": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::grown_by": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::checks_prefix": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::next_check": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::leaves_older": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::earlier_settled": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::position_of": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::archive_floor": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::is_open": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::page_route": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::open_mode": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::page_rank": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::text_step::cell_text": "rust/crates/eval/src/run/column/text/text_step.rs",
     "proof::text_step::joined_row": "rust/crates/eval/src/run/column/text/text_step.rs",
     "proof::text_step::is_null_like": "rust/crates/eval/src/run/column/text/text_step.rs",
@@ -82,6 +82,21 @@
     "proof::laws::one_submit_in_each_append_gives_the_rate": "verification/verus/w21_c06_steps/laws.rs"
   },
   "controls": {
+    "believed_empty_never_grows": {
+      "defect": "No location is reserved for the first header.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "if held == 0 { 1 } else { held }", "replace": "held"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "grown_by", "category": "postcondition not satisfied"}]
+    },
+    "believed_unordered_settles": {
+      "defect": "The walker stops on an unordered prefix.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "    ordered && located == next", "replace": "    located == next"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "checks_prefix", "category": "postcondition not satisfied"}]
+    },
+    "believed_check_stalls": {
+      "defect": "The next check names the prefix just inspected.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "checked.saturating_mul(2)", "replace": "checked.saturating_mul(1)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "next_check", "category": "postcondition not satisfied"}]
+    },
     "w21_c06_text_cell_text": {
       "defect": "Reads one row past the end of an array.",
       "mutate": [
