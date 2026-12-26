@@ -19,7 +19,10 @@
     "proof::probe_rows::ProbeRows::contiguous": "rust/crates/columnar/src/probe_rows.rs",
     "proof::probe_rows::ProbeRows::first_run": "rust/crates/columnar/src/probe_rows.rs",
     "proof::probe_rows::ProbeRows::span": "rust/crates/columnar/src/probe_rows.rs",
-    "proof::laws::an_ended_row_wrote_the_rows_up_to_its_end": "verification/verus/probe_rows/laws.rs"
+    "proof::laws::an_ended_row_wrote_the_rows_up_to_its_end": "verification/verus/probe_rows/laws.rs",
+    "proof::join_growth::admission": "rust/crates/columnar/src/join_growth.rs",
+    "proof::join_growth::charges": "rust/crates/columnar/src/join_growth.rs",
+    "proof::join_growth::next_capacity": "rust/crates/columnar/src/join_growth.rs"
   },
   "controls": {
     "a_later_row_joins_the_identity": {
@@ -222,6 +225,57 @@
         {
           "file": "verification/verus/probe_rows/laws.rs",
           "function": "an_ended_row_wrote_the_rows_up_to_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_growth_admission": {
+      "defect": "Append after reaching the output limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "find": "if len == limit { Push::Full }",
+          "replace": "if len == limit { Push::Append }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_growth_charges": {
+      "defect": "Drop vector overhead from the new charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "find": "payload.checked_add(256)",
+          "replace": "payload.checked_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "function": "charges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_growth_next_capacity": {
+      "defect": "Start with room for eight rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "find": "if doubled < 16 { 16 }",
+          "replace": "if doubled < 16 { 8 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "function": "next_capacity",
           "category": "postcondition not satisfied"
         }
       ]

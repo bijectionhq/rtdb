@@ -11544,6 +11544,9 @@
         "rtdb_columnar::picks::laid_out": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::place_of": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::run_of": "rust/crates/columnar/src/picks.rs",
+        "rtdb_columnar::join_growth::admission": "rust/crates/columnar/src/join_growth.rs",
+        "rtdb_columnar::join_growth::charges": "rust/crates/columnar/src/join_growth.rs",
+        "rtdb_columnar::join_growth::next_capacity": "rust/crates/columnar/src/join_growth.rs",
         "rtdb_columnar::probe_rows::ProbeRows::contiguous": "rust/crates/columnar/src/probe_rows.rs",
         "rtdb_columnar::probe_rows::ProbeRows::end_row": "rust/crates/columnar/src/probe_rows.rs",
         "rtdb_columnar::probe_rows::ProbeRows::first_run": "rust/crates/columnar/src/probe_rows.rs",
@@ -12756,6 +12759,24 @@
           "file": "rust/crates/columnar/src/hash/family.rs",
           "find": "    Family::Parent(source, size)",
           "replace": "    Family::Parent(source, 0)"
+        },
+        "join_growth_admission": {
+          "function": "rtdb_columnar::join_growth::admission",
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "find": "if len == limit { Push::Full }",
+          "replace": "if len == limit { Push::Append }"
+        },
+        "join_growth_charges": {
+          "function": "rtdb_columnar::join_growth::charges",
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "find": "payload.checked_add(256)",
+          "replace": "payload.checked_add(0)"
+        },
+        "join_growth_next_capacity": {
+          "function": "rtdb_columnar::join_growth::next_capacity",
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "find": "if doubled < 16 { 16 }",
+          "replace": "if doubled < 16 { 8 }"
         },
         "w15_c05_hash_avalanche": {
           "function": "rtdb_columnar::hash::vector_step::avalanche",

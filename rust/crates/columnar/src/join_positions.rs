@@ -3,7 +3,7 @@ use std::{ops::Range, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 
-use crate::probe_rows::ProbeRows;
+use crate::{join_growth::{self, Push}, probe_rows::ProbeRows};
 
 pub struct JoinPositions<T> {
     pub rows: Vec<T>,
@@ -20,10 +20,13 @@ impl<T> JoinPositions<T> {
     }
 
     fn push_with_limit(&mut self, row: T, limit: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
-        if self.rows.len() == limit { return Err(size_error()); }
-        if self.rows.len() == self.rows.capacity() {
-            let (capacity, _replacement) = grow(&mut self.reservation, self.rows.capacity(), limit, size_of::<T>(), memory)?;
-            self.rows.try_reserve_exact(capacity - self.rows.len()).map_err(|_| size_error())?;
+        match join_growth::admission(self.rows.len(), self.rows.capacity(), limit) {
+            Push::Full => return Err(size_error()),
+            Push::Grow => {
+                let (capacity, _replacement) = grow(&mut self.reservation, self.rows.capacity(), limit, size_of::<T>(), memory)?;
+                self.rows.try_reserve_exact(capacity - self.rows.len()).map_err(|_| size_error())?;
+            }
+            Push::Append => {}
         }
         self.rows.push(row);
         Ok(())
@@ -40,9 +43,8 @@ impl JoinPositions<Option<(usize, usize)>> {
 /// items, which the caller holds until it has moved them.
 fn grow(held: &mut Option<Arc<MemoryReservation>>, capacity: usize, limit: usize, item: usize, memory: &Arc<MemoryBudget>)
     -> Result<(usize, Option<Arc<MemoryReservation>>)> {
-    let grown = capacity.saturating_mul(2).max(16).min(limit);
-    let bytes = grown.checked_mul(item).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-    let replacement = capacity.checked_mul(item).ok_or_else(size_error)?;
+    let grown = join_growth::next_capacity(capacity, limit);
+    let (bytes, replacement) = join_growth::charges(capacity, grown, item).ok_or_else(size_error)?;
     let replacement = (replacement != 0).then(|| memory.reserve(replacement)).transpose()?;
     if let Some(reservation) = held {
         crate::memory::sole_charge(reservation)?.cover(bytes)?;

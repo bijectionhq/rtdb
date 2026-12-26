@@ -6071,6 +6071,10 @@ rust/crates/columnar/src/ipc.rs	text_bound	shell	ipc_step::text_bound or the one
 rust/crates/columnar/src/ipc.rs	type_metrics	shell	walks the parts of a type; ipc_step::is_too_deep ends it and ipc_step::together adds them
 rust/crates/columnar/src/ipc.rs	with_part	shell	ipc_step::together or the one error
 rust/crates/columnar/src/ipc.rs	zeroed_blocks	shell	allocates and zeroes the blocks that its caller counted
+rust/crates/columnar/src/join_positions.rs	grow	shell	Reserves the temporary and retained amounts computed by join_growth and hands the old buffer lease to the caller
+rust/crates/columnar/src/join_positions.rs	new	shell	Constructs empty join storage with no memory lease
+rust/crates/columnar/src/join_positions.rs	push_with_limit	shell	Applies join_growth admission to the vector and holds the replacement lease across try_reserve_exact
+rust/crates/columnar/src/join_positions.rs	size_error	shell	Constructs the typed join size diagnostic after allocation refusal
 rust/crates/columnar/src/kernel.rs	add_take_row	shell	Delegates to kernel_step::row_held
 rust/crates/columnar/src/kernel.rs	buffer_alignment_overhead	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	collect_new_allocations	shell	Delegates to kernel_step::charge_buffer, kernel_step::backing_bound

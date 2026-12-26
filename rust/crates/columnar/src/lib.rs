@@ -158,6 +158,8 @@ pub mod apply;
 mod batch_step;
 mod batch;
 mod cells;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_growth;
 mod join_positions;
 pub mod spans;
 pub mod gather;

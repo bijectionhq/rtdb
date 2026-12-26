@@ -12,6 +12,9 @@ mod row_runs;
 #[path = "../../../rust/crates/columnar/src/probe_rows.rs"]
 mod probe_rows;
 
+#[path = "../../../rust/crates/columnar/src/join_growth.rs"]
+mod join_growth;
+
 mod laws;
 
 fn main() {}
