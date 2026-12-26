@@ -12,6 +12,8 @@ pub mod unread_cell { pub use crate::evidence; }
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs"]
 mod aside_step;
+#[path = "../../../rust/crates/typed-memory/src/memory/control_step.rs"]
+mod control_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs"]
 mod selection_step;
 #[path = "../../../rust/crates/typed/src/submit/recorded_step.rs"]

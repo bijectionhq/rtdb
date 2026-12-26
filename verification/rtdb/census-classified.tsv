@@ -29315,8 +29315,13 @@ rust/crates/typed-memory/src/memory.rs	window_versions	shell	thin guard or optio
 rust/crates/typed-memory/src/memory.rs	witness_changes	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	witness_verdict	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	write	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory/controls.rs	control_body	shell	Opens the suffix selected by body_end, checks same_digest and passes the decoded header to follows.
 rust/crates/typed-memory/src/memory/controls.rs	firing_basis	shell	Hashes the previous slots in the order of the changed row keys.
+rust/crates/typed-memory/src/memory/controls.rs	install_collection	shell	Obtains the target from collection_request and applies the observed floor only under collection_admitted.
+rust/crates/typed-memory/src/memory/controls.rs	install_firing	shell	Passes the decoded map to install_fired only after fires and same_digest accept the complete record and its prior slots.
 rust/crates/typed-memory/src/memory/controls.rs	journal_collection	shell	Delegates admission and clamping to require_collection and collection_floor and seals the resulting record.
+rust/crates/typed-memory/src/memory/controls.rs	journal_register	shell	Seals the register under its original basis according to basis_stands, register_motion, stationary_entry and advanced_entry.
+rust/crates/typed-memory/src/memory/controls.rs	open_entry	shell	Opens the journal tag at body_end using the supplied sequence and checks the sealed body with same_digest.
 rust/crates/typed-memory/src/memory/controls.rs	register_basis	shell	Captures the current identity, ancestry, floor, witness and serialized register digest for the live database.
 rust/crates/typed-memory/src/memory/controls.rs	register_bytes	shell	Encodes the frozen retention register into a fresh buffer.
 rust/crates/typed-memory/src/memory/controls.rs	seal_control	shell	Appends the control token returned by the sealer to the encoded body.

@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{aside_step, pool_keys_step, recorded_step, row_fate::RowFate, seal_pack_step, selection_step, time::EventOp};
+use crate::{aside_step, control_step, pool_keys_step, recorded_step, row_fate::RowFate, seal_pack_step, selection_step, time::EventOp};
 use vstd::prelude::*;
 
 verus! {
@@ -26,6 +26,38 @@ fn a_mark_refuses_only_its_surviving_put(iid: u128, at: i64, tx: u64, ordinal: u
     assert(!(op is Put) ==> fate is Taken);
 }
 
+fn a_folded_time_does_not_advance_the_clock_again(prior: Option<i64>, offered: i64) {
+    let advance = control_step::advances_clock(prior, offered);
+    if advance {
+        let replay = control_step::advances_clock(Some(offered), offered);
+        assert(!replay);
+    }
+}
+
+fn a_decision_moves_the_head_by_one_at_most(previous: u64, current: u64) {
+    let movement = control_step::register_motion(previous, current);
+    match movement {
+        control_step::RegisterMotion::Invalid => {
+            assert(current < previous || previous as int + 1 < current);
+        },
+        control_step::RegisterMotion::Stationary => {
+            let head = control_step::register_head(previous, None);
+            assert(head == current && current == previous);
+        },
+        control_step::RegisterMotion::Advance => {
+            let head = control_step::register_head(previous, Some(current));
+            assert(head == current && current as int == previous as int + 1);
+        },
+    }
+}
+
+fn a_collected_floor_is_admitted_by_a_register(retained: u64, recorded: u64, requested: u64, head: u64) {
+    let request = control_step::collection_request(retained, recorded, requested, head, 0);
+    if let Some(target) = request {
+        let admitted = control_step::register_floor(retained, recorded, target);
+        assert(admitted && target <= head);
+    }
+}
 
 /// The first put of a place is the same in whatever order two puts are read.
 proof fn the_first_put_ignores_the_order_of_rows(one: i64, other: i64)

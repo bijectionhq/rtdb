@@ -84034,10 +84034,19 @@
         "rtdb_typed_memory::durable::writer::writer_step::owed": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::pending_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::memory::control_step::advanced_entry": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::basis_stands": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::body_end": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::collection_request": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::fires": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::follows": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::register_head": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::control_step::register_motion": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::same_digest": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::stationary_entry": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::armed_slot_is_due": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::birth_loss_version": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::deadline_row_check_window": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
@@ -84259,6 +84268,60 @@
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
           "find": "self.idle() && clock.is_none()",
           "replace": "self.idle()"
+        },
+        "control_changed_clamp": {
+          "function": "rtdb_typed_memory::memory::control_step::collection_admitted",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "same_clamp && recorded == observed",
+          "replace": "recorded == observed"
+        },
+        "control_floor_changed": {
+          "function": "rtdb_typed_memory::memory::control_step::basis_stands",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "prior == current && same_database && same_witness",
+          "replace": "same_database && same_witness"
+        },
+        "control_ignored_firing_suffix": {
+          "function": "rtdb_typed_memory::memory::control_step::fires",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "trailing == 0 && changed != 0",
+          "replace": "changed != 0"
+        },
+        "control_missing_empty_body": {
+          "function": "rtdb_typed_memory::memory::control_step::body_end",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "if bytes < width",
+          "replace": "if bytes <= width"
+        },
+        "control_silent_register_change": {
+          "function": "rtdb_typed_memory::memory::control_step::stationary_entry",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "else { StationaryEntry::Journal }",
+          "replace": "else { StationaryEntry::Unchanged }"
+        },
+        "control_stale_head": {
+          "function": "rtdb_typed_memory::memory::control_step::register_head",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "match position { None => head, Some(next) => next }",
+          "replace": "head"
+        },
+        "control_truncated_digest": {
+          "function": "rtdb_typed_memory::memory::control_step::same_digest",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "if signed.len() != actual.len() { return false; }",
+          "replace": "if signed.len() != actual.len() { return true; }"
+        },
+        "control_unrelated_stamp": {
+          "function": "rtdb_typed_memory::memory::control_step::advanced_entry",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "if !expected_parent { None } else { time }",
+          "replace": "time"
+        },
+        "control_wrong_clock": {
+          "function": "rtdb_typed_memory::memory::control_step::follows",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "same_parent && same_witness && action == kind",
+          "replace": "same_parent && action == kind"
         },
         "duplicate_head_in_turn": {
           "function": "rtdb_typed_memory::memory::family_step::head_edit",

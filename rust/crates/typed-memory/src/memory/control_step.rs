@@ -2,6 +2,95 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Journal and control tags both occupy a fixed suffix of the sealed record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (width <= bytes),
+    out matches Some(end) ==> end as int + width as int == bytes && end <= bytes,
+))]
+pub(super) fn body_end(bytes: usize, width: usize) -> Option<usize> {
+    if bytes < width { None } else { Some(bytes - width) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (signed@ == actual@)))]
+pub(super) fn same_digest(signed: &[u8], actual: &[u8]) -> bool {
+    if signed.len() != actual.len() { return false; }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= signed@.len(),
+            signed@.len() == actual@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] signed@[i]) == actual@[i],
+        decreases signed@.len() - at,
+    ))]
+    while at < signed.len() {
+        if signed[at] != actual[at] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(signed@[at as int] != actual@[at as int]); }
+            return false;
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(signed@ =~= actual@); }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (action == kind && same_parent && same_witness),
+))]
+pub(super) fn follows(action: u8, kind: u8, same_parent: bool, same_witness: bool) -> bool {
+    same_parent && same_witness && action == kind
+}
+
+/// A pin operation cannot silently include a clock advance or a collection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_database && same_witness && prior == current),
+))]
+pub(super) fn basis_stands(same_database: bool, same_witness: bool, prior: u64, current: u64) -> bool {
+    prior == current && same_database && same_witness
+}
+
+pub(super) enum StationaryEntry { Invalid, Unchanged, Journal }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Invalid) == !same_parent,
+    (out is Unchanged) == (same_parent && same_register),
+    (out is Journal) == (same_parent && !same_register),
+))]
+pub(super) fn stationary_entry(same_parent: bool, same_register: bool) -> StationaryEntry {
+    if !same_parent { StationaryEntry::Invalid }
+    else if same_register { StationaryEntry::Unchanged }
+    else { StationaryEntry::Journal }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if expected_parent { time } else { None }),
+))]
+pub(super) fn advanced_entry(expected_parent: bool, time: Option<i64>) -> Option<i64> {
+    if !expected_parent { None } else { time }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match position { Some(next) => next, None => head }),
+))]
+pub(super) fn register_head(head: u64, position: Option<u64>) -> u64 {
+    match position { None => head, Some(next) => next }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (changed > 0 && trailing == 0),
+))]
+pub(super) fn fires(changed: usize, trailing: usize) -> bool {
+    trailing == 0 && changed != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (observed == recorded && same_clamp),
+))]
+pub(super) fn collection_admitted(observed: u64, recorded: u64, same_clamp: bool) -> bool {
+    same_clamp && recorded == observed
+}
+
 /// Reopening an older checkpoint can add retained history, never remove it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (retained <= recorded && recorded <= head),
@@ -77,4 +166,39 @@ fn replay_recovers_prior_collection_without_rewinding_or_passing_head() {
     assert!(matches!(register_motion(u64::MAX - 1, u64::MAX), RegisterMotion::Advance));
     assert!(advances_clock(None, i64::MIN));
     assert!(!advances_clock(Some(i64::MAX), i64::MAX));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn every_decision_keeps_its_predecessor_and_uses_the_entire_record() {
+    assert_eq!(body_end(30, 31), None);
+    assert_eq!(body_end(31, 31), Some(0));
+    assert_eq!(body_end(usize::MAX, 31), Some(usize::MAX - 31));
+    assert!(same_digest(&[8; 32], &[8; 32]));
+    assert!(!same_digest(&[8; 31], &[8; 32]));
+    let mut changed = [8; 32];
+    changed[31] = 9;
+    assert!(!same_digest(&[8; 32], &changed));
+    assert!(follows(2, 2, true, true));
+    assert!(!follows(2, 1, true, true));
+    assert!(!follows(2, 2, false, true));
+    assert!(!follows(2, 2, true, false));
+    assert!(basis_stands(true, true, 5, 5));
+    assert!(!basis_stands(false, true, 5, 5));
+    assert!(!basis_stands(true, false, 5, 5));
+    assert!(!basis_stands(true, true, 5, 6));
+    assert!(matches!(stationary_entry(false, true), StationaryEntry::Invalid));
+    assert!(matches!(stationary_entry(true, true), StationaryEntry::Unchanged));
+    assert!(matches!(stationary_entry(true, false), StationaryEntry::Journal));
+    assert_eq!(advanced_entry(false, Some(1)), None);
+    assert_eq!(advanced_entry(true, None), None);
+    assert_eq!(advanced_entry(true, Some(i64::MIN)), Some(i64::MIN));
+    assert_eq!(register_head(5, None), 5);
+    assert_eq!(register_head(5, Some(6)), 6);
+    assert!(fires(1, 0));
+    assert!(!fires(0, 0));
+    assert!(!fires(1, 1));
+    assert!(collection_admitted(6, 6, true));
+    assert!(!collection_admitted(6, 6, false));
+    assert!(!collection_admitted(5, 6, true));
 }

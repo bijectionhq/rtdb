@@ -3,7 +3,10 @@
 //! Only the engine interprets register state, deadline slots and floor evidence.
 
 use super::{MemoryDatabase, Result, ancestry, retention::Retention, snapshot::invalid};
-use super::control_step::{RegisterMotion, advances_clock, collection_request, register_floor, register_motion};
+use super::control_step::{
+    RegisterMotion, StationaryEntry, advanced_entry, advances_clock, basis_stands, body_end, collection_admitted,
+    collection_request, fires, follows, register_floor, register_head, register_motion, same_digest, stationary_entry,
+};
 use rtdb_history::{
     history_pin::{FloorClamp, RaisedFloor},
     row_deadline::{RowAddress, Slots},
@@ -50,13 +53,15 @@ impl MemoryDatabase {
 
     fn control_body<'a>(&self, bytes: &'a [u8], kind: u8) -> Result<&'a [u8]> {
         self.require_live()?;
-        let end = bytes.len().checked_sub(ControlDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
+        let end = body_end(bytes.len(), ControlDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
         let (body, tag) = bytes.split_at(end);
         let expected = TokenSealer::new(self.id).open::<ControlDigest>(self.head, &self.key, tag)?;
-        if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }
+        if !same_digest(expected.as_slice(), &Sha256::digest(body)) { return Err(invalid()); }
         let mut input = body;
         let (action, prior, witness): (u8, Digest, Option<Timestamp>) = snapshot_read!(&mut input);
-        if action != kind || prior != self.state.ancestry.0 || witness != self.storage_witness() { return Err(invalid()); }
+        if !follows(action, kind, prior == self.state.ancestry.0, witness == self.storage_witness()) {
+            return Err(invalid());
+        }
         Ok(input)
     }
 
@@ -89,7 +94,7 @@ impl MemoryDatabase {
         if retired.iter().any(|key| !self.receipts.contains_key(key)) { return Err(invalid()); }
         let register = if changed {
             let prior: Digest = snapshot_read!(&mut input);
-            if Sha256::digest(self.register_bytes()?)[..] != prior[..] { return Err(invalid()); }
+            if !same_digest(&prior, &Sha256::digest(self.register_bytes()?)) { return Err(invalid()); }
             let next = Retention::decode_snapshot(&mut input, self.retention.floor, self.head)?;
             if next.witnessed_lower() != Some(time) { return Err(invalid()); }
             Some(next)
@@ -120,21 +125,23 @@ impl MemoryDatabase {
     /// No row history, installation identity, caller credentials or requested policy is copied.
     pub fn journal_register(&self, prior: RegisterBasis) -> Result<Option<Vec<u8>>> {
         self.require_live()?;
-        if self.id != prior.database || self.storage_witness() != prior.witness || self.retention.floor != prior.floor {
+        if !basis_stands(self.id == prior.database, self.storage_witness() == prior.witness, prior.floor, self.retention.floor) {
             return Err(invalid());
         }
         let register = self.register_bytes()?;
         let at = match register_motion(prior.head, self.head) {
             RegisterMotion::Invalid => return Err(invalid()),
-            RegisterMotion::Stationary => {
-                if prior.ancestry != self.state.ancestry { return Err(invalid()); }
-                if Sha256::digest(&register)[..] == prior.digest[..] { return Ok(None); }
-                None
-            }
+            RegisterMotion::Stationary => match stationary_entry(
+                prior.ancestry == self.state.ancestry, same_digest(&prior.digest, &Sha256::digest(&register)),
+            ) {
+                StationaryEntry::Invalid => return Err(invalid()),
+                StationaryEntry::Unchanged => return Ok(None),
+                StationaryEntry::Journal => None,
+            },
             RegisterMotion::Advance => {
                 let expected = prior.ancestry.after(&self.key, &self.id, self.head, self.state.time, &ancestry::Step::Control);
-                if expected != self.state.ancestry { return Err(invalid()); }
-                Some(self.state.time.ok_or_else(invalid)?)
+                let stamp = advanced_entry(expected == self.state.ancestry, self.state.time.map(|t| t.0));
+                Some(Timestamp(stamp.ok_or_else(invalid)?))
             }
         };
         let mut body = Vec::new();
@@ -147,11 +154,11 @@ impl MemoryDatabase {
     pub fn install_register(&mut self, bytes: &[u8]) -> Result<()> {
         let mut input = self.control_body(bytes, REGISTER)?;
         let (floor, prior, at): (u64, Digest, Option<Timestamp>) = snapshot_read!(&mut input);
-        if !register_floor(self.retention.floor, floor, self.head) || Sha256::digest(self.register_bytes()?)[..] != prior[..] {
+        if !register_floor(self.retention.floor, floor, self.head) || !same_digest(&prior, &Sha256::digest(self.register_bytes()?)) {
             return Err(invalid());
         }
         let position = at.map(|time| self.next_cut(time)).transpose()?;
-        let next = Retention::decode_snapshot(&mut input, floor, position.unwrap_or(self.head))?;
+        let next = Retention::decode_snapshot(&mut input, floor, register_head(self.head, position))?;
         if !input.is_empty() || next.witnessed_lower() != self.storage_witness() { return Err(invalid()); }
         // A crash during checkpoint replacement can leave the prior directory with a lower floor.
         if floor > self.retention.floor {
@@ -186,7 +193,7 @@ impl MemoryDatabase {
     pub fn install_firing(&mut self, bytes: &[u8]) -> Result<()> {
         let mut input = self.control_body(bytes, FIRING)?;
         let (prior, changes): (Digest, BTreeMap<RowAddress, Slots>) = snapshot_read!(&mut input);
-        if !input.is_empty() || changes.is_empty() || self.firing_basis(&changes)? != prior { return Err(invalid()); }
+        if !fires(changes.len(), input.len()) || !same_digest(&prior, &self.firing_basis(&changes)?) { return Err(invalid()); }
         self.install_fired(changes);
         Ok(())
     }
@@ -210,7 +217,7 @@ impl MemoryDatabase {
         let (requested, floor, clamp): (u64, u64, Option<FloorClamp>) = snapshot_read!(&mut input);
         let target = collection_request(self.retention.floor, floor, requested, self.head, input.len()).ok_or_else(invalid)?;
         let observed = self.retention.collection_floor(target, self.state.reaction_history_after());
-        if observed != (RaisedFloor { floor, clamp }) { return Err(invalid()); }
+        if !collection_admitted(observed.floor, floor, observed.clamp == clamp) { return Err(invalid()); }
         Ok(self.apply_collection(observed))
     }
 }
@@ -238,10 +245,10 @@ impl MemoryDatabase {
 
     pub(crate) fn open_entry<'a>(&self, sequence: u64, bytes: &'a [u8]) -> Result<&'a [u8]> {
         self.require_live()?;
-        let end = bytes.len().checked_sub(JournalDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
+        let end = body_end(bytes.len(), JournalDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
         let (body, tag) = bytes.split_at(end);
         let expected = TokenSealer::new(self.id).open::<JournalDigest>(sequence, &self.key, tag)?;
-        if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }
+        if !same_digest(expected.as_slice(), &Sha256::digest(body)) { return Err(invalid()); }
         Ok(body)
     }
 }
