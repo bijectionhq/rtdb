@@ -42,6 +42,25 @@ proof fn splitting_removes_exactly_the_winner(first: int, last: int, offset: int
 {
 }
 
+/// Every enumerated offset names a split in the original run.
+/// The two children partition the remaining candidates and inherit the parent's cap.
+fn split_at_a_candidate<T: Copy>(first: usize, last: usize, offset: usize, cap: T)
+    requires offset < span::interior(first as int, last as int),
+{
+    let active = span::has_interior(first, last);
+    assert(active);
+    let count = span::interior_count(first, last);
+    let start = span::interior_start(first);
+    let winner = span::source_index(first, offset);
+    assert(start + count == last);
+    assert(winner == start + offset);
+    let (left, right) = span::children(first, winner, last, cap);
+    assert(left.0 == first && left.1 == right.0 && right.1 == last);
+    assert(left.2 == cap && right.2 == cap);
+    assert(span::interior(left.0 as int, left.1 as int) == offset);
+    assert(span::interior(right.0 as int, right.1 as int) + 1 + offset == count);
+}
+
 proof fn bigint_wins_over_every_short_leg(width: u8)
     requires integers::narrow(width),
     ensures integers::wider(integers::bits(false, false, false, true), width),

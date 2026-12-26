@@ -6,7 +6,7 @@ use serde::{
     Serialize,
 };
 
-use super::trajectory_step::{retained_indices, significant_count};
+use super::{simplify_step as span, trajectory_step::{retained_indices, significant_count}};
 use crate::{
     admission_step,
     arcs,
@@ -48,34 +48,36 @@ fn significance(
     tolerance: f64,
     work: &mut GeometryWork,
 ) -> Result<Vec<f64>, GeometryRefusal> {
-    work.allocate(points.len().saturating_mul(40))?;
+    work.allocate(span::run_bytes(points.len()))?;
     let mut values = vec![f64::INFINITY; points.len()];
-    if points.len() < 3 {
+    let Some(end) = span::initial_end(points.len()) else {
         return Ok(values);
-    }
-    let mut stack = vec![(0, points.len() - 1, f64::INFINITY)];
+    };
+    let mut stack = vec![(0, end, f64::INFINITY)];
     while let Some((first, last, cap)) = stack.pop() {
         work.charge(1)?;
-        if last - first < 2 {
+        if !span::has_interior(first, last) {
             continue;
         }
+        let start = span::interior_start(first);
+        let count = span::interior_count(first, last);
         let (a, b) = (points[first], points[last]);
         let (av, bv) = (arcs::direction(a), arcs::direction(b));
         let arc = arcs::angle(av, bv);
         let (index, best) = work.scoped(|work| {
-            work.allocate((last - first - 1).saturating_mul(64))?;
+            work.allocate(span::candidate_bytes(count))?;
             // Each point's auxiliary-sphere foot gives an upper bound; b times
             // its auxiliary angle a lower one.
-            let mut near = Vec::with_capacity(last - first - 1);
+            let mut near = Vec::with_capacity(count);
             let mut floor = f64::NEG_INFINITY;
-            for point in &points[first + 1..last] {
+            for point in &points[start..last] {
                 work.charge(4)?;
                 let (angle, along) = arcs::nearest_on_arc(arcs::direction(*point), av, bv);
                 let upper = point_distance(*point, arc_position(a, b, along));
                 floor = floor.max(lower_bound(angle, arc));
                 near.push((*point, upper));
             }
-            let (mut index, mut best) = (first + 1, -1.0);
+            let (mut index, mut best) = (start, -1.0);
             for (i, (point, upper)) in near.into_iter().enumerate() {
                 if upper + distance_slack(upper) < floor {
                     continue;
@@ -83,19 +85,20 @@ fn significance(
                 let candidate = distance(point, a, b, work)?;
                 if candidate > best {
                     best = candidate;
-                    index = first + 1 + i;
+                    index = span::source_index(first, i);
                 }
             }
             Ok::<_, GeometryRefusal>((index, best))
         })?;
         let bounded = best.min(cap);
         if bounded <= tolerance {
-            work.charge(last - first - 1)?;
-            values[first + 1..last].fill(bounded);
+            work.charge(count)?;
+            values[start..last].fill(bounded);
         } else {
             values[index] = bounded;
-            stack.push((first, index, bounded));
-            stack.push((index, last, bounded));
+            let (left, right) = span::children(first, index, last, bounded);
+            stack.push(left);
+            stack.push(right);
         }
     }
     Ok(values)
@@ -130,11 +133,7 @@ pub fn simplify(
         .copied()
         .filter(|v| v.is_finite())
         .collect::<Vec<_>>();
-    work.charge(
-        interior
-            .len()
-            .saturating_mul(interior.len().max(2).ilog2() as usize + 1),
-    )?;
+    work.charge(span::sort_work(interior.len(), span::sort_base(interior.len()).ilog2()))?;
     interior.sort_by(|a, b| b.total_cmp(a));
     let above = significant_count(&interior, tolerance_m);
     let tolerance_m = match admission_step::tolerance_rank(above, slots) {
@@ -153,6 +152,28 @@ pub fn simplify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_split_excludes_only_its_winner_and_keeps_source_offsets() {
+        assert_eq!(span::initial_end(2), None);
+        assert_eq!(span::initial_end(3), Some(2));
+        assert!(!span::has_interior(5, 6));
+        assert_eq!(span::interior_start(5), 6);
+        let count = span::interior_count(5, 11);
+        assert_eq!(count, 5);
+        for offset in 0..count {
+            let winner = span::source_index(5, offset);
+            assert_eq!(winner, 6 + offset);
+            assert_eq!(span::children(5, winner, 11, 42), ((5, winner, 42), (winner, 11, 42)));
+        }
+        assert_eq!(span::candidate_bytes(count), 320);
+        assert_eq!(span::run_bytes(usize::MAX), usize::MAX);
+        assert_eq!(span::candidate_bytes(usize::MAX), usize::MAX);
+        for count in [0, 1, 2, 3, 4, 7, 8, usize::MAX] {
+            assert_eq!(span::sort_work(count, span::sort_base(count).ilog2()),
+                count.saturating_mul(count.max(2).ilog2() as usize + 1));
+        }
+    }
 
     #[test]
     fn a_tied_cutoff_drops_both_equal_scores_without_moving_endpoints() -> anyhow::Result<()> {

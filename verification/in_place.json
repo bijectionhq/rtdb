@@ -50815,6 +50815,16 @@
         "rtdb_geometry::topology::topology_step::ring_pair": "rust/crates/geometry/src/topology/topology_step.rs",
         "rtdb_geometry::topology::topology_step::shares_edge": "rust/crates/geometry/src/topology/topology_step.rs",
         "rtdb_geometry::topology::topology_step::trim_closing_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::candidate_bytes": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::children": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::has_interior": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::initial_end": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::interior_count": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::interior_start": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::run_bytes": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::sort_base": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::sort_work": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+        "rtdb_geometry::trajectory::simplify_step::source_index": "rust/crates/geometry/src/trajectory/simplify_step.rs",
         "rtdb_geometry::trajectory::trajectory_step::is_on_step": "rust/crates/geometry/src/trajectory_step.rs",
         "rtdb_geometry::trajectory::trajectory_step::retained_indices": "rust/crates/geometry/src/trajectory_step.rs",
         "rtdb_geometry::trajectory::trajectory_step::shorter_arc": "rust/crates/geometry/src/trajectory_step.rs",
@@ -52833,6 +52843,66 @@
           "file": "rust/crates/geometry/src/trajectory_step.rs",
           "find": "if is_above(scores[at], tolerance)",
           "replace": "if at_most(tolerance, scores[at])"
+        },
+        "trajectory_halves_candidate_room": {
+          "function": "rtdb_geometry::trajectory::simplify_step::candidate_bytes",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "count.saturating_mul(64)",
+          "replace": "count.saturating_mul(32)"
+        },
+        "trajectory_right_child_restarts": {
+          "function": "rtdb_geometry::trajectory::simplify_step::children",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "    ((first, winner, cap), (winner, last, cap))",
+          "replace": "    ((first, winner, cap), (first, last, cap))"
+        },
+        "trajectory_splits_adjacent_endpoints": {
+          "function": "rtdb_geometry::trajectory::simplify_step::has_interior",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "first < last && last - first > 1",
+          "replace": "first < last && last - first >= 1"
+        },
+        "trajectory_skips_triples": {
+          "function": "rtdb_geometry::trajectory::simplify_step::initial_end",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "if count < 3 { None }",
+          "replace": "if count <= 3 { None }"
+        },
+        "trajectory_counts_the_last_endpoint": {
+          "function": "rtdb_geometry::trajectory::simplify_step::interior_count",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "    last - first - 1\n",
+          "replace": "    last - first\n"
+        },
+        "trajectory_starts_at_the_left_endpoint": {
+          "function": "rtdb_geometry::trajectory::simplify_step::interior_start",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "usize { first + 1 }",
+          "replace": "usize { first }"
+        },
+        "trajectory_reserves_only_scores": {
+          "function": "rtdb_geometry::trajectory::simplify_step::run_bytes",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "count.saturating_mul(40)",
+          "replace": "count.saturating_mul(8)"
+        },
+        "trajectory_undercounts_a_singleton": {
+          "function": "rtdb_geometry::trajectory::simplify_step::sort_base",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "if count < 2 { 2 } else { count }",
+          "replace": "if count < 2 { 1 } else { count }"
+        },
+        "trajectory_skips_one_sort_pass": {
+          "function": "rtdb_geometry::trajectory::simplify_step::sort_work",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "count.saturating_mul(log as usize + 1)",
+          "replace": "count.saturating_mul(log as usize)"
+        },
+        "trajectory_uses_a_relative_offset": {
+          "function": "rtdb_geometry::trajectory::simplify_step::source_index",
+          "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+          "find": "    interior_start(first) + offset",
+          "replace": "    offset"
         },
         "trajectory_repeats_first_index": {
           "function": "rtdb_geometry::trajectory::trajectory_step::retained_indices",

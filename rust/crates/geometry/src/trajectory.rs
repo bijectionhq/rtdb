@@ -15,6 +15,9 @@ pub const PROFILE: &str = "wgs84-2d-great-elliptic-v1";
 mod trajectory_step;
 use trajectory_step as step;
 
+#[path = "trajectory/simplify_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod simplify_step;
 mod simplify;
 pub use simplify::{
     simplify,
