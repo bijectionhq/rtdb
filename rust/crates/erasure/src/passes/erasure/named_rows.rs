@@ -12,9 +12,9 @@
 use vstd::prelude::*;
 
 /// What an erase ended of one row.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Ended {
     /// Single versions, as an erase by unit does. Any other version of the row is outside the erase.
     Versions,
