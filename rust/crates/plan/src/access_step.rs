@@ -1,5 +1,7 @@
 //! Point-selection budgets and the time coverage of row claims.
 
+use std::cmp::Ordering;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -106,14 +108,33 @@ pub(crate) fn standing_claim(at_cut: bool, reads_ended_versions: bool) -> bool {
     at_cut && !reads_ended_versions
 }
 
-/// A claim offered by its own provider must name one exact declaration on the scanned table.
+/// The claim and declaration must both name the provider that proposed the claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (same_table && provider_kind && same_name && declared == claimed),
+    out == (own_claim && same_table && provider_kind && same_name && declared == claimed),
 ))]
+// lean-link: plan_access = RTDB.Query.ReadAdmission.declaredClaim
 pub(crate) fn declared_claim(
-    same_table: bool, provider_kind: bool, same_name: bool, declared: u64, claimed: u64,
+    own_claim: bool, same_table: bool, provider_kind: bool, same_name: bool, declared: u64, claimed: u64,
 ) -> bool {
-    same_table && provider_kind && same_name && declared == claimed
+    own_claim && same_table && provider_kind && same_name && declared == claimed
+}
+
+/// Cost precedes the provider kind, then declaration name, then generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Ordering::Equal <==> (left == right && kind == Ordering::Equal && name == Ordering::Equal && a == b),
+    out == Ordering::Less <==> (left < right || (left == right && (kind == Ordering::Less ||
+        (kind == Ordering::Equal && (name == Ordering::Less || (name == Ordering::Equal && a < b)))))),
+    out == Ordering::Greater <==> (left > right || (left == right && (kind == Ordering::Greater ||
+        (kind == Ordering::Equal && (name == Ordering::Greater || (name == Ordering::Equal && a > b)))))),
+))]
+pub(crate) fn claim_order(
+    left: u64, right: u64, kind: Ordering, name: Ordering, a: u64, b: u64,
+) -> Ordering {
+    if left < right { return Ordering::Less; }
+    if left > right { return Ordering::Greater; }
+    if !matches!(kind, Ordering::Equal) { return kind; }
+    if !matches!(name, Ordering::Equal) { return name; }
+    if a < b { Ordering::Less } else if a > b { Ordering::Greater } else { Ordering::Equal }
 }
 
 /// Only an unannotated UTF-8 run can be read as a plain identity cell.
@@ -173,6 +194,16 @@ pub(crate) fn identity_read(width: Option<i32>, utf8: bool, tag: IdentityTag) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claims_compare_in_cost_kind_name_generation_order() {
+        use Ordering::{Equal, Greater, Less};
+        assert_eq!(claim_order(0, u64::MAX, Greater, Greater, 4, 1), Less);
+        assert_eq!(claim_order(1, 1, Greater, Less, 1, 4), Greater);
+        assert_eq!(claim_order(1, 1, Equal, Less, 4, 1), Less);
+        assert_eq!(claim_order(1, 1, Equal, Equal, 4, 1), Greater);
+        assert_eq!(claim_order(1, 1, Equal, Equal, 4, 4), Equal);
+    }
 
     #[test]
     fn null_and_keyword_cells_cannot_supply_a_uuid() {

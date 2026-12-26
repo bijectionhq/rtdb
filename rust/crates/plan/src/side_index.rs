@@ -67,19 +67,21 @@ pub fn select_claim(providers: &[&dyn ClaimProvider], context: &ClaimContext<'_>
         .flat_map(|provider| {
             let kind = provider.kind();
             provider.propose(context).into_iter().filter(move |claim| {
-                claim.kind == kind && context.declarations.iter().any(|decl| {
+                let own_claim = claim.kind == kind;
+                context.declarations.iter().any(|decl| {
                     crate::access_step::declared_claim(
-                        decl.table == context.table.name.table, decl.kind == kind,
+                        own_claim, decl.table == context.table.name.table, decl.kind == kind,
                         decl.name == claim.declaration_name, decl.generation, claim.declaration_generation,
                     )
                 })
             })
         })
         .min_by(|left, right| {
-            left.cost.cmp(&right.cost)
-                .then_with(|| left.kind.cmp(&right.kind))
-                .then_with(|| left.declaration_name.cmp(&right.declaration_name))
-                .then_with(|| left.declaration_generation.cmp(&right.declaration_generation))
+            crate::access_step::claim_order(
+                left.cost, right.cost, left.kind.cmp(&right.kind),
+                left.declaration_name.cmp(&right.declaration_name),
+                left.declaration_generation, right.declaration_generation,
+            )
         })
 }
 
@@ -391,6 +393,11 @@ mod tests {
             declarations: &declarations,
         };
         assert_eq!(select_claim(&[&a, &b], &context), Some(cheap.clone()));
+        let tie = StaticProvider {
+            kind: a.kind(), claim: Some(AccessClaim { cost: cheap.cost, ..a.claim.clone().unwrap() }),
+        };
+        assert_eq!(select_claim(&[&b, &tie], &context), tie.claim);
+        assert_eq!(select_claim(&[&tie, &b], &context), tie.claim);
         let mut restricted = crate::ScanAccess::from_points(Some(Default::default()));
         assert_eq!(crate::ScanPath::planned(&restricted), crate::ScanPath::Points);
         restricted.set_claim(select_claim(&[&a, &b], &context));

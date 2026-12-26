@@ -20692,6 +20692,7 @@ rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged
 rust/crates/plan/src/side_index.rs	attach_claims	shell	Starts the claim traversal with no enclosing order or row bound
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
 rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
+rust/crates/plan/src/side_index.rs	select_claim	shell	Enumerates provider proposals, projects identities for declared_claim over each declaration and applies min_by with claim_order
 rust/crates/pool-feed/src/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
 rust/crates/pool-feed/src/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)
 rust/crates/pool-feed/src/lib.rs	activate_successors	shell	activates pending_merges unblocked by live ranges in sorted range_id order

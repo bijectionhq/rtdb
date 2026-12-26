@@ -1,5 +1,5 @@
 {
-  "summary": "A scan can retain its place restriction after its point budget is exhausted. A standing row claim requires the cut and excludes ended versions. A side-index declaration must match the table, provider kind, name and generation together.",
+  "summary": "A scan can retain its place restriction after its point budget is exhausted. A standing row claim requires the cut and excludes ended versions. A side-index declaration must match the table, provider kind, name and generation together. Claims compare by cost, kind, name and generation in that order.",
   "caller_sources": [
     "rust/crates/plan/src/access.rs",
     "rust/crates/plan/src/physical.rs",
@@ -12,6 +12,7 @@
   "required_functions": {
     "proof::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::declared_claim": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::claim_order": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::coverage": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
@@ -22,6 +23,23 @@
     "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs"
   },
   "controls": {
+    "plan_claim_kind_loses_tie": {
+      "defect": "Breaks a cost tie by name before kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if !matches!(kind, Ordering::Equal) { return kind; }",
+          "replace": "if !matches!(kind, Ordering::Equal) { return name; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "claim_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "plan_points_override_claim": {
       "defect": "A point restriction overrides the selected side index.",
       "mutate": [

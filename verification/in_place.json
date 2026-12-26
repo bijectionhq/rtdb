@@ -49453,6 +49453,7 @@
         "rust/crates/plan/src/node_walk.rs": 2
       },
       "required": {
+        "rtdb_plan::access_step::claim_order": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::coverage": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::declared_claim": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::disjunction_fits": "rust/crates/plan/src/access_step.rs",
@@ -50125,6 +50126,12 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "    at_cut && !reads_ended_versions",
           "replace": "    at_cut || !reads_ended_versions"
+        },
+        "plan_claim_kind_loses_tie": {
+          "function": "rtdb_plan::access_step::claim_order",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if !matches!(kind, Ordering::Equal) { return kind; }",
+          "replace": "if !matches!(kind, Ordering::Equal) { return name; }"
         },
         "plan_count_distinct_loses_values": {
           "function": "rtdb_plan::row_need::counts_presence",

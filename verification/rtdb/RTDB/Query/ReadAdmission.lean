@@ -40,4 +40,16 @@ theorem standing_iff_all_current (atCut : Bool) (scans : List (Bool × Bool)) :
       atCut = true ∧ ∀ s ∈ scans, s.1 = true ∧ s.2 = false := by
   simp [standingClaim, readsEnded, List.any_eq_false]
 
+def declaredClaim (ownClaim sameTable providerKind sameName : Bool) (declared claimed : Nat) : Bool :=
+  ownClaim && sameTable && providerKind && sameName && decide (declared = claimed)
+
+/-- Matching a name on one table and a generation on another cannot admit a claim. -/
+theorem claim_has_one_witness {D : Type} (declarations : List D) (ownClaim : Bool)
+    (sameTable providerKind sameName : D → Bool) (generation : D → Nat) (claimed : Nat) :
+    (declarations.any fun d => declaredClaim ownClaim (sameTable d) (providerKind d)
+        (sameName d) (generation d) claimed) = true ↔
+      ∃ d ∈ declarations, ownClaim = true ∧ sameTable d = true ∧ providerKind d = true ∧
+        sameName d = true ∧ generation d = claimed := by
+  simp [List.any_eq_true, declaredClaim, and_assoc]
+
 end RTDB.Query.ReadAdmission

@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_foreign_provider_claims_a_declaration",
+    "file": "rust/crates/plan/src/access_step.rs",
+    "find": "out == (own_claim && same_table && provider_kind && same_name && declared == claimed)",
+    "replace": "out == (same_table && provider_kind && same_name && declared == claimed)",
+    "theorem": "link_declared_claim"
+  },
+  {
     "name": "ignore_expired_versions",
     "file": "rust/crates/plan/src/access_step.rs",
     "find": "out == (!default_time || includes_expired)",
