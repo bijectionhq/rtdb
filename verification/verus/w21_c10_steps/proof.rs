@@ -1,5 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/geometry/src/operation_space_step.rs"]
+mod operation_space_step;
+#[path = "../../../rust/crates/geometry/src/operations_step.rs"]
+mod operations_step;
 #[path = "../../../rust/crates/columnar/src/raw_cell_step.rs"]
 mod raw_cell_step;
 #[path = "../../../rust/crates/index/src/total_step.rs"]

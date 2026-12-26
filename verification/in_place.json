@@ -35994,6 +35994,10 @@
         "rtdb_geometry::offset::offset_step::turn_size": "rust/crates/geometry/src/offset_step.rs",
         "rtdb_geometry::offset::offset_step::unchanged": "rust/crates/geometry/src/offset_step.rs",
         "rtdb_geometry::offset::offset_step::valid_distance": "rust/crates/geometry/src/offset_step.rs",
+        "rtdb_geometry::operations::operation_space_step::affine_frame": "rust/crates/geometry/src/operation_space_step.rs",
+        "rtdb_geometry::operations::operation_space_step::height_dimension": "rust/crates/geometry/src/operation_space_step.rs",
+        "rtdb_geometry::operations::operation_space_step::requires_ground": "rust/crates/geometry/src/operation_space_step.rs",
+        "rtdb_geometry::operations::operation_space_step::spherical_frame": "rust/crates/geometry/src/operation_space_step.rs",
         "rtdb_geometry::operations::operations_step::destination_distance": "rust/crates/geometry/src/operations_step.rs",
         "rtdb_geometry::operations::operations_step::increasing_extent": "rust/crates/geometry/src/operations_step.rs",
         "rtdb_geometry::operations::operations_step::kernel_dimension": "rust/crates/geometry/src/operations_step.rs",
@@ -37928,6 +37932,30 @@
           "file": "rust/crates/geometry/src/admission_step.rs",
           "find": "if used > limit || amount > limit - used {",
           "replace": "if used > limit {"
+        },
+        "w21_c10_affine_frame": {
+          "function": "rtdb_geometry::operations::operation_space_step::affine_frame",
+          "file": "rust/crates/geometry/src/operation_space_step.rs",
+          "find": "!matches!(rule, SpaceRule::CartesianXyz) || cartesian",
+          "replace": "cartesian"
+        },
+        "w21_c10_height_dimension": {
+          "function": "rtdb_geometry::operations::operation_space_step::height_dimension",
+          "file": "rust/crates/geometry/src/operation_space_step.rs",
+          "find": "!matches!(rule, SpaceRule::Xyz | SpaceRule::CartesianXyz) || xyz",
+          "replace": "!matches!(rule, SpaceRule::Xyz) || xyz"
+        },
+        "w21_c10_requires_ground": {
+          "function": "rtdb_geometry::operations::operation_space_step::requires_ground",
+          "file": "rust/crates/geometry/src/operation_space_step.rs",
+          "find": "matches!(rule, SpaceRule::Xy | SpaceRule::Wgs84Xy)",
+          "replace": "matches!(rule, SpaceRule::Xy)"
+        },
+        "w21_c10_spherical_frame": {
+          "function": "rtdb_geometry::operations::operation_space_step::spherical_frame",
+          "file": "rust/crates/geometry/src/operation_space_step.rs",
+          "find": "!matches!(rule, SpaceRule::Wgs84Xy) || wgs84",
+          "replace": "true"
         },
         "w21_c13_sphere_axes": {
           "function": "rtdb_geometry::sphere::sphere_step::axes",

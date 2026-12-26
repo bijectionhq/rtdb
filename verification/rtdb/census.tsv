@@ -2135,8 +2135,9 @@ rust/crates/geometry/src/measure_step.rs	rust/crates/geometry	kernel	10	10	0	0	0
 rust/crates/geometry/src/measurement_step.rs	rust/crates/geometry	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w19_c19_steps
 rust/crates/geometry/src/offset.rs	rust/crates/geometry	kernel	27	0	0	0	0	18	0	9	0	0	0	0	-
 rust/crates/geometry/src/offset_step.rs	rust/crates/geometry	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w19_c16_steps
-rust/crates/geometry/src/operations.rs	rust/crates/geometry	kernel+test	21	0	0	1	0	11	0	0	1	8	0	0	-
-rust/crates/geometry/src/operations_step.rs	rust/crates/geometry	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w20_c11_steps
+rust/crates/geometry/src/operation_space_step.rs	rust/crates/geometry	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w21_c10_steps
+rust/crates/geometry/src/operations.rs	rust/crates/geometry	kernel+test	21	0	0	1	0	11	0	0	2	7	0	0	-
+rust/crates/geometry/src/operations_step.rs	rust/crates/geometry	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w20_c11_steps;w21_c10_steps
 rust/crates/geometry/src/overlay.rs	rust/crates/geometry	kernel	37	0	0	1	0	0	0	36	0	0	0	0	-
 rust/crates/geometry/src/overlay/overlay_step.rs	rust/crates/geometry	kernel	15	13	0	0	0	0	0	0	0	2	13	0	w18_c04_steps
 rust/crates/geometry/src/planar.rs	rust/crates/geometry	kernel	68	0	0	1	0	0	0	67	0	0	0	0	-

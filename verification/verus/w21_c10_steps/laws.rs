@@ -1,17 +1,20 @@
 //! Composition laws for admission, representation, forwarding and sample differences.
 
+use crate::{operation_space_step as space, pool_acts_step as pool, processor_step as cpu};
+use crate::operations_step::{kernel_dimension, PureKernel};
 use crate::{raw_cell_step as cell, total_step as total, verdict_step as binding};
 use vstd::prelude::*;
 
 verus! {
 
-proof fn a_planar_input_cannot_run_a_projection(rule: space::SpaceRule, ground: bool)
-    requires space::planar(rule), ground,
-    ensures
-        space::height_ok(rule, false),
-        space::plane_ok(false, ground),
-        !space::plane_ok(true, ground),
+fn a_planar_input_cannot_run_a_projection(rule: space::SpaceRule, ground: bool)
+    requires rule is Xy || rule is Wgs84Xy, ground,
 {
+    let planar = space::requires_ground(rule);
+    let flat_allowed = space::height_dimension(rule, false);
+    let measure = kernel_dimension(Some(PureKernel::Measure(0u8)), ground);
+    let project = kernel_dimension(Some(PureKernel::<u8>::GroundProjection), ground);
+    assert(planar && flat_allowed && measure && !project);
 }
 
 proof fn a_mask_hides_both_bit_values()

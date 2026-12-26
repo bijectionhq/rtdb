@@ -32,16 +32,17 @@
     "proof::raw_cell_step::signed_short": "rust/crates/columnar/src/raw_cell_step.rs",
     "proof::raw_cell_step::signed_word": "rust/crates/columnar/src/raw_cell_step.rs",
     "proof::raw_cell_step::signed_long": "rust/crates/columnar/src/raw_cell_step.rs",
-    "proof::operation_space_step::pipeline_size": "rust/crates/geometry/src/operation_space_step.rs",
-    "proof::operation_space_step::resource_budget": "rust/crates/geometry/src/operation_space_step.rs",
-    "proof::operation_space_step::increasing": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operations_step::pipeline_length": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::resource_count": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::increasing_extent": "rust/crates/geometry/src/operations_step.rs",
     "proof::operation_space_step::requires_ground": "rust/crates/geometry/src/operation_space_step.rs",
     "proof::operation_space_step::spherical_frame": "rust/crates/geometry/src/operation_space_step.rs",
     "proof::operation_space_step::height_dimension": "rust/crates/geometry/src/operation_space_step.rs",
     "proof::operation_space_step::affine_frame": "rust/crates/geometry/src/operation_space_step.rs",
-    "proof::operation_space_step::distance_allowed": "rust/crates/geometry/src/operation_space_step.rs",
-    "proof::operation_space_step::quadrant_segments": "rust/crates/geometry/src/operation_space_step.rs",
-    "proof::operation_space_step::kernel_plane": "rust/crates/geometry/src/operation_space_step.rs",
+    "proof::operations_step::destination_distance": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::quadrants": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::kernel_dimension": "rust/crates/geometry/src/operations_step.rs",
+    "proof::laws::a_planar_input_cannot_run_a_projection": "verification/verus/w21_c10_steps/laws.rs",
     "proof::processor_step::processor_count": "rust/crates/host/src/metrics/processor_step.rs",
     "proof::processor_step::nonnegative": "rust/crates/host/src/metrics/processor_step.rs",
     "proof::processor_step::add_ticks": "rust/crates/host/src/metrics/processor_step.rs",
@@ -68,6 +69,26 @@
     "proof::verdict_step::point_effect": "rust/crates/typed/src/erase/binding/verdict_step.rs"
   },
   "controls": {
+    "w21_c10_requires_ground": {
+      "defect": "Admits an elevated input for a spherical destination.",
+      "mutate": [{"file": "rust/crates/geometry/src/operation_space_step.rs", "find": "matches!(rule, SpaceRule::Xy | SpaceRule::Wgs84Xy)", "replace": "matches!(rule, SpaceRule::Xy)"}],
+      "expect": [{"file": "rust/crates/geometry/src/operation_space_step.rs", "function": "requires_ground", "category": "postcondition not satisfied"}]
+    },
+    "w21_c10_spherical_frame": {
+      "defect": "Ignores the WGS84 restriction on spherical destinations.",
+      "mutate": [{"file": "rust/crates/geometry/src/operation_space_step.rs", "find": "!matches!(rule, SpaceRule::Wgs84Xy) || wgs84", "replace": "true"}],
+      "expect": [{"file": "rust/crates/geometry/src/operation_space_step.rs", "function": "spherical_frame", "category": "postcondition not satisfied"}]
+    },
+    "w21_c10_height_dimension": {
+      "defect": "Allows affine input without a height dimension.",
+      "mutate": [{"file": "rust/crates/geometry/src/operation_space_step.rs", "find": "!matches!(rule, SpaceRule::Xyz | SpaceRule::CartesianXyz) || xyz", "replace": "!matches!(rule, SpaceRule::Xyz) || xyz"}],
+      "expect": [{"file": "rust/crates/geometry/src/operation_space_step.rs", "function": "height_dimension", "category": "postcondition not satisfied"}]
+    },
+    "w21_c10_affine_frame": {
+      "defect": "Requires a Cartesian frame for every operation.",
+      "mutate": [{"file": "rust/crates/geometry/src/operation_space_step.rs", "find": "!matches!(rule, SpaceRule::CartesianXyz) || cartesian", "replace": "cartesian"}],
+      "expect": [{"file": "rust/crates/geometry/src/operation_space_step.rs", "function": "affine_frame", "category": "postcondition not satisfied"}]
+    },
     "w21_c10_pool_acts_local_pair": {
       "defect": "Serves a different pool.",
       "mutate": [

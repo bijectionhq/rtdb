@@ -2,6 +2,11 @@
 //! Logical row contracts and execution placement belong to query semantics.
 use std::collections::BTreeMap;
 
+#[path = "operation_space_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operation_space_step;
+use operation_space_step::SpaceRule;
+
 #[path = "operations_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operations_step;
@@ -20,15 +25,6 @@ use crate::{
     Dimensions,
     GeometrySpace,
 };
-
-#[derive(Clone, Copy)]
-enum SpaceRule {
-    Xy,
-    Wgs84Xy,
-    Preserve,
-    Xyz,
-    CartesianXyz,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -244,30 +240,20 @@ impl GeometryOperation {
     /// of the implementation selected to execute this operation.
     pub fn output_space(&self, space: &GeometrySpace) -> Result<GeometrySpace, String> {
         space.validate()?;
-        match self.space_rule() {
-            SpaceRule::Xy | SpaceRule::Wgs84Xy if !space.is_ground() => {
-                return Err(
-                    "Planar and surface operations require explicit ground projection".into(),
-                )
-            },
-            SpaceRule::Wgs84Xy if space.frame != CoordinateFrame::Wgs84 => {
-                return Err("A spherical destination requires a WGS84 frame".into());
-            },
-            SpaceRule::Xyz | SpaceRule::CartesianXyz
-                if !matches!(space.dimensions, Dimensions::Xyz { .. }) =>
-            {
-                return Err("Height operations require declared XYZ geometry".into())
-            },
-            SpaceRule::CartesianXyz
-                if !matches!(space.frame, CoordinateFrame::Cartesian { .. }) =>
-            {
-                return Err("Affine geometry requires a Cartesian frame".into())
-            },
-            SpaceRule::Xy
-            | SpaceRule::Wgs84Xy
-            | SpaceRule::Preserve
-            | SpaceRule::Xyz
-            | SpaceRule::CartesianXyz => {},
+        let rule = self.space_rule();
+        if operation_space_step::requires_ground(rule) && !space.is_ground() {
+            return Err(
+                "Planar and surface operations require explicit ground projection".into(),
+            );
+        }
+        if !operation_space_step::spherical_frame(rule, space.frame == CoordinateFrame::Wgs84) {
+            return Err("A spherical destination requires a WGS84 frame".into());
+        }
+        if !operation_space_step::height_dimension(rule, matches!(space.dimensions, Dimensions::Xyz { .. })) {
+            return Err("Height operations require declared XYZ geometry".into());
+        }
+        if !operation_space_step::affine_frame(rule, matches!(space.frame, CoordinateFrame::Cartesian { .. })) {
+            return Err("Affine geometry requires a Cartesian frame".into());
         }
         if let Self::Destination { distance_m, .. } = self
             && !operations_step::destination_distance(
@@ -375,6 +361,17 @@ impl GeometryOperation {
 pub enum KernelResult {
     Geometry(crate::Geometry),
     Number(f64),
+}
+
+#[cfg(test)]
+#[test]
+fn ground_projection_and_measurement_require_opposite_dimensions() {
+    let flat = GeometrySpace::wgs84_xy();
+    let elevated = GeometrySpace::wgs84_xyz();
+    assert!(GeometryOperation::GroundProjection.output_space(&flat).is_err());
+    assert_eq!(GeometryOperation::GroundProjection.output_space(&elevated), Ok(flat.clone()));
+    assert!(GeometryOperation::Area.output_space(&flat).is_ok());
+    assert!(GeometryOperation::Area.output_space(&elevated).is_err());
 }
 
 #[cfg(test)]
