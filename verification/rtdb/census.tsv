@@ -3548,7 +3548,7 @@ rust/crates/sql/tests/bitwise.rs	rust/crates/sql	test	8	0	0	0	0	0	0	0	8	0	0	0	-
 rust/crates/sql/tests/catalog_constants.rs	rust/crates/sql	test	8	0	0	0	0	0	0	0	8	0	0	0	-
 rust/crates/sql/tests/comments.rs	rust/crates/sql	test	14	0	0	0	0	0	0	0	14	0	0	0	-
 rust/crates/sql/tests/control.rs	rust/crates/sql	test	20	0	0	0	0	0	0	0	20	0	0	0	-
-rust/crates/sql/tests/decimal_casts.rs	rust/crates/sql	test	13	0	0	0	0	0	0	0	13	0	0	0	-
+rust/crates/sql/tests/decimal_casts.rs	rust/crates/sql	test	16	0	0	0	0	0	0	0	16	0	0	0	-
 rust/crates/sql/tests/explain.rs	rust/crates/sql	test	31	0	0	0	0	0	0	0	31	0	0	0	-
 rust/crates/sql/tests/field_access.rs	rust/crates/sql	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/sql/tests/generic_admission.rs	rust/crates/sql	test	7	0	0	0	0	0	0	0	7	0	0	0	-

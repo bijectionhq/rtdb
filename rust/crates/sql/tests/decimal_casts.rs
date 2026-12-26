@@ -182,6 +182,63 @@ async fn a_decimal_sum_declares_every_digit_that_its_width_holds() {
     assert_eq!(query(grouped).await.unwrap().1, decimal(110, 38, 1, 128));
 }
 
+#[tokio::test]
+async fn a_decimal_product_quotient_and_remainder_are_exact_at_their_declared_type() {
+    for (left, operator, right, coefficient, precision, scale, bit_width) in [
+        ("'19.99'::DECIMAL(10, 2)", "*", "3", 5997, 32, 2, 128),
+        ("'123456789012345.67'::DECIMAL(17, 2)", "*", "'1.07'::DECIMAL(3, 2)", 1_320_987_642_432_098_669, 32, 4, 128),
+        ("'-0.1'::DECIMAL(2, 1)", "*", "'0.2'::DECIMAL(2, 1)", -2, 32, 2, 128),
+        ("'1234567890123456789012345678.9012345678'::DECIMAL(38, 10)", "*", "10", 123_456_789_012_345_678_901_234_567_890_123_456_780, 64, 10, 256),
+        ("'1'::DECIMAL(1, 0)", "/", "3", 333_333, 32, 6, 128),
+        ("'2'::DECIMAL(1, 0)", "/", "'-3'::DECIMAL(1, 0)", -666_667, 32, 6, 128),
+        ("'-1'::DECIMAL(1, 0)", "/", "2000000", -1, 32, 6, 128),
+        ("'10.00'::DECIMAL(10, 2)", "/", "'4.0000'::DECIMAL(10, 4)", 25_000_000, 32, 7, 128),
+        ("'-7.50'::DECIMAL(5, 2)", "%", "2", -150, 5, 2, 128),
+        ("'7.50'::DECIMAL(5, 2)", "%", "-2", 150, 5, 2, 128),
+        ("1000000007", "%", "'3.33'::DECIMAL(3, 2)", 134, 3, 2, 128),
+        ("'12345678901234567890123456789012345678'::DECIMAL(38, 0)", "%", "'0.7'::DECIMAL(1, 1)", 6, 39, 1, 256),
+    ] {
+        let mut queries = vec![
+            format!("SELECT {left} {operator} {right} AS v"),
+            format!("SELECT l {operator} r AS v FROM (VALUES ({left}, {right})) t(l, r)"),
+            format!("SELECT CASE WHEN l IS NOT NULL THEN l {operator} r END AS v FROM (VALUES ({left}, {right})) t(l, r)"),
+        ];
+        if operator == "%" { queries.push(format!("SELECT MOD(l, r) AS v FROM (VALUES ({left}, {right})) t(l, r)")); }
+        let expected = decimal(coefficient, precision, scale, bit_width);
+        for sql in queries {
+            let (data_type, value) = query(&sql).await.unwrap();
+            assert_eq!(value, expected, "{sql}");
+            assert!(data_type == expected.logical_type() || data_type == expected.logical_type().maybe(), "{sql}: {data_type:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_aggregate_and_a_predicate_over_a_decimal_product_see_the_exact_number() {
+    let rows = "(VALUES ('90071992547409.93'::DECIMAL(17, 2), 100), ('0.01'::DECIMAL(17, 2), 1), (NULL::DECIMAL(17, 2), 1)) t(price, pieces)";
+    assert_eq!(query(&format!("SELECT SUM(price * pieces) AS v FROM {rows}")).await.unwrap().1, decimal(900_719_925_474_099_301, 38, 2, 128));
+    assert_eq!(query(&format!("SELECT COUNT(*) AS v FROM {rows} WHERE price * pieces = '9007199254740993.00'::DECIMAL(18, 2)")).await.unwrap().1, Value::I64(1));
+    assert_eq!(query(&format!("SELECT COUNT(*) AS v FROM {rows} WHERE price * pieces = '9007199254740992.00'::DECIMAL(18, 2)")).await.unwrap().1, Value::I64(0));
+}
+
+#[tokio::test]
+async fn a_decimal_result_past_its_digits_is_refused_and_a_double_operand_gives_a_double() {
+    let widest = format!("'{}'::DECIMAL(64, 0)", "9".repeat(64));
+    let narrow = format!("'{}'::DECIMAL(32, 0)", "9".repeat(32));
+    for sql in [format!("SELECT {widest} * 2 AS v"), format!("SELECT {widest} / 1 AS v"), format!("SELECT {narrow} * 2 AS v"),
+        format!("SELECT l * r AS v FROM (VALUES ({narrow}, 2)) t(l, r)")] {
+        assert_eq!(query(&sql).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR, "{sql}");
+    }
+    for sql in ["SELECT '1.5'::DECIMAL(5, 2) / 0 AS v", "SELECT '0'::DECIMAL(5, 2) % '0.00'::DECIMAL(5, 2) AS v", "SELECT MOD(1, '0'::DECIMAL(1, 0)) AS v"] {
+        assert_eq!(query(sql).await.unwrap_err().code, rtdb_lang::errors::DIVISION_BY_ZERO, "{sql}");
+    }
+    for real in ["DOUBLE PRECISION", "REAL"] {
+        assert_eq!(query(&format!("SELECT '1.5'::DECIMAL(5, 2) * '2'::{real} AS v")).await.unwrap(), (LogicalType::Scalar(ScalarType::F64), Value::F64(3.0)));
+    }
+    assert_eq!(query("SELECT 7 / 2 AS v").await.unwrap().1, Value::I64(3));
+    assert_eq!(query("SELECT '1.5'::DECIMAL(5, 2) * NULL AS v").await.unwrap().1, Value::Null);
+}
+
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

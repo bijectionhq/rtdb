@@ -195,6 +195,13 @@
 -- A variance is computed from the exact sum and the exact sum of squares, integers unrounded, and rounded once to DOUBLE, so a small spread around a large mean is kept; a standard deviation is the square root of that DOUBLE.
 -- A finite DOUBLE whose square exceeds the DOUBLE range, or finite inputs whose variance does, refuse the variance as an overflow, also where equal inputs would have variance zero.
 -- Two decimal types whose common precision is outside the 32-bit range have no common type. The precision never wraps.
+-- SQL computes a decimal product, quotient or remainder with another decimal or an integer on whole coefficients.
+-- Products add the scales and quotients take one more place than that sum, with a minimum of six places.
+-- Both have precision 32, or 64 if a decimal operand has precision above 32.
+-- Division rounds once at the result scale, with ties away from zero.
+-- A result outside its declared precision fails with overflow.
+-- The remainder (% or MOD) has the sign of the dividend and the common type of two decimals.
+-- With one integer operand it keeps the decimal type, extending a negative scale to units while retaining all integer digits.
 -- A function's common type of decimals, or of a decimal and an integer, keeps every integer and fraction digit of both.
 -- An SQL SUM over decimals together with integers is their exact DECIMAL sum. Its type holds every integer and fraction digit of both, and the SUM is refused where that is more than 64 digits. An XTQL sum refuses the mixture.
 -- An SQL expression reads an unsigned integer, stored or bound, as the signed integer of its width. So -x and ABS(x) of it are integers, or an overflow at the smallest one.
