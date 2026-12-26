@@ -125630,6 +125630,24 @@
           "find": "let next = head.checked_add(decided - current)?.checked_add(1)?;",
           "replace": "let next = head.checked_add(decided - current)?;"
         },
+        "writer_waits_for_an_applied_cut": {
+          "function": "rtdb_writer::pipeline::writer::stages::answer::AcknowledgedEnd::awaits",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "cut.database.same(self.cut.database) && self.cut.version.0 < cut.version.0",
+          "replace": "cut.database.same(self.cut.database) && self.cut.version.0 <= cut.version.0"
+        },
+        "writer_releases_an_unapplied_origin": {
+          "function": "rtdb_writer::pipeline::writer::stages::answer::AcknowledgedEnd::holds",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "origin.version.0 <= self.cut.version.0",
+          "replace": "true"
+        },
+        "writer_releases_a_replay_without_receipt_evidence": {
+          "function": "rtdb_writer::pipeline::writer::stages::answer::Answer::unappended",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "if !receipt.replayed && acknowledged.covers(receipt.basis)",
+          "replace": "if acknowledged.covers(receipt.basis)"
+        },
         "writer_stages_answer_covers_strict": {
           "function": "rtdb_writer::pipeline::writer::stages::answer::AcknowledgedEnd::covers",
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",

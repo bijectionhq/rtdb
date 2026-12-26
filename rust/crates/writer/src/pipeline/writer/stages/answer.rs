@@ -44,7 +44,9 @@ impl<'a> AcknowledgedEnd<'a> {
 impl AcknowledgedEnd<'_> {
     /// Whether the prefix holds `cut`: the same database, at or below its end.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (cut.database == self.end().database && cut.version.0 <= self.end().version.0),
+        ensures
+            out == covers_spec(cut.database == self.end().database, cut.version.0, self.end().version.0),
+            out == (cut.database == self.end().database && cut.version.0 <= self.end().version.0),
     ))]
     pub(crate) fn covers(&self, cut: Cut) -> bool {
         cut.database.same(self.cut.database) && cut.version.0 <= self.cut.version.0
@@ -53,7 +55,9 @@ impl AcknowledgedEnd<'_> {
     /// Whether this prefix will hold `cut` only later: the same database, above its end. A cut of another database never
     /// comes, so nothing waits for it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (cut.database == self.end().database && self.end().version.0 < cut.version.0),
+        ensures
+            out == awaits_spec(cut.database == self.end().database, cut.version.0, self.end().version.0),
+            out == (cut.database == self.end().database && self.end().version.0 < cut.version.0),
     ))]
     pub(crate) fn awaits(&self, cut: Cut) -> bool {
         cut.database.same(self.cut.database) && self.cut.version.0 < cut.version.0
@@ -63,8 +67,12 @@ impl AcknowledgedEnd<'_> {
     /// their ancestors, and such a receipt keeps the database that issued it, so the decision is on this history only at or
     /// below the position the two databases share.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (origin.version.0 <= self.end().version.0 && (self.end().database.0 == origin.database.0
-            || rtdb_fold_core::ancestry::inherited(self.lineage(), origin.database.0, origin.version.0))),
+        ensures
+            out == holds_spec(self.end().database.0 == origin.database.0,
+                rtdb_fold_core::ancestry::inherited(self.lineage(), origin.database.0, origin.version.0),
+                origin.version.0, self.end().version.0),
+            out == (origin.version.0 <= self.end().version.0 && (self.end().database.0 == origin.database.0
+                || rtdb_fold_core::ancestry::inherited(self.lineage(), origin.database.0, origin.version.0))),
     ))]
     pub(crate) fn holds(&self, origin: Cut) -> bool {
         origin.version.0 <= self.cut.version.0
@@ -74,6 +82,26 @@ impl AcknowledgedEnd<'_> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: acknowledged_end = RTDB.Writer.Outcome.coversCut
+    pub(crate) open spec fn covers_spec(same: bool, judged: u64, applied: u64) -> bool {
+        same && judged <= applied
+    }
+
+    // lean-link: acknowledged_end = RTDB.Writer.Outcome.awaitsCut
+    pub(crate) open spec fn awaits_spec(same: bool, judged: u64, applied: u64) -> bool {
+        same && applied < judged
+    }
+
+    // lean-link: acknowledged_end = RTDB.Writer.Outcome.holdsReceipt
+    pub(crate) open spec fn holds_spec(same: bool, inherited: bool, origin: u64, applied: u64) -> bool {
+        origin <= applied && (same || inherited)
+    }
+
+    // lean-link: acknowledged_end = RTDB.Writer.Outcome.unappended
+    pub(crate) open spec fn unappended_spec(replayed: bool, same: bool, judged: u64, applied: u64) -> bool {
+        !replayed && covers_spec(same, judged, applied)
+    }
+
     impl AcknowledgedEnd<'_> {
         pub(crate) closed spec fn end(&self) -> Cut { self.cut }
         /// The databases this one's history continues, nearest first.
@@ -114,6 +142,8 @@ impl Answer {
     /// not such an answer. The receipt comes back when it may not be answered.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
+            (out is Ok) == unappended_spec(receipt.replayed, receipt.basis.database == acknowledged.end().database,
+                receipt.basis.version.0, acknowledged.end().version.0),
             (out is Ok) == (!receipt.replayed && receipt.basis.database == acknowledged.end().database
                 && receipt.basis.version.0 <= acknowledged.end().version.0),
             out matches Ok(answer) ==> answer.receipt_value() == receipt,
@@ -181,4 +211,19 @@ fn a_stored_receipt_is_held_only_on_the_history_of_this_database() {
     assert!(end.covers(Cut::new(own, 9)) && !end.covers(Cut::new(parent, 5)));
     assert!(end.awaits(Cut::new(own, 10)) && !end.awaits(Cut::new(own, 9)));
     assert!(!end.awaits(Cut::new(other, 10)), "nothing brings a version of another database");
+}
+
+#[test]
+fn an_inherited_receipt_neither_waits_nor_covers_a_local_judgment() {
+    let (own, parent) = ([1; 16], [2; 16]);
+    let ancestors = [Ancestor { database_id: parent, forked_at: u64::MAX }];
+    let end = AcknowledgedEnd { cut: Cut::new(own, u64::MAX - 1), ancestors: &ancestors };
+    for version in [0, u64::MAX - 1, u64::MAX] {
+        let inherited = Cut::new(parent, version);
+        assert_eq!(end.holds(inherited), version < u64::MAX);
+        assert!(!end.covers(inherited) && !end.awaits(inherited));
+        let local = Cut::new(own, version);
+        assert_eq!(end.covers(local), version < u64::MAX);
+        assert_eq!(end.awaits(local), version == u64::MAX);
+    }
 }

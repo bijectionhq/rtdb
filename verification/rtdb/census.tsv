@@ -5617,7 +5617,7 @@ rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs	rust/crates/wr
 rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs	rust/crates/writer	kernel+test	8	3	3	0	0	0	0	0	1	1	6	0	w22_c08_steps
 rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs	rust/crates/writer	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w10_wte_steps
 rust/crates/writer/src/pipeline/writer/stages.rs	rust/crates/writer	kernel+test	19	0	0	7	0	0	0	4	8	0	0	0	-
-rust/crates/writer/src/pipeline/writer/stages/answer.rs	rust/crates/writer	kernel+test	13	7	0	1	0	2	0	1	2	0	7	0	retained_watch_ack
+rust/crates/writer/src/pipeline/writer/stages/answer.rs	rust/crates/writer	kernel+test	14	3	4	1	0	0	0	3	3	0	7	0	retained_watch_ack
 rust/crates/writer/src/pipeline/writer/stages/binding.rs	rust/crates/writer	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	retained_watch_ack
 rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	rust/crates/writer	kernel+test	18	16	0	0	0	0	0	0	1	1	15	0	retained_watch_ack
 rust/crates/writer/src/pipeline/writer/stages/queue.rs	rust/crates/writer	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	retained_watch_ack

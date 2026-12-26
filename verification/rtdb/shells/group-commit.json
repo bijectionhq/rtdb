@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer/stages/answer.rs"
+      ],
+      "require": {
+        "the acknowledged cut and ancestry come from one durable state after prefix admission": "fn of\\(database: &'a crate::pipeline::WriterCore\\) -> rtdb_value::error::Result<Self> \\{\\s*database\\.require_prefix\\(\\)\\?;\\s*let state = database\\.durable_transactions\\(\\)\\?;\\s*Ok\\(Self \\{ cut: state\\.cut\\(\\)\\.basis, ancestors: state\\.head\\(\\)\\.meta\\.ancestors\\(\\) \\}\\)\\s*\\}",
+        "only a current stored receipt or an opened replay can supply an answer": "fn recorded\\(stored: Recorded<Receipt>, current: &ReceiptsNow\\) -> rtdb_value::error::Result<Self> \\{\\s*stored\\.answer\\(current\\)\\.map\\(Self\\)\\s*\\}(?s:.*?)fn retried\\(\\s*stored: Recorded<rtdb_tx::transact::RetryVerdict>, current: &ReceiptsNow,\\s*\\) -> rtdb_value::error::Result<Result<Self, Receipt>> \\{\\s*use rtdb_tx::transact::RetryVerdict;\\s*Ok\\(match stored\\.answer\\(current\\)\\? \\{\\s*RetryVerdict::Replay\\(receipt\\) => Ok\\(Self\\(receipt\\)\\),\\s*RetryVerdict::KeyConflict\\(receipt\\) => Err\\(receipt\\),\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/erase_hold.rs"
       ],
       "require": {

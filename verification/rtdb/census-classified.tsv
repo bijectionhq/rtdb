@@ -39030,7 +39030,9 @@ rust/crates/writer/src/pipeline/writer/stages.rs	answer	shell	Returns the curren
 rust/crates/writer/src/pipeline/writer/stages.rs	awaits	shell	Reads the acknowledged prefix for a pending original receipt and applies the wait decision
 rust/crates/writer/src/pipeline/writer/stages.rs	confirm	shell	Hands off acknowledged frames or returns every waiter with the order error
 rust/crates/writer/src/pipeline/writer/stages.rs	opened	shell	Opens the judged receipt selected by the stage and passes through existing evidence
-rust/crates/writer/src/pipeline/writer/stages/answer.rs	recorded	shell	passes the call on with its own arguments
+rust/crates/writer/src/pipeline/writer/stages/answer.rs	of	shell	Requires the prefix and takes the cut and ancestor list from one durable transaction state.
+rust/crates/writer/src/pipeline/writer/stages/answer.rs	recorded	shell	Wraps only the stored receipt that opens against current evidence.
+rust/crates/writer/src/pipeline/writer/stages/answer.rs	retried	shell	Opens RetryVerdict against current evidence and maps Replay to Answer while returning KeyConflict's receipt unchanged on the conflict branch.
 rust/crates/writer/src/pipeline/writer/submission.rs	abandon	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	abort_burst	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	admit	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step

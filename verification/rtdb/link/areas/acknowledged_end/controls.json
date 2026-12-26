@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_foreign_cut_covers_a_local_judgment",
+    "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "find": "same && judged <= applied",
+    "replace": "judged <= applied",
+    "theorem": "link_covers_spec"
+  },
+  {
+    "name": "a_judgment_waits_at_equality",
+    "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "find": "same && applied < judged",
+    "replace": "same && applied <= judged",
+    "theorem": "link_awaits_spec"
+  },
+  {
+    "name": "a_shared_receipt_skips_application",
+    "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "find": "origin <= applied && (same || inherited)",
+    "replace": "(origin <= applied && same) || inherited",
+    "theorem": "link_holds_spec"
+  },
+  {
+    "name": "a_replay_uses_the_unappended_path",
+    "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "find": "!replayed && covers_spec(same, judged, applied)",
+    "replace": "covers_spec(same, judged, applied)",
+    "theorem": "link_unappended_spec"
+  },
+  {
     "name": "ack_move_other_epoch_group",
     "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "find": "        if serving == Some(epoch) && group_epoch == epoch && prior <= through { through } else { prior }",

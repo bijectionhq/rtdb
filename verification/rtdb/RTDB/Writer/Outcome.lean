@@ -3,6 +3,38 @@ import RTDB.Writer.Session
 
 namespace RTDB.Writer.Outcome
 
+/-- Local judgments depend on the applied cut of their own database.
+Only stored receipts can also use the shared history of an ancestor. -/
+def coversCut (same : Bool) (judged applied : Nat) : Prop :=
+  same = true ∧ judged ≤ applied
+
+def awaitsCut (same : Bool) (judged applied : Nat) : Prop :=
+  same = true ∧ applied < judged
+
+def holdsReceipt (same inherited : Bool) (origin applied : Nat) : Prop :=
+  origin ≤ applied ∧ (same = true ∨ inherited = true)
+
+def unappended (replayed same : Bool) (judged applied : Nat) : Prop :=
+  replayed = false ∧ coversCut same judged applied
+
+theorem held_foreign_receipt_neither_waits_nor_releases {inherited replayed : Bool} {origin applied : Nat}
+    (held : holdsReceipt false inherited origin applied) :
+    inherited = true ∧ origin ≤ applied ∧ ¬ awaitsCut false origin applied ∧
+      ¬ unappended replayed false origin applied := by
+  simp [holdsReceipt] at held
+  exact ⟨held.2, held.1, by simp [awaitsCut], by simp [unappended, coversCut]⟩
+
+theorem waiting_until_applied (judged applied : Nat) :
+    awaitsCut true judged applied ↔ ¬ unappended false true judged applied := by
+  simp [awaitsCut, unappended, coversCut, Nat.not_le]
+
+theorem released_stays_released {same replayed : Bool} {judged applied later : Nat}
+    (released : unappended replayed same judged applied) (extendsTo : applied ≤ later) :
+    replayed = false ∧ unappended replayed same judged later ∧ ¬ awaitsCut same judged later := by
+  obtain ⟨original, own, covered⟩ := released
+  have reached := Nat.le_trans covered extendsTo
+  exact ⟨original, ⟨original, own, reached⟩, fun waiting => Nat.not_lt_of_le reached waiting.2⟩
+
 inductive Reply where
   | ack | refused | unknown
   deriving Repr, DecidableEq

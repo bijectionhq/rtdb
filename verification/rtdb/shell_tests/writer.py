@@ -59,9 +59,17 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_receipt_opening_precedes_an_unappended_answer(self):
+        prefix = "the acknowledged cut and ancestry come from one durable state after prefix admission"
+        stored = "only a current stored receipt or an opened replay can supply an answer"
         waits = "only pending original receipts consult the acknowledged end of this writer"
         opens = "a judged receipt must open before the unappended answer checks the acknowledged end"
         for law, original, mutant in (
+            (prefix, "database.require_prefix()?;", ""),
+            (prefix, "database.durable_transactions()?", "database.transactions()?"),
+            (prefix, "ancestors: state.head().meta.ancestors()", "ancestors: &[]"),
+            (stored, "stored.answer(current).map(Self)", "Ok(Self(stored.receipt))"),
+            (stored, "match stored.answer(current)?", "match stored.receipt"),
+            (stored, "RetryVerdict::KeyConflict(receipt) => Err(receipt),", "RetryVerdict::KeyConflict(receipt) => Ok(Self(receipt)),"),
             (waits, "stages_step::check_prefix(receipt.replayed)", "true"),
             (waits, "end.awaits(receipt.basis)", "false"),
             (opens, "database.open_judged(receipt).await", "Ok(Self::Waiting(receipt))"),

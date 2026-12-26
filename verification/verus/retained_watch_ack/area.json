@@ -125,6 +125,7 @@
     "proof::reply_cut::named": "rust/crates/typed/src/submit/reply_cut.rs",
     "proof::the_sent_reply_names_its_own_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::unappended_waits": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::stored_receipts_are_this_historys": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failed_append_answers": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
