@@ -47,6 +47,10 @@ mod evidence;
 mod debits;
 #[path = "../../../rust/crates/typed/src/judge/bounds/rows.rs"]
 mod rows;
+#[path = "../../../rust/crates/typed/src/judge/bounds/charges.rs"]
+mod charges;
+#[path = "../../../rust/crates/typed/src/judge/bounds/shifts.rs"]
+mod shifts;
 #[path = "../../../rust/crates/typed/src/judge/bounds/verdict.rs"]
 mod verdict;
 /// The disposition `debits.rs` matches. Its exhaustive match compiles against this declaration and the crate's.

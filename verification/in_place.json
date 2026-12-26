@@ -89947,6 +89947,12 @@
           "find": "    times\n}",
           "replace": "    times.push(first);\n    times\n}"
         },
+        "group_history_precedes_its_plan": {
+          "function": "rtdb_typed::judge::bounds::charges::Charges::new",
+          "file": "rust/crates/typed/src/judge/bounds/charges.rs",
+          "find": "histories: Histories::new(),",
+          "replace": "histories: { let mut h = Histories::<S>::new(); h.open(); h },"
+        },
         "group_is_told_the_number_of_the_next": {
           "function": "rtdb_typed::judge::bounds::charges::Charges::open",
           "file": "rust/crates/typed/src/judge/bounds/charges.rs",

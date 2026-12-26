@@ -2,6 +2,22 @@ import Std
 
 namespace RTDB.Transaction.Submission
 
+/-- A net change must fit the accumulator at the instant where it is applied. -/
+def shiftFits (held delta lower upper : Int) : Prop :=
+  lower - held ≤ delta ∧ delta ≤ upper - held
+
+theorem coincident_shift_returns {held delta lower upper : Int}
+    (initial : lower ≤ held ∧ held ≤ upper) (fits : shiftFits held delta lower upper) :
+    lower ≤ held + delta ∧ held + delta ≤ upper ∧ shiftFits (held + delta) (-delta) lower upper := by
+  unfold shiftFits at *
+  omega
+
+def editWidth (removed : Nat) (put : Bool) : Nat := removed + (if put then 1 else 0)
+
+theorem every_removal_precedes_the_put {index removed : Nat} (old : index < removed) :
+    index < editWidth removed true - 1 ∧ editWidth removed false = removed := by
+  simp [editWidth, old]
+
 /-- The stable frame reserves space for the attempt fields and blinding on every retry. -/
 def leaseCovers (attached reserved : Nat) : Prop :=
   ∀ stable : Nat, stable + attached + 99 ≤ stable + reserved + 99

@@ -20,6 +20,32 @@ use crate::{coord::Version, erasure::{erasure_at, erasure_bytes, erasure_id, era
 use crate::coverage::{self, ErasedColumns, SumColumn};
 use std::collections::BTreeSet;
 
+fn coincident_changes_cancel<K: Ord + Copy>(at: K, amount: i128, max: u64)
+    requires crate::shifts::ordered::<K>(), amount != i128::MIN,
+{
+    let mut changes = crate::shifts::Shifts::<K>::new(max);
+    let ok = changes.over((at, amount), Some((at, -amount)));
+    assert(ok is Some);
+    assert(changes.by(at) == 0 && changes.max == max);
+}
+
+fn opening_a_group_keeps_its_number<K: Ord + Copy, P, F: FnOnce(usize) -> P>(key: K, plan: F)
+    requires
+        vstd::laws_cmp::obeys_cmp::<K>(),
+        forall|number: usize| #[trigger] call_requires(plan, (number,)),
+{
+    let mut charges = crate::charges::Charges::<K, P, usize>::new();
+    let opened = charges.open(key, plan);
+    proof {
+        rtdb_value::comparison::comparison::<K>();
+        assert(rtdb_value::comparison::same(key, key));
+        assert(charges.charges(key, opened as int));
+    }
+    let found = charges.find(&key);
+    assert(found == Some(opened));
+    assert(charges.histories.count() == 1 && call_ensures(plan, (opened,), charges.groups@[0]));
+}
+
 fn disclosure_is_inside_the_checked_window(since: u64, through: u64, at: u64, wholesale: Option<u64>) {
     let rows = crate::evidence::is_of_window(since, through, None, wholesale, Some(at));
     let tells = crate::evidence::tells_of_an_erase(since, Some(at));

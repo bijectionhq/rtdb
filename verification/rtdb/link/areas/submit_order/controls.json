@@ -1,5 +1,19 @@
 [
   {
+    "name": "deny_exact_endpoint_sum",
+    "file": "rust/crates/typed/src/judge/bounds/shifts.rs",
+    "find": "lower <= held + delta && held + delta <= upper",
+    "replace": "lower <= held + delta && held + delta < upper",
+    "theorem": "link_shift_fits"
+  },
+  {
+    "name": "drop_final_put",
+    "file": "rust/crates/typed/src/judge/bounds/charges.rs",
+    "find": "if put { removed + 1 } else { removed }",
+    "replace": "if put { removed } else { removed }",
+    "theorem": "link_edit_width"
+  },
+  {
     "name": "short_reservation",
     "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "find": "out == (attached <= reserved)",

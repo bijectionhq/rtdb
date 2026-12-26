@@ -38,9 +38,14 @@ impl<K: Ord, P, S> Charges<K, P, S> {
     }
 }
 
+// lean-link: submit_order = RTDB.Transaction.Submission.editWidth
+pub(super) open spec fn edit_width(removed: nat, put: bool) -> nat {
+    if put { removed + 1 } else { removed }
+}
+
 /// What a write to rows moves: each row that it takes away goes down, and the one that it leaves goes up.
 pub(super) open spec fn takes_and_leaves<R>(moved: Seq<(&R, i128)>, removed: Seq<R>, put: Option<&R>) -> bool {
-    &&& moved.len() == removed.len() + (if put is Some { 1int } else { 0 })
+    &&& moved.len() == edit_width(removed.len(), put is Some)
     &&& forall|i: int| 0 <= i < removed.len() ==> *(#[trigger] moved[i]).0 == removed[i] && moved[i].1 == -1
     &&& put matches Some(row) ==> *moved[removed.len() as int].0 == *row && moved[removed.len() as int].1 == 1
 }
@@ -141,5 +146,7 @@ mod tests {
     fn a_write_takes_its_removed_rows_away_and_leaves_its_put() {
         assert_eq!(signed_rows(&['a', 'b'], Some(&'c')), [(&'a', -1), (&'b', -1), (&'c', 1)]);
         assert_eq!(signed_rows::<char>(&[], None), []);
+        assert_eq!(signed_rows(&['a', 'a'], None), [(&'a', -1), (&'a', -1)]);
+        assert_eq!(signed_rows(&[], Some(&'a')), [(&'a', 1)]);
     }
 }

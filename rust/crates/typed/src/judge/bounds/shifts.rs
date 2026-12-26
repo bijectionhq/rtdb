@@ -26,6 +26,11 @@ pub(super) open spec fn ordered<K: Ord>() -> bool { obeys_cmp::<K>() && obeys_cm
 /// What the one change adds at `k`.
 pub(super) open spec fn one<K>(change: (K, i128), k: K) -> int { if change.0 == k { change.1 as int } else { 0 } }
 
+// lean-link: submit_order = RTDB.Transaction.Submission.shiftFits
+pub(super) open spec fn shift_fits(held: int, delta: int, lower: int, upper: int) -> bool {
+    lower <= held + delta && held + delta <= upper
+}
+
 impl<K: Ord> Shifts<K> {
     pub(super) open spec fn stands(self) -> bool { btree_map_inv(&self.changes) }
 
@@ -47,6 +52,11 @@ impl<K: Ord + Copy> Shifts<K> {
         ensures
             final(self).stands(),
             final(self).max == old(self).max,
+            out is Some == (shift_fits(old(self).by(start.0), start.1 as int, i128::MIN as int, i128::MAX as int)
+                && match end {
+                    Some(last) => shift_fits(old(self).by(last.0) + one(start, last.0), last.1 as int, i128::MIN as int, i128::MAX as int),
+                    None => true,
+                }),
             out is Some ==> forall|k: K| #[trigger] final(self).by(k)
                 == old(self).by(k) + one(start, k) + match end { Some(end) => one(end, k), None => 0 },
     ))]
@@ -63,6 +73,8 @@ impl<K: Ord + Copy> Shifts<K> {
         ensures
             final(self).stands(),
             final(self).max == old(self).max,
+            out is Some == shift_fits(old(self).by(at), change as int, i128::MIN as int, i128::MAX as int),
+            out is None ==> final(self).changes@ == old(self).changes@,
             out is Some ==> forall|k: K| #[trigger] final(self).by(k) == old(self).by(k) + one((at, change), k),
     ))]
     fn add(&mut self, at: K, change: i128) -> Option<()> {
@@ -88,5 +100,9 @@ mod tests {
         assert!(shifts.over((5, 2), None).is_some());
         assert_eq!(shifts.changes, BTreeMap::from([(3, 2), (5, 0)]));
         assert!(shifts.over((3, i128::MAX), None).is_none());
+        assert_eq!(shifts.changes.get(&3), Some(&2));
+        assert!(shifts.over((7, i128::MIN), Some((7, -1))).is_none());
+        assert!(shifts.over((8, i128::MAX), Some((8, -i128::MAX))).is_some());
+        assert_eq!(shifts.changes.get(&8), Some(&0));
     }
 }

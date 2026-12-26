@@ -5,6 +5,20 @@ namespace RTDB.Link.submit_order
 
 open RTDB.Transaction
 
+theorem link_shift_fits (held delta lower upper : Int) :
+    shift_fits held delta lower upper ↔ Submission.shiftFits held delta lower upper := by
+  unfold shift_fits Submission.shiftFits
+  omega
+
+theorem link_edit_width (removed : Nat) (put : Bool) :
+    edit_width removed put = Submission.editWidth removed put := by
+  cases put <;> simp [edit_width, Submission.editWidth]
+
+#print axioms link_shift_fits
+#print axioms link_edit_width
+#print axioms Submission.coincident_shift_returns
+#print axioms Submission.every_removal_precedes_the_put
+
 theorem link_lease_fits (attached reserved : Nat) :
     lease_fits attached reserved ↔ Submission.leaseCovers attached reserved := by
   simp [lease_fits, Submission.lease_covers]
