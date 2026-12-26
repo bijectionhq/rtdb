@@ -457,6 +457,12 @@ rust/crates/adapter-api/src/typed/planning.rs	target_to_wire	shell	maps each kin
 rust/crates/adapter-api/src/typed/planning.rs	to_wire	shell	maps the case of a plan selector to its oneof
 rust/crates/adapter-api/src/typed/planning.rs	valid_time_from_wire	shell	maps each wire number to its case, and refuses the others
 rust/crates/adapter-api/src/typed/planning.rs	valid_time_to_wire	shell	maps each case to its wire number
+rust/crates/adapter-api/src/typed/reply_bytes.rs	flush	shell	no buffered sink outside the vector
+rust/crates/adapter-api/src/typed/reply_bytes.rs	into_bytes	shell	hands the vector and its optional reservation to the Bytes owner
+rust/crates/adapter-api/src/typed/reply_bytes.rs	make_room	shell	acquires and transfers the reservation and allocates the buffer as directed by growth and replacement
+rust/crates/adapter-api/src/typed/reply_bytes.rs	new	shell	obtains the initial empty reservation from the optional memory budget
+rust/crates/adapter-api/src/typed/reply_bytes.rs	refused	shell	takes the saved anomaly
+rust/crates/adapter-api/src/typed/reply_bytes.rs	write	shell	copies the bytes after make_room or saves the budget refusal for the caller
 rust/crates/adapter-api/src/typed/rows.rs	append_extras	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	binaries	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	binary	shell	converts typed cells and Arrow arrays under the wire schema

@@ -129,6 +129,7 @@
         "rtdb_adapter_api::typed::planning::planning_step::ordinals": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
         "rtdb_adapter_api::typed::planning::planning_step::places": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
         "rtdb_adapter_api::typed::planning::planning_step::wait_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
+        "rtdb_adapter_api::typed::reply_bytes::room_step::replacement": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::retention::pin_step::count": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
@@ -588,6 +589,18 @@
           "find": "pub fn writer_fence_loss_matches(same_loss: bool) -> bool {\n    same_loss\n}",
           "replace": "pub fn writer_fence_loss_matches(same_loss: bool) -> bool {\n    !same_loss\n}",
           "defect": "writer_fence_loss_matches inverts loss equality."
+        },
+        "adapter_reply_charge_size": {
+          "function": "rtdb_adapter_api::typed::reply_bytes::room_step::replacement",
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "find": "=> Replacement::Charged(preferred, charge),",
+          "replace": "=> Replacement::Charged(minimum, charge),"
+        },
+        "adapter_reply_retry_size": {
+          "function": "rtdb_adapter_api::typed::reply_bytes::room_step::replacement",
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "find": "=> Replacement::Retry(minimum),",
+          "replace": "=> Replacement::Retry(preferred),"
         },
         "adapter_reply_room_growth": {
           "function": "rtdb_adapter_api::typed::reply_bytes::room_step::growth",

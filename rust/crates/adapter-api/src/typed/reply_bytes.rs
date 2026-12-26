@@ -44,9 +44,13 @@ impl ReplyBytes {
         };
         // The old room is held beside the new one while its bytes move.
         let memory = charge.budget();
-        let (room, next) = match memory.try_reserve(preferred.total) {
-            Some(next) => (preferred, next),
-            None => (minimum, memory.reserve(minimum.total)?),
+        let reserved = memory.try_reserve(preferred.total);
+        let (room, next) = match room_step::replacement(minimum, preferred, reserved) {
+            room_step::Replacement::Charged(room, next) => (room, next),
+            room_step::Replacement::Retry(room) => {
+                let next = memory.reserve(room.total)?;
+                (room, next)
+            }
         };
         self.data.reserve_exact(room.additional);
         *charge = next;
@@ -70,6 +74,19 @@ impl Write for ReplyBytes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn growth_retries_the_minimum_while_the_old_charge_is_held() {
+        let memory = MemoryBudget::new(17);
+        let mut reply = ReplyBytes::new(Some(&memory)).unwrap();
+        reply.write_all(&[1; 8]).unwrap();
+        reply.write_all(&[2]).unwrap();
+        assert_eq!(memory.used_bytes(), 9);
+        assert!(reply.write_all(&[3]).is_err());
+        assert_eq!(memory.used_bytes(), 9);
+        assert_eq!(reply.into_bytes().as_ref(), &[1, 1, 1, 1, 1, 1, 1, 1, 2]);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn growth_charges_the_whole_new_buffer_and_reserves_only_the_difference() {

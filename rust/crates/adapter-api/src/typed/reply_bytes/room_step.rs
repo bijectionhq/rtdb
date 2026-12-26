@@ -49,3 +49,22 @@ pub(crate) fn growth(len: usize, capacity: usize, more: usize) -> Option<(Room, 
         Room { total: target, additional: target - len },
     ))
 }
+
+/// A successful reservation travels with its room. Only the minimum can be retried.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Replacement<T> {
+    Charged(Room, T),
+    Retry(Room),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Replacement::Charged(room, charge) ==> (room == preferred && reserved == Some(charge)),
+        out matches Replacement::Retry(room) ==> (room == minimum && reserved is None),
+))]
+pub(crate) fn replacement<T>(minimum: Room, preferred: Room, reserved: Option<T>) -> Replacement<T> {
+    match reserved {
+        Some(charge) => Replacement::Charged(preferred, charge),
+        None => Replacement::Retry(minimum),
+    }
+}

@@ -1,4 +1,4 @@
-use crate::room_step::growth;
+use crate::room_step::{growth, replacement, Replacement};
 use vstd::prelude::*;
 
 verus! {
@@ -23,7 +23,14 @@ fn charged(len: usize, capacity: usize, more: usize, first: bool) -> (total: usi
 {
     match growth(len, capacity, more) {
         None => capacity,
-        Some((minimum, preferred)) => if first { preferred.total } else { minimum.total },
+        Some((minimum, preferred)) => {
+            let requested = preferred.total;
+            let reserved = if first { Some(requested) } else { None };
+            match replacement(minimum, preferred, reserved) {
+                Replacement::Charged(_, charge) => charge,
+                Replacement::Retry(room) => room.total,
+            }
+        },
     }
 }
 

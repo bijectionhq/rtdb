@@ -10,7 +10,8 @@
     "proof::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
     "proof::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
     "proof::laws::fallback": "verification/verus/adapter_reply_room/laws.rs",
-    "proof::laws::charged": "verification/verus/adapter_reply_room/laws.rs"
+    "proof::laws::charged": "verification/verus/adapter_reply_room/laws.rs",
+    "proof::room_step::replacement": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs"
   },
   "controls": {
     "adapter_reply_room_growth": {
@@ -69,14 +70,48 @@
       "mutate": [
         {
           "file": "verification/verus/adapter_reply_room/laws.rs",
-          "find": "if first { preferred.total } else { minimum.total }",
-          "replace": "if first { preferred.total } else { preferred.total }"
+          "find": "Replacement::Retry(room) => room.total,",
+          "replace": "Replacement::Retry(room) => requested,"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/adapter_reply_room/laws.rs",
           "function": "charged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_reply_charge_size": {
+      "defect": "A successful charge travels with the wrong room.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "find": "=> Replacement::Charged(preferred, charge),",
+          "replace": "=> Replacement::Charged(minimum, charge),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_reply_retry_size": {
+      "defect": "A failed preferred charge retries the same size.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "find": "=> Replacement::Retry(minimum),",
+          "replace": "=> Replacement::Retry(preferred),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "function": "replacement",
           "category": "postcondition not satisfied"
         }
       ]
