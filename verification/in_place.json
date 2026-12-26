@@ -52280,8 +52280,12 @@
         "rtdb_log::parked_root::rewind_step::ends_rewind": "rust/crates/log/src/parked_root/rewind_step.rs",
         "rtdb_log::probe::pace::reply": "rust/crates/log/src/probe/pace.rs",
         "rtdb_log::recovery_history::ship_step::continues": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::exported": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::extent": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::may_ship": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::predecessor": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::stands": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::take_chunk": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::refusal::refusal_step::beside_record": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::carried": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::judged": "rust/crates/log/src/refusal/refusal_step.rs",
@@ -53053,6 +53057,30 @@
           "file": "rust/crates/log/src/node_heads/reach.rs",
           "find": "if hot { Act::Roll } else { Act::Close }",
           "replace": "if hot { Act::Roll } else { Act::Roll }"
+        },
+        "recovery_history_export_loses_end": {
+          "function": "rtdb_log::recovery_history::ship_step::exported",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "matches!(finish, Some(at) if at == last)",
+          "replace": "finish.is_some()"
+        },
+        "recovery_history_loses_last_slot": {
+          "function": "rtdb_log::recovery_history::ship_step::extent",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "if all.len() > limit",
+          "replace": "if all.len() >= limit"
+        },
+        "recovery_history_misplaced_chunk": {
+          "function": "rtdb_log::recovery_history::ship_step::take_chunk",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "rest.cut(CHUNK_RECORDS)",
+          "replace": "rest.cut(15)"
+        },
+        "recovery_history_wrong_base": {
+          "function": "rtdb_log::recovery_history::ship_step::predecessor",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "    same_database && id == named && base == named_base && same_members\n",
+          "replace": "    same_database && id == named && same_members\n"
         },
         "released_record_at_returns_zero": {
           "function": "rtdb_log::released_record::ReleasedRecord::at",

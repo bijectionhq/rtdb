@@ -5,11 +5,9 @@ use logkeeper::{KeeperInspection, KeeperPort};
 use logkeeper_contract::{DbRef, EvidenceVerifier, Lsn, Predecessor, Refusal, SegmentId, SegmentRef};
 use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
-use rtdb_value::stretch::Stretch;
 
-use super::{RecoveryHistory, ship_step::{continues, may_ship}};
+use super::{RecoveryHistory, ship_step::{self, CHUNK_RECORDS, may_ship}};
 
-const CHUNK_RECORDS: u64 = 16;
 // Only this publication certifies that Logkeeper also checked every plain
 // commitment. Keep the same object names so retirement fences every writer.
 const SEGMENT_TAG: &[u8] = b"rtdb/recovery-segment/v2\0";
@@ -37,8 +35,10 @@ impl SegmentShipper {
         crate::same_policy(verifier, successor.members())?;
         let replication = verifier.now().replication();
         let sound = successor.consistent() && successor.genesis.well_formed_with_replication(replication);
-        let linked = segment.db().same_database(successor.db())
-            && *id == segment.id && *base == segment.genesis.base && members.as_slice() == segment.members();
+        let linked = ship_step::predecessor(
+            segment.db().same_database(successor.db()), segment.id.0, id.0,
+            segment.genesis.base.0, base.0, members.as_slice() == segment.members(),
+        );
         if !linked { return Err(crate::log_error(Refusal::InvalidBasis)); }
         let source = self.keepers.ciphertext(segment, fence, verifier).map_err(crate::log_error)?;
         if !may_ship(sound, linked, (source.end(), source.chain()) == (*end, *chain)) {
@@ -66,9 +66,9 @@ impl SegmentShipper {
         for (first, last) in ranges {
             let records = export.next_chunk().await.map_err(crate::log_error)?
                 .ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
-            let linked = records.first().is_some_and(|(at, _)| *at == first);
-            let in_order = records.last().is_some_and(|(at, _)| *at == last);
-            if !continues(linked, records.len(), (last.0 - first.0 + 1) as usize, in_order) {
+            let start = records.first().map(|(at, _)| at.0);
+            let finish = records.last().map(|(at, _)| at.0);
+            if !ship_step::exported(first.0, last.0, start, finish, records.len()) {
                 return Err(crate::log_error(Refusal::Corrupted));
             }
             let mut bytes = BytesMut::new();
@@ -117,13 +117,9 @@ impl SegmentKeys {
 }
 
 fn chunks(base: Lsn, end: Lsn) -> Result<impl Iterator<Item = (Lsn, Lsn)>> {
-    let mut rest = Stretch::new(base.0, end.0).filter(|all| all.len() <= crate::seal_pack::MAX_RECORDS)
+    let mut rest = ship_step::extent(base.0, end.0, crate::seal_pack::MAX_RECORDS)
         .ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
-    Ok(std::iter::from_fn(move || {
-        let (chunk, after) = rest.cut(CHUNK_RECORDS);
-        rest = after;
-        chunk.ends().map(|(first, last)| (Lsn(first), Lsn(last)))
-    }))
+    Ok(std::iter::from_fn(move || ship_step::take_chunk(&mut rest).map(|(first, last)| (Lsn(first), Lsn(last)))))
 }
 
 #[cfg(test)]

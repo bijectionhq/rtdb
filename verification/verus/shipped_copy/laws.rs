@@ -5,6 +5,20 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A full chunk followed by one to sixteen records names two consecutive objects.
+/// The same walk drives shipping and retirement, even at the last log position.
+fn two_chunks(base: u64, end: u64) -> (out: Option<((u64, u64), (u64, u64))>)
+    requires 0 < base, base + 16 <= end < base + 32,
+    ensures out == Some(((base, (base + 15) as u64), ((base + 16) as u64, end))),
+{
+    let mut rest = extent(base, end, 32)?;
+    let first = take_chunk(&mut rest)?;
+    let last = take_chunk(&mut rest)?;
+    let tail = take_chunk(&mut rest);
+    assert(tail is None);
+    Some((first, last))
+}
+
 /// What stands under one name: nothing, an empty object, or a copy.
 #[derive(Clone, Copy)]
 pub enum Object {

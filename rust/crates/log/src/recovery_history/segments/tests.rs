@@ -13,6 +13,21 @@ use crate::{CellLimits, PoolLog, database_scope::{KeyTombstone, SegmentKeyReconc
 
 use super::*;
 
+#[test]
+fn chunk_boundaries_include_the_final_lsn_and_reject_invalid_extents() {
+    let end = u64::MAX;
+    let base = end - CHUNK_RECORDS;
+    let ranges = chunks(Lsn(base), Lsn(end)).unwrap().collect::<Vec<_>>();
+    assert_eq!(ranges, [(Lsn(base), Lsn(end - 1)), (Lsn(end), Lsn(end))]);
+    assert!(chunks(Lsn(end), Lsn(end - 1)).unwrap().next().is_none());
+    assert!(chunks(Lsn(end), Lsn(end - 2)).is_err());
+    assert!(chunks(Lsn(0), Lsn(0)).is_err());
+    assert!(chunks(Lsn(1), Lsn(crate::seal_pack::MAX_RECORDS + 1)).is_err());
+    assert!(ship_step::exported(end, end, Some(end), Some(end), 1));
+    assert!(!ship_step::exported(end, end, Some(end), Some(end), 2));
+    assert!(!ship_step::exported(base, end - 1, Some(base), Some(end), 16));
+}
+
 struct Archive(MemoryRegisters);
 
 impl Objects for Archive {

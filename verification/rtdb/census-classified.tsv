@@ -19679,6 +19679,9 @@ rust/crates/log/src/recovery_history.rs	new	shell	wraps the bucket with an empty
 rust/crates/log/src/recovery_history.rs	read	shell	gets the object and maps a retired verdict to ErasedUnderView
 rust/crates/log/src/recovery_history.rs	stands	shell	projects presence, emptiness and equality for ship_step
 rust/crates/log/src/recovery_history.rs	unavailable	shell	attaches the object key and register error to the remote error
+rust/crates/log/src/recovery_history/segments.rs	chunk	shell	Formats the first log position under the segment's chunk prefix and passes it to ObjectKey.
+rust/crates/log/src/recovery_history/segments.rs	chunks	shell	Maps the shared ship_step extent and each take_chunk result to an iterator of Lsn pairs.
+rust/crates/log/src/recovery_history/segments.rs	new	shell	Wraps a keeper inspection port and history bucket or formats the database and segment prefix.
 rust/crates/log/src/refusal.rs	basis_refused	shell	names the refusal of a basis, and keeps that of another policy
 rust/crates/log/src/refusal.rs	checked_head	shell	checks a head by its evidence before it settles the served tails
 rust/crates/log/src/refusal.rs	fence_refused	shell	names the refusal of a fence

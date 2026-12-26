@@ -1,5 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/stretch.rs"]
+pub mod stretch;
+
 #[path = "../../../rust/crates/log/src/recovery_history/ship_step.rs"]
 pub mod ship_step;
 

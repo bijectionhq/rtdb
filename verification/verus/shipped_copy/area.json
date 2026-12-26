@@ -12,6 +12,11 @@
     "rust/crates/log/src/recovery_history/segments.rs"
   ],
   "required_functions": {
+    "proof::ship_step::extent": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::take_chunk": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::predecessor": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::exported": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::laws::two_chunks": "verification/verus/shipped_copy/laws.rs",
     "proof::ship_step::stands": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::ship_step::continues": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::ship_step::may_ship": "rust/crates/log/src/recovery_history/ship_step.rs",
@@ -19,6 +24,31 @@
     "proof::laws::a_retired_name_takes_no_copy": "verification/verus/shipped_copy/laws.rs"
   },
   "controls": {
+    "a_full_segment_is_rejected": {
+      "defect": "Reject a segment exactly at the record limit.",
+      "mutate": [{"file": "rust/crates/log/src/recovery_history/ship_step.rs", "find": "if all.len() > limit", "replace": "if all.len() >= limit"}],
+      "expect": [{"file": "rust/crates/log/src/recovery_history/ship_step.rs", "function": "extent", "category": "postcondition not satisfied"}]
+    },
+    "a_partial_chunk_is_published_early": {
+      "defect": "Cut at fifteen records while the keeper exports sixteen.",
+      "mutate": [{"file": "rust/crates/log/src/recovery_history/ship_step.rs", "find": "rest.cut(CHUNK_RECORDS)", "replace": "rest.cut(15)"}],
+      "expect": [{"file": "rust/crates/log/src/recovery_history/ship_step.rs", "function": "take_chunk", "category": "postcondition not satisfied"}]
+    },
+    "another_base_is_linked": {
+      "defect": "Ignore the segment base named by the successor.",
+      "mutate": [{"file": "rust/crates/log/src/recovery_history/ship_step.rs", "find": "    same_database && id == named && base == named_base && same_members\n", "replace": "    same_database && id == named && same_members\n"}],
+      "expect": [{"file": "rust/crates/log/src/recovery_history/ship_step.rs", "function": "predecessor", "category": "postcondition not satisfied"}]
+    },
+    "export_forgets_final_position": {
+      "defect": "Accept a keeper chunk ending at the wrong record.",
+      "mutate": [{"file": "rust/crates/log/src/recovery_history/ship_step.rs", "find": "matches!(finish, Some(at) if at == last)", "replace": "finish.is_some()"}],
+      "expect": [{"file": "rust/crates/log/src/recovery_history/ship_step.rs", "function": "exported", "category": "postcondition not satisfied"}]
+    },
+    "two_chunks_name_the_same_start": {
+      "defect": "Repeat the first chunk in place of the final one.",
+      "mutate": [{"file": "verification/verus/shipped_copy/laws.rs", "find": "Some((first, last))", "replace": "Some((first, first))"}],
+      "expect": [{"file": "verification/verus/shipped_copy/laws.rs", "function": "two_chunks", "category": "postcondition not satisfied"}]
+    },
     "another_copy_counts_as_shipped": {
       "defect": "Another object under the name counts as the copy.",
       "mutate": [
