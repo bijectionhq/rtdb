@@ -49,7 +49,7 @@ impl<T> WholeWindow<T> {
     /// selected commit. An over-read strictly past the bound is complete.
     pub fn page(&mut self, through: u64, partial: bool, upper: u64) -> Option<u64> {
         if delivery::needs_drain(through, partial, upper) { return Some(through); }
-        self.cover(through.min(upper));
+        self.cover(delivery::intersect_source(through, upper));
         None
     }
 
@@ -98,10 +98,8 @@ impl<T> WholeWindow<T> {
     }
 
     fn finish_by(self, compare: impl Fn(&T, &T) -> std::cmp::Ordering) -> (u64, Vec<(u64, Vec<T>)>) {
-        let through = match (self.first_omitted, self.groups.last_key_value()) {
-            (Some(stop), Some((&last, _))) if stop <= self.through => last,
-            _ => self.through,
-        };
+        let last = self.groups.last_key_value().map_or(self.through, |(&at, _)| at);
+        let through = delivery::coverage_end(self.through, self.first_omitted, last);
         let groups = self.groups.into_iter().map(|(at, mut group)| {
             group.entries.sort_by(&compare);
             (at, group.entries)
@@ -132,6 +130,16 @@ pub fn coalesce<K: Ord, T: Eq>(selected: impl IntoIterator<Item = (u64, K, T)>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quiet_suffix_stops_only_for_an_omission_in_the_common_window() {
+        assert_eq!(delivery::coverage_end(7, Some(7), 3), 3);
+        assert_eq!(delivery::coverage_end(7, Some(8), 3), 7);
+        assert_eq!(delivery::coverage_end(7, None, 3), 7);
+        assert_eq!(delivery::ceiling(5, None, 4), None);
+        assert_eq!(delivery::ceiling(5, Some(9), 5), Some(5));
+        assert_eq!(delivery::ceiling(0, Some(0), u64::MAX), Some(0));
+    }
 
     #[test]
     fn shorter_quiet_coverage_can_hide_a_budget_cut_but_never_fill_a_gap() {

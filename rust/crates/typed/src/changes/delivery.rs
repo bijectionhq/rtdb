@@ -68,7 +68,50 @@ pub open spec fn shorter_source(current: Option<u64>, offered: u64) -> bool {
     }
 }
 
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.intersectSource
+pub open spec fn common_bound(current: u64, offered: u64) -> u64 {
+    if offered < current { offered } else { current }
+}
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.coverageEnd
+pub open spec fn closed_prefix(through: u64, omitted: Option<u64>, last: u64) -> u64 {
+    match omitted {
+        None => through,
+        Some(stop) => if stop <= through { last } else { through },
+    }
+}
+
 } // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == common_bound(current, offered)))]
+pub(super) fn intersect_source(current: u64, offered: u64) -> u64 {
+    if current <= offered { current } else { offered }
+}
+
+/// Every source must complete its original window, possibly over several pages.
+/// A source may read beyond the user's upper bound for a witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match through {
+        None => if after <= opened { Some(opened) } else { None },
+        Some(limit) => if after <= opened && after <= limit { Some(common_bound(opened, limit)) } else { None },
+    }),
+))]
+pub fn ceiling(after: u64, through: Option<u64>, opened: u64) -> Option<u64> {
+    let stop = match through {
+        Some(limit) => intersect_source(opened, limit),
+        None => opened,
+    };
+    if after <= stop { Some(stop) } else { None }
+}
+
+/// A retained prefix loses quiet coverage only if the omitted group is inside it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == closed_prefix(through, omitted, last)))]
+pub(super) fn coverage_end(through: u64, omitted: Option<u64>, last: u64) -> u64 {
+    if let Some(stop) = omitted {
+        if stop <= through { return last; }
+    }
+    through
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_owed(at, after, past)))]
 pub fn owed(at: u64, after: u64, past: Option<bool>) -> bool {

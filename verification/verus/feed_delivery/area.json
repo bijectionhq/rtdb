@@ -4,6 +4,8 @@
     "rust/crates/typed/src/changes.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
     "rust/crates/typed/src/changes/page.rs",
+    "rust/crates/typed/src/changes/assembly.rs",
+    "rust/crates/typed/src/changes/whole.rs",
     "rust/crates/adapter-api/src/typed/changes.rs",
     "rust/crates/database/src/feeds/adapter_changes.rs",
     "rust/crates/database/src/feeds/feed.rs",
@@ -41,6 +43,9 @@
     "proof::delivery::page_window": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::charge": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::shortens": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::intersect_source": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::ceiling": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::coverage_end": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::needs_drain": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::would_truncate": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::native_charge": "rust/crates/typed/src/changes/delivery.rs",
@@ -153,6 +158,21 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "a_late_source_reopens_the_window": {
+      "defect": "The later source raises the shared bound.",
+      "mutate": [{"file":"rust/crates/typed/src/changes/delivery.rs","find":"if current <= offered { current } else { offered }","replace":"if current >= offered { current } else { offered }"}],
+      "expect": [{"file":"rust/crates/typed/src/changes/delivery.rs","function":"intersect_source","category":"postcondition not satisfied"}]
+    },
+    "an_empty_source_window_is_lost": {
+      "defect": "Equal opening and closing positions are refused.",
+      "mutate": [{"file":"rust/crates/typed/src/changes/delivery.rs","find":"if after <= stop { Some(stop) } else { None }","replace":"if after < stop { Some(stop) } else { None }"}],
+      "expect": [{"file":"rust/crates/typed/src/changes/delivery.rs","function":"ceiling","category":"postcondition not satisfied"}]
+    },
+    "a_truncated_group_at_the_bound_is_acknowledged": {
+      "defect": "An omitted group at the inclusive upper bound is counted as covered.",
+      "mutate": [{"file":"rust/crates/typed/src/changes/delivery.rs","find":"if stop <= through { return last; }","replace":"if stop < through { return last; }"}],
+      "expect": [{"file":"rust/crates/typed/src/changes/delivery.rs","function":"coverage_end","category":"postcondition not satisfied"}]
+    },
     "broken_shortens": {
       "defect": "A later source extends a shorter read.",
       "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "Some(known) => offered < known,", "replace": "Some(known) => offered > known,"}],

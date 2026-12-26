@@ -94381,6 +94381,9 @@
         "rtdb_typed::changes::cursor_order::cursor_order": "rust/crates/typed/src/changes/cursor_order.rs",
         "rtdb_typed::changes::delivery::charge": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::shortens": "rust/crates/typed/src/changes/delivery.rs",
+        "rtdb_typed::changes::delivery::intersect_source": "rust/crates/typed/src/changes/delivery.rs",
+        "rtdb_typed::changes::delivery::ceiling": "rust/crates/typed/src/changes/delivery.rs",
+        "rtdb_typed::changes::delivery::coverage_end": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::needs_drain": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::would_truncate": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::examined": "rust/crates/typed/src/changes/delivery.rs",
@@ -96487,6 +96490,24 @@
           "file": "rust/crates/typed/src/changes/delivery.rs",
           "find": "enabled || !(after || through)",
           "replace": "enabled || !after"
+        },
+        "feed_raises_the_shared_bound": {
+          "function": "rtdb_typed::changes::delivery::intersect_source",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "if current <= offered { current } else { offered }",
+          "replace": "if current >= offered { current } else { offered }"
+        },
+        "feed_loses_an_empty_window": {
+          "function": "rtdb_typed::changes::delivery::ceiling",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "if after <= stop { Some(stop) } else { None }",
+          "replace": "if after < stop { Some(stop) } else { None }"
+        },
+        "feed_skips_the_last_omission": {
+          "function": "rtdb_typed::changes::delivery::coverage_end",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "if stop <= through { return last; }",
+          "replace": "if stop < through { return last; }"
         },
         "feed_broken_shortens": {
           "function": "rtdb_typed::changes::delivery::shortens",

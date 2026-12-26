@@ -152,6 +152,17 @@ theorem source_complete (position upper : Nat) (inside : Bool)
 def intersectSource (current offered : Nat) : Nat :=
   if offered < current then offered else current
 
+def coverageEnd (through : Nat) (omitted : Option Nat) (last : Nat) : Nat :=
+  match omitted with
+  | none => through
+  | some stop => if stop ≤ through then last else through
+
+/-- A source that ends before the first omitted group still contributes its quiet suffix. -/
+theorem quiet_suffix {last through : Nat} (prior : last < through) (stop : Nat) :
+    coverageEnd through (some stop) last = through ↔ through < stop := by
+  simp only [coverageEnd]
+  split <;> omega
+
 theorem source_intersection (sources : List Nat) (opened p : Nat) :
     p ≤ sources.foldl intersectSource opened ↔ p ≤ opened ∧ ∀ s ∈ sources, p ≤ s := by
   induction sources generalizing opened with

@@ -4,6 +4,7 @@
 //! later dropped by projection or intersection. A refusal releases no cursor.
 
 use super::{MAX_BYTES, MAX_EVENTS};
+pub use super::delivery::ceiling;
 
 /// Allow a decoded page beside its unfinished predecessor. The byte charge
 /// includes projected expansion (each reference to a shared row counts).
@@ -165,13 +166,6 @@ impl<C: Eq + Clone, E, K: PartialEq, D: Copy> Assembler<C, E, K, D> {
         self.covered = position(&page.through);
         Ok(Some(page))
     }
-}
-
-/// Every source must complete its original window, possibly over several
-/// pages. A source may read beyond the user's upper bound for a witness.
-pub fn ceiling(after: u64, through: Option<u64>, opened: u64) -> Option<u64> {
-    let stop = through.map_or(opened, |limit| limit.min(opened));
-    (after <= stop).then_some(stop)
 }
 
 #[cfg(test)]

@@ -48,6 +48,19 @@ theorem link_charged (used limit : Nat) (fragment accepted : Bool) (next : Nat) 
   cases fragment <;> cases accepted <;> by_cases room : used < limit <;>
     simp [charged, FeedPage.charge, room, one]
 
+theorem link_common_bound (current offered : Nat) :
+    common_bound current offered = FeedPage.Assembly.intersectSource current offered := by
+  simp [common_bound, FeedPage.Assembly.intersectSource]
+
+theorem link_closed_prefix (through : Nat) (omitted : Option Nat) (last : Nat) :
+    closed_prefix through omitted last = FeedPage.Assembly.coverageEnd through omitted last := by
+  cases omitted <;> simp [closed_prefix, FeedPage.Assembly.coverageEnd]
+
+#print axioms link_common_bound
+#print axioms link_closed_prefix
+#print axioms FeedPage.Assembly.source_intersection
+#print axioms FeedPage.Assembly.quiet_suffix
+
 theorem link_native_fits (used limit groups cap bytes ceiling hard : Nat) :
     native_fits used limit groups cap bytes ceiling hard ↔ FeedPage.nativeFits used limit groups cap bytes ceiling hard := by
   simp [native_fits, FeedPage.nativeFits, and_assoc]

@@ -32074,7 +32074,13 @@ rust/crates/typed/src/changes/lanes.rs	validates_revisions	shell	thin reaction-l
 rust/crates/typed/src/changes/lanes.rs	version	shell	thin reaction-lanes shell delegating partition, frontier, prefix and member rules to lanes_step
 rust/crates/typed/src/changes/lanes.rs	whole	shell	thin reaction-lanes shell delegating partition, frontier, prefix and member rules to lanes_step
 rust/crates/typed/src/changes/lanes.rs	width	shell	thin reaction-lanes shell delegating partition, frontier, prefix and member rules to lanes_step
+rust/crates/typed/src/changes/assembly.rs	after_event	shell	Borrows the exclusive cursor of the current unfinished tail.
+rust/crates/typed/src/changes/assembly.rs	retained	shell	Projects the held tail's work or the default empty charge.
 rust/crates/typed/src/changes/page.rs	reserve	shell	passes the proposed totals and the effective limits to native_charge and commits both counters on success
+rust/crates/typed/src/changes/whole.rs	page	shell	Returns the drain position from needs_drain or offers intersect_source to cover.
+rust/crates/typed/src/changes/whole.rs	finish	shell	Passes comparison by the caller's owned keys to finish_by.
+rust/crates/typed/src/changes/whole.rs	finish_receipts	shell	Passes comparison by the caller's borrowed receipt keys to finish_by.
+rust/crates/typed/src/changes/whole.rs	finish_by	shell	Uses coverage_end with the last retained key or the shared bound for an empty map and stably orders each group's entries.
 rust/crates/typed/src/changes/transition.rs	append_digest	shell	forwards one serializable value to the digest writer
 rust/crates/typed/src/changes/transition.rs	clear_image	shell	projects row metadata for changes_step::image_is_clear
 rust/crates/typed/src/changes/transition.rs	clear_point	shell	checks source metadata and borrows the projected images for point action admission

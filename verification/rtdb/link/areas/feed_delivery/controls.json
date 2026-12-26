@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_longer_source_extends_the_intersection",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "if offered < current { offered } else { current }",
+    "replace": "if offered > current { offered } else { current }",
+    "theorem": "link_common_bound"
+  },
+  {
+    "name": "an_omission_at_the_bound_is_covered",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "Some(stop) => if stop <= through { last } else { through }",
+    "replace": "Some(stop) => if stop < through { last } else { through }",
+    "theorem": "link_closed_prefix"
+  },
+  {
     "name": "split_at_inclusive_bound_is_complete",
     "file": "rust/crates/typed/src/changes/delivery.rs",
     "find": "out == (inside && through <= upper)",
