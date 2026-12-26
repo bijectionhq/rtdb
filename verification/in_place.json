@@ -76195,8 +76195,10 @@
         "rtdb_text::letters::letters_step::ends_word": "rust/crates/text/src/letters/letters_step.rs",
         "rtdb_text::letters::letters_step::is_ascii": "rust/crates/text/src/letters/letters_step.rs",
         "rtdb_text::letters::letters_step::is_capital_sigma": "rust/crates/text/src/letters/letters_step.rs",
+        "rtdb_text::letters::letters_step::lower_pair": "rust/crates/text/src/letters/letters_step.rs",
         "rtdb_text::letters::letters_step::lowering": "rust/crates/text/src/letters/letters_step.rs",
         "rtdb_text::letters::letters_step::place_of": "rust/crates/text/src/letters/letters_step.rs",
+        "rtdb_text::letters::letters_step::sigma": "rust/crates/text/src/letters/letters_step.rs",
         "rtdb_text::query::expr::Expr::matches": "rust/crates/text/src/query/expr.rs",
         "rtdb_text::query::query_step::all_found": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::counted": "rust/crates/text/src/query/query_step.rs",
@@ -76676,6 +76678,18 @@
           "file": "rust/crates/text/src/letters/letters_step.rs",
           "find": "    code == 0x3A3\n",
           "replace": "    code == 0x3A1\n"
+        },
+        "a_lookup_forgets_the_mapped_character": {
+          "function": "rtdb_text::letters::letters_step::lower_pair",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "find": "(mapped, None)",
+          "replace": "(character, None)"
+        },
+        "a_final_sigma_uses_the_medial_character": {
+          "function": "rtdb_text::letters::letters_step::sigma",
+          "file": "rust/crates/text/src/letters/letters_step.rs",
+          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
+          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
         },
         "w23_c01_letters_lowering": {
           "function": "rtdb_text::letters::letters_step::lowering",

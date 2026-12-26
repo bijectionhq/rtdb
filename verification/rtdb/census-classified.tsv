@@ -27888,8 +27888,8 @@ rust/crates/text-epochs/src/lib.rs	text_corpus_admission_error	shell	thin epoch/
 rust/crates/text/src/letters.rs	is_alphanumeric	shell	letters_step::ascii_alphanumeric decides for ASCII, and in_ranges over the table for the rest
 rust/crates/text/src/letters.rs	is_case_ignorable	shell	letters_step::ascii_passed_over decides for ASCII, and in_ranges over the table for the rest
 rust/crates/text/src/letters.rs	is_cased	shell	letters_step::ascii_letter decides for ASCII, and in_ranges over the table for the rest
-rust/crates/text/src/letters.rs	lowercase	shell	letters_step::lowering and letters_step::place_of decide; reads the pair from the table
-rust/crates/text/src/letters.rs	lowercase_word	shell	letters_step::is_capital_sigma and letters_step::ends_word decide; walks the characters of the word
+rust/crates/text/src/letters.rs	lowercase	shell	streams the first and optional second character returned by lower_pair for the pinned table
+rust/crates/text/src/letters.rs	lowercase_word	shell	walks the word in order and supplies the neighboring case context to sigma at each capital sigma
 rust/crates/text/src/letters.rs	meets_cased	shell	finds the first character that is_case_ignorable does not pass over and asks is_cased
 rust/crates/text/src/lib.rs	algorithm	shell	names the stemmer of each language
 rust/crates/text/src/lib.rs	ascii_tokens	shell	cuts a word where ascii_token says and lowercases each part

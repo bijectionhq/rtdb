@@ -54,8 +54,10 @@
     "proof::letters_step::ascii_passed_over": "rust/crates/text/src/letters/letters_step.rs",
     "proof::letters_step::lowering": "rust/crates/text/src/letters/letters_step.rs",
     "proof::letters_step::place_of": "rust/crates/text/src/letters/letters_step.rs",
+    "proof::letters_step::lower_pair": "rust/crates/text/src/letters/letters_step.rs",
     "proof::letters_step::is_capital_sigma": "rust/crates/text/src/letters/letters_step.rs",
     "proof::letters_step::ends_word": "rust/crates/text/src/letters/letters_step.rs",
+    "proof::letters_step::sigma": "rust/crates/text/src/letters/letters_step.rs",
     "proof::laws::an_owed_firing_is_installed": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::a_second_replay_raises_nothing": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::a_record_follows_one_state_only": "verification/verus/w23_c01_steps/laws.rs",
@@ -446,6 +448,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_lookup_forgets_the_mapped_character": {
+      "defect": "A table hit returns the original capital even in a sorted table.",
+      "mutate": [{"file":"rust/crates/text/src/letters/letters_step.rs","find":"(mapped, None)","replace":"(character, None)"}],
+      "expect": [{"file":"rust/crates/text/src/letters/letters_step.rs","function":"lower_pair","category":"postcondition not satisfied"}]
+    },
+    "a_dotted_i_drops_the_dot": {
+      "defect": "The one two-character lowercase mapping loses its combining mark.",
+      "mutate": [{"file":"rust/crates/text/src/letters/letters_step.rs","find":"Lowering::Dotted => ('i', Some('\\u{307}'))","replace":"Lowering::Dotted => ('i', None)"}],
+      "expect": [{"file":"rust/crates/text/src/letters/letters_step.rs","function":"lower_pair","category":"postcondition not satisfied"}]
+    },
+    "a_final_sigma_uses_the_medial_character": {
+      "defect": "The decision detects a word ending but emits the ordinary sigma.",
+      "mutate": [{"file":"rust/crates/text/src/letters/letters_step.rs","find":"if ends_word(cased_before, cased_after) { 'ς' }","replace":"if ends_word(cased_before, cased_after) { 'σ' }"}],
+      "expect": [{"file":"rust/crates/text/src/letters/letters_step.rs","function":"sigma","category":"postcondition not satisfied"}]
     },
     "w23_c01_letters_is_ascii": {
       "defect": "Leaves the last ASCII character to the tables.",

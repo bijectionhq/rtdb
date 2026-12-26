@@ -3944,7 +3944,8 @@ rust/crates/text-epochs/src/epochs/samples.rs	rust/crates/text-epochs	kernel+tes
 rust/crates/text-epochs/src/epochs/sources.rs	rust/crates/text-epochs	kernel+test	29	0	0	1	0	3	0	22	2	1	0	0	-
 rust/crates/text-epochs/src/epochs_step.rs	rust/crates/text-epochs	kernel	24	21	0	0	0	0	0	0	0	3	21	0	protocol_parser_steps
 rust/crates/text-epochs/src/lib.rs	rust/crates/text-epochs	kernel+test	7	0	0	0	0	1	0	3	3	0	0	0	-
-rust/crates/text/src/letters.rs	rust/crates/text	kernel+test	10	0	0	0	0	6	0	0	4	0	0	0	-
+rust/crates/text/src/letters.rs	rust/crates/text	kernel+test	11	0	0	0	0	0	0	6	5	0	0	0	-
+rust/crates/text/src/letters/letters_step.rs	rust/crates/text	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w23_c01_steps
 rust/crates/text/src/lib.rs	rust/crates/text	kernel+test	42	0	0	3	0	0	0	26	11	2	0	0	-
 rust/crates/text/src/query.rs	rust/crates/text	kernel+test	29	0	0	4	0	1	0	18	6	0	0	0	-
 rust/crates/text/src/query/expr.rs	rust/crates/text	kernel	2	1	0	0	0	0	0	0	0	1	1	0	text_reach

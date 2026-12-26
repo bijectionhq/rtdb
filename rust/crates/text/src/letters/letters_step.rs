@@ -133,6 +133,35 @@ pub(super) fn place_of(pairs: &[(char, char)], wanted: char) -> Option<usize> {
     None
 }
 
+/// The table supplies both the lookup key and its replacement. A miss leaves the character alone.
+#[allow(clippy::indexing_slicing, reason = "The search returns only an index of the supplied pairs.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    character == 'İ' ==> out == ('i', Some('\u{307}')),
+    character != 'İ' ==> out.1 == None,
+    (character as u32) < 0x80 ==> (out.0 as u32) == lowered(character as u32),
+    (character as u32) >= 0x80 && character != 'İ' ==> (
+        (exists|i: int| 0 <= i < pairs@.len() && #[trigger] pairs@[i] == (character, out.0))
+        || out.0 == character && (sorted(pairs@) ==> (
+            forall|i: int| 0 <= i < pairs@.len() ==> (#[trigger] pairs@[i]).0 != character
+        ))
+    ),
+))]
+pub(super) fn lower_pair(character: char, pairs: &[(char, char)]) -> (char, Option<char>) {
+    match lowering(character as u32) {
+        Lowering::Dotted => ('i', Some('\u{307}')),
+        Lowering::Ascii(lower) => (lower as char, None),
+        Lowering::Table => match place_of(pairs, character) {
+            Some(at) => {
+                let mapped = pairs[at].1;
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(pairs@[at as int] == (character, mapped)); }
+                (mapped, None)
+            }
+            None => (character, None),
+        },
+    }
+}
+
 /// Whether a character is the capital sigma, whose lowercase depends on where it stands.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> code == 0x3A3))]
 pub(super) fn is_capital_sigma(code: u32) -> bool {
@@ -143,4 +172,11 @@ pub(super) fn is_capital_sigma(code: u32) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> cased_before && !cased_after))]
 pub(super) fn ends_word(cased_before: bool, cased_after: bool) -> bool {
     cased_before && !cased_after
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if cased_before && !cased_after { 'ς' } else { 'σ' },
+))]
+pub(super) fn sigma(cased_before: bool, cased_after: bool) -> char {
+    if ends_word(cased_before, cased_after) { 'ς' } else { 'σ' }
 }

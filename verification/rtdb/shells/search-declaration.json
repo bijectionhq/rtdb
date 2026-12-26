@@ -1,6 +1,17 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/text/src/letters.rs"],
+      "require": {
+        "token characters use the ASCII classes and the pinned alphanumeric ranges": "fn is_alphanumeric\\(character: char\\) -> bool \\{\\s*let code = u32::from\\(character\\);\\s*if letters_step::is_ascii\\(code\\) \\{ letters_step::ascii_alphanumeric\\(code\\) \\} else \\{ in_ranges\\(tables::ALPHANUMERIC, code\\) \\}\\s*\\}",
+        "a lowercase mapping emits both characters in order from the pinned pairs": "fn lowercase\\(character: char\\) -> impl Iterator<Item = char> \\{\\s*let \\(first, second\\) = letters_step::lower_pair\\(character, tables::LOWERCASE\\);\\s*std::iter::once\\(first\\)\\.chain\\(second\\)\\s*\\}",
+        "sigma receives the nearest context on either side excluding itself": "fn lowercase_word\\(word: &str, mut push: impl FnMut\\(char\\)\\) \\{\\s*for \\(at, character\\) in word\\.char_indices\\(\\) \\{\\s*if letters_step::is_capital_sigma\\(u32::from\\(character\\)\\) \\{\\s*let \\(before, from\\) = word\\.split_at\\(at\\);\\s*push\\(letters_step::sigma\\(meets_cased\\(before\\.chars\\(\\)\\.rev\\(\\)\\), meets_cased\\(from\\.chars\\(\\)\\.skip\\(1\\)\\)\\)\\);\\s*\\} else \\{\\s*lowercase\\(character\\)\\.for_each\\(&mut push\\);\\s*\\}\\s*\\}\\s*\\}",
+        "the first character outside the ignored class decides context": "fn meets_cased\\([^{}]+\\{\\s*characters\\.find\\(\\|character\\| !is_case_ignorable\\(\\*character\\)\\)\\.is_some_and\\(is_cased\\)\\s*\\}",
+        "case context uses ASCII letters and the pinned cased ranges": "fn is_cased\\(character: char\\) -> bool \\{\\s*let code = u32::from\\(character\\);\\s*if letters_step::is_ascii\\(code\\) \\{ letters_step::ascii_letter\\(code\\) \\} else \\{ in_ranges\\(tables::CASED, code\\) \\}\\s*\\}",
+        "case context skips only the ASCII exceptions and pinned ignorable ranges": "fn is_case_ignorable\\(character: char\\) -> bool \\{\\s*let code = u32::from\\(character\\);\\s*if letters_step::is_ascii\\(code\\) \\{ letters_step::ascii_passed_over\\(code\\) \\} else \\{ in_ranges\\(tables::CASE_IGNORABLE, code\\) \\}\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/text/src/lib.rs"],
       "require": {
         "each analyzer name fits the catalog length byte": "let mut at = 0;\\s*while at < names\\.len\\(\\) \\{\\s*assert!\\(names\\[at\\]\\.0\\.len\\(\\) <= u8::MAX as usize\\);\\s*at \\+= 1;\\s*\\}\\s*names\\s*\\};"

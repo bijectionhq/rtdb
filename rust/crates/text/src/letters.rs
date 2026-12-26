@@ -7,7 +7,6 @@
 mod letters_step;
 mod tables;
 use crate::text_step::in_ranges;
-use letters_step::Lowering;
 
 /// Whether `character` is alphabetic or numeric.
 pub(crate) fn is_alphanumeric(character: char) -> bool {
@@ -17,12 +16,7 @@ pub(crate) fn is_alphanumeric(character: char) -> bool {
 
 /// The lowercase mapping of one character, whatever stands around it.
 pub(crate) fn lowercase(character: char) -> impl Iterator<Item = char> {
-    let (first, second) = match letters_step::lowering(u32::from(character)) {
-        Lowering::Dotted => ('i', Some('\u{307}')),
-        Lowering::Ascii(lower) => (char::from(lower), None),
-        Lowering::Table => (letters_step::place_of(tables::LOWERCASE, character)
-            .and_then(|at| tables::LOWERCASE.get(at)).map_or(character, |(_, lower)| *lower), None),
-    };
+    let (first, second) = letters_step::lower_pair(character, tables::LOWERCASE);
     std::iter::once(first).chain(second)
 }
 
@@ -32,8 +26,7 @@ pub(crate) fn lowercase_word(word: &str, mut push: impl FnMut(char)) {
     for (at, character) in word.char_indices() {
         if letters_step::is_capital_sigma(u32::from(character)) {
             let (before, from) = word.split_at(at);
-            let ends = letters_step::ends_word(meets_cased(before.chars().rev()), meets_cased(from.chars().skip(1)));
-            push(if ends { 'ς' } else { 'σ' });
+            push(letters_step::sigma(meets_cased(before.chars().rev()), meets_cased(from.chars().skip(1))));
         } else {
             lowercase(character).for_each(&mut push);
         }
@@ -58,6 +51,16 @@ fn is_case_ignorable(character: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lookup_uses_the_mate_of_the_exact_character_or_keeps_the_input() {
+        assert!(tables::LOWERCASE.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        let pairs = [('Ä', 'ä'), ('Ω', 'ω')];
+        for (input, output) in [('Ä', 'ä'), ('Ω', 'ω'), ('Ö', 'Ö'), ('Z', 'z')] {
+            assert_eq!(letters_step::lower_pair(input, &pairs), (output, None));
+        }
+        assert_eq!(letters_step::lower_pair('İ', &pairs), ('i', Some('\u{307}')));
+    }
 
     #[test]
     fn unicode_ranges_are_disjoint_in_order_and_include_both_endpoints() {

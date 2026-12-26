@@ -9,6 +9,29 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_stored_token_case_and_neighboring_characters(self):
+        for law, original, mutant in (
+            ("token characters use the ASCII classes and the pinned alphanumeric ranges",
+             "ascii_alphanumeric(code)", "ascii_letter(code)"),
+            ("token characters use the ASCII classes and the pinned alphanumeric ranges",
+             "in_ranges(tables::ALPHANUMERIC, code)", "in_ranges(tables::CASED, code)"),
+            ("a lowercase mapping emits both characters in order from the pinned pairs",
+             "lower_pair(character, tables::LOWERCASE)", "lower_pair(character, &[])"),
+            ("a lowercase mapping emits both characters in order from the pinned pairs",
+             "std::iter::once(first).chain(second)", "std::iter::once(first)"),
+            ("sigma receives the nearest context on either side excluding itself",
+             "meets_cased(before.chars().rev())", "meets_cased(before.chars())"),
+            ("sigma receives the nearest context on either side excluding itself",
+             "meets_cased(from.chars().skip(1))", "meets_cased(from.chars())"),
+            ("the first character outside the ignored class decides context",
+             "!is_case_ignorable(*character)", "is_case_ignorable(*character)"),
+            ("case context uses ASCII letters and the pinned cased ranges",
+             "in_ranges(tables::CASED, code)", "in_ranges(tables::ALPHANUMERIC, code)"),
+            ("case context skips only the ASCII exceptions and pinned ignorable ranges",
+             "in_ranges(tables::CASE_IGNORABLE, code)", "in_ranges(tables::CASED, code)"),
+        ):
+            self.check_rejected_replacements("search-declaration", law, original, (mutant,))
+
     def test_search_declarations_bind_the_analyzer_and_history(self):
         for law, original, mutant in (
             ("each analyzer name fits the catalog length byte",
